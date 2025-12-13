@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Render windowed games through OpenGL 3.3 Core with batched canvas commands, depth-tested triangles, and logical-resolution screenshots. Select `auto`, `gl`, or `software` with `--renderer`.
+
 - Build against Rook with native scalar and record optimizations, contiguous local buffers, and optional single-precision `Float32` values.
 - Run RBC 4 games on CastleVM with reusable call frames and specialized value operations.
 - Support `-O2`, `-O3`, `--lto`, and `--cpu-native` for native builds and bundles.

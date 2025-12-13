@@ -51,15 +51,18 @@ class Raster {
 
   public:
     void clear() { std::fill(depth.begin(), depth.end(), 0.f); }
-    void draw(SDL_Surface& surface, const CvValue* args) {
-        Point input[3];
+    static void validate(const CvValue* args) {
         for (int i = 0; i < 10; ++i)
             if (!(std::abs(args[i].f) <= 1e6))
                 throw std::runtime_error("invalid triangle coordinate");
+        if (args[9].f <= 0) throw std::runtime_error("focal length must be positive");
+    }
+    void draw(SDL_Surface& surface, const CvValue* args) {
+        validate(args);
+        Point input[3];
         for (int i = 0; i < 3; ++i)
             input[i] = {args[3 * i].f, args[3 * i + 1].f, args[3 * i + 2].f};
         double focal = args[9].f;
-        if (focal <= 0) throw std::runtime_error("focal length must be positive");
         constexpr double near = .05;
         Point clipped[4];
         int count = 0;

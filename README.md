@@ -18,15 +18,16 @@
 <p align="center">
 </p>
 
-Castrel provides a fixed-step game loop, scene management, sprite animation, tile maps, audio, input replays, and a software renderer for 2D drawing and 3D meshes. The SDK builds the Rook compiler and CastleVM with the same platform implementation, so you can develop, test, and package a game from this repository alone.
+Castrel provides a fixed-step game loop, scene management, sprite animation, tile maps, audio, input replays, and OpenGL and software renderers for 2D drawing and 3D meshes. The SDK builds the Rook compiler and CastleVM with the same platform implementation, so you can develop, test, and package a game from this repository alone.
 
 ## Build on Linux
 
-Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL2, libpng, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer. On Debian or Ubuntu, install the dependencies with the following command.
+Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL2, libpng, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer. On Debian or Ubuntu, install the dependencies with the following command.
 
 ```sh
 sudo apt install build-essential cmake ninja-build python3 \
-  libsdl2-dev libpng-dev nlohmann-json3-dev
+  libsdl2-dev libpng-dev libgl-dev libegl-dev nlohmann-json3-dev \
+  libgl1-mesa-dri xvfb xauth
 ```
 
 Build the SDK and run a game.
@@ -57,6 +58,10 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 
 | Project | Run from the repository root | What to explore |
 | --- | --- | --- |
+
+## Select a renderer
+
+Windowed games try OpenGL automatically. Headless runs default to the software renderer for repeatable captures. See the [renderer guide](docs/game.md#renderer-selection) for offscreen OpenGL.
 
 ## Run a headless replay
 

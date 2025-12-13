@@ -1,8 +1,12 @@
+#include "../graphics/gl.hpp"
 #include "audio.hpp"
 #include "font.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <fstream>
+#include <iostream>
 #include <png.h>
 #include <set>
 #include <sstream>
@@ -42,6 +46,42 @@ struct Video {
         if (initialized) SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
 };
+// SDL's offscreen driver selects the first EGL device by default. On mixed
+// Mesa systems that can select a hardware device even when software rendering
+// was explicitly requested, which some drivers cannot initialize safely.
+struct OffscreenDevice {
+    static constexpr auto hint = "SDL_HINT_EGL_DEVICE";
+    bool changed = false;
+    OffscreenDevice() {
+        if (std::string_view(SDL_GetCurrentVideoDriver()) != "offscreen" ||
+            !SDL_GetHintBoolean("LIBGL_ALWAYS_SOFTWARE", SDL_FALSE) || SDL_GetHint(hint))
+            return;
+        std::unique_ptr<void, decltype(&SDL_UnloadObject)> lib(SDL_LoadObject("libEGL.so.1"),
+                                                               SDL_UnloadObject);
+        if (!lib) return;
+        auto lookup = reinterpret_cast<PFNEGLGETPROCADDRESSPROC>(
+            SDL_LoadFunction(lib.get(), "eglGetProcAddress"));
+        if (!lookup) return;
+        auto devices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(lookup("eglQueryDevicesEXT"));
+        auto query =
+            reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC>(lookup("eglQueryDeviceStringEXT"));
+        if (!devices || !query) return;
+        EGLDeviceEXT ids[32]{};
+        EGLint count = 0;
+        if (!devices(std::size(ids), ids, &count)) return;
+        for (int i = 0; i < count; ++i) {
+            auto* names = query(ids[i], EGL_EXTENSIONS);
+            if (names && std::string_view(names).find("EGL_MESA_device_software") !=
+                             std::string_view::npos) {
+                changed = SDL_SetHint(hint, std::to_string(i).c_str());
+                return;
+            }
+        }
+    }
+    ~OffscreenDevice() {
+        if (changed) SDL_ResetHint(hint);
+    }
+};
 struct Image {
     png_image img{};
     Image() { img.version = PNG_IMAGE_VERSION; }
@@ -53,18 +93,27 @@ struct Game final : Platform {
     Window win{nullptr, SDL_DestroyWindow};
     Surface canvas{nullptr, SDL_FreeSurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
-    std::vector<Texture> images;
+    std::unique_ptr<castrel::Device> gpu;
+    struct Sprite {
+        int width, height;
+        Texture texture;
+    };
+    std::vector<Sprite> images;
     std::map<fs::path, int> cache;
     Audio audio;
     Raster raster;
     Keys keys, hit;
     std::map<uint64_t, Keys> replay;
+    int width = 0, height = 0;
     int scale = 1, mx = 0, my = 0;
+    uint32_t ink = 0;
     double camX = 0, camY = 0;
     bool live = false;
     uint64_t frame = 0;
     Clock::time_point deadline;
     explicit Game(const Options& o) : opts(o) {
+        if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
+            throw std::runtime_error("expected --renderer auto, gl or software");
         if (!o.input.empty()) {
             std::ifstream in(o.input);
             if (!in) throw std::runtime_error("cannot open input replay: " + o.input.string());
@@ -104,18 +153,22 @@ struct Game final : Platform {
         std::vector<unsigned char> bytes(PNG_IMAGE_SIZE(img));
         if (!png_image_finish_read(&img, nullptr, bytes.data(), 0, nullptr))
             throw std::runtime_error("invalid PNG: " + file.string());
-        Texture tex(SDL_CreateTexture(render.get(), SDL_PIXELFORMAT_RGBA32,
-                                      SDL_TEXTUREACCESS_STATIC, int(img.width), int(img.height)),
-                    SDL_DestroyTexture);
-        sdlCheck(tex != nullptr);
-        sdlCheck(SDL_UpdateTexture(tex.get(), nullptr, bytes.data(), int(img.width) * 4) == 0);
-        sdlCheck(SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND) == 0);
-        images.push_back(std::move(tex));
+        Texture tex(nullptr, SDL_DestroyTexture);
+        if (gpu) {
+            gpu->upload(int(img.width), int(img.height), bytes.data());
+        } else {
+            tex.reset(SDL_CreateTexture(render.get(), SDL_PIXELFORMAT_RGBA32,
+                                        SDL_TEXTUREACCESS_STATIC, int(img.width), int(img.height)));
+            sdlCheck(tex != nullptr);
+            sdlCheck(SDL_UpdateTexture(tex.get(), nullptr, bytes.data(), int(img.width) * 4) == 0);
+            sdlCheck(SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND) == 0);
+        }
+        images.push_back({int(img.width), int(img.height), std::move(tex)});
         return cache[file] = int(images.size());
     }
     void poll() {
         hit.clear();
-        if (win) {
+        if (win && !opts.headless) {
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
                 if (e.type == SDL_QUIT) live = false;
@@ -148,36 +201,86 @@ struct Game final : Platform {
         }
         if (opts.frames && frame >= opts.frames) live = false;
     }
+    void openGL(const char* title) {
+        OffscreenDevice device;
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ==
+                 0);
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) == 0);
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) == 0);
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) == 0);
+        int zoom = opts.headless ? 1 : scale;
+        Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN);
+        win.reset(SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                   width * zoom, height * zoom, flags));
+        sdlCheck(win != nullptr);
+        gpu = std::make_unique<castrel::Device>(win.get(), width, height);
+        if (opts.renderStats) std::cerr << "Castrel OpenGL: " << gpu->driver() << "\n";
+    }
     void open(const CvValue* a) {
-        if (canvas) throw std::runtime_error("window already open");
-        int w = dim(a[0].i), h = dim(a[1].i);
+        if (width) throw std::runtime_error("window already open");
+        width = dim(a[0].i);
+        height = dim(a[1].i);
         scale = dim(a[3].i, 1, 16);
-        if (w * scale > 8192 || h * scale > 8192)
+        if (width * scale > 8192 || height * scale > 8192)
             throw std::runtime_error("scaled window exceeds 8192 pixels");
-        if (!opts.headless) {
-            if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
-                throw std::runtime_error("video unavailable, try --headless: " +
+        const bool tryGL = opts.renderer == "gl" || (opts.renderer == "auto" && !opts.headless);
+        if (!opts.headless || tryGL) {
+            // SDL's offscreen driver can create a desktop GL context with EGL.
+            // Respect a host's video driver selection and any active SDL window.
+            const bool offscreen = opts.headless && !SDL_WasInit(SDL_INIT_VIDEO) &&
+                                   !SDL_getenv("SDL_VIDEODRIVER") && !SDL_getenv("DISPLAY") &&
+                                   !SDL_getenv("WAYLAND_DISPLAY");
+            if (offscreen)
+                SDL_SetHintWithPriority("SDL_VIDEODRIVER", "offscreen", SDL_HINT_DEFAULT);
+            int result = SDL_InitSubSystem(SDL_INIT_VIDEO);
+            if (offscreen) SDL_ResetHint("SDL_VIDEODRIVER");
+            if (result != 0)
+                throw std::runtime_error("video unavailable, try --headless --renderer software: " +
                                          std::string(SDL_GetError()));
             video.initialized = true;
-            win.reset(SDL_CreateWindow(cv_chars(a[2]), SDL_WINDOWPOS_CENTERED,
-                                       SDL_WINDOWPOS_CENTERED, w * scale, h * scale, 0));
-            sdlCheck(win != nullptr);
         }
-        canvas.reset(SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32));
-        sdlCheck(canvas != nullptr);
-        SDL_SetSurfaceBlendMode(canvas.get(), SDL_BLENDMODE_NONE);
-        render.reset(SDL_CreateSoftwareRenderer(canvas.get()));
-        sdlCheck(render != nullptr);
+        if (tryGL) {
+            try {
+                openGL(cv_chars(a[2]));
+            } catch (const std::runtime_error& error) {
+                win.reset();
+                if (opts.renderer == "gl")
+                    throw std::runtime_error(std::string("OpenGL 3.3 unavailable: ") +
+                                             error.what());
+                if (opts.renderStats)
+                    std::cerr << "Castrel using the software renderer: " << error.what() << '\n';
+            }
+        }
+        if (!gpu) {
+            if (!opts.headless) {
+                win.reset(SDL_CreateWindow(cv_chars(a[2]), SDL_WINDOWPOS_CENTERED,
+                                           SDL_WINDOWPOS_CENTERED, width * scale, height * scale,
+                                           0));
+                sdlCheck(win != nullptr);
+            }
+            canvas.reset(
+                SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32));
+            sdlCheck(canvas != nullptr);
+            SDL_SetSurfaceBlendMode(canvas.get(), SDL_BLENDMODE_NONE);
+            render.reset(SDL_CreateSoftwareRenderer(canvas.get()));
+            sdlCheck(render != nullptr);
+        }
         live = true;
         deadline = Clock::now();
         poll();
     }
     void present() {
-        SDL_RenderPresent(render.get());
-        if (win) {
-            auto* screen = SDL_GetWindowSurface(win.get());
-            sdlCheck(screen && SDL_BlitScaled(canvas.get(), nullptr, screen, nullptr) == 0);
-            sdlCheck(SDL_UpdateWindowSurface(win.get()) == 0);
+        if (gpu) {
+            gpu->present(!opts.headless);
+        } else {
+            SDL_RenderPresent(render.get());
+            if (win) {
+                auto* screen = SDL_GetWindowSurface(win.get());
+                sdlCheck(screen && SDL_BlitScaled(canvas.get(), nullptr, screen, nullptr) == 0);
+                sdlCheck(SDL_UpdateWindowSurface(win.get()) == 0);
+            }
+        }
+        if (!opts.headless) {
             deadline += std::chrono::nanoseconds(16666667);
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
@@ -185,25 +288,50 @@ struct Game final : Platform {
         ++frame;
         poll();
     }
-    void finish() override {
-        if (opts.screenshot.empty()) return;
-        if (!canvas) throw std::runtime_error("no window to capture");
+    void capture() {
+        if (!width) throw std::runtime_error("no window to capture");
         Image png;
         auto& img = png.img;
-        img.width = canvas->w;
-        img.height = canvas->h;
+        img.width = width;
+        img.height = height;
         img.format = PNG_FORMAT_RGBA;
-        if (!png_image_write_to_file(&img, opts.screenshot.string().c_str(), 0, canvas->pixels,
-                                     canvas->pitch, nullptr))
+        std::vector<uint8_t> pixels;
+        if (gpu)
+            pixels = gpu->pixels();
+        else
+            sdlCheck(SDL_RenderFlush(render.get()) == 0);
+        auto* data = gpu ? pixels.data() : canvas->pixels;
+        if (!png_image_write_to_file(&img, opts.screenshot.string().c_str(), 0, data,
+                                     gpu ? width * 4 : canvas->pitch, nullptr))
             throw std::runtime_error("cannot save screenshot: " + opts.screenshot.string());
+    }
+    void finish() override {
+        if (gpu) gpu->activate();
+        if (!opts.screenshot.empty()) capture();
+        if (opts.renderStats) {
+            std::cerr << "Castrel renderer=" << (gpu ? "gl" : "software") << " frames=" << frame;
+            if (gpu) {
+                auto& s = gpu->stats;
+                std::cerr << " draws=" << s.draws << " triangles=" << s.triangles
+                          << " instances=" << s.models << " culled=" << s.culled
+                          << " uploads=" << s.uploads << " upload_bytes=" << s.uploadBytes
+                          << " shadow_draws=" << s.shadowDraws << " readbacks=" << s.readbacks;
+            }
+            std::cerr << '\n';
+        }
     }
     void color(int64_t rgb) {
         uint32_t value = uint32_t(rgb);
+        if (gpu) {
+            ink = value;
+            return;
+        }
         SDL_SetRenderDrawColor(render.get(), Uint8(value >> 16), Uint8(value >> 8), Uint8(value),
                                255);
     }
     void box(int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
+        if (gpu) return gpu->rectangle(x, y, w, h, ink);
         SDL_Rect dst{x, y, w, h};
         SDL_RenderFillRect(render.get(), &dst);
     }
@@ -215,8 +343,8 @@ struct Game final : Platform {
                 y += size * 9;
                 continue;
             }
-            if (y >= canvas->h) return;
-            if (x >= canvas->w) continue;
+            if (y >= height) return;
+            if (x >= width) continue;
             auto rows = glyph(*s);
             for (int j = 0; j < 7; ++j)
                 for (int i = 0; i < 5; ++i)
@@ -229,7 +357,8 @@ struct Game final : Platform {
             open(a);
             return cv_void();
         }
-        if (!canvas) throw std::runtime_error("call window() before using the game API");
+        if (!width) throw std::runtime_error("call window() before using the game API");
+        if (gpu) gpu->activate();
         auto x = [&](int i) { return pixel(a[i].f - camX); };
         auto y = [&](int i) { return pixel(a[i].f - camY); };
         switch (op) {
@@ -258,13 +387,20 @@ struct Game final : Platform {
             camY = a[1].f;
             break;
         case CV_ClearScreen:
+            if (gpu) {
+                gpu->clear(uint32_t(a[0].i));
+                break;
+            }
             raster.clear();
             color(a[0].i);
             SDL_RenderClear(render.get());
             break;
         case CV_Pixel:
             color(a[2].i);
-            SDL_RenderDrawPoint(render.get(), x(0), y(1));
+            if (gpu)
+                gpu->rectangle(x(0), y(1), 1, 1, ink);
+            else
+                SDL_RenderDrawPoint(render.get(), x(0), y(1));
             break;
         case CV_Rect:
             color(a[4].i);
@@ -272,14 +408,20 @@ struct Game final : Platform {
             break;
         case CV_Line:
             color(a[4].i);
-            SDL_RenderDrawLine(render.get(), x(0), y(1), x(2), y(3));
+            if (gpu)
+                gpu->line(x(0), y(1), x(2), y(3), ink);
+            else
+                SDL_RenderDrawLine(render.get(), x(0), y(1), x(2), y(3));
             break;
         case CV_Circle: {
             color(a[3].i);
             int cx = x(0), cy = y(1), r = dim(pixel(a[2].f), 0, 8192);
-            for (int j = std::max(-r, -cy); j <= std::min(r, canvas->h - 1 - cy); ++j) {
+            for (int j = std::max(-r, -cy); j <= std::min(r, height - 1 - cy); ++j) {
                 int d = int(std::sqrt(double(r * r - j * j)));
-                SDL_RenderDrawLine(render.get(), cx - d, cy + j, cx + d, cy + j);
+                if (gpu)
+                    gpu->rectangle(cx - d, cy + j, 2 * d + 1, 1, ink);
+                else
+                    SDL_RenderDrawLine(render.get(), cx - d, cy + j, cx + d, cy + j);
             }
             break;
         }
@@ -293,9 +435,8 @@ struct Game final : Platform {
             auto id = a[0].i;
             if (id <= 0 || uint64_t(id) > images.size())
                 throw std::runtime_error("invalid texture handle");
-            auto* tex = images[id - 1].get();
-            int w, h;
-            SDL_QueryTexture(tex, nullptr, nullptr, &w, &h);
+            auto& sprite = images[id - 1];
+            int w = sprite.width, h = sprite.height;
             SDL_Rect src{dim(a[1].i, 0, w), dim(a[2].i, 0, h), dim(a[3].i, 1, w),
                          dim(a[4].i, 1, h)};
             if (src.x + src.w > w || src.y + src.h > h)
@@ -303,13 +444,25 @@ struct Game final : Platform {
             int z = dim(a[7].i, 1, 32);
             SDL_Rect dst{x(5), y(6), src.w * z, src.h * z};
             if (dst.w > 8192 || dst.h > 8192) throw std::runtime_error("scaled sprite too large");
-            sdlCheck(SDL_RenderCopyEx(render.get(), tex, &src, &dst, 0, nullptr,
+            if (gpu) {
+                gpu->sprite(id, w, h, src, dst, a[8].i);
+                break;
+            }
+            sdlCheck(SDL_RenderCopyEx(render.get(), sprite.texture.get(), &src, &dst, 0, nullptr,
                                       a[8].i ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) == 0);
             break;
         }
         case CV_Triangle3D:
-            SDL_RenderFlush(render.get());
-            raster.draw(*canvas, a);
+            if (gpu) {
+                Raster::validate(a);
+                std::array<float, 9> points;
+                for (int i = 0; i < 9; ++i)
+                    points[i] = float(a[i].f);
+                gpu->triangle(points, float(a[9].f), uint32_t(a[10].i));
+            } else {
+                SDL_RenderFlush(render.get());
+                raster.draw(*canvas, a);
+            }
             break;
         case CV_Tone:
             audio.tone(a[0].f, a[1].f, opts.headless);
