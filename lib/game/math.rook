@@ -1,0 +1,76 @@
+namespace game.math
+import game
+
+fn lerp(from: Float, to: Float, amount: Float) -> Float {
+    return from + (to - from) * amount
+}
+
+fn inverseLerp(from: Float, to: Float, value: Float) -> Float {
+    if from == to { return 0 }
+    return (value - from) / (to - from)
+}
+
+fn remap(value: Float, fromLow: Float, fromHigh: Float,
+         toLow: Float, toHigh: Float) -> Float {
+    return lerp(toLow, toHigh, inverseLerp(fromLow, fromHigh, value))
+}
+
+fn smoothstep(from: Float, to: Float, value: Float) -> Float {
+    let t = clamp(inverseLerp(from, to, value), 0, 1)
+    return t * t * (3 - 2 * t)
+}
+
+fn moveTowards(value: Float, target: Float, distance: Float) -> Float {
+    assert(distance >= 0, "moveTowards distance must be non-negative")
+    if abs(target - value) <= distance { return target }
+    if target > value { return value + distance }
+    return value - distance
+}
+
+fn approach(value: Vec2, target: Vec2, distance: Float) -> Vec2 {
+    assert(distance >= 0, "approach distance must be non-negative")
+    let difference = target - value
+    let length = difference.length()
+    if length == 0 || length <= distance { return target }
+    return value + difference * (distance / length)
+}
+
+const PI = 3.141592653589793
+const TAU = 6.283185307179586
+
+fn radians(degrees: Float) -> Float { return degrees * PI / 180 }
+fn degrees(radians: Float) -> Float { return radians * 180 / PI }
+
+fn wrapAngle(angle: Float) -> Float {
+    return angle - TAU * floor((angle + PI) / TAU)
+}
+
+fn lerpAngle(from: Float, to: Float, amount: Float) -> Float {
+    return from + wrapAngle(to - from) * amount
+}
+
+fn rotateTowards(from: Float, to: Float, step: Float) -> Float {
+    assert(step >= 0, "angle step must be non-negative")
+    return from + clamp(wrapAngle(to - from), -step, step)
+}
+
+class RandomStream {
+    private var state: Int
+
+    constructor(seedValue: Int) {
+        this.state = seedValue % 2147483647
+        if this.state < 0 { this.state += 2147483647 }
+        if this.state == 0 { this.state = 1 }
+    }
+
+    fn nextInt(limit: Int) -> Int {
+        assert(limit > 0, "random limit must be positive")
+        this.state = this.state * 48271 % 2147483647
+        return this.state % limit
+    }
+
+    fn nextFloat() -> Float {
+        this.state = this.state * 48271 % 2147483647
+        return float(this.state) / 2147483647.0
+    }
+}

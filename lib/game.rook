@@ -134,37 +134,103 @@ class TileMap {
     }
 }
 
+extern fn castrelConfigure(fps: Int, hz: Int, fullscreen: Bool, vsync: Bool, resizable: Bool)
+extern fn castrelSteps(paused: Bool) -> Int
+extern fn castrelConsume()
+extern fn castrelUnfocused() -> Bool
+extern fn castrelWindowWidth() -> Int
+extern fn castrelWindowHeight() -> Int
+extern fn castrelCanvasWidth() -> Int
+extern fn castrelCanvasHeight() -> Int
+extern fn castrelGPU() -> Bool
+
+fn canvasWidth() -> Int { return castrelCanvasWidth() }
+fn canvasHeight() -> Int { return castrelCanvasHeight() }
+fn hasGPU() -> Bool { return castrelGPU() }
+
+class GameConfig {
+    var width: Int = 640
+    var height: Int = 360
+    var title: String = "Castrel"
+    var scale: Int = 1
+    var fullscreen: Bool = false
+    var vsync: Bool = false
+    var targetFPS: Int = 60
+    var fixedHz: Int = 60
+    var resizable: Bool = false
+    var pauseOnBlur: Bool = true
+    var quitOnEscape: Bool = true
+}
+
 class Scene {
     fn enter() {}
     fn leave() {}
+    fn pause() {}
+    fn resume() {}
+    fn resize(width: Int, height: Int) {}
     fn update(dt: Float) {}
     fn draw() {}
+    fn dispose() {}
 }
 
 class App {
     var scene: Scene = Scene()
+    var paused: Bool = false
 
     fn setScene(next: Scene) {
+        if this.scene == next { return }
         this.scene.leave()
+        this.scene.dispose()
         this.scene = next
         this.scene.enter()
     }
 
     fn init() {}
+    fn pause() { this.scene.pause() }
+    fn resume() { this.scene.resume() }
+    fn resize(width: Int, height: Int) { this.scene.resize(width, height) }
     fn update(dt: Float) { this.scene.update(dt) }
     fn draw() { this.scene.draw() }
     fn shutdown() { this.scene.leave() }
+    fn dispose() { this.scene.dispose() }
 }
 
-fn run(app: App, width: Int, height: Int, title: String, scale: Int) {
-    window(width, height, title, scale)
+fn runWithConfig(app: App, config: GameConfig) {
+    window(config.width, config.height, config.title, config.scale)
+    castrelConfigure(config.targetFPS, config.fixedHz, config.fullscreen,
+                     config.vsync, config.resizable)
     app.init()
+    var paused = false
+    var width = 0
+    var height = 0
     while running() {
-        if pressed("escape") { quit(); break }
-        app.update(delta())
+        if config.quitOnEscape && pressed("escape") { quit(); break }
+        let w = castrelWindowWidth()
+        let h = castrelWindowHeight()
+        if width != w || height != h {
+            width = w
+            height = h
+            app.resize(w, h)
+        }
+        let suspended = app.paused || config.pauseOnBlur && castrelUnfocused()
+        if paused != suspended {
+            paused = suspended
+            if paused { app.pause() } else { app.resume() }
+        }
+        let count = castrelSteps(paused)
+        for i in 0..count {
+            if i > 0 { castrelConsume() }
+            app.update(delta())
+            if app.paused || !running() { break }
+        }
         camera(0, 0)
         app.draw()
         present()
     }
     app.shutdown()
+    app.dispose()
+}
+
+fn run(app: App, width: Int, height: Int, title: String, scale: Int) {
+    runWithConfig(app, GameConfig(width, height, title, scale))
 }

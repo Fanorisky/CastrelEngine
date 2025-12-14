@@ -1,0 +1,136 @@
+namespace game.state
+import game
+import game.events as events
+
+class SceneStack extends Scene {
+    private var entries: [Scene] = []
+
+    fn length() -> Int { return this.entries.length }
+    fn current() -> Scene {
+        assert(this.length() > 0, "scene stack is empty")
+        return this.entries[this.length() - 1]
+    }
+
+    fn push(next: Scene) {
+        if this.length() > 0 { this.current().pause() }
+        this.entries.push(next)
+        next.enter()
+    }
+
+    private fn removeTop() {
+        let old = this.entries.pop()
+        old.leave()
+        old.dispose()
+    }
+
+    fn replace(next: Scene) {
+        if this.length() > 0 {
+            if this.current() == next { return }
+            this.removeTop()
+        }
+        this.entries.push(next)
+        next.enter()
+    }
+
+    fn pop() -> Bool {
+        if this.length() == 0 { return false }
+        this.removeTop()
+        if this.length() > 0 { this.current().resume() }
+        return true
+    }
+
+    override fn pause() { if this.length() > 0 { this.current().pause() } }
+    override fn resume() { if this.length() > 0 { this.current().resume() } }
+    override fn resize(width: Int, height: Int) {
+        for entry in this.entries { entry.resize(width, height) }
+    }
+    override fn update(dt: Float) {
+        if this.length() > 0 { this.current().update(dt) }
+    }
+    override fn draw() { if this.length() > 0 { this.current().draw() } }
+    fn clear() { while this.length() > 0 { this.removeTop() } }
+    override fn dispose() { this.clear() }
+}
+
+class StateMachine<T> {
+    var current: T
+    var previous: T
+    var changed: events.Signal<T> = events.Signal<T>()
+    var elapsed: Float = 0
+
+    constructor(initial: T) {
+        this.current = initial
+        this.previous = initial
+    }
+
+    fn change(next: T) {
+        this.previous = this.current
+        this.current = next
+        this.elapsed = 0
+        this.changed.emit(next)
+    }
+
+    fn update(dt: Float) {
+        assert(dt >= 0, "negative state delta")
+        this.elapsed += dt
+    }
+}
+
+class Stopwatch {
+    var elapsed: Float = 0
+    var active: Bool = false
+    fn start() { this.active = true }
+    fn stop() { this.active = false }
+    fn reset() { this.elapsed = 0 }
+    fn update(dt: Float) {
+        assert(dt >= 0, "negative stopwatch delta")
+        if this.active { this.elapsed += dt }
+    }
+}
+
+class Countdown {
+    var remaining: Float = 0
+    fn start(seconds: Float) {
+        assert(seconds >= 0, "negative duration")
+        this.remaining = seconds
+    }
+    fn ready() -> Bool { return this.remaining <= 0 }
+
+    // Return true only on the tick that crosses zero.
+    fn update(dt: Float) -> Bool {
+        assert(dt >= 0, "negative countdown delta")
+        if this.ready() { return false }
+        this.remaining = max(0, this.remaining - dt)
+        return this.ready()
+    }
+}
+
+class Cooldown extends Countdown {
+    fn trigger(seconds: Float) -> Bool {
+        if !this.ready() { return false }
+        this.start(seconds)
+        return true
+    }
+}
+
+class Pool<T> {
+    private var spare: [T] = []
+    private var create: fn() -> T
+    private var capacity: Int
+
+    constructor(create: fn() -> T, capacity: Int) {
+        this.create = create
+        this.capacity = capacity
+        assert(capacity >= 0, "negative pool capacity")
+    }
+
+    fn acquire() -> T {
+        if this.spare.length == 0 { return this.create() }
+        return this.spare.pop()
+    }
+    fn release(item: T) {
+        if this.spare.length < this.capacity { this.spare.push(item) }
+    }
+    fn available() -> Int { return this.spare.length }
+    fn clear() { this.spare.clear() }
+}

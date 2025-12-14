@@ -5,6 +5,9 @@ private class Listener<T> {
     var callback: fn(T)
     var once: Bool
     var active: Bool = true
+    var owner: String = ""
+    var group: String = ""
+    var paused: Bool = false
 }
 
 // A listener added while emitting starts on the next emit. Removing a listener
@@ -24,6 +27,27 @@ class Signal<T> {
 
     fn connect(callback: fn(T)) -> Int { return this.add(callback, false) }
     fn once(callback: fn(T)) -> Int { return this.add(callback, true) }
+
+    fn subscribe(owner: String, group: String, callback: fn(T)) -> Int {
+        let id = this.add(callback, false)
+        let listener = this.entries[this.entries.length - 1]
+        listener.owner = owner
+        listener.group = group
+        return id
+    }
+
+    fn pauseGroup(group: String, paused: Bool) {
+        for listener in this.entries {
+            if listener.group == group { listener.paused = paused }
+        }
+    }
+
+    fn disconnectOwner(owner: String) {
+        for listener in this.entries {
+            if listener.owner == owner { listener.active = false; this.dirty = true }
+        }
+        this.compact()
+    }
 
     fn disconnect(id: Int) -> Bool {
         for i in 0..this.entries.length {
@@ -61,7 +85,7 @@ class Signal<T> {
         this.depth += 1
         for i in 0..this.entries.length {
             let item = this.entries[i]
-            if item.active {
+            if item.active && !item.paused {
                 if item.once {
                     item.active = false
                     this.dirty = true

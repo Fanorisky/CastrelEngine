@@ -220,13 +220,14 @@ void Input::clearEdges() {
     text.clear();
 }
 void Input::pointer(int mx, int my) {
-    dx = mx - x;
-    dy = my - y;
+    dx += mx - x;
+    dy += my - y;
     x = mx;
     y = my;
 }
-void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live) {
-    clearEdges();
+void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live,
+                 bool preserve) {
+    if (!preserve) clearEdges();
     if (!windowWidth) {
         windowWidth = width;
         windowHeight = height;
@@ -243,9 +244,16 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             SDL_GetWindowSize(window, &windowWidth, &windowHeight);
             int mx, my;
             SDL_GetMouseState(&mx, &my);
-            pointer(int(int64_t(mx) * width / std::max(1, windowWidth)),
-                    int(int64_t(my) * height / std::max(1, windowHeight)));
-            if (SDL_GetRelativeMouseMode()) SDL_GetRelativeMouseState(&dx, &dy);
+            int logicalX = int(int64_t(mx) * width / std::max(1, windowWidth));
+            int logicalY = int(int64_t(my) * height / std::max(1, windowHeight));
+            if (SDL_GetRelativeMouseMode()) {
+                x = logicalX;
+                y = logicalY;
+                SDL_GetRelativeMouseState(&mx, &my);
+                dx += mx;
+                dy += my;
+            } else
+                pointer(logicalX, logicalY);
             if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
