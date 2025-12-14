@@ -1,0 +1,151 @@
+namespace game.input
+
+extern fn castrelMouseDX() -> Int
+extern fn castrelMouseDY() -> Int
+extern fn castrelCursor(visible: Bool, relative: Bool)
+extern fn castrelTextInput() -> String
+extern fn castrelGamepadReleased(index: Int, button: String) -> Bool
+
+fn mouseDeltaX() -> Int { return castrelMouseDX() }
+fn mouseDeltaY() -> Int { return castrelMouseDY() }
+fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }
+fn typedText() -> String { return castrelTextInput() }
+fn gamepadReleased(index: Int, button: String) -> Bool {
+    return castrelGamepadReleased(index, button)
+}
+
+fn deadzone(value: Float, radius: Float) -> Float {
+    assert(radius >= 0 && radius < 1, "deadzone must be in [0, 1)")
+    if abs(value) <= radius { return 0 }
+    let amount = min(1, (abs(value) - radius) / (1 - radius))
+    if value < 0 { return -amount }
+    return amount
+}
+
+private fn padName(source: String) -> Bool {
+    return source.length > 8 && substring(source, 0, 8) == "gamepad."
+}
+
+private class Binding {
+    var action: String
+    var source: String
+    var pad: Int
+}
+
+private class AxisBinding {
+    var action: String
+    var negative: String
+    var positive: String
+    var pad: Int
+    var axisName: String
+    var scale: Float
+}
+
+// Action mappings are polled once by gameplay code and can have several inputs.
+class InputMap {
+    var stickDeadzone: Float = 0.15
+    private var bindings: [Binding] = []
+    private var axes: [AxisBinding] = []
+
+    fn bind(action: String, source: String) {
+        assert(action.length > 0 && source.length > 0, "input binding cannot be empty")
+        if padName(source) {
+            this.bindGamepad(action, 0, substring(source, 8, source.length - 8))
+        } else { this.bindings.push(Binding(action, source, -1)) }
+    }
+
+    fn bindGamepad(action: String, pad: Int, button: String) {
+        assert(action.length > 0 && button.length > 0 && pad >= 0 && pad < 16,
+               "invalid gamepad binding")
+        this.bindings.push(Binding(action, button, pad))
+    }
+
+    fn bindAxis(action: String, negative: String, positive: String) {
+        assert(action.length > 0 && negative.length > 0 && positive.length > 0,
+               "invalid keyboard axis binding")
+        this.axes.push(AxisBinding(action, negative, positive, -1, "", 1))
+    }
+
+    fn bindGamepadAxis(action: String, pad: Int, axisName: String, scale: Float) {
+        assert(action.length > 0 && pad >= 0 && pad < 16 && axisName.length > 0,
+               "invalid gamepad axis binding")
+        this.axes.push(AxisBinding(action, "", "", pad, axisName, scale))
+    }
+
+    fn unbind(action: String, source: String) -> Bool {
+        for i in 0..this.bindings.length {
+            let item = this.bindings[i]
+            if item.action == action && (item.pad == -1 && item.source == source ||
+                item.pad == 0 && "gamepad." + item.source == source) {
+                this.bindings.remove(i)
+                return true
+            }
+        }
+        return false
+    }
+
+    fn clearAction(action: String) {
+        var i = 0
+        while i < this.bindings.length {
+            if this.bindings[i].action == action { this.bindings.remove(i) }
+            else { i += 1 }
+        }
+        i = 0
+        while i < this.axes.length {
+            if this.axes[i].action == action { this.axes.remove(i) }
+            else { i += 1 }
+        }
+    }
+
+    fn rebind(action: String, source: String) {
+        this.clearAction(action)
+        this.bind(action, source)
+    }
+
+    fn down(action: String) -> Bool { return this.isDown(action) }
+    fn pressed(action: String) -> Bool { return this.wasPressed(action) }
+    fn released(action: String) -> Bool {
+        for item in this.bindings {
+            if item.action == action &&
+               (item.pad < 0 && released(item.source) ||
+                item.pad >= 0 && gamepadReleased(item.pad, item.source)) { return true }
+        }
+        return false
+    }
+
+    fn isDown(action: String) -> Bool {
+        for item in this.bindings {
+            if item.action == action &&
+               (item.pad < 0 && down(item.source) ||
+                item.pad >= 0 && gamepadDown(item.pad, item.source)) { return true }
+        }
+        return false
+    }
+
+    fn wasPressed(action: String) -> Bool {
+        for item in this.bindings {
+            if item.action == action &&
+               (item.pad < 0 && pressed(item.source) ||
+                item.pad >= 0 && gamepadPressed(item.pad, item.source)) { return true }
+        }
+        return false
+    }
+
+    fn axis(action: String) -> Float {
+        var value = 0.0
+        for item in this.axes {
+            if item.action != action { continue }
+            if item.pad < 0 {
+                if down(item.negative) { value -= 1 }
+                if down(item.positive) { value += 1 }
+            } else {
+                value += deadzone(gamepadAxis(item.pad, item.axisName), this.stickDeadzone) * item.scale
+            }
+        }
+        return clamp(value, -1, 1)
+    }
+
+    fn bindingsCount() -> Int { return this.bindings.length + this.axes.length }
+
+    fn clear() { this.bindings.clear(); this.axes.clear() }
+}

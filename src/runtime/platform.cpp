@@ -2,6 +2,7 @@
 #include "../graphics/scene.hpp"
 #include "audio.hpp"
 #include "font.hpp"
+#include "input.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
 #include <EGL/egl.h>
@@ -16,7 +17,6 @@
 namespace rook {
 namespace {
 using Clock = std::chrono::steady_clock;
-using Keys = std::set<std::string>;
 using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
 using Window = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>;
 using Renderer = std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)>;
@@ -33,13 +33,6 @@ int dim(int64_t n, int lo = 1, int hi = 4096) {
 int pixel(double x) {
     if (!std::isfinite(x)) throw std::runtime_error("invalid drawing coordinate");
     return int(std::round(std::clamp(x, -100000.0, 100000.0)));
-}
-std::string keyName(std::string name) {
-    for (auto& c : name)
-        if (c >= 'A' && c <= 'Z') c += 32;
-    if (name == "return") return "enter";
-    if (name == "esc") return "escape";
-    return name;
 }
 struct Video {
     bool initialized = false;
@@ -104,35 +97,22 @@ struct Game final : Platform {
     std::map<fs::path, int> cache;
     Audio audio;
     Raster raster;
-    Keys keys, hit;
-    std::map<uint64_t, Keys> replay;
-    int width = 0, height = 0;
-    int scale = 1, mx = 0, my = 0;
+    Input input;
+    int width = 0, height = 0, scale = 1;
     uint32_t ink = 0;
     double camX = 0, camY = 0;
     bool live = false;
     uint64_t frame = 0;
     Clock::time_point deadline;
-    explicit Game(const Options& o) : opts(o) {
+    explicit Game(const Options& o) : opts(o), input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
             throw std::runtime_error("expected --renderer auto, gl or software");
-        if (!o.input.empty()) {
-            std::ifstream in(o.input);
-            if (!in) throw std::runtime_error("cannot open input replay: " + o.input.string());
-            std::string line;
-            while (std::getline(in, line)) {
-                std::istringstream row(line.substr(0, line.find('#')));
-                row >> std::ws;
-                if (row.eof()) continue;
-                uint64_t n;
-                if (!(row >> n) || replay.contains(n))
-                    throw std::runtime_error("invalid or duplicate replay frame: " + line);
-                Keys& entry = replay[n];
-                std::string key;
-                while (row >> key)
-                    entry.insert(keyName(key));
-            }
-        }
+    }
+    CvNative resolve(std::string_view name) override;
+    void cursor(bool visible, bool relative) {
+        if (opts.headless || !opts.input.empty()) return;
+        sdlCheck(SDL_SetRelativeMouseMode(relative ? SDL_TRUE : SDL_FALSE) == 0);
+        sdlCheck(SDL_ShowCursor(visible ? SDL_ENABLE : SDL_DISABLE) >= 0);
     }
     fs::path asset(const std::string& name) const {
         auto root = fs::weakly_canonical(
@@ -169,38 +149,7 @@ struct Game final : Platform {
         return cache[file] = int(images.size());
     }
     void poll() {
-        hit.clear();
-        if (win && !opts.headless) {
-            SDL_Event e;
-            while (SDL_PollEvent(&e)) {
-                if (e.type == SDL_QUIT) live = false;
-                if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
-                    keys.clear();
-                if (!opts.input.empty()) continue;
-                if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
-                    auto key = keyName(SDL_GetKeyName(e.key.keysym.sym));
-                    if (e.type == SDL_KEYUP)
-                        keys.erase(key);
-                    else if (keys.insert(key).second)
-                        hit.insert(key);
-                }
-                if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) {
-                    auto key = "mouse" + std::to_string(e.button.button);
-                    if (e.type == SDL_MOUSEBUTTONUP)
-                        keys.erase(key);
-                    else if (keys.insert(key).second)
-                        hit.insert(key);
-                }
-            }
-            SDL_GetMouseState(&mx, &my);
-            mx /= scale;
-            my /= scale;
-        }
-        if (auto it = replay.find(frame); it != replay.end()) {
-            for (auto& k : it->second)
-                if (!keys.contains(k)) hit.insert(k);
-            keys = it->second;
-        }
+        input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live);
         if (opts.frames && frame >= opts.frames) live = false;
     }
     void openGL(const char* title) {
@@ -241,6 +190,7 @@ struct Game final : Platform {
                                          std::string(SDL_GetError()));
             video.initialized = true;
         }
+        if (!opts.headless) input.start();
         if (tryGL) {
             try {
                 openGL(cv_chars(a[2]));
@@ -377,13 +327,28 @@ struct Game final : Platform {
         case CV_Delta:
             return cv_float(1.0 / 60);
         case CV_Down:
-            return cv_bool(keys.contains(keyName(cv_chars(a[0]))));
+            return cv_bool(input.keys.contains(keyName(cv_chars(a[0]))));
         case CV_Pressed:
-            return cv_bool(hit.contains(keyName(cv_chars(a[0]))));
+            return cv_bool(input.hit.contains(keyName(cv_chars(a[0]))));
+        case CV_Released:
+            return cv_bool(input.up.contains(keyName(cv_chars(a[0]))));
         case CV_MouseX:
-            return cv_int(mx);
+            return cv_int(input.x);
         case CV_MouseY:
-            return cv_int(my);
+            return cv_int(input.y);
+        case CV_MouseWheelX:
+            return cv_int(input.wheelX);
+        case CV_MouseWheelY:
+            return cv_int(input.wheelY);
+        case CV_GamepadCount:
+            return cv_int(input.count());
+        case CV_GamepadDown:
+        case CV_GamepadPressed:
+            return cv_bool(
+                input.button(a[0].i, cv_chars(a[1]),
+                             op == CV_GamepadDown ? Input::Edge::Held : Input::Edge::Press));
+        case CV_GamepadAxis:
+            return cv_float(input.axis(a[0].i, cv_chars(a[1])));
         case CV_Camera:
             camX = a[0].f;
             camY = a[1].f;
@@ -468,7 +433,8 @@ struct Game final : Platform {
             break;
         case CV_MeshLoad: {
             if (!scene3d)
-                scene3d = std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+                scene3d =
+                    std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
             return cv_int(scene3d->upload(castrel::readObj(asset(cv_chars(a[0])))));
         }
         case CV_MeshFree:
@@ -477,28 +443,43 @@ struct Game final : Platform {
             break;
         case CV_SceneBegin3D: {
             if (!scene3d)
-                scene3d = std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+                scene3d =
+                    std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
             if (!gpu) sdlCheck(SDL_RenderFlush(render.get()) == 0);
             auto color3 = [](int64_t value) { return castrel::rgb(uint32_t(value)); };
             scene3d->begin({{float(a[0].f), float(a[1].f), float(a[2].f)},
-                            {float(a[3].f), float(a[4].f), float(a[5].f)}, float(a[6].f),
-                            float(a[7].f), float(a[8].f)},
+                            {float(a[3].f), float(a[4].f), float(a[5].f)},
+                            float(a[6].f),
+                            float(a[7].f),
+                            float(a[8].f)},
                            {{float(a[11].f), float(a[12].f), float(a[13].f)},
-                            {1, 1, 1}, float(a[14].f), float(a[15].f), color3(a[9].i),
-                            color3(a[10].i), float(a[16].f), float(a[18].f), int(a[17].i),
+                            {1, 1, 1},
+                            float(a[14].f),
+                            float(a[15].f),
+                            color3(a[9].i),
+                            color3(a[10].i),
+                            float(a[16].f),
+                            float(a[18].f),
+                            int(a[17].i),
                             bool(a[19].i)});
             break;
         }
         case CV_SceneLight3D:
             if (!scene3d) throw std::runtime_error("begin a 3D scene before adding a light");
             scene3d->illuminate({{float(a[0].f), float(a[1].f), float(a[2].f)},
-                                 float(a[3].f), castrel::rgb(uint32_t(a[4].i)), float(a[5].f)});
+                                 float(a[3].f),
+                                 castrel::rgb(uint32_t(a[4].i)),
+                                 float(a[5].f)});
             break;
         case CV_SceneDraw3D: {
             if (!scene3d) throw std::runtime_error("load a mesh before drawing it");
-            castrel::Material material{castrel::rgb(uint32_t(a[10].i)), float(a[11].f),
-                                       float(a[12].f), float(a[13].f), float(a[14].f),
-                                       a[15].i, bool(a[16].i)};
+            castrel::Material material{castrel::rgb(uint32_t(a[10].i)),
+                                       float(a[11].f),
+                                       float(a[12].f),
+                                       float(a[13].f),
+                                       float(a[14].f),
+                                       a[15].i,
+                                       bool(a[16].i)};
             scene3d->submit(a[0].i,
                             {{float(a[1].f), float(a[2].f), float(a[3].f)},
                              {float(a[4].f), float(a[5].f), float(a[6].f)},
@@ -524,7 +505,57 @@ struct Game final : Platform {
         return cv_void();
     }
 };
+
+// Bytecode can declare its own extern signatures. Validate before reading a union member.
+Game& checkedGame(CvContext* c, const CvValue* args, int count, std::string_view signature,
+                  std::string_view name) {
+    auto* game = dynamic_cast<Game*>(c->platform.get());
+    if (!game || !game->width) throw std::runtime_error("call window() before using the game API");
+    bool valid = size_t(count) == signature.size();
+    for (int i = 0; valid && i < count; ++i) {
+        auto tag = args[i].tag;
+        switch (signature[i]) {
+        case 'i':
+            valid = tag == CV_INT;
+            break;
+        case 'b':
+            valid = tag == CV_BOOL;
+            break;
+        case 's':
+            valid = tag == CV_STRING;
+            break;
+        case 'f':
+            valid = tag == CV_FLOAT && std::isfinite(args[i].f) && std::abs(args[i].f) <= 1.e30;
+            break;
+        case 'a':
+            valid = tag == CV_ARRAY;
+            break;
+        default:
+            valid = false;
+        }
+    }
+    if (!valid) throw std::runtime_error("invalid arguments for " + std::string(name));
+    return *game;
+}
 } // namespace
+
+// Both the native linker and the bytecode resolver use this list.
+#define EXT(name, signature, expression)                                                           \
+    extern "C" CvValue rook_##name(CvContext* c, const CvValue* a, int n, void*) {                 \
+        auto& g = checkedGame(c, a, n, signature, #name);                                          \
+        return expression;                                                                         \
+    }
+#include "extensions.inc"
+#undef EXT
+
+CvNative Game::resolve(std::string_view name) {
+#define EXT(symbol, signature, expression)                                                         \
+    if (name == #symbol) return rook_##symbol;
+#include "extensions.inc"
+#undef EXT
+    return nullptr;
+}
+
 std::unique_ptr<Platform> makePlatform(const Options& o) {
     return std::make_unique<Game>(o);
 }

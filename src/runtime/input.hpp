@@ -1,0 +1,66 @@
+#pragma once
+#include <SDL.h>
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace rook {
+std::string keyName(std::string name);
+
+class Input {
+    using Keys = std::set<std::string>;
+    struct Pad {
+        std::array<bool, SDL_CONTROLLER_BUTTON_MAX> buttons{};
+        std::array<double, SDL_CONTROLLER_AXIS_MAX> axes{};
+    };
+    struct Snapshot {
+        Keys keys;
+        std::map<int, Pad> pads;
+        std::optional<SDL_Point> pointer, resize;
+        int wheelX = 0, wheelY = 0;
+        std::optional<bool> pause;
+        std::string text;
+    };
+    struct Device {
+        SDL_JoystickID id;
+        SDL_GameController* controller;
+    };
+    std::map<uint64_t, Snapshot> replay;
+    std::vector<Device> devices;
+    std::map<int, Pad> pads;
+    std::map<int, Pad> pressed, released;
+    bool initialized = false, replaying = false;
+    static int buttonIndex(const std::string& name);
+    static int axisIndex(const std::string& name);
+    static void parse(Snapshot& state, std::string token);
+    void addDevice(int index);
+    void key(const std::string& name, bool down);
+    void padButton(int index, int button, bool down);
+    void setPads(const std::map<int, Pad>& next);
+    void event(const SDL_Event& event);
+    void pointer(int x, int y);
+
+  public:
+    explicit Input(const std::filesystem::path& path);
+    ~Input();
+    Input(const Input&) = delete;
+    Input& operator=(const Input&) = delete;
+    void start();
+    void poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live);
+    void clearEdges();
+    enum class Edge { Held, Press, Release };
+    bool button(int64_t pad, const std::string& name, Edge edge) const;
+    double axis(int64_t pad, const std::string& name) const;
+    int count() const { return int(pads.size()); }
+    Keys keys, hit, up;
+    int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
+    int windowWidth = 0, windowHeight = 0;
+    bool paused = false;
+    std::string text;
+};
+} // namespace rook
