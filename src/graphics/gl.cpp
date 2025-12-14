@@ -176,7 +176,17 @@ void Device::flush() {
     glBindTexture(GL_TEXTURE_2D, image);
     glBindSampler(0, 0);
     glDisable(GL_CULL_FACE);
-    if (image) {
+    if (clip.w >= 0) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+    }
+    if (blend == 2) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+    } else if (blend == 3) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    } else if (blend == 1 || (!blend && image)) {
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     } else
@@ -192,13 +202,18 @@ void Device::flush() {
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(batch.size() * sizeof(Vertex)), batch.data(),
                  GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, GLsizei(batch.size()));
+    if (clip.w >= 0) glDisable(GL_SCISSOR_TEST);
     stats.triangles += batch.size() / 3;
     ++stats.draws;
     batch.clear();
 }
 
-void Device::prepare(bool perspective, GLuint textureId) {
-    if (spatial != perspective || textureId != image || batch.size() + 6 > capacity) flush();
+void Device::prepare(bool perspective, GLuint textureId, int mode, SDL_Rect bounds) {
+    if (spatial != perspective || textureId != image || blend != mode ||
+        !SDL_RectEquals(&clip, &bounds) || batch.size() + 6 > capacity)
+        flush();
+    blend = mode;
+    clip = bounds;
     spatial = perspective;
     image = textureId;
 }
@@ -253,22 +268,46 @@ void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
     }
 }
 
-void Device::upload(int w, int h, const unsigned char* pixels) {
+void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
+                      SDL_Rect bounds) {
+    GLuint id = handle ? texture(handle) : 0;
+    prepare(false, id, mode, bounds);
+    if (batch.size() + vertices.size() > capacity) flush();
+    for (const auto& v : vertices) {
+        auto c = v.color;
+        batch.push_back(
+            {v.position.x, v.position.y, 0, v.tex_coord.x, v.tex_coord.y, {c.r, c.g, c.b, c.a}});
+    }
+}
+
+void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) {
+    if (replace) {
+        texture(replace);
+        flush();
+    }
     Texture t;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, t);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     sampling(GL_NEAREST);
     checkGL("uploading the texture");
-    textures.push_back(std::move(t));
+    if (replace)
+        textures[replace - 1] = std::move(t);
+    else
+        textures.emplace_back(std::move(t));
     ++stats.uploads;
     stats.uploadBytes += uint64_t(w) * h * 4;
 }
 
 GLuint Device::texture(int64_t handle) const {
-    if (handle <= 0 || uint64_t(handle) > textures.size())
+    if (handle <= 0 || uint64_t(handle) > textures.size() || !textures[handle - 1])
         throw std::runtime_error("invalid texture handle");
-    return textures[size_t(handle) - 1];
+    return *textures[size_t(handle) - 1];
+}
+
+void Device::release(int64_t handle) {
+    if (texture(handle) == image) flush();
+    textures[handle - 1].reset();
 }
 
 void Device::sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip) {

@@ -1,0 +1,67 @@
+#pragma once
+#include "gl.hpp"
+#include <memory>
+
+namespace castrel {
+struct Bitmap {
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels;
+};
+
+struct Sprite : Bitmap {
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr,
+                                                                        SDL_DestroyTexture};
+};
+
+struct Point2 {
+    double x, y;
+};
+
+struct Affine {
+    double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    Point2 apply(Point2 point) const;
+    Affine compose(Affine local) const;
+};
+
+class Canvas {
+    struct State {
+        Affine transform;
+        SDL_Rect clip{-1, -1, -1, -1};
+        int blend = 1;
+        double opacity = 1;
+    };
+    State state;
+    std::vector<State> stack;
+    std::vector<Sprite> images;
+    Device* gpu = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    int width = 0, height = 0;
+    std::vector<SDL_Vertex> buffer;
+    SDL_Vertex vertex(Point2 point, SDL_Color color, float u = 0, float v = 0) const;
+    SDL_Color tint(uint32_t rgb, double alpha) const;
+    void triangles(std::span<const SDL_Vertex> vertices, int64_t handle = 0);
+    void solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_Color ink);
+
+  public:
+    uint64_t calls = 0, triangleCount = 0;
+    double cameraX = 0, cameraY = 0;
+    void open(Device* device, SDL_Renderer* software, int width, int height);
+    int64_t upload(Bitmap bitmap, int64_t replace = 0);
+    void release(int64_t handle);
+    const Sprite& image(int64_t handle) const;
+    bool active() const {
+        return !stack.empty() || state.blend != 1 || state.opacity != 1 || state.clip.w >= 0;
+    }
+    void push(Affine local = {});
+    void pop();
+    void clip(double x, double y, double w, double h);
+    void blend(int64_t mode);
+    void opacity(double alpha);
+    void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
+    void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
+    void polygon(std::span<const Point2> points, uint32_t rgb, double alpha);
+    void sprite(int64_t handle, SDL_Rect source, double x, double y, double w, double h,
+                double rotation, double pivotX, double pivotY, bool flipX, bool flipY, uint32_t rgb,
+                double alpha);
+};
+} // namespace castrel

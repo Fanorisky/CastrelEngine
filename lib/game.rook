@@ -162,6 +162,122 @@ class GameConfig {
     var quitOnEscape: Bool = true
 }
 
+extern fn castrelPush(a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float)
+extern fn castrelPop()
+
+class Transform2D {
+    var a: Float = 1
+    var b: Float = 0
+    var c: Float = 0
+    var d: Float = 1
+    var tx: Float = 0
+    var ty: Float = 0
+
+    fn point(p: Vec2) -> Vec2 {
+        return Vec2(this.a * p.x + this.c * p.y + this.tx,
+                    this.b * p.x + this.d * p.y + this.ty)
+    }
+    fn compose(local: Transform2D) -> Transform2D {
+        return Transform2D(this.a * local.a + this.c * local.b,
+                           this.b * local.a + this.d * local.b,
+                           this.a * local.c + this.c * local.d,
+                           this.b * local.c + this.d * local.d,
+                           this.a * local.tx + this.c * local.ty + this.tx,
+                           this.b * local.tx + this.d * local.ty + this.ty)
+    }
+    fn inverse() -> Transform2D {
+        let det = this.a * this.d - this.b * this.c
+        assert(abs(det) > 1e-12, "singular transform")
+        return Transform2D(this.d / det, -this.b / det, -this.c / det, this.a / det,
+                           (this.c * this.ty - this.d * this.tx) / det,
+                           (this.b * this.tx - this.a * this.ty) / det)
+    }
+    fn push() { castrelPush(this.a, this.b, this.c, this.d, this.tx, this.ty) }
+}
+
+class Node2D {
+    var position: Vec2 = Vec2()
+    var rotation: Float = 0
+    var scale: Vec2 = Vec2(1, 1)
+    var visible: Bool = true
+    var active: Bool = true
+    private var parent: [Node2D] = []
+    private var children: [Node2D] = []
+
+    fn localTransform() -> Transform2D {
+        let c = cos(this.rotation)
+        let s = sin(this.rotation)
+        return Transform2D(c * this.scale.x, s * this.scale.x, -s * this.scale.y,
+                           c * this.scale.y, this.position.x, this.position.y)
+    }
+
+    fn globalTransform() -> Transform2D {
+        let local = this.localTransform()
+        if !this.attached() { return local }
+        return this.parent[0].globalTransform().compose(local)
+    }
+    fn toWorld(point: Vec2) -> Vec2 { return this.globalTransform().point(point) }
+    fn toLocal(point: Vec2) -> Vec2 { return this.globalTransform().inverse().point(point) }
+    fn attached() -> Bool { return this.parent.length > 0 }
+    fn parentNode() -> Node2D {
+        assert(this.attached(), "root has no parent")
+        return this.parent[0]
+    }
+    fn childCount() -> Int { return this.children.length }
+    fn childAt(index: Int) -> Node2D { return this.children[index] }
+    fn addChild(child: Node2D) -> Node2D {
+        var ancestor = this
+        while true {
+            assert(ancestor != child, "cycle in scene graph")
+            if !ancestor.attached() { break }
+            ancestor = ancestor.parent[0]
+        }
+        if child.attached() && child.parent[0] == this { return child }
+        child.detach()
+        this.children.push(child)
+        child.parent.push(this)
+        return child
+    }
+    fn detach() {
+        if this.attached() { this.parent[0].removeChild(this) }
+    }
+    fn removeChild(child: Node2D) -> Bool {
+        if !child.attached() || child.parent[0] != this { return false }
+        // Keep the current traversal stable without allocating on each tick.
+        let keep: [Node2D] = []
+        for item in this.children { if item != child { keep.push(item) } }
+        this.children = keep
+        child.parent.clear()
+        return true
+    }
+    fn update(dt: Float) {}
+    fn draw() {}
+    fn updateTree(dt: Float) {
+        if !this.active { return }
+        this.update(dt)
+        for item in this.children {
+            if item.attached() && item.parent[0] == this { item.updateTree(dt) }
+        }
+    }
+    fn drawTree() {
+        if !this.visible { return }
+        this.localTransform().push()
+        this.draw()
+        for item in this.children {
+            if item.attached() && item.parent[0] == this { item.drawTree() }
+        }
+        castrelPop()
+    }
+    fn dispose() {
+        this.detach()
+        while this.children.length > 0 {
+            let child = this.children.pop()
+            child.parent.clear()
+            child.dispose()
+        }
+    }
+}
+
 class Scene {
     fn enter() {}
     fn leave() {}

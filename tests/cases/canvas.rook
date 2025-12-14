@@ -1,0 +1,98 @@
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+import game.tiles as tiles
+import game.camera as cameras
+import game.state as state
+
+class Actor extends Node2D {
+    var updates: Int = 0
+    var draws: Int = 0
+    var remove: Bool = false
+    override fn update(dt: Float) {
+        this.updates += 1
+        if this.remove { this.detach() }
+    }
+    override fn draw() {
+        this.draws += 1
+        rect(-3, -2, 6, 4, 0xffff00)
+    }
+}
+
+fn main() {
+    window(144, 100, "canvas", 1)
+    clear(0x0d1422)
+    let layer = tiles.TileLayer(tiles.TileSet(texture("tiles.png"), 16, 16), 20, 8)
+    layer.fill(1)
+    layer.set(0, 0, 0)
+    layer.autotile(1, 0, [1,1,1,1,1,1,2,1,1,1,1,1,1,1,1,1])
+    assert(layer.at(1, 0) == 2, "four-way mask")
+    let cam = cameras.Camera2D(144, 100)
+    cam.zoom = 2
+    cam.center = Vec2(36, 25)
+    let point = Vec2(3, 5)
+    assert(cam.screenToWorld(cam.worldToScreen(point)) == point, "camera round trip")
+    cam.begin()
+    layer.draw(cam.view())
+    cam.end()
+    assert(layer.drawn == 19, "visible tiles")
+    gfx.rectangle(0, 0, 144, 100, gfx.Color(0x10172f, 0.8))
+    let sheet = sprites.Atlas(layer.tiles.image)
+    let a = sheet.define("a", 0, 0, 16, 16)
+    let b = sheet.define("b", 16, 0, 16, 16)
+    let card = sprites.NineSlice(a, 4, 4, 4, 4)
+    card.draw(5, 5, 48, 24)
+    let sprite = sprites.Sprite2D(sheet.get("a"))
+    let animator = sprites.Animator(sprite)
+    animator.add(sprites.Clip("turn", [a, b], 5, false))
+    animator.play("turn")
+    animator.update(1)
+    assert(!animator.playing && sprite.region == b, "non-looping clip")
+    sprite.position = Vec2(18, 12)
+    sprite.pivot = Vec2(0.5, 0.5)
+    sprite.scale = Vec2(1.5, 0.8)
+    sprite.flipY = true
+    sprite.flipX = true
+    sprite.tint = gfx.Color(0xffb066, 0.85)
+    let root = Node2D()
+    root.position = Vec2(75, 14)
+    root.rotation = 0.4
+    let gone = Actor()
+    gone.remove = true
+    let remaining = Actor()
+    remaining.visible = false
+    root.addChild(gone)
+    root.addChild(remaining)
+    root.addChild(sprite)
+    root.updateTree(delta())
+    assert(!gone.attached() && remaining.updates == 1 && root.childCount() == 2, "safe removal")
+    assert((sprite.toLocal(sprite.toWorld(point)) - point).length() < 1e-7, "nested transforms")
+    root.drawTree()
+    assert(remaining.draws == 0, "hidden actor")
+    root.dispose()
+    assert(!sprite.attached(), "release children")
+    gfx.polygon([Vec2(10, 42), Vec2(54, 42), Vec2(38, 58), Vec2(54, 80), Vec2(10, 80)],
+                gfx.Color(0x32caab, 0.8))
+    gfx.thickLine(4, 94, 90, 36, 3, gfx.Color(0xff7554))
+    gfx.roundedRect(62, 51, 44, 36, 10, gfx.Color(0x5e64df))
+    gfx.push()
+    gfx.blend(gfx.ADD)
+    gfx.disk(69, 60, 14, gfx.Color(0xff6633, 0.6))
+    gfx.pop()
+    gfx.push()
+    gfx.clip(120, 0, 24, 100)
+    gfx.clip(116, 40, 40, 40)
+    rect(0, 0, 144, 100, 0xff00ff)
+    gfx.pop()
+    rect(120, 10, 10, 10, 0x00ff00)
+    let stack = state.SceneStack()
+    let next = Scene()
+    stack.push(Scene())
+    stack.fade(next, 1, 0)
+    stack.update(0.5)
+    assert(stack.current() == next && stack.transitioning(), "switch during fade")
+    stack.update(0.7)
+    assert(!stack.transitioning(), "finish fade")
+    present()
+    print("ok")
+}

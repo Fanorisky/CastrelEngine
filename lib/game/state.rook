@@ -1,9 +1,23 @@
 namespace game.state
 import game
 import game.events as events
+import game.graphics as gfx
 
 class SceneStack extends Scene {
     private var entries: [Scene] = []
+    private var pending: [Scene] = []
+    private var duration: Float = 0
+    private var elapsed: Float = 0
+    private var tint: Int = 0
+
+    fn transitioning() -> Bool { return this.duration > 0 }
+    fn fade(next: Scene, seconds: Float, rgb: Int) {
+        assert(seconds > 0 && !this.transitioning(), "invalid or overlapping scene fade")
+        this.pending.push(next)
+        this.duration = seconds
+        this.elapsed = 0
+        this.tint = rgb
+    }
 
     fn length() -> Int { return this.entries.length }
     fn current() -> Scene {
@@ -45,10 +59,28 @@ class SceneStack extends Scene {
         for entry in this.entries { entry.resize(width, height) }
     }
     override fn update(dt: Float) {
+        if this.transitioning() {
+            this.elapsed += dt
+            if this.elapsed >= this.duration * 0.5 && this.pending.length > 0 {
+                this.replace(this.pending.pop())
+            }
+            if this.elapsed >= this.duration { this.duration = 0 }
+        }
         if this.length() > 0 { this.current().update(dt) }
     }
-    override fn draw() { if this.length() > 0 { this.current().draw() } }
-    fn clear() { while this.length() > 0 { this.removeTop() } }
+    override fn draw() {
+        if this.length() > 0 { this.current().draw() }
+        if this.transitioning() {
+            camera(0, 0)
+            let opacity = 1 - abs(2 * this.elapsed / this.duration - 1)
+            gfx.rectangle(0, 0, canvasWidth(), canvasHeight(), gfx.Color(this.tint, opacity))
+        }
+    }
+    fn clear() {
+        this.duration = 0
+        this.pending.clear()
+        while this.length() > 0 { this.removeTop() }
+    }
     override fn dispose() { this.clear() }
 }
 

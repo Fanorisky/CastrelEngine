@@ -1,0 +1,152 @@
+namespace game.sprites
+import game
+import game.graphics as gfx
+
+class Region {
+    var image: Int
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+
+    fn draw(x: Float, y: Float) {
+        blit(this.image, this.x, this.y, this.width, this.height, x, y, 1, false)
+    }
+    fn stretch(x: Float, y: Float, w: Float, h: Float, color: gfx.Color) {
+        gfx.castrelSprite(this.image, this.x, this.y, this.width, this.height,
+                          x, y, w, h, 0, 0, 0, false, false, color.rgb, color.alpha)
+    }
+}
+
+fn full(image: Int) -> Region {
+    return Region(image, 0, 0, gfx.imageWidth(image), gfx.imageHeight(image))
+}
+
+class Atlas {
+    var image: Int
+    private var names: [String] = []
+    private var regions: [Region] = []
+
+    fn define(name: String, x: Int, y: Int, width: Int, height: Int) -> Region {
+        assert(x >= 0 && y >= 0 && width > 0 && height > 0 &&
+               x + width <= gfx.imageWidth(this.image) && y + height <= gfx.imageHeight(this.image),
+               "atlas region out of bounds")
+        let region = Region(this.image, x, y, width, height)
+        for i in 0..this.names.length {
+            if this.names[i] == name { this.regions[i] = region; return region }
+        }
+        this.names.push(name)
+        this.regions.push(region)
+        return region
+    }
+
+    fn get(name: String) -> Region {
+        for i in 0..this.names.length {
+            if this.names[i] == name { return this.regions[i] }
+        }
+        assert(false, "unknown atlas region: ${name}")
+        return full(this.image)
+    }
+}
+
+class Sprite2D extends Node2D {
+    var region: Region
+    var pivot: Vec2 = Vec2()
+    var tint: gfx.Color = gfx.Color()
+    var flipX: Bool = false
+    var flipY: Bool = false
+
+    constructor(region: Region) {
+        super()
+        this.region = region
+    }
+
+    override fn draw() {
+        let r = this.region
+        gfx.castrelSprite(r.image, r.x, r.y, r.width, r.height, 0, 0,
+                          r.width, r.height, 0, this.pivot.x, this.pivot.y,
+                          this.flipX, this.flipY, this.tint.rgb, this.tint.alpha)
+    }
+}
+
+class NineSlice {
+    var region: Region
+    var left: Int
+    var top: Int
+    var right: Int
+    var bottom: Int
+    var tint: gfx.Color = gfx.Color()
+
+    fn draw(x: Float, y: Float, width: Float, height: Float) {
+        let r = this.region
+        let w = this.left + this.right
+        let h = this.top + this.bottom
+        assert(this.left >= 0 && this.top >= 0 && this.right >= 0 && this.bottom >= 0 &&
+               w < r.width && h < r.height && width >= w && height >= h, "invalid nine-slice")
+        let sx = [0, this.left, r.width - this.right, r.width]
+        let sy = [0, this.top, r.height - this.bottom, r.height]
+        let dx: [Float] = [x, x + this.left, x + width - this.right, x + width]
+        let dy: [Float] = [y, y + this.top, y + height - this.bottom, y + height]
+        for j in 0..3 {
+            for i in 0..3 {
+                let sw = sx[i + 1] - sx[i]
+                let sh = sy[j + 1] - sy[j]
+                if sw > 0 && sh > 0 {
+                    gfx.castrelSprite(r.image, r.x + sx[i], r.y + sy[j], sw, sh, dx[i], dy[j],
+                                      dx[i + 1] - dx[i], dy[j + 1] - dy[j], 0, 0, 0,
+                                      false, false, this.tint.rgb, this.tint.alpha)
+                }
+            }
+        }
+    }
+}
+
+class Clip {
+    var name: String
+    var frames: [Region]
+    var fps: Float
+    var loop: Bool = true
+}
+
+class Animator {
+    var sprite: Sprite2D
+    var index: Int = 0
+    var playing: Bool = false
+    var speed: Float = 1
+    private var clips: [Clip] = []
+    private var selected: Int = -1
+    private var elapsed: Float = 0
+
+    fn add(clip: Clip) {
+        assert(clip.fps > 0 && clip.frames.length > 0, "invalid sprite animation")
+        this.clips.push(clip)
+    }
+
+    fn play(name: String) {
+        for i in 0..this.clips.length {
+            if this.clips[i].name == name {
+                this.selected = i
+                this.index = 0
+                this.elapsed = 0
+                this.playing = true
+                this.sprite.region = this.clips[i].frames[0]
+                return
+            }
+        }
+        assert(false, "unknown sprite animation: ${name}")
+    }
+
+    fn update(dt: Float) {
+        if !this.playing { return }
+        assert(this.selected >= 0 && dt >= 0 && this.speed >= 0, "invalid animation state")
+        let clip = this.clips[this.selected]
+        this.elapsed += dt * this.speed
+        this.index = int(this.elapsed * clip.fps)
+        if clip.loop { this.index = this.index % clip.frames.length }
+        else if this.index >= clip.frames.length {
+            this.index = clip.frames.length - 1
+            this.playing = false
+        }
+        this.sprite.region = clip.frames[this.index]
+    }
+}
