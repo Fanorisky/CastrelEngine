@@ -103,6 +103,26 @@ fn main() {
     assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
 
 
+def audio():
+    path = repo / "tests/cases/audio.rook"
+    shutil.copy(game_dir / "assets/chime.wav", "chime.wav")
+    run("oggenc", "--quiet", "chime.wav", "-o", "tune.ogg")
+    run(rook, "build", path, "-o", "audio.rbc")
+    run(rook, "build", "audio.rbc", "--native", "-o", "player")
+    for cmd in ((rook, "run", path), (vm, "audio.rbc"), ("./player", "--limit", "1000000"),
+                ("./player",)):
+        assert run(*cmd, "--headless", "--assets", ".").stdout == "ok\n"
+    live = source('''import game.audio as audio
+fn main() {
+    window(16, 16, "stream", 1)
+    let v = audio.stream("tune.ogg").play()
+    for i in 0..5 { present() }
+    assert(v.active(), "live stream")
+    v.stop()
+}''')
+    run(rook, "run", live, "--assets", ".")
+
+
 def game():
     replay = game_dir / "perfect.input"
     flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]

@@ -1,0 +1,43 @@
+import game.audio as audio
+
+fn main() {
+    window(8, 8, "Audio", 1)
+    let sfx = audio.load("chime.wav")
+    let song = audio.stream("tune.ogg")
+    let sound = audio.load("tune.ogg")
+    assert(abs(song.duration() - sfx.duration()) < 0.01 && song.duration() == sound.duration(), "duration")
+    let first = song.play()
+    first.setPan(-0.75)
+    first.setPitch(2)
+    present()
+    assert(first.looping() && first.pan() == -0.75 && first.pitch() == 2, "voice controls")
+    assert(abs(first.position() - 2.0 / 60) < 1e-6, "pitch")
+    first.pause()
+    first.seek(0.15)
+    present()
+    assert(first.paused() && abs(first.position() - 0.15) < 1e-6, "paused seek")
+    first.resume()
+    let next = song.crossfade(first, 0.1, 0.8)
+    for i in 0..3 { present() }
+    assert(abs(first.volume() - 0.5) < 1e-6 && abs(next.volume() - 0.4) < 1e-6, "crossfade")
+    let bus = audio.AudioBus(audio.MUSIC)
+    bus.pause()
+    let time = next.position()
+    present()
+    assert(next.position() == time, "bus pause")
+    bus.setVolume(0.75)
+    bus.resume()
+    for i in 0..3 { present() }
+    assert(!first.active() && next.active() && next.volume() == 0.8, "crossfade completion")
+    next.setLoop(false)
+    for i in 0..18 { present() }
+    assert(!next.active(), "end of track")
+    let oldest = sfx.play()
+    for i in 0..32 { sound.playOn(audio.UI, 0.4, false) }
+    assert(audio.activeVoices() == 32 && !oldest.active(), "voice stealing")
+    oldest.stop()
+    assert(audio.activeVoices() == 32, "stale handle cannot stop a replacement")
+    audio.AudioBus(audio.MASTER).stop()
+    assert(audio.activeVoices() == 0, "master stop")
+    print("ok")
+}

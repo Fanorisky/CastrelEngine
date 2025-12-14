@@ -1,0 +1,81 @@
+namespace game.audio
+
+const MASTER = 0
+const MUSIC = 1
+const SFX = 2
+const UI = 3
+
+extern fn castrelMusic(path: String) -> Int
+extern fn castrelDuration(handle: Int) -> Float
+extern fn castrelPlay(handle: Int, volume: Float, loop: Bool, bus: Int) -> Int
+extern fn castrelVoice(id: Int, parameter: Int, value: Float)
+extern fn castrelVoiceValue(id: Int, parameter: Int) -> Float
+extern fn castrelFade(id: Int, target: Float, seconds: Float, stop: Bool)
+extern fn castrelBus(id: Int, volume: Float, paused: Bool)
+extern fn castrelStopAll(id: Int)
+extern fn castrelVoiceCount() -> Int
+
+class Voice {
+    var id: Int
+    fn active() -> Bool { return castrelVoiceValue(this.id, 6) > 0 }
+    fn paused() -> Bool { return castrelVoiceValue(this.id, 5) > 0 }
+    fn looping() -> Bool { return castrelVoiceValue(this.id, 4) > 0 }
+    fn pan() -> Float { return castrelVoiceValue(this.id, 3) }
+    fn pitch() -> Float { return castrelVoiceValue(this.id, 2) }
+    fn volume() -> Float { return castrelVoiceValue(this.id, 1) }
+    fn position() -> Float { return castrelVoiceValue(this.id, 0) }
+    fn seek(seconds: Float) { castrelVoice(this.id, 0, seconds) }
+    fn setVolume(value: Float) { castrelVoice(this.id, 1, value) }
+    fn setPitch(value: Float) { castrelVoice(this.id, 2, value) }
+    fn setPan(value: Float) { castrelVoice(this.id, 3, value) }
+    fn setLoop(enabled: Bool) {
+        if enabled { castrelVoice(this.id, 4, 1) }
+        else { castrelVoice(this.id, 4, 0) }
+    }
+    fn pause() { castrelVoice(this.id, 5, 1) }
+    fn resume() { castrelVoice(this.id, 5, 0) }
+    fn stop() { castrelVoice(this.id, 6, 0) }
+    fn fade(target: Float, seconds: Float) { castrelFade(this.id, target, seconds, false) }
+    fn fadeOut(seconds: Float) { castrelFade(this.id, 0, seconds, true) }
+}
+
+class AudioBus {
+    var id: Int
+    private var gain: Float = 1
+    private var muted: Bool = false
+    fn setVolume(value: Float) {
+        this.gain = clamp(value, 0, 1)
+        castrelBus(this.id, this.gain, this.muted)
+    }
+    fn pause() { this.muted = true; castrelBus(this.id, this.gain, true) }
+    fn resume() { this.muted = false; castrelBus(this.id, this.gain, false) }
+    fn stop() { castrelStopAll(this.id) }
+}
+
+class Sound {
+    var handle: Int
+    fn duration() -> Float { return castrelDuration(this.handle) }
+    fn playOn(bus: Int, volume: Float, loop: Bool) -> Voice {
+        return Voice(castrelPlay(this.handle, volume, loop, bus))
+    }
+    fn playAt(volume: Float) -> Voice { return this.playOn(SFX, volume, false) }
+    fn play() -> Voice { return this.playAt(1) }
+}
+
+class Music extends Sound {
+    override fn playAt(volume: Float) -> Voice { return this.playOn(MUSIC, volume, true) }
+    fn crossfade(previous: Voice, seconds: Float, target: Float) -> Voice {
+        let current = this.playAt(0)
+        previous.fadeOut(seconds)
+        current.fade(target, seconds)
+        return current
+    }
+}
+
+fn load(path: String) -> Sound { return Sound(sound(path)) }
+fn stream(path: String) -> Music { return Music(castrelMusic(path)) }
+fn activeVoices() -> Int { return castrelVoiceCount() }
+
+class Synth {
+    fn playTone(frequency: Float, seconds: Float) { tone(frequency, seconds) }
+}

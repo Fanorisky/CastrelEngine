@@ -91,6 +91,13 @@ struct Game final : Platform {
     castrel::Canvas drawing;
     std::map<fs::path, int> cache;
     Audio audio;
+    std::map<std::pair<fs::path, bool>, int64_t> sounds;
+    int64_t sound(const char* name, bool music) {
+        auto key = std::make_pair(asset(name), music);
+        auto it = sounds.find(key);
+        if (it != sounds.end()) return it->second;
+        return sounds[key] = audio.store(Audio::decode(key.first, music));
+    }
     Raster raster;
     Input input;
     int width = 0, height = 0, scale = 1;
@@ -129,7 +136,7 @@ struct Game final : Platform {
         preserveEdges = count == 0;
         return count;
     }
-    explicit Game(const Options& o) : opts(o), input(o.input) {
+    explicit Game(const Options& o) : opts(o), audio(o.headless), input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
             throw std::runtime_error("expected --renderer auto, gl or software");
     }
@@ -273,6 +280,7 @@ struct Game final : Platform {
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
+        audio.advance(1.0 / fixedHz);
         ++frame;
         poll();
     }
@@ -547,12 +555,12 @@ struct Game final : Platform {
             scene3d->end();
             break;
         case CV_Tone:
-            audio.tone(a[0].f, a[1].f, opts.headless);
+            audio.tone(a[0].f, a[1].f);
             break;
         case CV_Sound:
-            return cv_int(audio.load(asset(cv_chars(a[0])).string()));
+            return cv_int(sound(cv_chars(a[0]), false));
         case CV_Play:
-            audio.play(a[0].i, a[1].f, opts.headless);
+            audio.play(a[0].i, a[1].f);
             break;
         default:
             throw std::runtime_error("unknown platform call");
