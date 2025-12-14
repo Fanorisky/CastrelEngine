@@ -3,6 +3,7 @@
 #include <SDL.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -10,9 +11,12 @@ namespace rook {
 // Camera-space triangles face +Z. Clip before perspective division, then
 // interpolate reciprocal depth at pixel centers. Both windings are visible.
 class Raster {
+  public:
     struct Point {
         double x, y, z;
     };
+
+  private:
     std::vector<float> depth;
     static double edge(Point a, Point b, double x, double y) {
         return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
@@ -62,9 +66,12 @@ class Raster {
         Point input[3];
         for (int i = 0; i < 3; ++i)
             input[i] = {args[3 * i].f, args[3 * i + 1].f, args[3 * i + 2].f};
-        double focal = args[9].f;
-        constexpr double near = .05;
-        Point clipped[4];
+        project(surface, input, args[9].f, uint32_t(args[10].i), .05,
+                std::numeric_limits<double>::infinity());
+    }
+    void project(SDL_Surface& surface, const Point (&input)[3], double focal, uint32_t rgb,
+                 double near, double far) {
+        Point clipped[5];
         int count = 0;
         for (int i = 0; i < 3; ++i) {
             Point a = input[i], b = input[(i + 1) % 3];
@@ -75,6 +82,22 @@ class Raster {
             }
         }
         if (count < 3) return;
+        if (std::isfinite(far)) {
+            // Clipping a triangle against two parallel planes yields at most five points.
+            Point back[5];
+            int n = 0;
+            for (int i = 0; i < count; ++i) {
+                Point a = clipped[i], b = clipped[(i + 1) % count];
+                if (a.z <= far) back[n++] = a;
+                if ((a.z <= far) != (b.z <= far)) {
+                    double t = (far - a.z) / (b.z - a.z);
+                    back[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, far};
+                }
+            }
+            if (n < 3) return;
+            std::copy_n(back, n, clipped);
+            count = n;
+        }
         if (depth.empty()) depth.resize(surface.w * surface.h);
         for (int i = 0; i < count; ++i) {
             auto& q = clipped[i];
@@ -83,7 +106,7 @@ class Raster {
             q.z = 1 / q.z;
         }
         for (int i = 2; i < count; ++i)
-            fill(surface, clipped[0], clipped[i - 1], clipped[i], uint32_t(args[10].i));
+            fill(surface, clipped[0], clipped[i - 1], clipped[i], rgb);
     }
 };
 } // namespace rook

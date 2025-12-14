@@ -58,6 +58,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 
 | Project | Run from the repository root | What to explore |
 | --- | --- | --- |
+| [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 
 ## Select a renderer
 

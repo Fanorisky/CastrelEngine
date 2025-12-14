@@ -69,8 +69,11 @@ def execute_example(doc, line, code, folder):
         args = ["test", source]
     else:
         raise AssertionError(f"{doc}:{line} needs a runnable main or test")
+    asset_root = assets
+    if doc.name == "game.md" and "class Gallery extends App" in code:
+        asset_root = repo / "examples/gpu-scene/assets"
     result = subprocess.run([rook, *args, "--frames", "3", "--limit", "1000000",
-                             "--assets", assets], capture_output=True, text=True, timeout=20)
+                             "--assets", asset_root], capture_output=True, text=True, timeout=20)
     if result.returncode:
         raise AssertionError(f"{doc}:{line}\n{result.stdout}\n{result.stderr}")
 

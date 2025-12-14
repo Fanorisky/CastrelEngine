@@ -94,7 +94,24 @@ def legacy():
             assert stats["uploads"] > 0
 
 
+def indexed_scene():
+    source = repo / "examples/gpu-scene.rook"
+    assets = repo / "examples/gpu-scene/assets"
+    run(rook, "build", source, "-o", "gallery.rbc")
+    run(rook, "build", source, "--native", "-o", "gallery")
+    commands = ((rook, "run", source), (vm, "gallery.rbc"), ("./gallery",))
+    images = []
+    for command in commands:
+        image, stats = capture(command, extra=("--assets", assets))
+        assert stats["draws"] == 2, stats
+        assert stats["instances"] == 12, stats
+        assert stats["uploads"] == 1 and stats["readbacks"] == 1, stats
+        images.append(image)
+    assert images[0] == images[1] == images[2]
+
+
 with tempfile.TemporaryDirectory(prefix="castrel GL ") as work:
     os.chdir(work)
     canvas()
     legacy()
+    indexed_scene()
