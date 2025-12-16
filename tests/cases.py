@@ -1,5 +1,6 @@
 """Execute each language example through all targets and check expected diagnostics."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ def run(*args, status=0):
 
 
 with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
+    os.environ["XDG_DATA_HOME"] = tmp
     path = cases / (name + ".rook")
     rbc = Path(tmp) / "sample.rbc"
     executable = Path(tmp) / "sample"
@@ -27,3 +29,16 @@ with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
             raise AssertionError(f"{command} emitted {result.stdout!r}")
     if run(executable, "--headless").stdout != "ok\n":
         raise AssertionError("optimized native result differs from the checked paths")
+
+    if name == "save":
+        base = Path(tmp) / "Castrel/demo"
+        assert sorted(p.name for p in base.iterdir()) == ["preferences.json", "slot_1.json"]
+        (base / "slot_1.json").write_text("{ broken")
+        check = Path(tmp) / "damaged.rook"
+        check.write_text('import game.save as save\nfn main() { window(4,4,"",1)\n'
+                         'let slot = save.SaveData("demo","slot_1")\nslot.setInt("x", 4)\n'
+                         'assert(!slot.load() && slot.getInt("x",0) == 4, "transactional read") }')
+        run(rook, "run", check, "--headless")
+        check.write_text('import game.save as save\nfn main() { window(4,4,"",1)\n'
+                         'save.SaveData("demo","../escape") }')
+        assert "save names" in run(rook, "run", check, "--headless", status=1).stderr

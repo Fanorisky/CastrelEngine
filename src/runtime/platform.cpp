@@ -1,6 +1,7 @@
 #include "../graphics/canvas.hpp"
 #include "../graphics/scene.hpp"
 #include "audio.hpp"
+#include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
 #include "raster.hpp"
@@ -90,6 +91,7 @@ struct Game final : Platform {
     std::unique_ptr<castrel::Scene> scene3d;
     castrel::Canvas drawing;
     std::map<fs::path, int> cache;
+    Documents documents;
     Audio audio;
     std::map<std::pair<fs::path, bool>, int64_t> sounds;
     int64_t sound(const char* name, bool music) {
