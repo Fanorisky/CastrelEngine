@@ -92,7 +92,7 @@ class Scene {
   public:
     Scene(Device*, SDL_Surface*, SDL_Renderer*, rook::Raster&);
     ~Scene();
-    int64_t upload(Geometry);
+    int64_t upload(Geometry, int64_t replace = 0);
     void release(int64_t handle);
     bool drawing() const { return active; }
     void begin(const Camera&, const Sky&);

@@ -38,6 +38,11 @@ target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL2::
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
+add_executable(asset_tests assets.cpp)
+target_include_directories(asset_tests PRIVATE ../src/runtime)
+target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL2::SDL2)
+add_test(NAME asset_reload COMMAND asset_tests)
+
 add_executable(mixer_tests audio.cpp)
 target_include_directories(mixer_tests PRIVATE ../src/runtime)
 target_link_libraries(mixer_tests PRIVATE CastrelEngine::castrel_platform)

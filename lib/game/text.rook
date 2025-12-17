@@ -1,0 +1,34 @@
+namespace game.text
+import game.graphics as gfx
+
+const LEFT = 0
+const CENTER = 1
+const RIGHT = 2
+
+extern fn castrelFont(path: String) -> Int
+extern fn castrelMeasure(handle: Int, pixels: Int, value: String, wrap: Float, metric: Int) -> Float
+extern fn castrelTypeset(handle: Int, pixels: Int, value: String, wrap: Float, x: Float, y: Float,
+                         align: Int, color: Int, alpha: Float)
+extern fn castrelBackspace(value: String) -> String
+
+class Font {
+    var handle: Int
+    var pixels: Int
+
+    fn width(value: String) -> Float { return castrelMeasure(this.handle, this.pixels, value, 0, 0) }
+    fn height(value: String, wrap: Float) -> Float {
+        return castrelMeasure(this.handle, this.pixels, value, wrap, 1)
+    }
+    fn lines(value: String, wrap: Float) -> Int {
+        return int(castrelMeasure(this.handle, this.pixels, value, wrap, 2))
+    }
+    fn draw(value: String, x: Float, y: Float, color: gfx.Color) {
+        this.drawBox(value, x, y, 0, LEFT, color)
+    }
+    fn drawBox(value: String, x: Float, y: Float, wrap: Float, align: Int, color: gfx.Color) {
+        castrelTypeset(this.handle, this.pixels, value, wrap, x, y, align, color.rgb, color.alpha)
+    }
+}
+
+fn load(path: String, pixels: Int) -> Font { return Font(castrelFont(path), pixels) }
+fn backspace(value: String) -> String { return castrelBackspace(value) }
