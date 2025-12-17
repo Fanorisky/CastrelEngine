@@ -1,0 +1,85 @@
+namespace game.particles
+import game.math as math
+import game.graphics as gfx
+
+private class Particle {
+    var x: Float
+    var y: Float
+    var vx: Float
+    var vy: Float
+    var age: Float = 0
+    var life: Float
+}
+
+class Emitter2D {
+    var x: Float = 0
+    var y: Float = 0
+    var speed: Float = 60
+    var rate: Float = 0
+    var velocityX: Float = 0
+    var velocityY: Float = 0
+    var direction: Float = 0
+    var spread: Float = 6.283185307179586
+    var endSize: Float = 0
+    var endColor: Int = -1
+    var active: Bool = true
+    private var remainder: Float = 0
+    var lifetime: Float = 0.7
+    var size: Float = 3
+    var color: Int = 0xffffff
+    var gravity: Float = 0
+    var capacity: Int = 256
+    private var items: [Particle] = []
+    private var random: math.RandomStream
+
+    constructor(seed: Int) { this.random = math.RandomStream(seed) }
+
+    fn emit(count: Int) {
+        assert(count >= 0, "particle count must be non-negative")
+        assert(this.capacity >= 0 && this.lifetime > 0, "invalid particle capacity or lifetime")
+        for i in 0..count {
+            if this.items.length >= this.capacity { break }
+            let angle = this.direction + (this.random.nextFloat() - 0.5) * this.spread
+            let velocity = this.speed * (0.5 + this.random.nextFloat() * 0.5)
+            this.items.push(Particle(this.x, this.y, this.velocityX + cos(angle) * velocity,
+                                     this.velocityY + sin(angle) * velocity, 0, this.lifetime))
+        }
+    }
+
+    fn update(dt: Float) {
+        assert(dt >= 0, "particle delta must be non-negative")
+        assert(this.rate >= 0 && this.size >= 0 && this.endSize >= 0, "invalid emitter")
+        var keep = 0
+        for item in this.items {
+            item.age += dt
+            if item.age < item.life {
+                item.x += item.vx * dt
+                item.y += item.vy * dt + this.gravity * dt * dt * 0.5
+                item.vy += this.gravity * dt
+                this.items[keep] = item
+                keep += 1
+            }
+        }
+        while this.items.length > keep { this.items.pop() }
+        if this.active && this.rate > 0 {
+            this.remainder += this.rate * dt
+            let amount = int(this.remainder)
+            this.remainder -= amount
+            this.emit(amount)
+        }
+    }
+
+    fn draw() {
+        let start = gfx.Color(this.color)
+        let finish = gfx.Color(this.endColor, 0)
+        if this.endColor < 0 { finish.rgb = this.color }
+        for item in this.items {
+            let t = item.age / item.life
+            let size = math.lerp(this.size, this.endSize, t)
+            gfx.rectangle(item.x - size / 2, item.y - size / 2, size, size, start.mix(finish, t))
+        }
+    }
+
+    fn count() -> Int { return this.items.length }
+    fn clear() { this.items.clear(); this.remainder = 0 }
+}

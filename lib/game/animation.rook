@@ -1,0 +1,171 @@
+namespace game.animation
+import game.events as events
+
+const LINEAR = 0
+const IN_QUAD = 1
+const OUT_QUAD = 2
+const SMOOTH = 3
+const IN_CUBIC = 4
+const OUT_CUBIC = 5
+const IN_OUT_SINE = 6
+const OUT_BACK = 7
+
+fn linear(value: Float) -> Float { return value }
+fn easeIn(value: Float) -> Float { return value * value }
+fn easeOut(value: Float) -> Float { return 1 - (1 - value) * (1 - value) }
+fn easeInOut(value: Float) -> Float { return value * value * (3 - 2 * value) }
+
+class Tween {
+    var from: Float
+    var to: Float
+    var duration: Float
+    var elapsed: Float = 0
+    var value: Float
+    var easing: Int = 0
+    var active: Bool = true
+    var changed: events.Signal<Float> = events.Signal<Float>()
+    var completed: events.Signal<Float> = events.Signal<Float>()
+
+    constructor(start: Float, finish: Float, seconds: Float) {
+        assert(seconds > 0, "tween duration must be positive")
+        this.from = start
+        this.to = finish
+        this.duration = seconds
+        this.value = start
+    }
+
+    fn update(dt: Float) {
+        if !this.active { return }
+        assert(dt >= 0, "tween delta must be non-negative")
+        this.elapsed = min(this.duration, this.elapsed + dt)
+        let progress = this.elapsed / this.duration
+        var amount = progress
+        if this.easing == 1 { amount = easeIn(progress) }
+        if this.easing == 2 { amount = easeOut(progress) }
+        if this.easing == 3 { amount = easeInOut(progress) }
+        if this.easing == IN_CUBIC { amount = progress * progress * progress }
+        if this.easing == OUT_CUBIC { amount = 1 - pow(1 - progress, 3) }
+        if this.easing == IN_OUT_SINE { amount = (1 - cos(3.141592653589793 * progress)) * 0.5 }
+        if this.easing == OUT_BACK {
+            let p = progress - 1
+            amount = 1 + p * p * (2.70158 * p + 1.70158)
+        }
+        this.value = this.from + (this.to - this.from) * amount
+        let finish = this.elapsed >= this.duration
+        if finish { this.active = false; this.value = this.to }
+        this.changed.emit(this.value)
+        if finish { this.completed.emit(this.to) }
+    }
+
+    fn reset() {
+        this.elapsed = 0
+        this.value = this.from
+        this.active = true
+    }
+
+    fn cancel() { this.active = false }
+    fn done() -> Bool { return !this.active }
+}
+
+class Sequence {
+    private var items: [Tween] = []
+    private var current: Int = 0
+
+    fn add(item: Tween) { this.items.push(item) }
+
+    fn update(dt: Float) {
+        assert(dt >= 0, "tween delta must be non-negative")
+        var remaining = dt
+        while this.current < this.items.length {
+            let item = this.items[this.current]
+            if item.done() { this.current += 1; continue }
+            let before = item.elapsed
+            item.update(remaining)
+            if !item.done() { break }
+            remaining = max(0, remaining - (item.elapsed - before))
+            this.current += 1
+            if remaining == 0 { break }
+        }
+    }
+
+    fn done() -> Bool { return this.current >= this.items.length }
+    fn clear() { this.items.clear(); this.current = 0 }
+}
+
+class Parallel {
+    private var items: [Tween] = []
+
+    fn add(item: Tween) { this.items.push(item) }
+
+    fn update(dt: Float) {
+        for item in this.items { item.update(dt) }
+    }
+
+    fn done() -> Bool {
+        for item in this.items { if !item.done() { return false } }
+        return true
+    }
+
+    fn clear() { this.items.clear() }
+}
+
+// A timeline groups tweens that share a start time. Each callback follows the
+// longest tween in its group, even when a tick spans several groups.
+private class Stage {
+    var group: Parallel = Parallel()
+    var duration: Float = 0
+    var callbacks: [fn()] = []
+}
+
+class Timeline {
+    private var stages: [Stage] = []
+    private var index: Int = 0
+    private var elapsed: Float = 0
+    private var updating: Bool = false
+    var paused: Bool = false
+
+    fn then(item: Tween) -> Timeline {
+        this.stages.push(Stage())
+        return this.together(item)
+    }
+    fn together(item: Tween) -> Timeline {
+        if this.stages.length == 0 { this.stages.push(Stage()) }
+        let stage = this.stages[this.stages.length - 1]
+        stage.group.add(item)
+        stage.duration = max(stage.duration, item.duration)
+        return this
+    }
+    fn delay(seconds: Float) -> Timeline {
+        assert(seconds >= 0, "negative timeline delay")
+        let stage = Stage()
+        stage.duration = seconds
+        this.stages.push(stage)
+        return this
+    }
+    fn call(callback: fn()) -> Timeline {
+        let stage = Stage()
+        stage.callbacks.push(callback)
+        this.stages.push(stage)
+        return this
+    }
+    fn update(dt: Float) {
+        assert(dt >= 0 && !this.updating, "invalid timeline update")
+        this.updating = true
+        var left = dt
+        let end = this.stages.length
+        while this.index < end && this.index < this.stages.length && !this.paused {
+            let stage = this.stages[this.index]
+            let amount = min(left, stage.duration - this.elapsed)
+            this.elapsed += amount
+            left -= amount
+            stage.group.update(amount)
+            if this.elapsed < stage.duration { break }
+            this.elapsed = 0
+            this.index += 1
+            for callback in stage.callbacks { callback() }
+        }
+        this.updating = false
+    }
+    fn done() -> Bool { return this.index >= this.stages.length }
+    fn cancel() { this.stages.clear(); this.index = 0; this.elapsed = 0 }
+}

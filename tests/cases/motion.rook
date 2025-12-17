@@ -1,0 +1,40 @@
+import game.animation as motion
+import game.particles as particles
+
+fn main() {
+    let x = motion.Tween(0, 20, 0.5)
+    let y = motion.Tween(0, 4, 1)
+    let z = motion.Tween(10, 0, 0.5)
+    x.easing = motion.IN_QUAD
+    z.easing = motion.OUT_CUBIC
+    let timeline = motion.Timeline()
+    var output = ""
+    var position = -1.0
+    x.changed.connect(fn(value: Float) { position = value })
+    x.completed.once(fn(value: Float) { output += "x" })
+    timeline.then(x).together(y).call(fn() { output += "y" }).delay(0.25).then(z)
+    timeline.update(0.25)
+    assert(position == 5 && y.value == 1, "parallel motion")
+    timeline.paused = true
+    timeline.update(2)
+    assert(output == "", "pause")
+    timeline.paused = false
+    timeline.update(1.25)
+    assert(output == "xy" && z.value == 1.25, "carry time past callbacks")
+    timeline.update(1)
+    assert(timeline.done() && z.value == 0 && output == "xy", "completion")
+    let fx = particles.Emitter2D(42)
+    fx.rate = 10
+    fx.lifetime = 1
+    fx.update(0.25)
+    assert(fx.count() == 2, "fractional rate")
+    fx.update(0.25)
+    assert(fx.count() == 5, "preserve fractional emission")
+    fx.active = false
+    fx.update(0.75)
+    assert(fx.count() == 3, "retire expired particles")
+    window(32, 32, "particles", 1)
+    fx.draw()
+    present()
+    print("ok")
+}
