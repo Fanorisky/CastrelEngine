@@ -1,0 +1,73 @@
+import game.ui as ui
+
+fn main() {
+    window(280, 200, "Controls", 1)
+    let root = ui.Root()
+    root.width = 280
+    root.height = 200
+    let form = ui.Column(8, 10, 6)
+    let name = ui.TextInput(0, 0, 120, 20)
+    let disabled = ui.Button("disabled", 0, 0, 120, 20)
+    disabled.enabled = false
+    let enabled = ui.CheckBox("music", 0, 0)
+    let volume = ui.Slider(0, 0, 100)
+    let choice = ui.Dropdown(["first", "second", "third"], 0, 0, 120, 16)
+    form.add(name)
+    form.add(disabled)
+    form.add(enabled)
+    form.add(volume)
+    form.add(choice)
+    let nav = ui.Tabs(["a","b"], 0, 0, 76, 20)
+    nav.setAnchor(ui.Anchor(1, 0, -8, 10))
+    let scroll = ui.ScrollView(156, 40, 100, 32)
+    for i in 0..5 { scroll.add(ui.Button("entry ${i}", 0, 0, 100, 16)) }
+    root.add(form)
+    root.add(nav)
+    root.add(scroll)
+    let modal = ui.Dialog(4, 4, 100, 100)
+    let ok = ui.Button("yes", 0, 0, 60, 24)
+    ok.setAnchor(ui.Anchor(0.5, 0.5))
+    modal.add(ok)
+    root.add(modal)
+    var clicks = 0
+    ok.clicked.connect(fn(unused: Int) { clicks += 1; modal.close(true) })
+    let grid = ui.Grid(140, 90, 2, 4)
+    grid.style.padding = ui.Padding(2, 3, 4, 5)
+    grid.add(ui.Label("ab", 0, 0))
+    grid.add(ui.Label("c", 0, 0))
+    grid.add(ui.Label("def", 0, 0))
+    root.add(grid)
+    for tick in 0..16 {
+        if tick == 10 { modal.show() }
+        root.update()
+        if tick == 0 {
+            assert(name.focused && name.value == "Aé😀", "text input")
+            assert(grid.width == 34 && grid.height == 26 && grid.childAt(1).x == 164, "grid")
+            assert(nav.x == 196, "right anchor")
+        }
+        if tick == 1 { assert(name.value == "Aé", "UTF-8 erase") }
+        if tick == 2 { assert(enabled.focused && !disabled.focused, "keyboard focus") }
+        if tick == 3 { assert(enabled.checked, "controller activate") }
+        if tick == 4 { assert(volume.focused, "controller focus") }
+        if tick == 5 { assert(volume.value == 0.05, "slider step") }
+        if tick == 7 { assert(choice.open && choice.focused, "open") }
+        if tick == 8 { assert(choice.open && choice.value() == "second", "navigate") }
+        if tick == 9 { assert(!choice.open, "confirm") }
+        if tick == 10 { assert(!choice.focused && !name.focused, "modal blocks click") }
+        if tick == 11 { assert(ok.focused, "focus trap") }
+        if tick == 12 { assert(clicks == 1 && !modal.visible, "modal callback") }
+        if tick == 13 { assert(scroll.scrollY == 22, "wheel scroll") }
+        if tick == 14 { assert(nav.selected == 1, "tab pointer") }
+        if tick == 15 {
+            form.x = 22
+            disabled.visible = false
+        }
+        clear(0x101522)
+        root.draw()
+        present()
+    }
+    assert(name.x == 22 && enabled.y == 36, "reflow")
+    root.clear()
+    assert(!root.focus.focused() && root.length() == 0, "release focus")
+    print("ok")
+}

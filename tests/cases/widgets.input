@@ -1,0 +1,16 @@
+0 mouse=15,14 mouse1 text=Aé😀
+1 backspace
+2 tab
+3 pad0_a
+4 pad0_dpad_down
+5 pad0_dpad_right
+6 tab
+7 enter
+8 pad0_dpad_down
+9 enter
+10 mouse=11,16 mouse1
+11 tab
+12 pad0_a
+13 mouse=171,46 wheeldown
+14 mouse=255,22 mouse1
+15
