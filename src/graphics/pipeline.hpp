@@ -20,7 +20,10 @@ class Pipeline {
         explicit Atmosphere(const Program&);
         void set(const Sky&) const;
     } colors, background;
-    GLint eye, lightCount, positions, powers, shadows, lightMatrix, ambient, fog, view, slope;
+    GLint eye, lightCount, positions, powers, directions, shadows, lightMatrix, ambient, fog, view;
+    GLint baseMapEnabled, surfaceMapEnabled, normalMapEnabled, emissionMapEnabled,
+        occlusionMapEnabled;
+    GLint alphaMode, alphaCutoff, normalScale, occlusionStrength, unlit, slope;
     std::vector<Instance> staging;
 
     void setupShadow(int size);

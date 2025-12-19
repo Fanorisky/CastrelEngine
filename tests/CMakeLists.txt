@@ -26,6 +26,7 @@ function(add_graphics_test name file)
 endfunction()
 add_graphics_test(opengl opengl.py)
 add_graphics_test(render_api render_api.py)
+add_graphics_test(gltf_api gltf.py)
 
 add_executable(geometry_tests geometry.cpp)
 target_include_directories(geometry_tests PRIVATE ../src/graphics)

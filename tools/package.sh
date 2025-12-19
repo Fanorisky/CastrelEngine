@@ -28,7 +28,8 @@ fi
 
 cmake --install "$build" --prefix "$prefix" --strip
 cp -R "$source_tree"/{examples,docs,src,tests,tools,CONTRIBUTING.md,CHANGELOG.md} "$prefix/"
-mkdir -p "$prefix/lib"
+mkdir -p "$prefix/lib" "$prefix/deps"
+cp -R "$source_tree/deps/cgltf" "$prefix/deps/"
 cp -R "$source_tree/lib/." "$prefix/lib/"
 cp "$source_tree/README.md" "$prefix/BUILD.md"
 cp "$source_tree/SDK.md" "$prefix/README.md"

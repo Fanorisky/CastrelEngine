@@ -13,7 +13,7 @@ namespace rook {
 class Raster {
   public:
     struct Point {
-        double x, y, z;
+        double x, y, z, u = 0, v = 0;
     };
 
   private:
@@ -21,7 +21,8 @@ class Raster {
     static double edge(Point a, Point b, double x, double y) {
         return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
     }
-    void fill(SDL_Surface& surface, Point a, Point b, Point c, uint32_t rgb) {
+    void fill(SDL_Surface& surface, Point a, Point b, Point c, uint32_t rgb, const uint8_t* texture,
+              int textureWidth, int textureHeight) {
         double area = edge(a, b, c.x, c.y);
         if (std::abs(area) < 1e-8) return;
         if (area < 0) {
@@ -45,10 +46,25 @@ class Raster {
                 auto& previous = depth[y * surface.w + x];
                 if (inv <= previous) continue;
                 previous = inv;
-                row[4 * x] = uint8_t(rgb >> 16);
-                row[4 * x + 1] = uint8_t(rgb >> 8);
-                row[4 * x + 2] = uint8_t(rgb);
-                row[4 * x + 3] = 255;
+                uint8_t red = uint8_t(rgb >> 16), green = uint8_t(rgb >> 8), blue = uint8_t(rgb),
+                        alpha = 255;
+                if (texture && textureWidth > 0 && textureHeight > 0) {
+                    double z = (wa * a.z + wb * b.z + wc * c.z) / area;
+                    double u = (wa * a.u * a.z + wb * b.u * b.z + wc * c.u * c.z) / (area * z);
+                    double v = (wa * a.v * a.z + wb * b.v * b.z + wc * c.v * c.z) / (area * z);
+                    int tx = std::clamp(int(std::floor(u * textureWidth)), 0, textureWidth - 1);
+                    int ty = std::clamp(int(std::floor(v * textureHeight)), 0, textureHeight - 1);
+                    auto* texel = texture + (size_t(ty) * textureWidth + tx) * 4;
+                    red = uint8_t(unsigned(red) * texel[0] / 255);
+                    green = uint8_t(unsigned(green) * texel[1] / 255);
+                    blue = uint8_t(unsigned(blue) * texel[2] / 255);
+                    alpha = texel[3];
+                    if (!alpha) continue;
+                }
+                row[4 * x] = red;
+                row[4 * x + 1] = green;
+                row[4 * x + 2] = blue;
+                row[4 * x + 3] = alpha;
             }
         }
     }
@@ -70,7 +86,8 @@ class Raster {
                 std::numeric_limits<double>::infinity());
     }
     void project(SDL_Surface& surface, const Point (&input)[3], double focal, uint32_t rgb,
-                 double near, double far) {
+                 double near, double far, const uint8_t* texture = nullptr, int textureWidth = 0,
+                 int textureHeight = 0) {
         Point clipped[5];
         int count = 0;
         for (int i = 0; i < 3; ++i) {
@@ -78,7 +95,8 @@ class Raster {
             if (a.z >= near) clipped[count++] = a;
             if ((a.z >= near) != (b.z >= near)) {
                 double t = (near - a.z) / (b.z - a.z);
-                clipped[count++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, near};
+                clipped[count++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, near,
+                                    a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t};
             }
         }
         if (count < 3) return;
@@ -91,7 +109,8 @@ class Raster {
                 if (a.z <= far) back[n++] = a;
                 if ((a.z <= far) != (b.z <= far)) {
                     double t = (far - a.z) / (b.z - a.z);
-                    back[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, far};
+                    back[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, far,
+                                 a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t};
                 }
             }
             if (n < 3) return;
@@ -106,7 +125,8 @@ class Raster {
             q.z = 1 / q.z;
         }
         for (int i = 2; i < count; ++i)
-            fill(surface, clipped[0], clipped[i - 1], clipped[i], rgb);
+            fill(surface, clipped[0], clipped[i - 1], clipped[i], rgb, texture, textureWidth,
+                 textureHeight);
     }
 };
 } // namespace rook

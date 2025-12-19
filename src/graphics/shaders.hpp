@@ -10,12 +10,16 @@ layout(location=2) in vec2 uv;
 layout(location=3) in mat4 model;
 layout(location=7) in vec4 albedoEmission;
 layout(location=8) in vec3 surface;
+layout(location=9) in vec4 emissiveOpacityIn;
+layout(location=10) in vec3 materialSettingsIn;
 uniform mat4 viewProjection;
 out vec3 world;
 out vec3 direction;
 out vec2 texcoord;
 flat out vec4 tint;
 flat out vec2 material;
+flat out vec4 emissiveOpacity;
+flat out vec3 materialSettings;
 void main() {
     vec4 point = model * vec4(position, 1.0);
     world = point.xyz;
@@ -26,6 +30,8 @@ void main() {
     texcoord = uv * surface.z;
     tint = albedoEmission;
     material = surface.xy;
+    emissiveOpacity = emissiveOpacityIn;
+    materialSettings = materialSettingsIn;
     gl_Position = viewProjection * point;
 }
 )glsl";
@@ -45,6 +51,8 @@ in vec3 direction;
 in vec2 texcoord;
 flat in vec4 tint;
 flat in vec2 material;
+flat in vec4 emissiveOpacity;
+flat in vec3 materialSettings;
 out vec4 pixel;
 uniform sampler2D baseMap;
 uniform bool textured;
@@ -58,9 +66,24 @@ uniform float fog;
 uniform bool shadows;
 uniform mat4 lightMatrix;
 uniform sampler2DShadow shadowMap;
+uniform sampler2D surfaceMap;
+uniform sampler2D normalMap;
+uniform sampler2D emissiveMap;
+uniform sampler2D occlusionMap;
+uniform bool baseMapEnabled;
+uniform bool surfaceMapEnabled;
+uniform bool normalMapEnabled;
+uniform bool emissionMapEnabled;
+uniform bool occlusionMapEnabled;
+uniform int alphaMode;
+uniform float alphaCutoff;
+uniform float normalScale;
+uniform float occlusionStrength;
+uniform bool unlit;
 uniform int lightCount;
-uniform vec4 lightPosition[4];
-uniform vec4 lightColor[4];
+uniform vec4 lightPosition[16];
+uniform vec4 lightColor[16];
+uniform vec4 lightDirection[16];
 
 float visibility(float cosine) {
     if (!shadows || cosine <= 0.0) return 1.0;
@@ -77,11 +100,12 @@ float visibility(float cosine) {
     return mix(1.0, sum / 9.0, smoothstep(0.0, 0.04, min(border.x, border.y)));
 }
 
-vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity) {
+vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity,
+                 float surfaceRoughness, float surfaceMetal) {
     float cosine = max(0.0, dot(n, l));
     if (cosine == 0.0) return vec3(0.0);
-    float roughness = max(material.x, 0.07);
-    float metal = material.y;
+    float roughness = max(surfaceRoughness, 0.07);
+    float metal = surfaceMetal;
     vec3 h = (l + v) * inversesqrt(max(dot(l + v, l + v), 1e-8));
     float nh = max(dot(n, h), 0.0);
     float nv = max(dot(n, v), 0.0001);
@@ -102,28 +126,59 @@ vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity) {
 
 void main() {
     vec4 texel = textured ? texture(baseMap, texcoord) : vec4(1.0);
-    if (texel.a < 0.5) discard;
+    float alpha = texel.a * emissiveOpacity.a;
+    if (!baseMapEnabled) alpha = emissiveOpacity.a;
+    if (alphaMode == 1 && alpha < max(alphaCutoff, materialSettings.x)) discard;
+    if (alphaMode == 0) alpha = 1.0;
     vec3 base = pow(texel.rgb * tint.rgb, vec3(2.2));
+    float roughness = material.x;
+    float metal = material.y;
+    if (surfaceMapEnabled) {
+        vec4 surfaceValues = texture(surfaceMap, texcoord);
+        roughness *= surfaceValues.g;
+        metal *= surfaceValues.b;
+    }
     vec3 n = direction * inversesqrt(max(dot(direction, direction), 1e-8));
+    if (normalMapEnabled) {
+        vec3 dp1 = dFdx(world), dp2 = dFdy(world);
+        vec2 duv1 = dFdx(texcoord), duv2 = dFdy(texcoord);
+        vec3 tangent = dp1 * duv2.y - dp2 * duv1.y;
+        vec3 bitangent = -dp1 * duv2.x + dp2 * duv1.x;
+        float determinant = length(tangent);
+        if (determinant > 1e-8) {
+            tangent /= determinant;
+            bitangent = normalize(bitangent);
+            vec3 sampleNormal = texture(normalMap,texcoord).xyz * 2.0 - 1.0;
+            sampleNormal.xy *= normalScale * materialSettings.y;
+            n = normalize(mat3(tangent,bitangent,n) * sampleNormal);
+        }
+    }
     vec3 toEye = eye - world;
     float distanceToEye = length(toEye);
     vec3 v = toEye / max(distanceToEye, 0.0001);
     vec3 hemi = mix(horizon * 0.32, zenith * 0.5 + vec3(0.55), n.y * 0.5 + 0.5);
-    vec3 color = base * (ambient * hemi + tint.a);
-    color += illuminate(base, n, v, sun, radiance) * visibility(dot(n, sun));
+    vec3 color = unlit ? base + emissiveOpacity.rgb : base * (ambient * hemi + tint.a);
+    if (!unlit) color += illuminate(base, n, v, sun, radiance, roughness, metal) * visibility(dot(n, sun));
     for (int i = 0; i < lightCount; ++i) {
         vec3 delta = lightPosition[i].xyz - world;
         float dist2 = max(dot(delta, delta), 1e-6);
         float radius = lightPosition[i].w;
         float falloff = max(1.0 - dist2 / (radius * radius), 0.0);
-        vec3 power = lightColor[i].rgb * lightColor[i].a * falloff * falloff / (1.0 + dist2);
-        color += illuminate(base, n, v, delta * inversesqrt(dist2), power);
+        float cone = lightDirection[i].w < 0.0 ? 1.0 :
+            smoothstep(lightDirection[i].w, min(1.0, lightDirection[i].w + 0.12),
+                       dot(normalize(world-lightPosition[i].xyz),normalize(lightDirection[i].xyz)));
+        vec3 power = lightColor[i].rgb * lightColor[i].a * falloff * falloff * cone / (1.0 + dist2);
+        if (!unlit) color += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
     }
     // A soft highlight shoulder preserves the hue of the diffuse range.
     color = color / (1.0 + color * 0.52);
     color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+    if (emissionMapEnabled) color += pow(texture(emissiveMap,texcoord).rgb,vec3(2.2)) * emissiveOpacity.rgb;
+    else color += emissiveOpacity.rgb;
+    if (occlusionMapEnabled)
+        color *= mix(1.0, texture(occlusionMap,texcoord).r, occlusionStrength * materialSettings.z);
     float haze = 1.0 - exp(-fog * distanceToEye);
-    pixel = vec4(mix(color, horizon, haze), 1.0);
+    pixel = vec4(mix(color, horizon, haze), alpha);
 }
 )glsl";
 
