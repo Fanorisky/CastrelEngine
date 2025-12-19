@@ -82,13 +82,14 @@ def resources():
             assert stats["uploads"] < 6, "glyphs should share pages"
 
 
-with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
-    os.chdir(directory)
-    canvas()
-    resources()
-    replay = repo / "tests/cases/widgets.input"
-    for _, image, _ in compare("widgets", Path.cwd(), ("--input", replay), frames=16):
-        assert image.getpixel((26, 41)) == (96, 226, 187)  # checked
-        assert image.getpixel((255, 28)) == (96, 226, 187)  # selected tab
-        assert image.getpixel((180, 70)) == (36, 48, 71)
-        assert image.getpixel((168, 74)) == (16, 21, 34)  # clipped below viewport
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
+        os.chdir(directory)
+        canvas()
+        resources()
+        replay = repo / "tests/cases/widgets.input"
+        for _, image, _ in compare("widgets", Path.cwd(), ("--input", replay), frames=16):
+            assert image.getpixel((26, 41)) == (96, 226, 187)  # checked
+            assert image.getpixel((255, 28)) == (96, 226, 187)  # selected tab
+            assert image.getpixel((180, 70)) == (36, 48, 71)
+            assert image.getpixel((168, 74)) == (16, 21, 34)  # clipped below viewport

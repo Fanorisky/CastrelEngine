@@ -23,10 +23,8 @@ flat out vec3 materialSettings;
 void main() {
     vec4 point = model * vec4(position, 1.0);
     world = point.xyz;
-    // Rotation and non-uniform scale have orthogonal columns.
-    mat3 basis = mat3(model);
-    vec3 lengths = vec3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
-    direction = normalize(basis * (normal / lengths));
+    // A scaled parent and a rotated child can introduce shear.
+    direction = normalize(transpose(inverse(mat3(model))) * normal);
     texcoord = uv * surface.z;
     tint = albedoEmission;
     material = surface.xy;
@@ -40,8 +38,12 @@ constexpr auto depth = R"glsl(#version 330 core
 in vec2 texcoord;
 uniform sampler2D baseMap;
 uniform bool textured;
+uniform int alphaMode;
+flat in vec4 emissiveOpacity;
+flat in vec3 materialSettings;
 void main() {
-    if (textured && texture(baseMap, texcoord).a < 0.5) discard;
+    float alpha = textured ? texture(baseMap, texcoord).a : 1.0;
+    if (alphaMode == 1 && alpha * emissiveOpacity.a < materialSettings.x) discard;
 }
 )glsl";
 
@@ -63,6 +65,8 @@ uniform vec3 horizon;
 uniform vec3 zenith;
 uniform float ambient;
 uniform float fog;
+uniform vec2 fogRange;
+uniform float shadowBias;
 uniform bool shadows;
 uniform mat4 lightMatrix;
 uniform sampler2DShadow shadowMap;
@@ -70,27 +74,24 @@ uniform sampler2D surfaceMap;
 uniform sampler2D normalMap;
 uniform sampler2D emissiveMap;
 uniform sampler2D occlusionMap;
-uniform bool baseMapEnabled;
 uniform bool surfaceMapEnabled;
 uniform bool normalMapEnabled;
 uniform bool emissionMapEnabled;
 uniform bool occlusionMapEnabled;
 uniform int alphaMode;
-uniform float alphaCutoff;
-uniform float normalScale;
-uniform float occlusionStrength;
 uniform bool unlit;
 uniform int lightCount;
 uniform vec4 lightPosition[16];
 uniform vec4 lightColor[16];
 uniform vec4 lightDirection[16];
+uniform float lightInner[16];
 
 float visibility(float cosine) {
     if (!shadows || cosine <= 0.0) return 1.0;
     vec3 p = (lightMatrix * vec4(world, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThanEqual(p, vec3(0.0))) || any(greaterThanEqual(p, vec3(1.0)))) return 1.0;
     float texel = 1.0 / float(textureSize(shadowMap, 0).x);
-    p.z -= texel * (0.35 + 1.4 * (1.0 - cosine));
+    p.z -= texel * (shadowBias + 1.4 * (1.0 - cosine));
     float sum = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x)
@@ -127,9 +128,8 @@ vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity,
 void main() {
     vec4 texel = textured ? texture(baseMap, texcoord) : vec4(1.0);
     float alpha = texel.a * emissiveOpacity.a;
-    if (!baseMapEnabled) alpha = emissiveOpacity.a;
-    if (alphaMode == 1 && alpha < max(alphaCutoff, materialSettings.x)) discard;
-    if (alphaMode == 0) alpha = 1.0;
+    if (alphaMode == 1 && alpha < materialSettings.x) discard;
+    if (alphaMode != 2) alpha = 1.0;
     vec3 base = pow(texel.rgb * tint.rgb, vec3(2.2));
     float roughness = material.x;
     float metal = material.y;
@@ -144,12 +144,12 @@ void main() {
         vec2 duv1 = dFdx(texcoord), duv2 = dFdy(texcoord);
         vec3 tangent = dp1 * duv2.y - dp2 * duv1.y;
         vec3 bitangent = -dp1 * duv2.x + dp2 * duv1.x;
-        float determinant = length(tangent);
-        if (determinant > 1e-8) {
-            tangent /= determinant;
-            bitangent = normalize(bitangent);
+        float determinant = duv1.x * duv2.y - duv1.y * duv2.x;
+        if (abs(determinant) > 1e-12 && min(length(tangent), length(bitangent)) > 1e-10) {
+            tangent = normalize(tangent) * sign(determinant);
+            bitangent = normalize(bitangent) * sign(determinant);
             vec3 sampleNormal = texture(normalMap,texcoord).xyz * 2.0 - 1.0;
-            sampleNormal.xy *= normalScale * materialSettings.y;
+            sampleNormal.xy *= materialSettings.y;
             n = normalize(mat3(tangent,bitangent,n) * sampleNormal);
         }
     }
@@ -157,7 +157,9 @@ void main() {
     float distanceToEye = length(toEye);
     vec3 v = toEye / max(distanceToEye, 0.0001);
     vec3 hemi = mix(horizon * 0.32, zenith * 0.5 + vec3(0.55), n.y * 0.5 + 0.5);
-    vec3 color = unlit ? base + emissiveOpacity.rgb : base * (ambient * hemi + tint.a);
+    float ao = occlusionMapEnabled ?
+        mix(1.0, texture(occlusionMap,texcoord).r, materialSettings.z) : 1.0;
+    vec3 color = unlit ? base : base * (ambient * hemi * ao + tint.a);
     if (!unlit) color += illuminate(base, n, v, sun, radiance, roughness, metal) * visibility(dot(n, sun));
     for (int i = 0; i < lightCount; ++i) {
         vec3 delta = lightPosition[i].xyz - world;
@@ -165,19 +167,19 @@ void main() {
         float radius = lightPosition[i].w;
         float falloff = max(1.0 - dist2 / (radius * radius), 0.0);
         float cone = lightDirection[i].w < 0.0 ? 1.0 :
-            smoothstep(lightDirection[i].w, min(1.0, lightDirection[i].w + 0.12),
-                       dot(normalize(world-lightPosition[i].xyz),normalize(lightDirection[i].xyz)));
+            smoothstep(lightDirection[i].w, lightInner[i],
+                       dot(-delta * inversesqrt(dist2), lightDirection[i].xyz));
         vec3 power = lightColor[i].rgb * lightColor[i].a * falloff * falloff * cone / (1.0 + dist2);
         if (!unlit) color += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
     }
-    // A soft highlight shoulder preserves the hue of the diffuse range.
-    color = color / (1.0 + color * 0.52);
+    vec3 emission = emissiveOpacity.rgb;
+    if (emissionMapEnabled) emission *= pow(texture(emissiveMap,texcoord).rgb, vec3(2.2));
+    color += emission;
+    if (!unlit) color = color / (1.0 + color * 0.52);
     color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
-    if (emissionMapEnabled) color += pow(texture(emissiveMap,texcoord).rgb,vec3(2.2)) * emissiveOpacity.rgb;
-    else color += emissiveOpacity.rgb;
-    if (occlusionMapEnabled)
-        color *= mix(1.0, texture(occlusionMap,texcoord).r, occlusionStrength * materialSettings.z);
-    float haze = 1.0 - exp(-fog * distanceToEye);
+    float haze = fogRange.y > fogRange.x ?
+        clamp((distanceToEye - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0) :
+        1.0 - exp(-fog * distanceToEye);
     pixel = vec4(mix(color, horizon, haze), alpha);
 }
 )glsl";
@@ -194,12 +196,20 @@ in vec2 screen;
 out vec4 pixel;
 uniform mat4 view;
 uniform vec2 slope;
+uniform bool usePanorama;
+uniform sampler2D panorama;
 uniform vec3 zenith;
 uniform vec3 horizon;
 uniform vec3 sun;
 uniform vec3 radiance;
 void main() {
     vec3 ray = normalize(transpose(mat3(view)) * vec3(screen * slope, 1.0));
+    if (usePanorama) {
+        vec2 uv = vec2(0.5 + atan(ray.x, ray.z) / 6.28318531,
+                       0.5 - asin(clamp(ray.y,-1.0,1.0)) / 3.14159265);
+        pixel = vec4(texture(panorama, uv).rgb, 1.0);
+        return;
+    }
     vec3 base = mix(horizon, zenith, pow(clamp(ray.y * 1.6, 0.0, 1.0), 0.55));
     float alignment = clamp(dot(ray, sun), 0.0, 1.0);
     float halo = 0.025 * pow(alignment, 12.0) + 0.08 * pow(alignment, 260.0);

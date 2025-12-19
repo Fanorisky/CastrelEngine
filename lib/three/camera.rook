@@ -1,0 +1,48 @@
+namespace three.camera
+import three
+
+class Perspective extends Camera3D {
+    constructor(fov: Float) { this.fov = fov }
+}
+class Orthographic extends Camera3D {
+    constructor(height: Float) {
+        assert(height > 0, "orthographic height must be positive")
+        this.orthographicHeight = height
+    }
+}
+
+class Orbit extends Camera3D {
+    var yaw: Float = 0
+    var pitch: Float = 0.35
+    var distance: Float = 6
+    fn apply() {
+        assert(this.distance > 0, "invalid orbit distance")
+        this.pitch = clamp(this.pitch, -1.55, 1.55)
+        let radius = cos(this.pitch) * this.distance
+        this.eye = this.target + Vec3(sin(this.yaw) * radius, sin(this.pitch) * this.distance,
+                                      -cos(this.yaw) * radius)
+    }
+    fn orbit(horizontal: Float, vertical: Float) {
+        this.yaw += horizontal
+        this.pitch += vertical
+        this.apply()
+    }
+}
+
+class Free extends Camera3D {
+    var yaw: Float = 0
+    var pitch: Float = 0
+    fn forward() -> Vec3 {
+        return Vec3(sin(this.yaw) * cos(this.pitch), sin(this.pitch), cos(this.yaw) * cos(this.pitch))
+    }
+    fn look(horizontal: Float, vertical: Float) {
+        this.yaw += horizontal
+        this.pitch = clamp(this.pitch + vertical, -1.55, 1.55)
+        this.target = this.eye + this.forward()
+    }
+    fn move(right: Float, up: Float, forward: Float) {
+        let side = Vec3(cos(this.yaw), 0, -sin(this.yaw))
+        this.eye = this.eye + side * right + Vec3(0, up, 0) + this.forward() * forward
+        this.target = this.eye + this.forward()
+    }
+}

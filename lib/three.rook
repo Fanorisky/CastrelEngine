@@ -1,5 +1,4 @@
 // Castrel meshes use +Y as up and the camera looks along +Z.
-import game
 class Vec3 {
     var x: Float = 0
     var y: Float = 0
@@ -27,118 +26,6 @@ class Vec3 {
         if n == 0 { return Vec3() }
         return this.scale(1.0 / n)
     }
-}
-
-class Quaternion {
-    var x: Float = 0
-    var y: Float = 0
-    var z: Float = 0
-    var w: Float = 1
-
-    fn normalized() -> Quaternion {
-        let magnitude = sqrt(this.x * this.x + this.y * this.y +
-                             this.z * this.z + this.w * this.w)
-        assert(magnitude > 1e-12, "cannot normalize a zero quaternion")
-        return Quaternion(this.x / magnitude, this.y / magnitude,
-                          this.z / magnitude, this.w / magnitude)
-    }
-    fn conjugate() -> Quaternion { return Quaternion(-this.x, -this.y, -this.z, this.w) }
-    fn multiply(other: Quaternion) -> Quaternion {
-        return Quaternion(this.w * other.x + this.x * other.w + this.y * other.z - this.z * other.y,
-                          this.w * other.y - this.x * other.z + this.y * other.w + this.z * other.x,
-                          this.w * other.z + this.x * other.y - this.y * other.x + this.z * other.w,
-                          this.w * other.w - this.x * other.x - this.y * other.y - this.z * other.z)
-    }
-    fn rotate(point: Vec3) -> Vec3 {
-        let q = this.normalized()
-        let vector = Quaternion(point.x, point.y, point.z, 0)
-        let result = q.multiply(vector).multiply(q.conjugate())
-        return Vec3(result.x, result.y, result.z)
-    }
-}
-
-fn quaternionAxis(axis: Vec3, angle: Float) -> Quaternion {
-    let unit = axis.unit()
-    let half = angle * 0.5
-    let scale = sin(half)
-    return Quaternion(unit.x * scale, unit.y * scale, unit.z * scale, cos(half))
-}
-
-fn quaternionEuler(rotation: Vec3) -> Quaternion {
-    return quaternionAxis(Vec3(0, 0, 1), rotation.z)
-        .multiply(quaternionAxis(Vec3(0, 1, 0), rotation.y))
-        .multiply(quaternionAxis(Vec3(1, 0, 0), rotation.x)).normalized()
-}
-
-fn quaternionSlerp(from: Quaternion, to: Quaternion, amount: Float) -> Quaternion {
-    let a = from.normalized()
-    var b = to.normalized()
-    var cosine = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
-    if cosine < 0 {
-        b = Quaternion(-b.x, -b.y, -b.z, -b.w)
-        cosine = -cosine
-    }
-    let t = clamp(amount, 0, 1)
-    if cosine > 0.9995 {
-        return Quaternion(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
-                          a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t).normalized()
-    }
-    let angle = atan2(sqrt(max(0, 1 - cosine * cosine)), cosine)
-    let denominator = sin(angle)
-    let left = sin((1 - t) * angle) / denominator
-    let right = sin(t * angle) / denominator
-    return Quaternion(a.x * left + b.x * right, a.y * left + b.y * right,
-                      a.z * left + b.z * right, a.w * left + b.w * right)
-}
-
-class Matrix4 {
-    var values: [Float] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-
-    constructor(values: [Float]) {
-        assert(values.length == 16, "a 4 by 4 matrix needs sixteen values")
-        this.values = values
-    }
-
-    fn multiply(other: Matrix4) -> Matrix4 {
-        let out: [Float] = []
-        for i in 0..16 { out.push(0) }
-        for col in 0..4 {
-            for row in 0..4 {
-                for k in 0..4 {
-                    out[col * 4 + row] += this.values[k * 4 + row] * other.values[col * 4 + k]
-                }
-            }
-        }
-        return Matrix4(out)
-    }
-
-    fn point(point: Vec3) -> Vec3 {
-        return Vec3(this.values[0] * point.x + this.values[4] * point.y +
-                    this.values[8] * point.z + this.values[12],
-                    this.values[1] * point.x + this.values[5] * point.y +
-                    this.values[9] * point.z + this.values[13],
-                    this.values[2] * point.x + this.values[6] * point.y +
-                    this.values[10] * point.z + this.values[14])
-    }
-}
-
-fn transformMatrix(position: Vec3, rotation: Vec3, scale: Vec3) -> Matrix4 {
-    let q = quaternionEuler(rotation)
-    let x = q.x
-    let y = q.y
-    let z = q.z
-    let w = q.w
-    let xx = 1 - 2 * (y * y + z * z)
-    let xy = 2 * (x * y + z * w)
-    let xz = 2 * (x * z - y * w)
-    let yy = 1 - 2 * (x * x + z * z)
-    let yz = 2 * (y * z + x * w)
-    let zz = 1 - 2 * (x * x + y * y)
-    return Matrix4([xx * scale.x, xy * scale.x, xz * scale.x, 0,
-                    (2 * (x * y - z * w)) * scale.y, yy * scale.y,
-                    yz * scale.y, 0, (2 * (x * z + y * w)) * scale.z,
-                    (2 * (y * z - x * w)) * scale.z, zz * scale.z, 0,
-                    position.x, position.y, position.z, 1])
 }
 
 fn shade(rgb: Int, brightness: Float) -> Int {
@@ -219,9 +106,28 @@ class OrbitCamera {
 
 extern fn castrelModelDraw(handle: Int, x: Float, y: Float, z: Float,
                            rx: Float, ry: Float, rz: Float, sx: Float, sy: Float, sz: Float)
-extern fn castrelModelDrawTransform(handle: Int, values: [Float])
+extern fn castrelModelRetain(handle: Int)
+extern fn castrelModelBounds(handle: Int) -> [Float]
+extern fn castrelNodeCount(handle: Int) -> Int
+extern fn castrelPartCount(handle: Int) -> Int
+extern fn castrelNodeName(handle: Int, node: Int) -> String
+extern fn castrelNodeParent(handle: Int, node: Int) -> Int
+extern fn castrelNodeMatrix(handle: Int, node: Int) -> [Float]
 extern fn castrelPrimitive(kind: Int, segments: Int, rings: Int, radius: Float) -> Int
-extern fn castrelOrthoHeight(height: Float)
+extern fn castrelScene(ex: Float, ey: Float, ez: Float, tx: Float, ty: Float, tz: Float,
+                       fov: Float, nearPlane: Float, farPlane: Float, zenith: Int, horizon: Int,
+                       sx: Float, sy: Float, sz: Float, intensity: Float, ambient: Float,
+                       fog: Float, shadowSize: Int, shadowRadius: Float, background: Bool,
+                       ortho: Float, light: Int, panorama: Int, start: Float, end: Float, bias: Float)
+extern fn castrelNode(x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float,
+                      sx: Float, sy: Float, sz: Float) -> Float
+extern fn castrelNodeEnd()
+extern fn castrelImported(handle: Int, wireframe: Bool)
+extern fn castrelSurface(handle: Int, color: Int, emission: Float, roughness: Float, metallic: Float,
+                         repeat: Float, texture: Int, castsShadow: Bool, surfaceMap: Int,
+                         normalMap: Int, emissiveMap: Int, occlusionMap: Int, emissive: Int,
+                         strength: Float, opacity: Float, cutoff: Float, alphaMode: Int,
+                         normalScale: Float, occlusion: Float, wireframe: Bool, unlit: Bool)
 extern fn castrelSpotLight(x: Float, y: Float, z: Float, radius: Float, color: Int,
                            power: Float, dx: Float, dy: Float, dz: Float,
                            outer: Float, inner: Float)
@@ -242,73 +148,17 @@ class Mesh3DModel {
         castrelModelDraw(this.handle, position.x, position.y, position.z,
                          rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z)
     }
-    fn drawTransform(transform: Matrix4) {
-        castrelModelDrawTransform(this.handle, transform.values)
+    fn share() -> Mesh3DModel {
+        castrelModelRetain(this.handle)
+        return Mesh3DModel(this.handle)
     }
+    fn nodeCount() -> Int { return castrelNodeCount(this.handle) }
+    fn partCount() -> Int { return castrelPartCount(this.handle) }
+    fn nodeName(index: Int) -> String { return castrelNodeName(this.handle, index) }
+    fn parentIndex(index: Int) -> Int { return castrelNodeParent(this.handle, index) }
+    fn localMatrix(index: Int) -> [Float] { return castrelNodeMatrix(this.handle, index) }
+    fn bounds() -> [Float] { return castrelModelBounds(this.handle) }
     fn release() { if this.handle != 0 { meshFree(this.handle); this.handle = 0 } }
-}
-
-class Node3D {
-    var position: Vec3 = Vec3()
-    var rotation: Vec3 = Vec3()
-    var scale: Vec3 = Vec3(1, 1, 1)
-    var mesh: Mesh3DModel = Mesh3DModel()
-    var visible: Bool = true
-    var active: Bool = true
-    private var parent: [Node3D] = []
-    private var children: [Node3D] = []
-
-    fn localTransform() -> Matrix4 { return transformMatrix(this.position, this.rotation, this.scale) }
-    fn globalTransform() -> Matrix4 {
-        if !this.attached() { return this.localTransform() }
-        return this.parent[0].globalTransform().multiply(this.localTransform())
-    }
-    fn attached() -> Bool { return this.parent.length > 0 }
-    fn childCount() -> Int { return this.children.length }
-    fn addChild(child: Node3D) -> Node3D {
-        var ancestor = this
-        while true {
-            assert(ancestor != child, "cycle in 3D scene graph")
-            if !ancestor.attached() { break }
-            ancestor = ancestor.parent[0]
-        }
-        child.detach()
-        this.children.push(child)
-        child.parent.push(this)
-        return child
-    }
-    fn detach() {
-        if !this.attached() { return }
-        let owner = this.parent[0]
-        var keep: [Node3D] = []
-        for item in owner.children { if item != this { keep.push(item) } }
-        owner.children = keep
-        this.parent.clear()
-    }
-    fn update(dt: Float) {}
-    fn updateTree(dt: Float) {
-        if !this.active { return }
-        this.update(dt)
-        for child in this.children {
-            if child.attached() && child.parent[0] == this { child.updateTree(dt) }
-        }
-    }
-    fn drawTree() {
-        if !this.visible { return }
-        if this.mesh.handle != 0 { this.mesh.drawTransform(this.globalTransform()) }
-        for child in this.children {
-            if child.attached() && child.parent[0] == this { child.drawTree() }
-        }
-    }
-    fn dispose() {
-        this.detach()
-        while this.children.length > 0 {
-            let child = this.children.pop()
-            child.parent.clear()
-            child.dispose()
-        }
-        this.mesh.release()
-    }
 }
 
 class Camera3D {
@@ -331,6 +181,10 @@ class Sky3D {
     var shadowRadius: Float = 24
     var shadowSize: Int = 1024
     var background: Bool = true
+    var panorama: Int = 0
+    var fogStart: Float = 0
+    var fogEnd: Float = 0
+    var shadowBias: Float = 0.35
 }
 
 class Light3D {
@@ -354,6 +208,27 @@ class Material3D {
     var repeat: Float = 1
     var texture: Int = 0
     var castsShadow: Bool = true
+    var surfaceMap: Int = 0
+    var normalMap: Int = 0
+    var emissiveMap: Int = 0
+    var occlusionMap: Int = 0
+    var emissive: Int = 0
+    var emissiveStrength: Float = 1
+    var opacity: Float = 1
+    var alphaCutoff: Float = 0.5
+    var alphaMode: Int = 1
+    var normalScale: Float = 1
+    var occlusionStrength: Float = 1
+    var wireframe: Bool = false
+    var unlit: Bool = false
+
+    fn submit(handle: Int, wireframe: Bool) {
+        castrelSurface(handle, this.color, this.emission, this.roughness, this.metallic,
+                       this.repeat, this.texture, this.castsShadow, this.surfaceMap,
+                       this.normalMap, this.emissiveMap, this.occlusionMap, this.emissive,
+                       this.emissiveStrength, this.opacity, this.alphaCutoff, this.alphaMode,
+                       this.normalScale, this.occlusionStrength, wireframe || this.wireframe, this.unlit)
+    }
 }
 
 class GpuScene3D {
@@ -361,14 +236,15 @@ class GpuScene3D {
     var sky: Sky3D = Sky3D()
 
     fn begin() {
-        castrelOrthoHeight(this.camera.orthographicHeight)
-        sceneBegin3D(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
+        castrelScene(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
                      this.camera.target.x, this.camera.target.y, this.camera.target.z,
                      this.camera.fov, this.camera.nearPlane, this.camera.farPlane,
                      this.sky.zenith, this.sky.horizon,
                      this.sky.sun.x, this.sky.sun.y, this.sky.sun.z,
                      this.sky.intensity, this.sky.ambient, this.sky.fog,
-                     this.sky.shadowSize, this.sky.shadowRadius, this.sky.background)
+                     this.sky.shadowSize, this.sky.shadowRadius, this.sky.background,
+                     this.camera.orthographicHeight, this.sky.light, this.sky.panorama,
+                     this.sky.fogStart, this.sky.fogEnd, this.sky.shadowBias)
     }
 
     fn light(source: Light3D) {
@@ -384,47 +260,11 @@ class GpuScene3D {
 
     fn draw(mesh: Mesh3DModel, position: Vec3, rotation: Vec3, scale: Vec3,
             material: Material3D) {
-        sceneDraw3D(mesh.handle, position.x, position.y, position.z,
-                    rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z,
-                    material.color, material.emission, material.roughness,
-                    material.metallic, material.repeat, material.texture,
-                    material.castsShadow)
+        castrelNode(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z,
+                    scale.x, scale.y, scale.z)
+        material.submit(mesh.handle, false)
+        castrelNodeEnd()
     }
 
     fn end() { sceneEnd3D() }
-}
-
-class World extends Scene {
-    var camera: Camera3D = Camera3D()
-    var sky: Sky3D = Sky3D()
-    var root: Node3D = Node3D()
-    var lights: [Light3D] = []
-    var spotlights: [SpotLight3D] = []
-
-    fn addChild(node: Node3D) -> Node3D { return this.root.addChild(node) }
-    fn setCamera(next: Camera3D) { this.camera = next }
-    fn addLight(light: Light3D) { this.lights.push(light) }
-    fn addSpotLight(light: SpotLight3D) { this.spotlights.push(light) }
-
-    override fn update(dt: Float) { this.root.updateTree(dt) }
-    override fn draw() {
-        castrelOrthoHeight(this.camera.orthographicHeight)
-        sceneBegin3D(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
-                     this.camera.target.x, this.camera.target.y, this.camera.target.z,
-                     this.camera.fov, this.camera.nearPlane, this.camera.farPlane,
-                     this.sky.zenith, this.sky.horizon, this.sky.sun.x, this.sky.sun.y,
-                     this.sky.sun.z, this.sky.intensity, this.sky.ambient, this.sky.fog,
-                     this.sky.shadowSize, this.sky.shadowRadius, this.sky.background)
-        for light in this.lights {
-            sceneLight3D(light.position.x, light.position.y, light.position.z,
-                         light.radius, light.color, light.power)
-        }
-        for spot in this.spotlights {
-            castrelSpotLight(spot.position.x, spot.position.y, spot.position.z,
-                             spot.radius, spot.color, spot.power, spot.direction.x,
-                             spot.direction.y, spot.direction.z, spot.outerAngle, spot.innerAngle)
-        }
-        this.root.drawTree()
-        sceneEnd3D()
-    }
 }

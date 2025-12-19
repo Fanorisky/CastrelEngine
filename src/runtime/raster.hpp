@@ -1,4 +1,5 @@
 #pragma once
+#include "../graphics/model.hpp"
 #include "rook/castle.h"
 #include <SDL.h>
 #include <algorithm>
@@ -16,13 +17,30 @@ class Raster {
         double x, y, z, u = 0, v = 0;
     };
 
+    struct SurfaceStyle {
+        const castrel::Bitmap* image = nullptr;
+        int mode = castrel::Opaque;
+        double alpha = 1, cutoff = 0.5;
+        bool orthographic = false, wireframe = false;
+        double fog = 0;
+        castrel::Vec3 haze{};
+    };
+
   private:
     std::vector<float> depth;
-    static double edge(Point a, Point b, double x, double y) {
+    static double edge(const Point& a, const Point& b, double x, double y) {
         return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
     }
-    void fill(SDL_Surface& surface, Point a, Point b, Point c, uint32_t rgb, const uint8_t* texture,
-              int textureWidth, int textureHeight) {
+    static bool exclusive(const Point& a, const Point& b) {
+        return a.y < b.y || (a.y == b.y && a.x > b.x);
+    }
+    static int repeat(double uv, int size) {
+        return std::min(int((uv - std::floor(uv)) * size), size - 1);
+    }
+    // Keep the flat, camera-space path free of texture and blending work.
+    template <bool styled>
+    void fill(SDL_Surface& surface, Point a, Point b, Point c, uint32_t rgb,
+              const SurfaceStyle& style) {
         double area = edge(a, b, c.x, c.y);
         if (std::abs(area) < 1e-8) return;
         if (area < 0) {
@@ -34,6 +52,14 @@ class Raster {
         int top = clamp(std::min({a.y, b.y, c.y}), surface.h);
         int right = clamp(std::ceil(std::max({a.x, b.x, c.x})), surface.w);
         int bottom = clamp(std::ceil(std::max({a.y, b.y, c.y})), surface.h);
+        double da = 0, db = 0, dc = 0;
+        if constexpr (styled) {
+            if (style.wireframe) {
+                da = std::hypot(b.x - c.x, b.y - c.y);
+                db = std::hypot(a.x - c.x, a.y - c.y);
+                dc = std::hypot(a.x - b.x, a.y - b.y);
+            }
+        }
         auto* pixels = static_cast<uint8_t*>(surface.pixels);
         for (int y = top; y < bottom; ++y) {
             auto* row = pixels + y * surface.pitch;
@@ -45,26 +71,51 @@ class Raster {
                 float inv = float((wa * a.z + wb * b.z + wc * c.z) / area);
                 auto& previous = depth[y * surface.w + x];
                 if (inv <= previous) continue;
-                previous = inv;
-                uint8_t red = uint8_t(rgb >> 16), green = uint8_t(rgb >> 8), blue = uint8_t(rgb),
-                        alpha = 255;
-                if (texture && textureWidth > 0 && textureHeight > 0) {
-                    double z = (wa * a.z + wb * b.z + wc * c.z) / area;
-                    double u = (wa * a.u * a.z + wb * b.u * b.z + wc * c.u * c.z) / (area * z);
-                    double v = (wa * a.v * a.z + wb * b.v * b.z + wc * c.v * c.z) / (area * z);
-                    int tx = std::clamp(int(std::floor(u * textureWidth)), 0, textureWidth - 1);
-                    int ty = std::clamp(int(std::floor(v * textureHeight)), 0, textureHeight - 1);
-                    auto* texel = texture + (size_t(ty) * textureWidth + tx) * 4;
-                    red = uint8_t(unsigned(red) * texel[0] / 255);
-                    green = uint8_t(unsigned(green) * texel[1] / 255);
-                    blue = uint8_t(unsigned(blue) * texel[2] / 255);
-                    alpha = texel[3];
-                    if (!alpha) continue;
+                auto* out = row + 4 * x;
+                if constexpr (!styled) {
+                    previous = inv;
+                    out[0] = uint8_t(rgb >> 16);
+                    out[1] = uint8_t(rgb >> 8);
+                    out[2] = uint8_t(rgb);
+                    out[3] = 255;
+                } else {
+                    if (style.wireframe && wa > da && wb > db && wc > dc) continue;
+                    // Adjacent translucent triangles must not blend twice along their shared edge.
+                    if (style.mode == castrel::Blend &&
+                        ((wa == 0 && exclusive(b, c)) || (wb == 0 && exclusive(c, a)) ||
+                         (wc == 0 && exclusive(a, b))))
+                        continue;
+                    double alpha = style.alpha;
+                    const uint8_t* texel = nullptr;
+                    if (auto* image = style.image) {
+                        double u, v;
+                        if (style.orthographic) {
+                            u = (wa * a.u + wb * b.u + wc * c.u) / area;
+                            v = (wa * a.v + wb * b.v + wc * c.v) / area;
+                        } else {
+                            double sum = wa * a.z + wb * b.z + wc * c.z;
+                            u = (wa * a.u * a.z + wb * b.u * b.z + wc * c.u * c.z) / sum;
+                            v = (wa * a.v * a.z + wb * b.v * b.z + wc * c.v * c.z) / sum;
+                        }
+                        auto x = repeat(u, image->width), y = repeat(v, image->height);
+                        texel = image->pixels.data() + (size_t(y) * image->width + x) * 4;
+                        alpha *= texel[3] / 255.;
+                    }
+                    if (style.mode == castrel::Mask && alpha < style.cutoff) continue;
+                    if (style.mode != castrel::Blend) {
+                        previous = inv;
+                        alpha = 1;
+                    }
+                    const float haze[]{style.haze.x, style.haze.y, style.haze.z};
+                    for (int i = 0; i < 3; ++i) {
+                        double src = uint8_t(rgb >> (16 - i * 8));
+                        if (texel) src *= texel[i] / 255.;
+                        src += (haze[i] * 255 - src) * style.fog;
+                        out[i] =
+                            uint8_t(std::clamp(out[i] + (src - out[i]) * alpha + 0.5, 0., 255.));
+                    }
+                    out[3] = 255;
                 }
-                row[4 * x] = red;
-                row[4 * x + 1] = green;
-                row[4 * x + 2] = blue;
-                row[4 * x + 3] = alpha;
             }
         }
     }
@@ -82,12 +133,12 @@ class Raster {
         Point input[3];
         for (int i = 0; i < 3; ++i)
             input[i] = {args[3 * i].f, args[3 * i + 1].f, args[3 * i + 2].f};
-        project(surface, input, args[9].f, uint32_t(args[10].i), .05,
-                std::numeric_limits<double>::infinity());
+        project<false>(surface, input, args[9].f, uint32_t(args[10].i), .05,
+                       std::numeric_limits<double>::infinity(), {});
     }
+    template <bool styled = true>
     void project(SDL_Surface& surface, const Point (&input)[3], double focal, uint32_t rgb,
-                 double near, double far, const uint8_t* texture = nullptr, int textureWidth = 0,
-                 int textureHeight = 0) {
+                 double near, double far, const SurfaceStyle& style) {
         Point clipped[5];
         int count = 0;
         for (int i = 0; i < 3; ++i) {
@@ -120,13 +171,20 @@ class Raster {
         if (depth.empty()) depth.resize(surface.w * surface.h);
         for (int i = 0; i < count; ++i) {
             auto& q = clipped[i];
+            if constexpr (styled) {
+                if (style.orthographic) {
+                    q.x = surface.w * .5 + q.x * focal;
+                    q.y = surface.h * .5 - q.y * focal;
+                    q.z = (far - q.z) / (far - near);
+                    continue;
+                }
+            }
             q.x = surface.w * .5 + q.x * focal / q.z;
             q.y = surface.h * .5 - q.y * focal / q.z;
             q.z = 1 / q.z;
         }
         for (int i = 2; i < count; ++i)
-            fill(surface, clipped[0], clipped[i - 1], clipped[i], rgb, texture, textureWidth,
-                 textureHeight);
+            fill<styled>(surface, clipped[0], clipped[i - 1], clipped[i], rgb, style);
     }
 };
 } // namespace rook

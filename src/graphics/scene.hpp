@@ -58,6 +58,7 @@ struct Mesh {
     std::unique_ptr<Geometry> cpu;
 };
 struct Model {
+    uint64_t references = 1;
     std::vector<Mesh> meshes;
     std::vector<int64_t> textures;
     std::vector<Part> parts;
@@ -101,6 +102,7 @@ class Scene {
     View frame;
     std::optional<Frustum> cameraVolume, sunVolume;
     bool active = false;
+    std::vector<Matrix> transforms;
 
     void preview();
     void requirePass() const;
@@ -114,10 +116,15 @@ class Scene {
     int64_t upload(ModelData, int64_t replace = 0);
     int64_t primitive(int64_t kind, int64_t segments, int64_t rings, double radius);
     const Model& model(int64_t handle) const;
+    void retain(int64_t handle);
     void release(int64_t handle);
     bool drawing() const { return active; }
     void begin(const Camera&, const Sky&);
     void illuminate(const Light&);
+    float push(const Pose&);
+    void pop();
+    const Matrix& current() const;
+    void billboard(Vec3 position, float size, const Material&);
     void submit(int64_t handle, const Pose&, const Material&);
     void drawModel(int64_t handle, const Pose&);
     void draw(int64_t handle, const Matrix&, const Material* overrideMaterial,

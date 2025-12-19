@@ -1,4 +1,5 @@
 namespace game.assets
+import three
 import game.graphics as gfx
 import game.audio as audio
 import game.save as save
@@ -69,6 +70,11 @@ class Ticket {
         assert(this.kind == FONT, "expected font")
         return fonts.Font(this.handle(), pixels)
     }
+    // Mesh instances keep their own references and can outlive a level's asset tickets.
+    fn mesh() -> Mesh3DModel {
+        assert(this.kind == MESH, "expected mesh")
+        return Mesh3DModel(this.handle()).share()
+    }
     fn json() -> save.Json {
         assert(this.kind == JSON, "expected JSON")
         return save.Json(this.handle())
@@ -89,6 +95,7 @@ class AssetManager {
     fn sound(path: String) -> audio.Sound { return this.load(SOUND, path).sound() }
     fn music(path: String) -> audio.Music { return this.load(MUSIC, path).music() }
     fn font(path: String, size: Int) -> fonts.Font { return this.load(FONT, path).font(size) }
+    fn mesh(path: String) -> Mesh3DModel { return this.load(MESH, path).mesh() }
     fn json(path: String) -> save.Json { return this.load(JSON, path).json() }
 
     fn ready() -> Bool {

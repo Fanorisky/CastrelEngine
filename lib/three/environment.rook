@@ -1,0 +1,31 @@
+namespace three.environment
+import three
+
+class Environment extends Sky3D {
+    fn gradient(zenith: Int, horizon: Int) {
+        this.background = true
+        this.panorama = 0
+        this.zenith = zenith
+        this.horizon = horizon
+    }
+    // A single equirectangular texture covers the sphere around the camera.
+    fn skybox(image: Int) { this.panorama = image; this.background = true }
+    fn linearFog(start: Float, end: Float, color: Int) {
+        assert(start >= 0 && end > start, "invalid linear fog range")
+        this.fogStart = start
+        this.fogEnd = end
+        this.horizon = color
+    }
+    fn exponentialFog(density: Float, color: Int) {
+        this.fogStart = 0
+        this.fogEnd = 0
+        this.fog = density
+        this.horizon = color
+    }
+    fn noFog() { this.fog = 0; this.fogStart = 0; this.fogEnd = 0 }
+    fn shadows(size: Int, radius: Float, bias: Float) {
+        this.shadowSize = size
+        this.shadowRadius = radius
+        this.shadowBias = bias
+    }
+}

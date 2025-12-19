@@ -108,6 +108,7 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
     }
     if (replace) {
         auto old = std::move(models.at(replace));
+        model.references = old.references;
         models.at(replace) = std::move(model);
         for (auto texture : old.textures)
             canvas.release(texture);
@@ -135,10 +136,16 @@ void Scene::clearTextures(Model& model) {
     for (auto handle : model.textures)
         canvas.release(handle);
 }
+void Scene::retain(int64_t handle) {
+    auto it = models.find(handle);
+    if (it == models.end()) throw std::runtime_error("invalid mesh handle");
+    ++it->second.references;
+}
 void Scene::release(int64_t handle) {
     if (active) throw std::runtime_error("finish the scene before releasing a mesh");
     auto found = models.find(handle);
     if (found == models.end()) throw std::runtime_error("invalid mesh handle");
+    if (--found->second.references) return;
     clearTextures(found->second);
     models.erase(found);
 }
@@ -158,10 +165,20 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
         throw std::runtime_error("shadow size must be zero or a power of two from 128 to 4096");
     if (sky.shadowSize) range(sky.shadowRadius, 0.01f, 1e5f, "invalid shadow radius");
     int width = device ? device->width : surface->w, height = device ? device->height : surface->h;
+    if (camera.orthoHeight != 0)
+        range(camera.orthoHeight, 0.0001f, 1.e6f, "invalid orthographic height");
+    if (sky.fogStart != 0 || sky.fogEnd != 0) {
+        if (!(sky.fogStart >= 0 && sky.fogEnd > sky.fogStart && sky.fogEnd <= 1.e6f))
+            throw std::runtime_error("invalid linear fog range");
+    }
+    range(sky.shadowBias, 0, 128, "invalid shadow bias");
+    if (sky.panorama) canvas.image(sky.panorama);
     frame.camera = camera;
     frame.sky = sky;
     frame.sky.sun = sky.sun.unit();
     frame.count = 0;
+    transforms.clear();
+    transforms.push_back(Matrix::identity());
     frame.draws.clear();
     frame.view = Matrix::view(camera.eye, camera.target - camera.eye);
     frame.projection = camera.orthoHeight > 0
@@ -180,6 +197,22 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
 void Scene::requirePass() const {
     if (!active) throw std::runtime_error("begin a 3D scene before submitting commands");
 }
+const Matrix& Scene::current() const {
+    requirePass();
+    return transforms.back();
+}
+float Scene::push(const Pose& pose) {
+    if (transforms.size() >= 256) throw std::runtime_error("node hierarchy too deep");
+    auto matrix = current() * Matrix::transform(pose.position, pose.rotation, pose.scale);
+    matrix.validate();
+    transforms.push_back(matrix);
+    return (matrix.point({}) - frame.camera.eye).length();
+}
+void Scene::pop() {
+    requirePass();
+    if (transforms.size() <= 1) throw std::runtime_error("unbalanced scene transform");
+    transforms.pop_back();
+}
 void Scene::illuminate(const Light& light) {
     requirePass();
     if (frame.count >= int(frame.lights.size()))
@@ -188,12 +221,13 @@ void Scene::illuminate(const Light& light) {
         throw std::runtime_error("invalid light");
     range(light.radius, 0.001f, 1e6f, "invalid light radius");
     range(light.power, 0, 1e6f, "invalid light power");
-    if (light.outer >= 0) {
+    if (light.outer != -1) {
         range(light.outer, 0.001f, pi * 0.5f, "spotlight outer angle must be below 90 degrees");
         range(light.inner, 0, light.outer, "spotlight inner angle must be within the outer cone");
-        (void)light.direction.unit();
     }
-    frame.lights[frame.count++] = light;
+    auto& stored = frame.lights[frame.count++];
+    stored = light;
+    if (light.outer >= 0) stored.direction = light.direction.unit();
 }
 void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matrix& transform,
                   const Material& material) {
@@ -204,7 +238,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     bool visible = cameraVolume->visible({center, radius});
     bool shadow = material.castsShadow && material.alphaMode != Blend && sunVolume &&
                   sunVolume->visible({center, radius});
-    if (!visible && device) ++device->stats.culled;
+    if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
     Maps maps{material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
@@ -226,7 +260,7 @@ void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMat
     const auto& loaded = model(handle);
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
-        auto transform = root * part.transform;
+        auto transform = loaded.nodes.empty() ? root : root * part.transform;
         auto material = overrideMaterial ? *overrideMaterial : part.material;
         material.wireframe = material.wireframe || wireframe;
         queue(handle, part.geometry, loaded.meshes[part.geometry], transform, material);
@@ -240,6 +274,7 @@ void Scene::drawModel(int64_t handle, const Pose& pose) {
 }
 void Scene::end() {
     requirePass();
+    if (transforms.size() != 1) throw std::runtime_error("unbalanced scene transform");
     // Use stable IDs rather than pointer addresses to keep replay order reproducible.
     // Opaque surfaces write depth before translucent surfaces are drawn back to front.
     std::stable_sort(frame.draws.begin(), frame.draws.end(), [](const Draw& a, const Draw& b) {
@@ -257,7 +292,26 @@ void Scene::end() {
 }
 void Scene::preview() {
     auto& sky = frame.sky;
-    if (sky.background) {
+    if (sky.background && sky.panorama) {
+        if (SDL_RenderFlush(renderer) < 0) throw std::runtime_error(SDL_GetError());
+        const auto& map = canvas.image(sky.panorama);
+        auto& v = frame.view.v;
+        for (int y = 0; y < surface->h; ++y) {
+            auto* row = static_cast<uint8_t*>(surface->pixels) + y * surface->pitch;
+            float py = (1 - 2 * (float(y) + .5f) / surface->h) / frame.projection.v[5];
+            for (int x = 0; x < surface->w; ++x) {
+                float px = (2 * (float(x) + .5f) / surface->w - 1) / frame.projection.v[0];
+                Vec3 ray{v[0] * px + v[1] * py + v[2], v[4] * px + v[5] * py + v[6],
+                         v[8] * px + v[9] * py + v[10]};
+                float u = .5f + std::atan2(ray.x, ray.z) / (2 * pi);
+                float t = .5f - std::asin(std::clamp(ray.y / ray.length(), -1.f, 1.f)) / pi;
+                int tx = std::clamp(int(u * map.width), 0, map.width - 1);
+                int ty = std::clamp(int(t * map.height), 0, map.height - 1);
+                std::copy_n(map.pixels.data() + 4 * (ty * map.width + tx), 3, row + x * 4);
+                row[x * 4 + 3] = 255;
+            }
+        }
+    } else if (sky.background) {
         for (int y = 0; y < surface->h; ++y) {
             float t = std::clamp(1 - 2.f * y / surface->h, 0.f, 1.f);
             auto color = sky.horizon * (1 - t) + sky.zenith * t;
@@ -273,6 +327,17 @@ void Scene::preview() {
         if (!draw.visible) continue;
         const auto& geometry = *draw.mesh->cpu;
         auto& item = draw.instance;
+        ++previewStats.models;
+        ++previewStats.draws;
+        previewStats.triangles += geometry.indices.size() / 3;
+        rook::Raster::SurfaceStyle style{draw.maps.base ? &canvas.image(draw.maps.base) : nullptr,
+                                         draw.maps.alphaMode,
+                                         item.opacity,
+                                         item.cutoff,
+                                         frame.camera.orthoHeight > 0,
+                                         draw.maps.wireframe,
+                                         0,
+                                         sky.horizon};
         for (size_t i = 0; i < geometry.indices.size(); i += 3) {
             Vec3 vertices[3];
             rook::Raster::Point points[3];
@@ -289,7 +354,7 @@ void Scene::preview() {
             auto center = (vertices[0] + vertices[1] + vertices[2]) * (1.f / 3);
             float direct = std::max(0.f, normal.dot(sky.sun)) * sky.intensity / pi;
             float base = sky.ambient + item.emission;
-            Vec3 brightness = sky.light * direct + Vec3{base, base, base} + item.emissive;
+            Vec3 brightness = sky.light * direct + Vec3{base, base, base};
             for (int j = 0; j < frame.count; ++j) {
                 const auto& light = frame.lights[j];
                 auto diff = light.position - center;
@@ -297,8 +362,8 @@ void Scene::preview() {
                 if (distance < 1e-5f || distance >= light.radius) continue;
                 float falloff = 1 - distance * distance / (light.radius * light.radius);
                 float cone = 1;
-                if (light.outer >= 0) {
-                    float c = light.direction.unit().dot(diff * (-1.f / distance));
+                if (light.outer != -1) {
+                    float c = light.direction.dot(diff * (-1.f / distance));
                     cone = std::clamp(
                         (c - std::cos(light.outer)) /
                             std::max(1.e-5f, std::cos(light.inner) - std::cos(light.outer)),
@@ -312,20 +377,15 @@ void Scene::preview() {
             Vec3 color{tint.x * std::sqrt(std::max(0.f, brightness.x)),
                        tint.y * std::sqrt(std::max(0.f, brightness.y)),
                        tint.z * std::sqrt(std::max(0.f, brightness.z))};
-            float visibility = std::exp(-sky.fog * (vertices[0] - frame.camera.eye).length());
-            color = color * visibility + sky.horizon * (1 - visibility);
-            const uint8_t* texels = nullptr;
-            int textureWidth = 0, textureHeight = 0;
-            if (draw.maps.base) {
-                const auto& image = canvas.image(draw.maps.base);
-                if (!image.pixels.empty()) {
-                    texels = image.pixels.data();
-                    textureWidth = image.width;
-                    textureHeight = image.height;
-                }
-            }
+            if (draw.maps.unlit) color = tint;
+            color = color + item.emissive;
+            float distance = (center - frame.camera.eye).length();
+            style.fog =
+                sky.fogEnd > sky.fogStart
+                    ? std::clamp((distance - sky.fogStart) / (sky.fogEnd - sky.fogStart), 0.f, 1.f)
+                    : 1 - std::exp(-sky.fog * distance);
             raster.project(*surface, points, focal, packed(color), frame.camera.nearPlane,
-                           frame.camera.farPlane, texels, textureWidth, textureHeight);
+                           frame.camera.farPlane, style);
         }
     }
 }

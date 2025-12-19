@@ -1,0 +1,154 @@
+namespace three.scene
+import game
+import three
+import three.math as math
+
+private class Level {
+    var distance: Float
+    var model: Mesh3DModel
+}
+
+class Node3D {
+    var position: Vec3 = Vec3()
+    var rotation: Vec3 = Vec3()
+    var scale: Vec3 = Vec3(1, 1, 1)
+    var mesh: Mesh3DModel = Mesh3DModel()
+    var material: Material3D = Material3D()
+    var imported: Bool = false
+    var visible: Bool = true
+    var active: Bool = true
+    var wireframe: Bool = false
+    var maxDistance: Float = 0
+    private var levels: [Level] = []
+    private var parent: [Node3D] = []
+    private var children: [Node3D] = []
+
+    fn localTransform() -> math.Matrix4 {
+        return math.transformMatrix(this.position, this.rotation, this.scale)
+    }
+    fn globalTransform() -> math.Matrix4 {
+        let local = this.localTransform()
+        if !this.attached() { return local }
+        return this.parent[0].globalTransform().multiply(local)
+    }
+    fn toWorld(point: Vec3) -> Vec3 { return this.globalTransform().point(point) }
+    fn toLocal(point: Vec3) -> Vec3 { return this.globalTransform().inverse().point(point) }
+    fn attached() -> Bool { return this.parent.length > 0 }
+    fn parentNode() -> Node3D {
+        assert(this.attached(), "root has no parent")
+        return this.parent[0]
+    }
+    fn childCount() -> Int { return this.children.length }
+    fn childAt(index: Int) -> Node3D { return this.children[index] }
+    fn addChild(child: Node3D) -> Node3D {
+        var ancestor = this
+        while true {
+            assert(ancestor != child, "cycle in 3D scene graph")
+            if !ancestor.attached() { break }
+            ancestor = ancestor.parent[0]
+        }
+        if child.attached() && child.parent[0] == this { return child }
+        child.detach()
+        this.children.push(child)
+        child.parent.push(this)
+        return child
+    }
+    fn removeChild(child: Node3D) -> Bool {
+        if !child.attached() || child.parent[0] != this { return false }
+        let keep: [Node3D] = []
+        for item in this.children { if item != child { keep.push(item) } }
+        this.children = keep
+        child.parent.clear()
+        return true
+    }
+    fn detach() {
+        if this.attached() { this.parent[0].removeChild(this) }
+    }
+
+    // Distance thresholds are measured from the node origin to the active camera.
+    fn addLOD(distance: Float, model: Mesh3DModel) {
+        let count = this.levels.length
+        assert(distance > 0 && (count == 0 || distance > this.levels[count - 1].distance),
+               "LOD distances must be positive and increasing")
+        this.levels.push(Level(distance, model.share()))
+    }
+    fn modelAt(distance: Float) -> Mesh3DModel {
+        var model = this.mesh
+        for level in this.levels {
+            if distance < level.distance { break }
+            model = level.model
+        }
+        return model
+    }
+    fn setMaterial(material: Material3D) {
+        this.material = material
+        this.imported = false
+    }
+    fn update(dt: Float) {}
+    fn draw() {}
+    fn updateTree(dt: Float) {
+        if !this.active { return }
+        this.update(dt)
+        for child in this.children {
+            if child.attached() && child.parent[0] == this { child.updateTree(dt) }
+        }
+    }
+    fn drawTree() {
+        if !this.visible { return }
+        let p = this.position
+        let r = this.rotation
+        let s = this.scale
+        let distance = castrelNode(p.x, p.y, p.z, r.x, r.y, r.z, s.x, s.y, s.z)
+        if this.maxDistance <= 0 || distance <= this.maxDistance {
+            let model = this.modelAt(distance)
+            if model.handle != 0 {
+                if this.imported { castrelImported(model.handle, this.wireframe) }
+                else { this.material.submit(model.handle, this.wireframe) }
+            }
+            this.draw()
+            for child in this.children {
+                if child.attached() && child.parent[0] == this { child.drawTree() }
+            }
+        }
+        castrelNodeEnd()
+    }
+    fn dispose() {
+        this.detach()
+        while this.children.length > 0 {
+            let child = this.children.pop()
+            child.parent.clear()
+            child.dispose()
+        }
+        for level in this.levels { level.model.release() }
+        this.levels.clear()
+        this.mesh.release()
+    }
+}
+
+class World extends Scene {
+    var camera: Camera3D = Camera3D()
+    var sky: Sky3D = Sky3D()
+    var root: Node3D = Node3D()
+    var lights: [Light3D] = []
+    var spotlights: [SpotLight3D] = []
+    private var pass: GpuScene3D = GpuScene3D()
+
+    fn addChild(node: Node3D) -> Node3D { return this.root.addChild(node) }
+    fn removeChild(node: Node3D) -> Bool { return this.root.removeChild(node) }
+    fn setCamera(next: Camera3D) { this.camera = next }
+    fn addLight(light: Light3D) { this.lights.push(light) }
+    fn addSpotLight(light: SpotLight3D) { this.spotlights.push(light) }
+    fn clearLights() { this.lights.clear(); this.spotlights.clear() }
+
+    override fn update(dt: Float) { this.root.updateTree(dt) }
+    override fn draw() {
+        this.pass.camera = this.camera
+        this.pass.sky = this.sky
+        this.pass.begin()
+        for light in this.lights { this.pass.light(light) }
+        for spot in this.spotlights { this.pass.spotlight(spot) }
+        this.root.drawTree()
+        this.pass.end()
+    }
+    override fn dispose() { this.root.dispose(); this.clearLights() }
+}
