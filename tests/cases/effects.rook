@@ -1,0 +1,53 @@
+import game
+import game.debug as debug
+import three
+import three.mesh as mesh
+import three.effects as fx
+import three.scene as scene
+
+fn main() {
+    window(160, 96, "Effects", 1)
+    let filters = fx.PostProcess()
+    let world = scene.World()
+    world.sky.shadowSize = 0
+    world.addChild(mesh.sphere(16, 8))
+    clear(0x101020)
+    assert(debug.supports("renderTargets") == hasGPU(), "capabilities")
+    if fx.supported() {
+        let preview = fx.RenderTarget(48, 32)
+        let secondary = fx.RenderTarget(20, 10)
+        secondary.begin()
+        clear(0x00ffff)
+        secondary.end()
+        preview.begin()
+        assert(canvasWidth() == 48 && canvasHeight() == 32, "target size")
+        clear(0)
+        world.draw()
+        rect(0, 0, 48, 4, 0xff0000)
+        secondary.draw(0, 22)
+        filters.saturation = 0
+        assert(filters.apply(), "grayscale")
+        preview.end()
+        assert(canvasWidth() == 160 && canvasHeight() == 96, "canvas size")
+        preview.draw(8, 6)
+        preview.drawScaled(8, 48, 48, 40)
+        secondary.dispose()
+        preview.dispose()
+        preview.dispose()
+        assert(debug.stats().readbacks == 0, "GPU-only intermediates")
+    }
+    rect(98, 16, 26, 18, 0xffffff)
+    for i in 0..30 { rect(80 + i * 2, 47 + i, 2, 9, 0x80e090) }
+    filters.saturation = 1
+    filters.bloom = 1
+    filters.threshold = 0.9
+    filters.vignette = 0.8
+    filters.fxaa = true
+    filters.exposure = 1.2
+    filters.tint = 0x80ffff
+    assert(filters.apply() == hasGPU(), "software fallback")
+    rect(149, 88, 11, 8, 0xff00ff)
+    present()
+    world.dispose()
+    print("ok")
+}
