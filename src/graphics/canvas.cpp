@@ -58,6 +58,8 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
         check(sprite.texture &&
               SDL_UpdateTexture(sprite.texture.get(), nullptr, bitmap.pixels.data(), w * 4) == 0);
         check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND) == 0);
+        ++uploads;
+        uploadBytes += bitmap.pixels.size();
         static_cast<Bitmap&>(sprite) = std::move(bitmap);
     }
     if (replace) {

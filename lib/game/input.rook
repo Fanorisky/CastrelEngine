@@ -1,4 +1,5 @@
 namespace game.input
+import game
 
 extern fn castrelMouseDX() -> Int
 extern fn castrelMouseDY() -> Int
@@ -10,6 +11,7 @@ fn mouseDeltaX() -> Int { return castrelMouseDX() }
 fn mouseDeltaY() -> Int { return castrelMouseDY() }
 fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }
 fn typedText() -> String { return castrelTextInput() }
+fn consume() { castrelConsume() }
 fn gamepadReleased(index: Int, button: String) -> Bool {
     return castrelGamepadReleased(index, button)
 }

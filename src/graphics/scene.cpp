@@ -66,8 +66,12 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
             mesh.bounds = geometry.validate();
             if (pipeline)
                 mesh.gpu = pipeline->upload(geometry);
-            else
+            else {
+                ++previewStats.uploads;
+                previewStats.uploadBytes += geometry.vertices.size() * sizeof(Vertex) +
+                                            geometry.indices.size() * sizeof(uint32_t);
                 mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
+            }
             model.meshes.push_back(std::move(mesh));
         }
         for (auto& part : model.parts) {
@@ -213,6 +217,32 @@ void Scene::pop() {
     if (transforms.size() <= 1) throw std::runtime_error("unbalanced scene transform");
     transforms.pop_back();
 }
+void Scene::billboard(Vec3 position, float size, const Material& material) {
+    requirePass();
+    if (!position.valid() || !(size > 0 && size <= 1.e5f))
+        throw std::runtime_error("invalid particle size or position");
+    if (!particle) {
+        // A single camera-facing quad serves every emitter in this context.
+        Geometry quad{{{{-.5f, .5f, 0}, {0, 0, -1}, 0, 0},
+                       {{.5f, .5f, 0}, {0, 0, -1}, 1, 0},
+                       {{.5f, -.5f, 0}, {0, 0, -1}, 1, 1},
+                       {{-.5f, -.5f, 0}, {0, 0, -1}, 0, 1}},
+                      {0, 1, 2, 0, 2, 3}};
+        Mesh mesh;
+        mesh.bounds = quad.validate();
+        if (pipeline)
+            mesh.gpu = pipeline->upload(quad);
+        else
+            mesh.cpu = std::make_unique<Geometry>(std::move(quad));
+        particle.emplace(std::move(mesh));
+    }
+    const auto& v = frame.view.v;
+    auto origin = current().point(position);
+    float s = size * current().radiusScale();
+    Matrix transform{{v[0] * s, v[4] * s, v[8] * s, 0, v[1] * s, v[5] * s, v[9] * s, 0, v[2], v[6],
+                      v[10], 0, origin.x, origin.y, origin.z, 1}};
+    queue(0, 0, *particle, transform, material);
+}
 void Scene::illuminate(const Light& light) {
     requirePass();
     if (frame.count >= int(frame.lights.size()))
@@ -277,12 +307,14 @@ void Scene::end() {
     if (transforms.size() != 1) throw std::runtime_error("unbalanced scene transform");
     // Use stable IDs rather than pointer addresses to keep replay order reproducible.
     // Opaque surfaces write depth before translucent surfaces are drawn back to front.
-    std::stable_sort(frame.draws.begin(), frame.draws.end(), [](const Draw& a, const Draw& b) {
+    auto order = [](const Draw& a, const Draw& b) {
         bool transparent = a.maps.alphaMode == Blend;
         if (transparent != (b.maps.alphaMode == Blend)) return !transparent;
         if (transparent) return a.distance > b.distance;
         return std::tie(a.id, a.part, a.maps) < std::tie(b.id, b.part, b.maps);
-    });
+    };
+    if (!std::is_sorted(frame.draws.begin(), frame.draws.end(), order))
+        std::stable_sort(frame.draws.begin(), frame.draws.end(), order);
     if (pipeline)
         pipeline->render(frame);
     else

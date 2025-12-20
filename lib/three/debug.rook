@@ -1,0 +1,91 @@
+namespace three.debug
+import game
+import three
+import three.scene as scene
+import game.math as math
+
+fn wireframe(root: scene.Node3D, enabled: Bool) {
+    root.wireframe = enabled
+    for i in 0..root.childCount() { wireframe(root.childAt(i), enabled) }
+}
+
+// Debug lines overlay the completed 3D pass. Clip against both camera planes before projecting.
+class Guides {
+    var camera: Camera3D
+    private var forward: Vec3 = Vec3()
+    private var right: Vec3 = Vec3()
+    private var up: Vec3 = Vec3()
+    private var focal: Float = 1
+    private var center: Vec2 = Vec2()
+
+    constructor(camera: Camera3D) {
+        this.camera = camera
+        this.refresh()
+    }
+    fn refresh() {
+        let cam = this.camera
+        this.forward = (cam.target - cam.eye).unit()
+        assert(this.forward.length() > 0, "camera needs a direction")
+        var vertical = Vec3(0, 1, 0)
+        if abs(this.forward.y) > 0.9999 { vertical = Vec3(0, 0, -1) }
+        this.right = vertical.cross(this.forward).unit()
+        this.up = this.forward.cross(this.right)
+        this.center = Vec2(canvasWidth() * 0.5, canvasHeight() * 0.5)
+        let half = math.radians(cam.fov) * 0.5
+        this.focal = this.center.y * cos(half) / sin(half)
+        if cam.orthographicHeight > 0 { this.focal = canvasHeight() / cam.orthographicHeight }
+    }
+    private fn view(point: Vec3) -> Vec3 {
+        let d = point - this.camera.eye
+        return Vec3(d.dot(this.right), d.dot(this.up), d.dot(this.forward))
+    }
+    private fn project(value: Vec3) -> Vec2 {
+        var factor = this.focal
+        if this.camera.orthographicHeight == 0 { factor /= value.z }
+        return Vec2(this.center.x + value.x * factor, this.center.y - value.y * factor)
+    }
+    fn segment(from: Vec3, to: Vec3, color: Int) {
+        var a = this.view(from)
+        var b = this.view(to)
+        if a.z > b.z { let tmp = a; a = b; b = tmp }
+        let near = this.camera.nearPlane
+        let far = this.camera.farPlane
+        if b.z < near || a.z > far { return }
+        if a.z < near { a += (b - a) * ((near - a.z) / (b.z - a.z)) }
+        if b.z > far { b = a + (b - a) * ((far - a.z) / (b.z - a.z)) }
+        let start = this.project(a)
+        let end = this.project(b)
+        line(start.x, start.y, end.x, end.y, color)
+    }
+    fn axes(at: Vec3, length: Float) {
+        this.segment(at, at + Vec3(length, 0, 0), 0xef5350)
+        this.segment(at, at + Vec3(0, length, 0), 0x58d692)
+        this.segment(at, at + Vec3(0, 0, length), 0x5fa4ff)
+    }
+    fn grid(size: Int, spacing: Float, color: Int) {
+        assert(size > 0 && size <= 1024 && spacing > 0, "invalid grid")
+        let r = size * spacing
+        for i in 0..size * 2 + 1 {
+            let p = (i - size) * spacing
+            this.segment(Vec3(p, 0, -r), Vec3(p, 0, r), color)
+            this.segment(Vec3(-r, 0, p), Vec3(r, 0, p), color)
+        }
+    }
+    fn bounds(node: scene.Node3D, color: Int) {
+        let sphere = node.mesh.bounds()
+        let c = Vec3(sphere[0], sphere[1], sphere[2])
+        let r = sphere[3]
+        let matrix = node.globalTransform()
+        for i in 0..32 {
+            let a = math.TAU * i / 32
+            let b = math.TAU * (i + 1) / 32
+            let x = cos(a) * r
+            let y = sin(a) * r
+            let u = cos(b) * r
+            let v = sin(b) * r
+            this.segment(matrix.point(c + Vec3(x,y,0)), matrix.point(c + Vec3(u,v,0)), color)
+            this.segment(matrix.point(c + Vec3(x,0,y)), matrix.point(c + Vec3(u,0,v)), color)
+            this.segment(matrix.point(c + Vec3(0,x,y)), matrix.point(c + Vec3(0,u,v)), color)
+        }
+    }
+}

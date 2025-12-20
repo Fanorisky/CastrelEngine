@@ -174,6 +174,35 @@ struct Game final : Platform {
         const auto& b = scene().model(handle).bounds;
         return floats(ctx, std::array{b.center.x, b.center.y, b.center.z, b.radius});
     }
+    void billboard(const CvValue* a) {
+        castrel::Material material;
+        material.albedo = castrel::rgb(uint32_t(a[4].i));
+        material.opacity = float(a[5].f);
+        material.texture = a[6].i;
+        material.alphaMode = castrel::Blend;
+        material.castsShadow = false;
+        material.unlit = true;
+        scene().billboard(vector(a), float(a[3].f), material);
+    }
+    castrel::RenderStats software{};
+    castrel::RenderStats stats() const {
+        if (gpu) return gpu->stats;
+        auto total = scene3d ? scene3d->previewStats : castrel::RenderStats{};
+        total.draws += software.draws + drawing.calls;
+        total.triangles += software.triangles + drawing.triangleCount;
+        total.uploads += drawing.uploads;
+        total.uploadBytes += drawing.uploadBytes;
+        return total;
+    }
+    CvValue counters(CvContext* ctx) const {
+        const auto s = stats();
+        const CvValue values[]{cv_int(s.draws),       cv_int(s.triangles), cv_int(s.models),
+                               cv_int(s.culled),      cv_int(s.uploads),   cv_int(s.uploadBytes),
+                               cv_int(s.shadowDraws), cv_int(s.readbacks)};
+        return cv_array(ctx, int(std::size(values)), values);
+    }
+    Clock::time_point lastPresent;
+    double elapsedMillis = 0;
     Raster raster;
     Input input;
     int width = 0, height = 0, scale = 1;
@@ -326,7 +355,7 @@ struct Game final : Platform {
         }
         drawing.open(gpu.get(), render.get(), width, height);
         live = true;
-        deadline = Clock::now();
+        lastPresent = deadline = Clock::now();
         poll();
     }
     void present() {
@@ -345,6 +374,9 @@ struct Game final : Platform {
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
+        auto now = Clock::now();
+        elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
+        lastPresent = now;
         audio.advance(1.0 / fixedHz);
         ++frame;
         poll();
@@ -371,8 +403,8 @@ struct Game final : Platform {
         if (!opts.screenshot.empty()) capture();
         if (opts.renderStats) {
             std::cerr << "Castrel renderer=" << (gpu ? "gl" : "software") << " frames=" << frame;
-            if (gpu) {
-                auto& s = gpu->stats;
+            {
+                const auto s = stats();
                 std::cerr << " draws=" << s.draws << " triangles=" << s.triangles
                           << " instances=" << s.models << " culled=" << s.culled
                           << " uploads=" << s.uploads << " upload_bytes=" << s.uploadBytes
@@ -392,6 +424,7 @@ struct Game final : Platform {
         if (w <= 0 || h <= 0) return;
         if (drawing.active()) return drawing.rect(x + camX, y + camY, w, h, 0, ink, 1);
         if (gpu) return gpu->rectangle(x, y, w, h, ink);
+        ++software.draws;
         SDL_Rect dst{x, y, w, h};
         SDL_RenderFillRect(render.get(), &dst);
     }
@@ -478,8 +511,10 @@ struct Game final : Platform {
             color(a[2].i);
             if (gpu)
                 gpu->rectangle(x(0), y(1), 1, 1, ink);
-            else
+            else {
+                ++software.draws;
                 SDL_RenderDrawPoint(render.get(), x(0), y(1));
+            }
             break;
         case CV_Rect:
             if (drawing.active()) {
@@ -497,8 +532,10 @@ struct Game final : Platform {
             color(a[4].i);
             if (gpu)
                 gpu->line(x(0), y(1), x(2), y(3), ink);
-            else
+            else {
+                ++software.draws;
                 SDL_RenderDrawLine(render.get(), x(0), y(1), x(2), y(3));
+            }
             break;
         case CV_Circle: {
             if (drawing.active()) {
@@ -512,8 +549,10 @@ struct Game final : Platform {
                 int d = int(std::sqrt(double(r * r - j * j)));
                 if (gpu)
                     gpu->rectangle(cx - d, cy + j, 2 * d + 1, 1, ink);
-                else
+                else {
+                    ++software.draws;
                     SDL_RenderDrawLine(render.get(), cx - d, cy + j, cx + d, cy + j);
+                }
             }
             break;
         }
@@ -543,6 +582,7 @@ struct Game final : Platform {
                 gpu->sprite(id, w, h, src, dst, a[8].i);
                 break;
             }
+            ++software.draws;
             sdlCheck(SDL_RenderCopyEx(render.get(), sprite.texture.get(), &src, &dst, 0, nullptr,
                                       a[8].i ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) == 0);
             break;
@@ -556,6 +596,8 @@ struct Game final : Platform {
                 gpu->triangle(points, float(a[9].f), uint32_t(a[10].i));
             } else {
                 SDL_RenderFlush(render.get());
+                ++software.draws;
+                ++software.triangles;
                 raster.draw(*canvas, a);
             }
             break;

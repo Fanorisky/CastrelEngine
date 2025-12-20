@@ -1,0 +1,52 @@
+import game
+import game.debug as debug
+import game.graphics as gfx
+import three
+import three.mesh as mesh
+import three.scene as scene
+import three.particles as particles
+import three.debug as guides
+
+fn main() {
+    window(256, 144, "Diagnostics", 1)
+    assert(debug.driver().length > 0, "driver")
+    let world = scene.World()
+    world.sky.shadowSize = 0
+    world.sky.fog = 0
+    let stage = mesh.cube()
+    stage.position.x = -1.5
+    guides.wireframe(stage, true)
+    world.addChild(stage)
+    let effect = particles.Emitter3D(1)
+    effect.capacity = 10
+    effect.emit(100)
+    assert(effect.count() == 10, "burst capacity")
+    effect.update(1)
+    assert(effect.count() == 0, "expiry")
+    effect.rate = 20
+    effect.size = 0.4
+    effect.gravity = -0.5
+    effect.velocity = Vec3(0.3, 1, 0)
+    effect.color = gfx.Color(0x45fff0)
+    world.addChild(effect)
+    world.update(0.25)
+    assert(effect.count() == 5, "rate")
+    effect.emitting = false
+    world.update(0.2)
+    let start = debug.stats()
+    world.draw()
+    let rendered = debug.stats().since(start)
+    assert(rendered.instances == 6 && rendered.triangles >= 22, "billboard and cube counters")
+    if hasGPU() { assert(rendered.draws == 3 && rendered.uploads == 1, "batch") }
+    let overlay = guides.Guides(world.camera)
+    overlay.grid(2, 0.5, 0x48556a)
+    overlay.axes(Vec3(1, 0, 0), 1)
+    overlay.bounds(stage, 0xff9000)
+    debug.bounds(Box(2,2,250,138), 0x00ff00)
+    debug.cross(Vec2(240,10), 3, 0xff0000)
+    present()
+    assert(debug.frameMillis() >= 0, "frame timing")
+    world.dispose()
+    assert(effect.count() == 0, "released particles")
+    print("ok")
+}
