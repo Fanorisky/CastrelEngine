@@ -48,10 +48,12 @@ class Raster {
             area = -area;
         }
         auto clamp = [](double n, int limit) { return int(std::clamp(n, 0.0, double(limit))); };
-        int left = clamp(std::min({a.x, b.x, c.x}), surface.w);
-        int top = clamp(std::min({a.y, b.y, c.y}), surface.h);
-        int right = clamp(std::ceil(std::max({a.x, b.x, c.x})), surface.w);
-        int bottom = clamp(std::ceil(std::max({a.y, b.y, c.y})), surface.h);
+        // Only centers inside the closed bounding box can cover a pixel.
+        int left = clamp(std::ceil(std::min({a.x, b.x, c.x}) - .5), surface.w);
+        int top = clamp(std::ceil(std::min({a.y, b.y, c.y}) - .5), surface.h);
+        int right = clamp(std::max({a.x, b.x, c.x}) + .5, surface.w);
+        int bottom = clamp(std::max({a.y, b.y, c.y}) + .5, surface.h);
+        if (left >= right || top >= bottom) return;
         double da = 0, db = 0, dc = 0;
         if constexpr (styled) {
             if (style.wireframe) {
@@ -63,13 +65,21 @@ class Raster {
         auto* pixels = static_cast<uint8_t*>(surface.pixels);
         for (int y = top; y < bottom; ++y) {
             auto* row = pixels + y * surface.pitch;
+            auto* z = depth.data() + y * surface.w;
+            // Evaluate the constant part of each edge once per scanline.
+            // Avoid incremental updates that accumulate error along shared edges.
+            double ay = (c.x - b.x) * (y + .5 - b.y);
+            double by = (a.x - c.x) * (y + .5 - c.y);
+            double cy = (b.x - a.x) * (y + .5 - a.y);
             for (int x = left; x < right; ++x) {
-                double wa = edge(b, c, x + .5, y + .5);
-                double wb = edge(c, a, x + .5, y + .5);
-                double wc = edge(a, b, x + .5, y + .5);
-                if (wa < 0 || wb < 0 || wc < 0) continue;
+                double wa = ay - (c.y - b.y) * (x + .5 - b.x);
+                if (wa < 0) continue;
+                double wb = by - (a.y - c.y) * (x + .5 - c.x);
+                if (wb < 0) continue;
+                double wc = cy - (b.y - a.y) * (x + .5 - a.x);
+                if (wc < 0) continue;
                 float inv = float((wa * a.z + wb * b.z + wc * c.z) / area);
-                auto& previous = depth[y * surface.w + x];
+                auto& previous = z[x];
                 if (inv <= previous) continue;
                 auto* out = row + 4 * x;
                 if constexpr (!styled) {
