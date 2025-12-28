@@ -10,6 +10,7 @@ extern fn castrelMeasure(handle: Int, pixels: Int, value: String, wrap: Float, m
 extern fn castrelTypeset(handle: Int, pixels: Int, value: String, wrap: Float, x: Float, y: Float,
                          align: Int, color: Int, alpha: Float)
 extern fn castrelBackspace(value: String) -> String
+extern fn castrelBoundary(value: String, cursor: Int, direction: Int) -> Int
 
 class Font {
     var handle: Int
@@ -32,3 +33,7 @@ class Font {
 
 fn load(path: String, pixels: Int) -> Font { return Font(castrelFont(path), pixels) }
 fn backspace(value: String) -> String { return castrelBackspace(value) }
+// Rook strings use byte offsets. A zero direction snaps to the start of a code point.
+fn boundary(value: String, cursor: Int, direction: Int) -> Int {
+    return castrelBoundary(value, cursor, direction)
+}

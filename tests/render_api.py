@@ -87,6 +87,9 @@ if __name__ == "__main__":
         os.chdir(directory)
         canvas()
         resources()
+        replay = repo / "tests/cases/edit.input"
+        for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
+            assert image.getpixel((16, 18)) != (24, 34, 54), "selection highlight"
         replay = repo / "tests/cases/widgets.input"
         for _, image, _ in compare("widgets", Path.cwd(), ("--input", replay), frames=16):
             assert image.getpixel((26, 41)) == (96, 226, 187)  # checked
