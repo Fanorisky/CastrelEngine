@@ -78,6 +78,8 @@ def resources():
         assert image.crop((50, 6, 210, 36)).getextrema()[0][1] > 200
         assert image.crop((0, 42, 80, 96)).getextrema()[0][1] < 30
         assert image.crop((170, 42, 260, 96)).getextrema()[0][1] > 220
+        # One JPEG, one 512x512 glyph atlas and a few additional glyphs.
+        assert stats["upload_bytes"] < 1_400_000, "avoid uploading the full atlas per label"
         if renderer == "gl":
             assert stats["uploads"] < 6, "glyphs should share pages"
 
