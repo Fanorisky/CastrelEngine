@@ -9,7 +9,7 @@ function(add_graphics_test name file)
         set(video offscreen)
     endif()
     add_test(NAME ${name} COMMAND ${display_command} ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
+        ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${ARGN})
     set_tests_properties(${name} PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_gl
         ENVIRONMENT "SDL_VIDEODRIVER=${video};SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
     if(CASTREL_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -71,5 +71,5 @@ set_tests_properties(documentation PROPERTIES TIMEOUT 120)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CASTREL_SANITIZE)
     add_test(NAME sdk_distribution COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/distribution.sh"
         "${PROJECT_BINARY_DIR}" "${Python3_EXECUTABLE}")
-    set_tests_properties(sdk_distribution PROPERTIES TIMEOUT 240)
+    set_tests_properties(sdk_distribution PROPERTIES TIMEOUT 600)
 endif()

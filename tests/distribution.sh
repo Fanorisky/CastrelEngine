@@ -59,3 +59,18 @@ done
 "$prefix/games/towers/towers" --headless --frames 8 --screenshot towers.png
 test -s towers.png
 cmp bytecode.png towers.png
+for project in form gltf-scene; do
+    if [[ "$project" == form ]]; then
+        folder=form
+        binary=form
+        replay="$prefix/tests/cases/form.input"
+    else
+        folder=gltf-scene
+        binary=island
+        replay="$prefix/examples/gltf-scene/orbit.input"
+    fi
+    flags=(--headless --renderer software --frames 42 --input "$replay")
+    rook run "$prefix/examples/$project" "${flags[@]}" --screenshot "$project-source.png"
+    "$prefix/games/$binary/$binary" "${flags[@]}" --screenshot "$project-bundle.png"
+    cmp "$project-source.png" "$project-bundle.png"
+done
