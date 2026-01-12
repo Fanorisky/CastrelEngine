@@ -1,5 +1,5 @@
 #pragma once
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -15,8 +15,8 @@ std::string keyName(std::string name);
 class Input {
     using Keys = std::set<std::string>;
     struct Pad {
-        std::array<bool, SDL_CONTROLLER_BUTTON_MAX> buttons{};
-        std::array<double, SDL_CONTROLLER_AXIS_MAX> axes{};
+        std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};
+        std::array<double, SDL_GAMEPAD_AXIS_COUNT> axes{};
     };
     struct Snapshot {
         Keys keys;
@@ -28,22 +28,24 @@ class Input {
     };
     struct Device {
         SDL_JoystickID id;
-        SDL_GameController* controller;
+        SDL_Gamepad* controller;
     };
     std::map<uint64_t, Snapshot> replay;
     std::vector<Device> devices;
     std::map<int, Pad> pads;
     std::map<int, Pad> pressed, released;
-    bool initialized = false, replaying = false;
+    bool initialized = false, replaying = false, relativeMode = false;
+    double relX = 0, relY = 0;
     static int buttonIndex(const std::string& name);
     static int axisIndex(const std::string& name);
     static void parse(Snapshot& state, std::string token);
-    void addDevice(int index);
+    void addDevice(SDL_JoystickID id);
     void key(const std::string& name, bool down);
     void padButton(int index, int button, bool down);
     void setPads(const std::map<int, Pad>& next);
     void event(const SDL_Event& event);
     void pointer(int x, int y);
+    void accumulateRelative(float rx, float ry);
 
   public:
     explicit Input(const std::filesystem::path& path);
@@ -54,6 +56,8 @@ class Input {
     void poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live,
               bool preserve = false);
     void clearEdges();
+    void resetRelative();
+    void updateMouse(int logicalX, int logicalY, bool relative, float relDX = 0, float relDY = 0);
     enum class Edge { Held, Press, Release };
     bool button(int64_t pad, const std::string& name, Edge edge) const;
     double axis(int64_t pad, const std::string& name) const;

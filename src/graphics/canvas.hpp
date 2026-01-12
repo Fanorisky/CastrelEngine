@@ -37,10 +37,10 @@ class Canvas {
     SDL_Renderer* renderer = nullptr;
     int width = 0, height = 0;
     std::vector<SDL_Vertex> buffer;
-    SDL_Vertex vertex(Point2 point, SDL_Color color, float u = 0, float v = 0) const;
-    SDL_Color tint(uint32_t rgb, double alpha) const;
+    SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
+    SDL_FColor tint(uint32_t rgb, double alpha) const;
     void triangles(std::span<const SDL_Vertex> vertices, int64_t handle = 0);
-    void solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_Color ink);
+    void solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_FColor ink);
 
   public:
     uint64_t calls = 0, triangleCount = 0, uploads = 0, uploadBytes = 0;

@@ -46,7 +46,7 @@ struct Atlas {
         x += glyph.w + 1;
         row = std::max(row, glyph.h);
         SDL_Rect added{glyph.x, glyph.y, glyph.w, glyph.h};
-        SDL_UnionRect(&dirty, &added, &dirty);
+        SDL_GetRectUnion(&dirty, &added, &dirty);
         return true;
     }
 };

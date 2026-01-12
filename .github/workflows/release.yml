@@ -1,0 +1,49 @@
+name: Castrel release
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  linux-sdk:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release clearance
+        run: bash tools/check-release-clearance.sh
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev \
+            libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri \
+            xvfb xauth python3-pil pkg-config libsndfile1-dev vorbis-tools \
+            nlohmann-json3-dev
+      - name: Configure Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Check tag version
+        run: test "$(<build/castrel-version.txt)" = "${GITHUB_REF_NAME#v}"
+      - name: Build
+        run: cmake --build build -j 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 2
+      - name: Package Linux SDK and source
+        run: tools/package.sh build dist
+      - name: Create or resume draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > draft-state.txt 2>/dev/null; then
+            test "$(<draft-state.txt)" = true
+            gh release upload "$GITHUB_REF_NAME" --clobber \
+              dist/castrel-*-linux-*.tar.gz \
+              dist/castrel-*-source.tar.gz \
+              dist/castrel-*-SHA256SUMS.txt
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --generate-notes \
+              dist/castrel-*-linux-*.tar.gz \
+              dist/castrel-*-source.tar.gz \
+              dist/castrel-*-SHA256SUMS.txt
+          fi

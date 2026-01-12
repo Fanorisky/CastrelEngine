@@ -325,7 +325,7 @@ void Scene::end() {
 void Scene::preview() {
     auto& sky = frame.sky;
     if (sky.background && sky.panorama) {
-        if (SDL_RenderFlush(renderer) < 0) throw std::runtime_error(SDL_GetError());
+        if (!SDL_FlushRenderer(renderer)) throw std::runtime_error(SDL_GetError());
         const auto& map = canvas.image(sky.panorama);
         auto& v = frame.view.v;
         for (int y = 0; y < surface->h; ++y) {
@@ -349,10 +349,10 @@ void Scene::preview() {
             auto color = sky.horizon * (1 - t) + sky.zenith * t;
             SDL_SetRenderDrawColor(renderer, channel(color.x), channel(color.y), channel(color.z),
                                    255);
-            SDL_RenderDrawLine(renderer, 0, y, surface->w - 1, y);
+            SDL_RenderLine(renderer, 0, y, surface->w - 1, y);
         }
     }
-    if (SDL_RenderFlush(renderer) < 0) throw std::runtime_error(SDL_GetError());
+    if (!SDL_FlushRenderer(renderer)) throw std::runtime_error(SDL_GetError());
     raster.clear();
     float focal = frame.projection.v[5] * surface->h * 0.5f;
     for (auto& draw : frame.draws) {

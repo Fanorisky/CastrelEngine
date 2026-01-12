@@ -30,6 +30,29 @@ fn main() {
     font.drawBox("Αθήνα\nПривет", 8, 40, 244, fonts.RIGHT, gfx.Color(0xffddaa))
     font.draw("中文", 8, 104, gfx.Color(0x55ebdf, 0.75))
     present()
+    let churn = assets.AssetManager()
+    let first = churn.load(assets.JSON, "project.json")
+    let second = churn.load(assets.JSON, "project.json")
+    first.release()
+    assert(churn.count() == 1 && second.ready(), "release keeps sibling lease")
+    second.release()
+    var leases: [assets.Ticket] = []
+    for i in 0..300 { leases.push(churn.load(assets.JSON, "project.json")) }
+    assert(churn.count() == 300, "bulk tickets are live")
+    for ticket in leases { ticket.release() }
+    assert(churn.count() == 0, "bulk ticket release")
+    for i in 0..10 {
+        let ticket = churn.load(assets.JSON, "project.json")
+        assert(churn.unload(assets.JSON, "project.json"), "unload after direct release")
+    }
+    assert(churn.trackedCount() <= 256, "unload compacts earlier released tickets")
+    for i in 0..100000 {
+        let ticket = churn.load(assets.JSON, "project.json")
+        ticket.release()
+    }
+    assert(churn.count() == 0 && churn.trackedCount() <= 256, "ticket churn stays bounded")
+    churn.clear()
+    assert(churn.trackedCount() == 0, "clear drops tracked tickets")
     manager.clear()
     assert(manager.count() == 0 && assets.cached() == 0, "release every reference")
     print("ok")

@@ -17,10 +17,10 @@ mkdir "$source_tree"
 
 # Ship only project files from a checkout. The fallback also permits running
 # this script in a freshly extracted source archive without Git installed.
-files=(CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md .gitignore .editorconfig .clang-format
-       .github cmake deps docs examples templates lib src tests tools)
+files=(CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md
+       .gitignore .editorconfig .clang-format .github cmake deps docs examples templates lib src tests tools)
 if [[ -e .git ]] && command -v git >/dev/null; then
-    git ls-files -z -- "${files[@]}" | tar -cf - --no-recursion --null -T - | tar -C "$source_tree" -xf -
+    git ls-files --cached --others --exclude-standard -z -- "${files[@]}" | tar -cf - --no-recursion --null -T - | tar -C "$source_tree" -xf -
 else
     tar --exclude=out --exclude=dist --exclude='*.rbc' --exclude=__pycache__ \
         --exclude='*.o' --exclude='*.a' -cf - "${files[@]}" | tar -C "$source_tree" -xf -
@@ -34,6 +34,9 @@ cp -R "$source_tree/lib/." "$prefix/lib/"
 cp "$source_tree/README.md" "$prefix/BUILD.md"
 cp "$source_tree/SDK.md" "$prefix/README.md"
 cp "$source_tree/SDK.md" "$prefix/SDK.md"
+cp "$source_tree/LICENSE" "$prefix/LICENSE"
+cp "$source_tree/SECURITY.md" "$prefix/SECURITY.md"
+cp "$source_tree/THIRD_PARTY_NOTICES.md" "$prefix/THIRD_PARTY_NOTICES.md"
 sed -i 's/(README.md#build-on-linux)/(BUILD.md#build-on-linux)/g' "$prefix/CONTRIBUTING.md"
 cp -R "$source_tree/templates" "$prefix/"
 

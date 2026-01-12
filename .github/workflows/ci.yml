@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         include:
@@ -17,8 +17,8 @@ jobs:
             config: Debug
             sanitize: 'ON'
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl2-dev libpng-dev libjpeg-dev libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri xvfb xauth python3-pil pkg-config libsndfile1-dev vorbis-tools nlohmann-json3-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri xvfb xauth python3-pil pkg-config libsndfile1-dev vorbis-tools nlohmann-json3-dev
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja

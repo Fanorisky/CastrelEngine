@@ -62,6 +62,15 @@ class Workers {
         wake.notify_all();
     }
     std::future<Decoded> start(const Key& key, const fs::path& root) {
+#ifdef __EMSCRIPTEN__
+        std::promise<Decoded> promise;
+        try {
+            promise.set_value(decode(key, root));
+        } catch (...) {
+            promise.set_exception(std::current_exception());
+        }
+        return promise.get_future();
+#else
         if (pool.empty()) {
             for (int i = 0; i < 2; ++i)
                 pool.emplace_back([this] { run(); });
@@ -75,6 +84,7 @@ class Workers {
         }
         wake.notify_one();
         return result;
+#endif
     }
 };
 

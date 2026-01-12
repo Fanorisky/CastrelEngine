@@ -111,7 +111,12 @@ void Pipeline::setupShadow(int size) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadow, 0);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+        const GLenum none = GL_NONE;
+        glDrawBuffers(1, &none);
+#else
         glDrawBuffer(GL_NONE);
+#endif
         glReadBuffer(GL_NONE);
         checkTarget("directional shadow map");
         resolution = size;
@@ -162,7 +167,9 @@ void Pipeline::batches(const View& frame, bool casting) {
             } else
                 glDisable(GL_BLEND);
             glDepthMask(first.maps.alphaMode == Blend ? GL_FALSE : GL_TRUE);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
             glPolygonMode(GL_FRONT_AND_BACK, first.maps.wireframe ? GL_LINE : GL_FILL);
+#endif
         }
         glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr,
                                 GLsizei(staging.size()));
@@ -173,7 +180,9 @@ void Pipeline::batches(const View& frame, bool casting) {
         else
             device.stats.models += staging.size();
     }
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+#endif
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindSampler(0, 0);

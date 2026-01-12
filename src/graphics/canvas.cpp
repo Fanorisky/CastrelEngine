@@ -56,8 +56,8 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
         sprite.texture.reset(
             SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h));
         check(sprite.texture &&
-              SDL_UpdateTexture(sprite.texture.get(), nullptr, bitmap.pixels.data(), w * 4) == 0);
-        check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND) == 0);
+              SDL_UpdateTexture(sprite.texture.get(), nullptr, bitmap.pixels.data(), w * 4));
+        check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND));
         ++uploads;
         uploadBytes += bitmap.pixels.size();
         static_cast<Bitmap&>(sprite) = std::move(bitmap);
@@ -84,7 +84,7 @@ void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
         gpu->update(handle, area, data, dest.width);
         return;
     }
-    check(SDL_UpdateTexture(dest.texture.get(), &area, data, pitch) == 0);
+    check(SDL_UpdateTexture(dest.texture.get(), &area, data, pitch));
     auto* pixels = images[handle - 1].pixels.data() + offset;
     for (int row = 0; row < area.h; ++row)
         std::copy_n(data + row * pitch, area.w * 4, pixels + row * pitch);
@@ -115,7 +115,7 @@ void Canvas::clip(double x, double y, double w, double h) {
     // Clip bounds are in logical screen pixels, independent of the current camera.
     SDL_Rect next{int(coordinate(x)), int(coordinate(y)), int(coordinate(w)), int(coordinate(h))};
     SDL_Rect parent = state.clip.w >= 0 ? state.clip : SDL_Rect{0, 0, width, height};
-    if (!SDL_IntersectRect(&parent, &next, &state.clip)) state.clip = {0, 0, 0, 0};
+    if (!SDL_GetRectIntersection(&parent, &next, &state.clip)) state.clip = {0, 0, 0, 0};
 }
 void Canvas::blend(int64_t mode) {
     if (mode < 1 || mode > 4) throw std::runtime_error("invalid blend mode");
@@ -125,13 +125,13 @@ void Canvas::opacity(double alpha) {
     state.opacity = std::clamp(alpha, 0., 1.);
 }
 
-SDL_Vertex Canvas::vertex(Point2 point, SDL_Color color, float u, float v) const {
+SDL_Vertex Canvas::vertex(Point2 point, SDL_FColor color, float u, float v) const {
     auto p = state.transform.apply(point);
     return {{coordinate(p.x - cameraX), coordinate(p.y - cameraY)}, color, {u, v}};
 }
-SDL_Color Canvas::tint(uint32_t rgb, double alpha) const {
-    return {uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb),
-            uint8_t(std::round(255 * state.opacity * std::clamp(alpha, 0., 1.)))};
+SDL_FColor Canvas::tint(uint32_t rgb, double alpha) const {
+    return {float((rgb >> 16) & 255) / 255.f, float((rgb >> 8) & 255) / 255.f,
+            float(rgb & 255) / 255.f, float(state.opacity * std::clamp(alpha, 0., 1.))};
 }
 void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
     if (vertices.empty() || !state.clip.w || !state.clip.h) return;
@@ -146,21 +146,20 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
                                               SDL_BLENDMODE_ADD, SDL_BLENDMODE_MUL,
                                               SDL_BLENDMODE_NONE};
     auto* texture = handle ? image(handle).texture.get() : nullptr;
-    if (state.clip.w >= 0) check(!SDL_RenderSetClipRect(renderer, &state.clip));
+    if (state.clip.w >= 0) check(SDL_SetRenderClipRect(renderer, &state.clip));
     if (texture)
-        check(!SDL_SetTextureBlendMode(texture, modes[state.blend]));
+        check(SDL_SetTextureBlendMode(texture, modes[state.blend]));
     else
-        check(!SDL_SetRenderDrawBlendMode(renderer, modes[state.blend]));
-    check(
-        !SDL_RenderGeometry(renderer, texture, vertices.data(), int(vertices.size()), nullptr, 0));
+        check(SDL_SetRenderDrawBlendMode(renderer, modes[state.blend]));
+    check(SDL_RenderGeometry(renderer, texture, vertices.data(), int(vertices.size()), nullptr, 0));
     if (texture)
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     else
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    if (state.clip.w >= 0) SDL_RenderSetClipRect(renderer, nullptr);
+    if (state.clip.w >= 0) SDL_SetRenderClipRect(renderer, nullptr);
 }
 
-void Canvas::solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_Color ink) {
+void Canvas::solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_FColor ink) {
     auto v = vertex(a, ink), w = vertex(c, ink);
     triangles(std::array{v, vertex(b, ink), w, v, w, vertex(d, ink)});
 }

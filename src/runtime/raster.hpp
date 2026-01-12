@@ -1,7 +1,7 @@
 #pragma once
 #include "../graphics/model.hpp"
 #include "rook/castle.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>

@@ -83,8 +83,25 @@ class Ticket {
 
 class AssetManager {
     private var entries: [Ticket] = []
+    private var compactAt: Int = 256
+
+    private fn setCompactAt(live: Int) {
+        var target = live * 2
+        if target < 256 { target = 256 }
+        this.compactAt = target
+    }
+
+    private fn compactReleased() {
+        var retained: [Ticket] = []
+        for entry in this.entries {
+            if entry.id != 0 { retained.push(entry) }
+        }
+        this.entries = retained
+        this.setCompactAt(this.entries.length)
+    }
 
     private fn request(kind: Int, path: String, async: Bool) -> Ticket {
+        if this.entries.length >= this.compactAt { this.compactReleased() }
         let ticket = Ticket(castrelAsset(kind, path, async), kind, path)
         this.entries.push(ticket)
         return ticket
@@ -112,20 +129,24 @@ class AssetManager {
             if item.id != 0 && item.kind == kind && item.path == path {
                 item.release()
                 this.entries.remove(i)
+                this.setCompactAt(this.liveCount())
                 return true
             }
         }
         return false
     }
     fn reloadChanged() -> Int { return castrelRefresh() }
-    fn count() -> Int {
+    private fn liveCount() -> Int {
         var count = 0
         for item in this.entries { if item.id != 0 { count += 1 } }
         return count
     }
+    fn count() -> Int { return this.liveCount() }
+    fn trackedCount() -> Int { return this.entries.length }
     fn clear() {
         for item in this.entries { item.release() }
         this.entries.clear()
+        this.compactAt = 256
     }
 }
 

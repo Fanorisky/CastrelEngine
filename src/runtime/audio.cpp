@@ -1,15 +1,80 @@
 #include "audio.hpp"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <mutex>
+#ifdef __EMSCRIPTEN__
+#include <cstring>
+#include <vorbis/vorbisfile.h>
+#else
 #include <sndfile.h>
+#endif
 #include <stdexcept>
 #include <thread>
 
 namespace rook {
 namespace {
+#ifdef __EMSCRIPTEN__
+bool decodeWebWav(const std::filesystem::path& path, Audio::Source& source) {
+    SDL_AudioSpec spec{};
+    Uint8* wavBuf = nullptr;
+    Uint32 wavLen = 0;
+    if (!SDL_LoadWAV(path.c_str(), &spec, &wavBuf, &wavLen)) return false;
+    std::unique_ptr<Uint8, decltype(&SDL_free)> raw(wavBuf, SDL_free);
+    if (spec.channels < 1 || spec.channels > 2 || spec.freq < 1000 || spec.freq > 384000)
+        throw std::runtime_error("expected mono or stereo WAV or Ogg Vorbis: " + path.string());
+    SDL_AudioSpec dst = spec;
+    dst.format = SDL_AUDIO_F32;
+    Uint8* dstBuf = nullptr;
+    int dstLen = 0;
+    if (!SDL_ConvertAudioSamples(&spec, raw.get(), int(wavLen), &dst, &dstBuf, &dstLen))
+        throw std::runtime_error("cannot convert WAV audio: " + path.string());
+    std::unique_ptr<Uint8, decltype(&SDL_free)> converted(dstBuf, SDL_free);
+    size_t sampleCount = size_t(dstLen) / sizeof(float);
+    int64_t frameCount = int64_t(sampleCount / size_t(spec.channels));
+    if (frameCount < 1 || sampleCount > 32 * 1024 * 1024)
+        throw std::runtime_error("invalid WAV clip length: " + path.string());
+    source.channels = spec.channels;
+    source.frequency = spec.freq;
+    source.frames = frameCount;
+    source.samples.resize(sampleCount);
+    std::memcpy(source.samples.data(), converted.get(), sampleCount * sizeof(float));
+    return true;
+}
+
+bool decodeWebOgg(const std::filesystem::path& path, Audio::Source& source) {
+    OggVorbis_File vf{};
+    if (ov_fopen(path.c_str(), &vf) != 0) return false;
+    struct Guard {
+        OggVorbis_File* file;
+        ~Guard() { ov_clear(file); }
+    } guard{&vf};
+    const vorbis_info* info = ov_info(&vf, -1);
+    if (!info || info->channels < 1 || info->channels > 2 || info->rate < 1000 ||
+        info->rate > 384000)
+        throw std::runtime_error("expected mono or stereo WAV or Ogg Vorbis: " + path.string());
+    source.channels = info->channels;
+    source.frequency = int(info->rate);
+    source.samples.clear();
+    int section = 0;
+    float** pcm = nullptr;
+    while (true) {
+        long n = ov_read_float(&vf, &pcm, 4096, &section);
+        if (n == 0) break;
+        if (n < 0) throw std::runtime_error("truncated Ogg Vorbis clip: " + path.string());
+        if (source.samples.size() + size_t(n) * size_t(info->channels) > 32 * 1024 * 1024)
+            throw std::runtime_error("audio clip too large: " + path.string());
+        for (long i = 0; i < n; ++i)
+            for (int c = 0; c < info->channels; ++c)
+                source.samples.push_back(pcm[c][i]);
+    }
+    source.frames = int64_t(source.samples.size() / size_t(info->channels));
+    if (source.frames < 1)
+        throw std::runtime_error("empty Ogg Vorbis clip: " + path.string());
+    return true;
+}
+#else
 using File = std::unique_ptr<SNDFILE, decltype(&sf_close)>;
 File open(const std::filesystem::path& path, SF_INFO& info) {
     File file(sf_open(path.c_str(), SFM_READ, &info), sf_close);
@@ -22,6 +87,7 @@ File open(const std::filesystem::path& path, SF_INFO& info) {
         throw std::runtime_error("expected mono or stereo WAV or Ogg Vorbis: " + path.string());
     return file;
 }
+#endif
 
 void range(double v, double min, double max, const char* message) {
     if (!(v >= min && v <= max)) throw std::runtime_error(message);
@@ -30,6 +96,12 @@ void checkBus(int64_t id) {
     if (id < 0 || id > 3) throw std::runtime_error("invalid audio bus");
 }
 
+#ifdef __EMSCRIPTEN__
+struct Stream {
+    explicit Stream(const Audio::Source&) {}
+    const float* at(int64_t, int) { return nullptr; }
+};
+#else
 struct Stream {
     File file{nullptr, sf_close};
     std::array<float, 8192> block{};
@@ -51,6 +123,7 @@ struct Stream {
         return block.data() + (index - first) * channels;
     }
 };
+#endif
 
 struct Voice {
     int64_t id = 0;
@@ -127,46 +200,80 @@ struct Audio::Mixer {
     std::array<Voice, capacity> voices;
     std::mutex guard;
     bool headless, attempted = false, initialized = false;
-    SDL_AudioDeviceID device = 0;
+    SDL_AudioStream* stream = nullptr;
     int64_t next = 1;
+#ifndef __EMSCRIPTEN__
     std::jthread producer;
+#endif
 
     explicit Mixer(bool silent) : headless(silent) {}
     ~Mixer() {
+#ifndef __EMSCRIPTEN__
         if (producer.joinable()) {
             producer.request_stop();
             producer.join();
         }
-        if (device) SDL_CloseAudioDevice(device);
+#endif
+        if (stream) SDL_DestroyAudioStream(stream);
         if (initialized) SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
+#ifdef __EMSCRIPTEN__
+    static void SDLCALL webAudioCallback(void* userdata, SDL_AudioStream* audioStream,
+                                         int additionalAmount, int /*totalAmount*/) {
+        auto* self = static_cast<Mixer*>(userdata);
+        if (additionalAmount <= 0) return;
+        int floats = (additionalAmount + int(sizeof(float)) - 1) / int(sizeof(float));
+        if (floats % 2) ++floats;
+        std::array<float, 1024> output;
+        while (floats > 0) {
+            int chunk = std::min<int>(floats, int(output.size()));
+            self->mix(std::span<float>(output.data(), size_t(chunk)));
+            if (!SDL_PutAudioStreamData(audioStream, output.data(), chunk * int(sizeof(float))))
+                break;
+            floats -= chunk;
+        }
+    }
+#endif
     void openDevice() {
         if (headless || attempted) return;
         attempted = true;
         SDL_AudioSpec spec{};
         spec.freq = rate;
-        spec.format = AUDIO_F32SYS;
+        spec.format = SDL_AUDIO_F32;
         spec.channels = 2;
-        spec.samples = 512;
-        initialized = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
-        if (initialized) device = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
-        if (!device) {
+        initialized = SDL_InitSubSystem(SDL_INIT_AUDIO);
+        if (initialized)
+#ifdef __EMSCRIPTEN__
+            stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                               webAudioCallback, this);
+#else
+            stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr,
+                                               nullptr);
+#endif
+        if (!stream) {
             SDL_LogWarn(SDL_LOG_CATEGORY_AUDIO, "Using the simulation clock: %s", SDL_GetError());
             return;
         }
+        if (!SDL_ResumeAudioStreamDevice(stream)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_AUDIO, "Using the simulation clock: %s", SDL_GetError());
+            SDL_DestroyAudioStream(stream);
+            stream = nullptr;
+            return;
+        }
+#ifndef __EMSCRIPTEN__
         // Queue small blocks. File reads and resampling never run in the device callback.
         producer = std::jthread([this](std::stop_token stop) {
             std::array<float, 1024> output;
             while (!stop.stop_requested()) {
-                if (SDL_GetQueuedAudioSize(device) >= sizeof(output) * 2) {
+                if (SDL_GetAudioStreamAvailable(stream) >= int(sizeof(output) * 2)) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(3));
                     continue;
                 }
                 mix(output);
-                if (SDL_QueueAudio(device, output.data(), sizeof(output)) != 0) break;
+                if (!SDL_PutAudioStreamData(stream, output.data(), int(sizeof(output)))) break;
             }
         });
-        SDL_PauseAudioDevice(device, 0);
+#endif
     }
     bool audible(const Voice& v) const {
         return v.id && !v.paused && !buses[0].paused && !buses[v.bus].paused;
@@ -208,6 +315,15 @@ struct Audio::Mixer {
 Audio::Audio(bool headless) : mixer(std::make_unique<Mixer>(headless)) {}
 Audio::~Audio() = default;
 Audio::Clip Audio::decode(const std::filesystem::path& path, bool streaming) {
+#ifdef __EMSCRIPTEN__
+    (void)streaming;
+    auto source = std::make_shared<Source>();
+    source->path = path;
+    source->streaming = false;
+    if (!decodeWebWav(path, *source) && !decodeWebOgg(path, *source))
+        throw std::runtime_error("cannot read WAV or Ogg Vorbis: " + path.string());
+    return source;
+#else
     SF_INFO info{};
     auto file = open(path, info);
     auto source = std::make_shared<Source>();
@@ -224,6 +340,7 @@ Audio::Clip Audio::decode(const std::filesystem::path& path, bool streaming) {
             throw std::runtime_error("truncated audio clip");
     }
     return source;
+#endif
 }
 
 const Audio::Clip& Audio::get(int64_t id) const {
@@ -356,7 +473,7 @@ int Audio::count() {
                              [](auto& v) { return v.id != 0; }));
 }
 void Audio::advance(double seconds) {
-    if (mixer->device || mixer->next == 1) return;
+    if (mixer->stream || mixer->next == 1) return;
     for (auto& v : mixer->voices) {
         if (mixer->audible(v)) v.advance(seconds);
         if (!v.id && v.source) v = {};

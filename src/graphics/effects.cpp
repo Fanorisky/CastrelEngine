@@ -4,7 +4,12 @@
 
 namespace castrel {
 namespace {
-constexpr auto blurFragment = R"glsl(#version 330 core
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define CASTREL_EFFECT_HEADER "#version 300 es\nprecision highp float;\n"
+#else
+#define CASTREL_EFFECT_HEADER "#version 330 core\n"
+#endif
+constexpr auto blurFragment = CASTREL_EFFECT_HEADER R"glsl(
 in vec2 screen;
 out vec4 pixel;
 uniform sampler2D source;
@@ -25,7 +30,7 @@ void main() {
 }
 )glsl";
 
-constexpr auto composite = R"glsl(#version 330 core
+constexpr auto composite = CASTREL_EFFECT_HEADER R"glsl(
 in vec2 screen;
 out vec4 pixel;
 uniform sampler2D source;
@@ -69,6 +74,7 @@ void main() {
     pixel = vec4(color * (1.0 - vignette * radial), original.a);
 }
 )glsl";
+#undef CASTREL_EFFECT_HEADER
 
 void sample(GLuint unit, GLuint texture) {
     glActiveTexture(GL_TEXTURE0 + unit);

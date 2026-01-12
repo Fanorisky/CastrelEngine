@@ -7,7 +7,12 @@
 namespace castrel {
 namespace {
 constexpr size_t capacity = 6 * 8192;
-constexpr auto vertexSource = R"glsl(#version 330 core
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define CASTREL_GLSL_HEADER "#version 300 es\nprecision highp float;"
+#else
+#define CASTREL_GLSL_HEADER "#version 330 core"
+#endif
+constexpr auto vertexSource = CASTREL_GLSL_HEADER R"glsl(
 layout(location=0) in vec3 position;
 layout(location=1) in vec2 uv;
 layout(location=2) in vec4 tint;
@@ -27,7 +32,7 @@ void main() {
     color = tint;
 }
 )glsl";
-constexpr auto fragmentSource = R"glsl(#version 330 core
+constexpr auto fragmentSource = CASTREL_GLSL_HEADER R"glsl(
 in vec2 texcoord;
 in vec4 color;
 uniform sampler2D atlas;
@@ -37,6 +42,7 @@ void main() {
     result = textured ? texture(atlas, texcoord) * color : color;
 }
 )glsl";
+#undef CASTREL_GLSL_HEADER
 
 struct Shader {
     GLuint id;
@@ -109,14 +115,16 @@ Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
 }
 
 void Context::activate() const {
-    if (SDL_GL_GetCurrentContext() != handle && SDL_GL_MakeCurrent(window, handle) != 0)
+    if (SDL_GL_GetCurrentContext() != handle && !SDL_GL_MakeCurrent(window, handle))
         throw std::runtime_error(std::string("cannot activate OpenGL context: ") + SDL_GetError());
 }
 
 Device::Device(SDL_Window* window, int w, int h)
     : context(window), basic(vertexSource, fragmentSource), width(w), height(h) {
     glDisable(GL_DITHER);
+#ifdef GL_MULTISAMPLE
     glDisable(GL_MULTISAMPLE);
+#endif
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     bindCanvas();
@@ -219,7 +227,7 @@ void Device::flush() {
 
 void Device::prepare(bool perspective, GLuint textureId, int mode, SDL_Rect bounds) {
     if (spatial != perspective || textureId != image || blend != mode ||
-        !SDL_RectEquals(&clip, &bounds) || batch.size() + 6 > capacity)
+        !SDL_RectsEqual(&clip, &bounds) || batch.size() + 6 > capacity)
         flush();
     blend = mode;
     clip = bounds;
@@ -252,7 +260,7 @@ void Device::rectangle(int x, int y, int w, int h, uint32_t rgb) {
 
 void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
     SDL_Rect clip{0, 0, width, height};
-    if (!SDL_IntersectRectAndLine(&clip, &x, &y, &x2, &y2)) return;
+    if (!SDL_GetRectAndLineIntersection(&clip, &x, &y, &x2, &y2)) return;
     int dx = std::abs(x2 - x), dy = -std::abs(y2 - y);
     if (!dx || !dy) {
         rectangle(std::min(x, x2), std::min(y, y2), dx + 1, 1 - dy, rgb);
@@ -284,8 +292,9 @@ void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int 
     if (batch.size() + vertices.size() > capacity) flush();
     for (const auto& v : vertices) {
         auto c = v.color;
-        batch.push_back(
-            {v.position.x, v.position.y, 0, v.tex_coord.x, v.tex_coord.y, {c.r, c.g, c.b, c.a}});
+        batch.push_back({v.position.x, v.position.y, 0, v.tex_coord.x, v.tex_coord.y,
+                         {uint8_t(std::lround(c.r * 255)), uint8_t(std::lround(c.g * 255)),
+                          uint8_t(std::lround(c.b * 255)), uint8_t(std::lround(c.a * 255))}});
     }
 }
 
@@ -349,9 +358,8 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
 
 void Device::present(bool visible) {
     flush();
-    if (visible) {
-        int w, h;
-        SDL_GL_GetDrawableSize(context.window, &w, &h);
+    int w = 0, h = 0;
+    if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBlitFramebuffer(0, 0, width, height, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         SDL_GL_SwapWindow(context.window);
