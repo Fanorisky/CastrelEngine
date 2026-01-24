@@ -6,7 +6,7 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Pinned or bundled version | License and notice status |
 | --- | --- | --- |
-| RookLang | `fbc5ffc929266b4910e3860faa50489bb25fc573` (pinned in `deps/RookLang.tar.gz`) | MIT License (`LICENSE` embedded in `deps/RookLang.tar.gz`). |
+| RookLang | `53147bda02f4741e94521f0d5123df3bba89133e` (pinned in `deps/RookLang.tar.gz`) | MIT License (`LICENSE` embedded in `deps/RookLang.tar.gz`). |
 | CastleVM | `7befb633f9a873c35f74cd9ae47a57f74cdf0f75` (nested as `deps/CastleVM.tar.gz` inside `deps/RookLang.tar.gz`) | MIT License (`LICENSE` embedded in nested `deps/CastleVM.tar.gz`). |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |
 | jsmn | Embedded inside vendored `deps/cgltf/cgltf.h` | MIT License (notice embedded in [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h)). |
@@ -43,4 +43,4 @@ These optional target builds are not bundled in the Linux SDK archive, but link 
 
 ## Release archive verification
 
-Both `deps/RookLang.tar.gz` (`41e187be...`) and its nested `deps/CastleVM.tar.gz` (`06adb434...`) embed their root MIT `LICENSE` files. `tools/check-release-clearance.sh` enforces this (along with required notices and a verified `SECURITY.md` reporting channel) in `.github/workflows/release.yml`.
+Both `deps/RookLang.tar.gz` (`d5970773...`) and its nested `deps/CastleVM.tar.gz` (`06adb434...`) embed their root MIT `LICENSE` files. `tools/check-release-clearance.sh` enforces this (along with required notices and a verified `SECURITY.md` reporting channel) in `.github/workflows/release.yml`.

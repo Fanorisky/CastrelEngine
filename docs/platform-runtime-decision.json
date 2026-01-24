@@ -30,12 +30,12 @@
     },
     {
       "source": "RookLang CTest (build) and CastleVM CTest (build)",
-      "finding": "RookLang passed 37/37 CTests (including benchmark_provenance, documentation, sdk_distribution) and CastleVM passed 21/21 CTests (including profile_gc_assemble, profile_gc_cli, profile_gc_quiet, runtime_gcprofile, sdk_distribution).",
+      "finding": "RookLang passed 39/39 CTests (including pkg_unit, pkg_e2e, benchmark_provenance, documentation, sdk_distribution) and CastleVM passed 21/21 CTests (including profile_gc_assemble, profile_gc_cli, profile_gc_quiet, runtime_gcprofile, sdk_distribution).",
       "level": "observed"
     },
     {
       "source": "CastrelEngine/tools/check-release-clearance.sh and .github/workflows/release.yml",
-      "finding": "MIT LICENSE files are committed in CastleVM (7befb633f9a873c35f74cd9ae47a57f74cdf0f75) and RookLang (fbc5ffc929266b4910e3860faa50489bb25fc573) and embedded in pinned deps/RookLang.tar.gz and nested deps/CastleVM.tar.gz; tools/check-release-clearance.sh passes all archive license and notice checks and continues to gate tagged releases on verifying the SECURITY.md reporting channel.",
+      "finding": "MIT LICENSE files are committed in CastleVM (7befb633f9a873c35f74cd9ae47a57f74cdf0f75) and RookLang (53147bda02f4741e94521f0d5123df3bba89133e) and embedded in pinned deps/RookLang.tar.gz and nested deps/CastleVM.tar.gz; tools/check-release-clearance.sh passes all archive license and notice checks and continues to gate tagged releases on verifying the SECURITY.md reporting channel.",
       "level": "observed"
     },
     {
