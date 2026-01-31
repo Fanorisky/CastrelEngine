@@ -33,3 +33,5 @@ for (const [source, name] of Object.entries(pages)) {
 for (const name of ['castrel.svg', 'gameplay.png', 'form.png', 'island.png']) {
   await copyFile(path.join(root, 'docs/media', name), path.join(site, 'public/generated', name))
 }
+
+await import('./generate-api.mjs')

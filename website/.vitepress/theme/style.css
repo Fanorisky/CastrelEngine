@@ -73,3 +73,44 @@ body:has(.castrel-home) .VPNavBar .content-body { background: transparent; }
   .section-top { align-items: start; flex-direction: column; gap: 8px; }
   .brand-lockup p { letter-spacing: .25em; }
 }
+
+/* API reference */
+.api-directory-bar { display: grid; gap: 8px; margin: 28px 0; }
+.api-directory-bar label, .api-directory-bar span { font-size: 13px; color: var(--vp-c-text-2); }
+.api-directory-bar input, .api-finder-top input {
+  width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 8px;
+  background: var(--vp-c-bg-soft); color: var(--vp-c-text-1); padding: 11px 14px;
+  font: inherit; outline: none;
+}
+.api-directory-bar input:focus, .api-finder-top input:focus { border-color: var(--vp-c-brand-1); }
+.api-module-card { padding: 22px 0; border-top: 1px solid var(--vp-c-divider); }
+.api-module-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.api-module-heading a { font-size: 20px; font-weight: 600; text-decoration: none; }
+.api-module-heading span, .api-type-grid small { color: var(--vp-c-text-2); font-size: 12px; }
+.api-module-card > p { color: var(--vp-c-text-2); margin: 8px 0 14px; }
+.api-type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; }
+.api-type-grid a, .api-finder-results a {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 1px solid var(--vp-c-divider); border-radius: 6px; padding: 9px 12px;
+  color: var(--vp-c-text-1); text-decoration: none;
+}
+.api-type-grid a:hover, .api-finder-results a:hover { border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); }
+.api-type-grid strong { font-size: 14px; overflow-wrap: anywhere; }
+.api-module-functions { display: inline-block; margin-top: 14px; }
+.api-finder-button, .api-finder-top button {
+  border: 1px solid var(--vp-c-divider); border-radius: 7px; padding: 5px 10px;
+  color: var(--vp-c-text-2); font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.api-finder-button kbd { font-size: 11px; margin-left: 4px; opacity: .8; }
+.api-finder-dialog {
+  position: fixed; top: 12vh; margin: 0 auto; width: min(580px, calc(100% - 32px));
+  max-height: 74vh; padding: 0; border: 1px solid var(--vp-c-divider);
+  border-radius: 12px; background: var(--vp-c-bg); color: var(--vp-c-text-1);
+}
+.api-finder-dialog::backdrop { background: #0009; }
+.api-finder-inner { padding: 16px; }
+.api-finder-top { display: flex; align-items: center; gap: 8px; }
+.api-finder-results { display: grid; gap: 6px; margin-top: 12px; max-height: 55vh; overflow: auto; }
+.api-finder-results a { border-color: transparent; }
+.api-finder-results small { color: var(--vp-c-text-2); }
+.api-empty { padding: 20px 0; color: var(--vp-c-text-2); }
