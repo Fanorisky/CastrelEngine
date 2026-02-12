@@ -49,10 +49,10 @@ def canvas():
     assert stats["draws"] == 1 and stats["triangles"] > 20
     raw = run(*basic, "--renderer", "gl", "--frames", 1, "--render-stats")
     assert "readbacks=0" in raw.stderr
-    offscreen = dict(os.environ, SDL_VIDEODRIVER="offscreen", LIBGL_ALWAYS_SOFTWARE="1")
+    offscreen = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", LIBGL_ALWAYS_SOFTWARE="1")
     run(*basic, "--renderer", "gl", "--headless", "--screenshot", "egl.png", env=offscreen)
     assert Path("egl.png").read_bytes() == screen
-    dummy = dict(os.environ, SDL_VIDEODRIVER="dummy")
+    dummy = dict(os.environ, SDL_VIDEO_DRIVER="dummy")
     fallback = run(*basic, "--frames", 1, "--render-stats", env=dummy)
     assert "renderer=software" in fallback.stderr
     assert "OpenGL 3.3 unavailable" in run(*basic, "--renderer", "gl", status=1, env=dummy).stderr

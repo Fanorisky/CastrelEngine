@@ -19,10 +19,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev \
             libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri \
-            xvfb xauth python3-pil pkg-config libsndfile1-dev vorbis-tools \
+            libegl-mesa0 python3-pil pkg-config libsndfile1-dev vorbis-tools \
             nlohmann-json3-dev
       - name: Configure Release
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCASTREL_TEST_VIDEO_DRIVER=offscreen
       - name: Check tag version
         run: test "$(<build/castrel-version.txt)" = "${GITHUB_REF_NAME#v}"
       - name: Build
