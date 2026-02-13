@@ -17,6 +17,7 @@ for required in \
     THIRD_PARTY_NOTICES.md \
     SECURITY.md \
     deps/cgltf/LICENSE \
+    deps/RookLang/cmake/licenses/nlohmann-json.txt \
     examples/shared/DejaVu-LICENSE.txt \
     examples/shared/DejaVu-LICENSE.txt; do
     if [[ ! -s "$required" ]]; then
