@@ -35,7 +35,7 @@
     },
     {
       "source": "CastrelEngine/tools/check-release-clearance.sh and .github/workflows/release.yml",
-      "finding": "MIT LICENSE files are committed in CastleVM (7befb633f9a873c35f74cd9ae47a57f74cdf0f75) and RookLang (53147bda02f4741e94521f0d5123df3bba89133e) and embedded in pinned deps/RookLang.tar.gz and nested deps/CastleVM.tar.gz; tools/check-release-clearance.sh checks the archive licenses, notices and reporting link and confirms the live GitHub private reporting setting for tagged releases.",
+      "finding": "Git submodules pin RookLang and CastleVM. The packaged source includes both complete trees with MIT licenses; tools/check-release-clearance.sh checks the archive licenses, notices and reporting link and confirms the live GitHub private reporting setting for tagged releases.",
       "level": "observed"
     },
     {
@@ -45,12 +45,12 @@
     },
     {
       "source": "CastrelEngine/web (Emscripten + WebGL2 + Playwright Chromium)",
-      "finding": "Platformer Rook bytecode (.rbc) compiled into a WASM/WebGL2 bundle and verified in headless Chromium via web/verify.mjs: WebGL 2.0 driver active, frames advancing (17 -> 74/76), non-blank pixel readback (nonBlackRatio=1.0) and gameplay input pixel diff (0.34-0.38), zero console/page/fatal errors.",
+      "finding": "A 2D game Rook bytecode (.rbc) compiled into a WASM/WebGL2 bundle and verified in headless Chromium via web/verify.mjs: WebGL 2.0 driver active, frames advancing (17 -> 74/76), non-blank pixel readback (nonBlackRatio=1.0) and gameplay input pixel diff (0.34-0.38), zero console/page/fatal errors.",
       "level": "observed"
     },
     {
       "source": "CastrelEngine/android (SDL3 + Android NDK/Gradle + API 36 emulator)",
-      "finding": "Form Rook bytecode (.rbc) packaged into an arm64-v8a APK (libSDL3.so, libmain.so, staged assets including DejaVu-LICENSE.txt) and verified on a live Android API 36 emulator: cold launch, touch input UI/particle response, background/foreground pause/resume without PID loss or crash/ANR, and rendered frames post-resume.",
+      "finding": "A UI tool Rook bytecode (.rbc) packaged into an arm64-v8a APK (libSDL3.so, libmain.so, staged assets including DejaVu-LICENSE.txt) and verified on a live Android API 36 emulator: cold launch, touch input UI/particle response, background/foreground pause/resume without PID loss or crash/ANR, and rendered frames post-resume.",
       "level": "observed"
     }
   ],
@@ -73,7 +73,7 @@
     {
       "claim": "A real Castrel Rook game runs on Web/WASM (Emscripten + WebGL2) and Android (SDL3) without breaking the desktop build.",
       "state": "verified",
-      "basis": "Platformer (.rbc on CastleVM + CastrelEngine) passed headless Chromium/WebGL2 verification via web/verify.mjs with zero console/page errors and verified framebuffer pixel changes after input; Form (.rbc on CastleVM + CastrelEngine) built as an arm64-v8a Android APK and passed live API 36 emulator launch, touch input, and background/foreground pause/resume verification with zero crashes; desktop Release build and tests remained green."
+      "basis": "A 2D game (.rbc on CastleVM + CastrelEngine) passed headless Chromium/WebGL2 verification via web/verify.mjs with zero console/page errors and verified framebuffer pixel changes after input; a UI tool (.rbc on CastleVM + CastrelEngine) built as an arm64-v8a Android APK and passed live API 36 emulator launch, touch input, and background/foreground pause/resume verification with zero crashes; desktop Release build and tests remained green."
     }
   ],
   "decision_axes": [
@@ -112,7 +112,7 @@
     {
       "stage": "Web and mobile milestones",
       "scenario": "Run real Castrel Rook games in WebGL2 browsers and on Android using direct SDL3 integrations.",
-      "consequence": "Both pilots succeeded on the shared Rook gameplay API and SDL3 runtime (Platformer on Emscripten/WebGL2 and Form on Android API 36 with touch and lifecycle handling); CastrelEngine, RookLang, and CastleVM are all MIT-licensed with LICENSE embedded in pinned archives, and the Linux release gate verifies GitHub private reporting. Public Android distribution separately requires LGPL-2.1 compliance for libsndfile."
+      "consequence": "Both pilots succeeded on the shared Rook gameplay API and SDL3 runtime (a 2D game on Emscripten/WebGL2 and a UI tool on Android API 36 with touch and lifecycle handling); CastrelEngine, RookLang, and CastleVM are all MIT-licensed with LICENSE files in the source packages, and the Linux release gate verifies GitHub private reporting. Public Android distribution separately requires LGPL-2.1 compliance for libsndfile."
     }
   ],
   "decision": {

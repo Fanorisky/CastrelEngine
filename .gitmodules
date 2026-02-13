@@ -1,0 +1,3 @@
+[submodule "deps/RookLang"]
+	path = deps/RookLang
+	url = https://github.com/Fanorisky/RookLang.git

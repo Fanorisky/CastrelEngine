@@ -64,11 +64,13 @@ if [[ ! -f "$SDL3_SOURCE_ROOT/CMakeLists.txt" || ! -d "$SDL3_SOURCE_ROOT/android
     exit 1
 fi
 
+SDL3_SOURCE_ROOT="$(cd "$SDL3_SOURCE_ROOT" && pwd -P)"
+
 # Locate host Rook compiler to emit .rbc bytecode.
 if [[ -z "${ROOK_COMPILER:-}" ]]; then
     for candidate in \
-        "$REPO_ROOT/build-sdl3/rook" \
         "$REPO_ROOT/build/rook" \
+        "$REPO_ROOT/build-sdl3/rook" \
         "$REPO_ROOT/build-evaluation/sdk/bin/rook" \
         "$(command -v rook 2>/dev/null || true)"; do
         if [[ -n "$candidate" && -x "$candidate" ]]; then
@@ -95,32 +97,14 @@ fi
 mkdir -p "$BUILD_DIR"
 BUILD_DIR_REAL="$(cd "$BUILD_DIR" && pwd -P)"
 
-# Locate or extract CastleVM source matching CastrelEngine's pinned RookLang tarball.
+# CMake resolves both verified pins when no explicit override is provided.
 CASTLEVM_SOURCE_ROOT="${CASTLEVM_SOURCE_ROOT:-}"
-if [[ -z "$CASTLEVM_SOURCE_ROOT" ]]; then
-    if [[ -f "/tmp/castrel-android-spike/castlevm-src/CMakeLists.txt" ]]; then
-        CASTLEVM_SOURCE_ROOT="/tmp/castrel-android-spike/castlevm-src"
-    elif [[ -f "$REPO_ROOT/deps/RookLang.tar.gz" ]]; then
-        CASTLEVM_SOURCE_ROOT="$BUILD_DIR_REAL/castlevm-src"
-        if [[ ! -f "$CASTLEVM_SOURCE_ROOT/CMakeLists.txt" ]]; then
-            rm -rf "$BUILD_DIR_REAL/rooklang-extract" "$CASTLEVM_SOURCE_ROOT"
-            mkdir -p "$BUILD_DIR_REAL/rooklang-extract" "$CASTLEVM_SOURCE_ROOT"
-            tar -xzf "$REPO_ROOT/deps/RookLang.tar.gz" -C "$BUILD_DIR_REAL/rooklang-extract"
-            CASTLEVM_TARBALL="$(find "$BUILD_DIR_REAL/rooklang-extract" -name 'CastleVM*.tar.gz' | head -n 1)"
-            if [[ -z "$CASTLEVM_TARBALL" ]]; then
-                echo "error: could not locate nested CastleVM tarball inside deps/RookLang.tar.gz" >&2
-                exit 1
-            fi
-            tar -xzf "$CASTLEVM_TARBALL" --strip-components=1 -C "$CASTLEVM_SOURCE_ROOT"
-            rm -rf "$BUILD_DIR_REAL/rooklang-extract"
-        fi
-    elif [[ -f "/root/CastleVM/CMakeLists.txt" ]]; then
-        CASTLEVM_SOURCE_ROOT="/root/CastleVM"
+if [[ -n "$CASTLEVM_SOURCE_ROOT" ]]; then
+    if [[ ! -f "$CASTLEVM_SOURCE_ROOT/CMakeLists.txt" ]]; then
+        echo "error: invalid CASTLEVM_SOURCE_ROOT: $CASTLEVM_SOURCE_ROOT" >&2
+        exit 1
     fi
-fi
-if [[ -z "$CASTLEVM_SOURCE_ROOT" || ! -f "$CASTLEVM_SOURCE_ROOT/CMakeLists.txt" ]]; then
-    echo "error: CASTLEVM_SOURCE_ROOT not found" >&2
-    exit 1
+    CASTLEVM_SOURCE_ROOT="$(cd "$CASTLEVM_SOURCE_ROOT" && pwd -P)"
 fi
 
 STAGE_PROJECT="$BUILD_DIR_REAL/android-project"
@@ -186,7 +170,7 @@ fi
 echo "Staged $(wc -l < "$CASTREL_ASSETS_DST/assets.txt") asset file(s) for $GAME_NAME"
 
 GRADLE_TASK="${CASTREL_GRADLE_TASK:-assembleDebug}"
-APP_ID="${CASTREL_APPLICATION_ID:-org.castrel.$GAME_NAME}"
+APP_ID="${CASTREL_APPLICATION_ID:-org.castrel.${GAME_NAME//-/_}}"
 
 (
     cd "$STAGE_PROJECT"

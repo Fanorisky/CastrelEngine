@@ -12,16 +12,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(CASTREL_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 set(CASTREL_CASTLEVM_SOURCE "" CACHE PATH "Path to CastleVM source checkout")
-if(NOT CASTREL_CASTLEVM_SOURCE)
-    if(EXISTS "${CASTREL_ROOT}/../CastleVM/CMakeLists.txt")
-        get_filename_component(CASTREL_CASTLEVM_SOURCE "${CASTREL_ROOT}/../CastleVM" ABSOLUTE)
-    else()
-        message(FATAL_ERROR "Set -DCASTREL_CASTLEVM_SOURCE=/path/to/CastleVM")
-    endif()
-endif()
-if(NOT EXISTS "${CASTREL_CASTLEVM_SOURCE}/CMakeLists.txt")
-    message(FATAL_ERROR "Invalid CASTREL_CASTLEVM_SOURCE: ${CASTREL_CASTLEVM_SOURCE}")
-endif()
+include("${CASTREL_ROOT}/cmake/SourceDependency.cmake")
+castrel_dependency(CastleVM CASTREL_CASTLEVM_SOURCE castle_source)
 
 set(CASTREL_NLOHMANN_JSON_DIR "" CACHE PATH "Directory containing nlohmann/json.hpp (the nlohmann folder itself)")
 if(NOT CASTREL_NLOHMANN_JSON_DIR)
@@ -78,7 +70,7 @@ add_library(castrel_platform STATIC
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_include_directories(castrel_platform PRIVATE
-    "${CASTREL_CASTLEVM_SOURCE}/include"
+    "${castle_source}/include"
     "${CASTREL_STAGED_INCLUDES}"
 )
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
@@ -88,7 +80,7 @@ install(EXPORT CastrelWebTargets NAMESPACE CastrelEngine:: DESTINATION share/cas
 set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-add_subdirectory("${CASTREL_CASTLEVM_SOURCE}" "${CMAKE_BINARY_DIR}/castle" EXCLUDE_FROM_ALL)
+add_subdirectory("${castle_source}" "${CMAKE_BINARY_DIR}/castle" EXCLUDE_FROM_ALL)
 
 add_executable(castrel_web main.cpp)
 target_link_libraries(castrel_web PRIVATE CastleVM::castle)

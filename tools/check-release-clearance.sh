@@ -24,20 +24,18 @@ for required in \
     fi
 done
 
-if [[ ! -s deps/RookLang.tar.gz ]]; then
-    fail "Missing pinned archive: deps/RookLang.tar.gz"
-else
-    rook_entries=$(tar -tzf deps/RookLang.tar.gz)
-    if ! grep -Eq '^(LICENSE(\.md|\.txt)?|COPYING)$' <<< "$rook_entries"; then
-        fail "Pinned deps/RookLang.tar.gz does not contain a root license file (LICENSE/COPYING). Commit RookLang's license and re-run tools/pin-rook.sh."
+for source in deps/RookLang deps/RookLang/deps/CastleVM; do
+    if [[ ! -s "$source/CMakeLists.txt" || ! -s "$source/LICENSE" ]]; then
+        fail "Missing sources or license in $source. Run git submodule update --init --recursive."
     fi
-    if ! grep -Eq '^deps/CastleVM\.tar\.gz$' <<< "$rook_entries"; then
-        fail "Pinned deps/RookLang.tar.gz does not contain deps/CastleVM.tar.gz"
-    else
-        castle_entries=$(tar -xOf deps/RookLang.tar.gz deps/CastleVM.tar.gz | tar -tzf -)
-        if ! grep -Eq '^(LICENSE(\.md|\.txt)?|COPYING)$' <<< "$castle_entries"; then
-            fail "Nested deps/CastleVM.tar.gz inside deps/RookLang.tar.gz does not contain a root license file (LICENSE/COPYING). Commit CastleVM's license, re-run RookLang tools/pin-castlevm.sh, and re-run tools/pin-rook.sh."
-        fi
+done
+if [[ -e .git ]]; then
+    if ! modules=$(git submodule status --recursive) ||
+       grep -Eq '^[-+U]' <<< "$modules"; then
+        fail "Submodules must match the committed Rook and CastleVM revisions."
+    fi
+    if ! git diff --quiet --ignore-submodules=untracked HEAD -- deps/RookLang; then
+        fail "Commit or revert local dependency changes before release."
     fi
 fi
 
@@ -46,19 +44,24 @@ if grep -qE 'Redistribution terms are unresolved|public (source and )?SDK distri
     fail "THIRD_PARTY_NOTICES.md, README.md, or SDK.md still records unresolved redistribution terms."
 fi
 
-# This public endpoint requires no token. A missing response cannot authorize a release.
-repository=Fanorisky/CastrelEngine
-report_url="https://github.com/$repository/security/advisories/new"
-if ! grep -Fq "($report_url)" SECURITY.md; then
-    fail "SECURITY.md must link to $report_url"
-fi
-if ! status=$(curl --fail --silent --show-error --retry 2 --max-time 20 \
-    --header 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$repository/private-vulnerability-reporting"); then
-    fail "Could not verify private vulnerability reporting on GitHub."
-elif ! jq -e '.enabled == true' >/dev/null <<< "$status"; then
-    fail "GitHub did not confirm private vulnerability reporting is enabled on $repository."
-fi
+# These public endpoints require no token. API failures must block publication.
+check_reporting() {
+    local repository="Fanorisky/$1" policy="$2/SECURITY.md" status
+    local report_url="https://github.com/$repository/security/advisories/new"
+    if ! grep -Fq "($report_url)" "$policy"; then
+        fail "$policy must link to $report_url"
+    fi
+    if ! status=$(curl --fail --silent --show-error --retry 2 --max-time 20 \
+        --header 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/$repository/private-vulnerability-reporting"); then
+        fail "Could not verify private vulnerability reporting on $repository."
+    elif ! jq -e '.enabled == true' >/dev/null <<< "$status"; then
+        fail "GitHub did not confirm private vulnerability reporting is enabled on $repository."
+    fi
+}
+check_reporting CastrelEngine .
+check_reporting RookLang deps/RookLang
+check_reporting CastleVM deps/RookLang/deps/CastleVM
 
 if (( failures > 0 )); then
     echo "Release clearance failed with $failures blocking item(s)." >&2

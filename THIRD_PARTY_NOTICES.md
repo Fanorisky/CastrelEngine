@@ -6,8 +6,10 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Pinned or bundled version | License and notice status |
 | --- | --- | --- |
-| RookLang | `53147bda02f4741e94521f0d5123df3bba89133e` (pinned in `deps/RookLang.tar.gz`) | MIT License (`LICENSE` embedded in `deps/RookLang.tar.gz`). |
-| CastleVM | `7befb633f9a873c35f74cd9ae47a57f74cdf0f75` (nested as `deps/CastleVM.tar.gz` inside `deps/RookLang.tar.gz`) | MIT License (`LICENSE` embedded in nested `deps/CastleVM.tar.gz`). |
+| RookLang | 0.2.0 in the `deps/RookLang` submodule, including the registry and scoreboard bundle | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
+| CastleVM | 0.2.0 with RBC 7 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
+| Mbed TLS | 3.6.8, included by CastleVM | Apache-2.0. See `share/licenses/CastleVM/MbedTLS.txt`. |
+| llhttp | 9.5.0, included by CastleVM | MIT. See `share/licenses/CastleVM/llhttp.txt`. |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |
 | jsmn | Embedded inside vendored `deps/cgltf/cgltf.h` | MIT License (notice embedded in [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h)). |
 
@@ -43,4 +45,7 @@ These optional target builds are not bundled in the Linux SDK archive, but link 
 
 ## Release archive verification
 
-Both `deps/RookLang.tar.gz` (`d5970773...`) and its nested `deps/CastleVM.tar.gz` (`06adb434...`) embed their root MIT `LICENSE` files. `tools/check-release-clearance.sh` enforces this (along with required notices and a verified `SECURITY.md` reporting channel) in `.github/workflows/release.yml`.
+The source archive includes the exact Git revisions, source trees and MIT
+licenses for RookLang and CastleVM. The Linux release gate checks both pins,
+the required notices and the GitHub reporting channel. Web and Android
+distributions must also include notices for CastleVM's static dependencies.

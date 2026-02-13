@@ -1,21 +1,24 @@
-# M12 release readiness and exit criteria
+# Release checks
 
-This document tracks evidence-based exit criteria across `CastrelEngine`, `RookLang`, and `CastleVM` before public release and distribution. See also [platform-runtime-decision.json](platform-runtime-decision.json), [performance.md](performance.md), [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), and [SECURITY.md](../SECURITY.md).
+## Dependencies
 
-## Technical exit criteria
+The public Castrel repository pins RookLang as a submodule, and RookLang
+pins CastleVM. Run `git submodule update --init --recursive` in a checkout.
+Check the active revisions with `git submodule status --recursive`. Source
+packages include both trees with a `.revision` file at each dependency root.
 
-| Workstream | Exit criterion | Current status | Evidence |
-| --- | --- | --- | --- |
-| RookLang toolchain, package manager & benchmarks | Git-based package manager (`rook.lock`, cache, strict admission), schema v2 benchmark provenance, docs, MIT `LICENSE` packaging, and relocated SDK pass | Verified | `39/39` CTests passing in `/root/RookLang/build` (`pkg_unit`, `pkg_e2e`, `benchmark_provenance`, `documentation`, `sdk_distribution` verifying `LICENSE` + `SECURITY.md`) against pinned CastleVM `7befb633`. |
-| CastleVM runtime & GC profiling | CLI `--profile` GC event output, runtime suite, MIT `LICENSE` packaging, and relocated SDK pass | Verified | `21/21` CTests passing in `/root/CastleVM/build` (`profile_gc_assemble`, `profile_gc_cli`, `profile_gc_quiet`, `runtime_gcprofile`, `sdk_distribution` verifying `LICENSE` + `SECURITY.md`). |
-| Licensing, notices, security & release gate | MIT `LICENSE` across all 3 repos and pinned archives, accurate third-party audit, consistent policy docs, and gated release workflow | Private reporting enabled on CastrelEngine | Standard MIT [LICENSE](../LICENSE) in `CastrelEngine`, `RookLang` (`53147bda`), and `CastleVM` (`7befb633`), embedded in `deps/RookLang.tar.gz` and nested `deps/CastleVM.tar.gz`; `tools/check-release-clearance.sh` checks licenses, notices, the reporting URL and the live status of private reporting. |
+| Target | Required verification |
+| --- | --- |
+| Desktop | Run the Release and sanitizer test suites. Compare source, RBC and native replays on software and OpenGL. |
+| Linux SDK | Run `sdk_distribution` to relocate the archives, check the registry on a cold cache, build a C++ host and exercise all five demo bundles. |
 
-## Release checks
+## Before tagging
 
 - Run `tools/check-release-clearance.sh` with curl and jq before tagging. It
-  checks the MIT licenses in both nested source archives, bundled notices and
-  the [private reporting form](https://github.com/Fanorisky/CastrelEngine/security/advisories/new)
-  for all components shipped with Castrel. An API failure or disabled reporting
+  checks the MIT licenses in both submodules, bundled notices and
+  the private reporting forms for [Castrel](https://github.com/Fanorisky/CastrelEngine/security/advisories/new),
+  [Rook](https://github.com/Fanorisky/RookLang/security/advisories/new) and
+  [CastleVM](https://github.com/Fanorisky/CastleVM/security/advisories/new). An API failure or disabled reporting
   blocks the release. The tag workflow repeats this check.
 - The Linux SDK and source release jobs run on Ubuntu 26.04. They use the SDL3
   offscreen driver with Mesa EGL for OpenGL tests. Check the

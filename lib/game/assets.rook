@@ -13,7 +13,7 @@ const FONT = 3
 const JSON = 4
 const MESH = 5
 
-extern fn castrelAsset(kind: Int, path: String, async: Bool) -> Int
+extern fn castrelAsset(kind: Int, path: String, background: Bool) -> Int
 extern fn castrelReady(id: Int) -> Bool
 extern fn castrelHandle(id: Int) -> Int
 extern fn castrelAssetError(id: Int) -> String
@@ -100,9 +100,9 @@ class AssetManager {
         this.setCompactAt(this.entries.length)
     }
 
-    private fn request(kind: Int, path: String, async: Bool) -> Ticket {
+    private fn request(kind: Int, path: String, background: Bool) -> Ticket {
         if this.entries.length >= this.compactAt { this.compactReleased() }
-        let ticket = Ticket(castrelAsset(kind, path, async), kind, path)
+        let ticket = Ticket(castrelAsset(kind, path, background), kind, path)
         this.entries.push(ticket)
         return ticket
     }

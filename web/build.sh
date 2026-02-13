@@ -19,8 +19,8 @@ fi
 
 if [[ -z "${ROOK_BIN:-}" ]]; then
     for candidate in \
-        "${CASTREL_ROOT}/build-sdl3/rook" \
         "${CASTREL_ROOT}/build/rook" \
+        "${CASTREL_ROOT}/build-sdl3/rook" \
         "/tmp/castrel-desktop-build/rook" \
         "$(command -v rook 2>/dev/null || true)"; do
         if [[ -n "${candidate}" && -x "${candidate}" ]]; then
@@ -35,15 +35,10 @@ if [[ -z "${ROOK_BIN:-}" || ! -x "${ROOK_BIN}" ]]; then
     exit 1
 fi
 
-if [[ -z "${CASTLEVM_DIR:-}" ]]; then
-    if [[ -f "${CASTREL_ROOT}/../CastleVM/CMakeLists.txt" ]]; then
-        CASTLEVM_DIR="$(cd "${CASTREL_ROOT}/../CastleVM" && pwd)"
-    fi
-fi
-
-if [[ -z "${CASTLEVM_DIR:-}" || ! -f "${CASTLEVM_DIR}/CMakeLists.txt" ]]; then
-    echo "Error: CastleVM source not found. Set CASTLEVM_DIR=/path/to/CastleVM." >&2
-    exit 1
+# Without an override CMake uses the same nested pin as the desktop SDK.
+CASTLEVM_DIR="${CASTLEVM_DIR:-}"
+if [[ -n "$CASTLEVM_DIR" ]]; then
+    CASTLEVM_DIR="$(cd "$CASTLEVM_DIR" && pwd -P)"
 fi
 
 if [[ "${GAME_INPUT}" != /* ]]; then
