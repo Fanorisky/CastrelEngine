@@ -9,7 +9,8 @@ const filtered = computed(() => {
   return modules.map(m => {
     const moduleMatch = (m.name + ' ' + m.summary).toLowerCase().includes(q)
     const types = moduleMatch ? m.types : m.types.filter(t =>
-      (t.name + ' ' + t.description).toLowerCase().includes(q))
+      (t.name + ' ' + t.description).toLowerCase().includes(q) ||
+      t.members.some(e => (t.name + '.' + e.name).toLowerCase().includes(q)))
     const functions = m.functions.filter(f => f.name.toLowerCase().includes(q))
     return { ...m, types, functions, visible: moduleMatch || types.length > 0 || functions.length > 0 }
   }).filter(m => m.visible)
@@ -20,7 +21,7 @@ const typeCount = modules.reduce((n, m) => n + m.types.length, 0)
 <template>
   <div class="api-directory">
     <div class="api-directory-bar">
-      <label for="api-filter">Filter modules and types</label>
+      <label for="api-filter">Filter modules, types and members</label>
       <input id="api-filter" v-model="query" type="search" placeholder="Search, e.g. Sprite or game.input">
       <span>{{ modules.length }} modules · {{ typeCount }} types</span>
     </div>

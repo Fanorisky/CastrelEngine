@@ -10,7 +10,7 @@ export default {
     ] },
     { name: 'constant.numeric.rook', match: '\\b(?:0x[0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)?)\\b' },
     { name: 'constant.language.rook', match: '\\b(?:true|false|null)\\b' },
-    { name: 'keyword.control.rook', match: '\\b(?:import|as|namespace|class|extends|struct|enum|interface|trait|fn|override|static|let|var|return|if|else|for|in|while|match|break|continue|new|test)\\b' },
-    { name: 'support.type.rook', match: '\\b(?:Int|Float|Float32|Bool|String|Void|App|Scene|Node2D|Vec2)\\b' }
+    { name: 'keyword.control.rook', match: '\\b(?:import|as|namespace|class|extends|struct|enum|interface|trait|fn|constructor|async|await|yield|override|static|let|var|return|if|else|for|in|while|match|break|continue|new|test)\\b' },
+    { name: 'support.type.rook', match: '\\b(?:Int|Float|Float32|Bool|String|Bytes|Task|Void|App|Scene|Node2D|Vec2)\\b' }
   ]
 }

@@ -4,7 +4,7 @@ title: API reference
 
 # API reference
 
-Browse Castrel’s public Rook modules, types, fields and methods. Open a type to see its signatures and links to the engine source.
+Browse Castrel’s public Rook modules, types, constructors, fields and methods. Open a type to see its signatures and links to the engine source. Search for `TileSet.constructor` to see how to create a tile set.
 
 <ApiDirectory />
 

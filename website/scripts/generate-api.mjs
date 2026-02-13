@@ -86,14 +86,15 @@ function parse(source, file) {
     })
   }
   const functions = []
-  const declRe = /^[ \t]*(?:(?:private|public|override|static|extern|inline)\s+)*(fn|var|const|operator)\s+([A-Za-z_]\w*|[^\w\s(]+)?/gm
+  const declRe = /^[ \t]*((?:(?:private|public|override|static|extern|inline|async|coroutine)[ \t]+)*)(?:(constructor)(?=[ \t]*\()|(fn|var|const|operator)[ \t]+([A-Za-z_]\w*|[^\w\s(]+))/gm
   for (const m of mask.matchAll(declRe)) {
+    const [, modifiers, ctor, declaration, identifier] = m
+    const kind = ctor || declaration
     const owner = types.find(t => m.index > t.open && m.index < t.end && depth[m.index] === 1)
-    if (!owner && depth[m.index] !== 0) continue
-    const prefix = m[0].slice(0, m[0].indexOf(m[1]))
-    if (/\b(private|extern)\b/.test(prefix) || owner?.hidden) continue
+    if (!owner && (ctor || depth[m.index] !== 0)) continue
+    if (/\b(private|extern)\b/.test(modifiers) || owner?.hidden) continue
     let end = m.index + m[0].length
-    if (m[1] === 'fn' || m[1] === 'operator') {
+    if (ctor || kind === 'fn' || kind === 'operator') {
       let parens = 0
       while (end < mask.length) {
         const c = mask[end]
@@ -106,7 +107,7 @@ function parse(source, file) {
       while (end < mask.length && !';\n}'.includes(mask[end])) end++
     }
     const entry = {
-      name: m[2] || m[1], kind: m[1],
+      name: identifier || ctor, kind,
       signature: compact(source.slice(m.index, end)),
       description: description(m.index), source: sourceUrl(m.index)
     }
@@ -170,6 +171,7 @@ for (const mod of modules) {
       const target = candidates.find(x => x.m === mod) || (candidates.length === 1 ? candidates[0] : null)
       if (target) page += '\nBase type: [' + base + '](' + link(target.m, target.x) + ')\n'
     }
+    page += memberSection('Constructors', t.members.filter(e => e.kind === 'constructor'))
     page += memberSection('Fields', t.members.filter(e => e.kind === 'var' || e.kind === 'const'))
     page += memberSection('Methods', t.members.filter(e => e.kind === 'fn' || e.kind === 'operator'))
     await writeFile(path.join(dir, t.name + '.md'), page)
