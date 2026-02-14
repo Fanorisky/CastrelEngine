@@ -125,6 +125,63 @@ void testRelativeMouseAccumulation(SDL_Window* window) {
     check(input.dx == 1 && input.dy == -1, "residual intact after non-finite delta");
 }
 
+void testLifecycleCallbacks(SDL_Window* window) {
+    rook::Input input({});
+    input.start();
+    bool live = true;
+    auto step = [&] { input.poll(window, 100, 100, 0, live, true); };
+    auto push = [](SDL_EventType type) {
+        SDL_Event e{};
+        e.type = type;
+        if (type == SDL_EVENT_MOUSE_BUTTON_DOWN || type == SDL_EVENT_MOUSE_BUTTON_UP)
+            e.button.button = SDL_BUTTON_LEFT;
+        check(SDL_PushEvent(&e), "push lifecycle test event");
+    };
+    step();
+    push(SDL_EVENT_MOUSE_BUTTON_DOWN);
+    step();
+    check(input.keys.contains("mouse1") && input.hit.contains("mouse1"), "held before pause");
+    push(SDL_EVENT_WINDOW_FOCUS_LOST);
+    SDL_OnApplicationWillEnterBackground();
+    SDL_OnApplicationDidEnterBackground();
+    step();
+    check(input.paused && !input.resumed && input.keys.empty() && input.hit.empty() &&
+              input.up.contains("mouse1"),
+          "background releases held input");
+    SDL_OnApplicationWillEnterForeground();
+    push(SDL_EVENT_WINDOW_FOCUS_GAINED);
+    push(SDL_EVENT_MOUSE_BUTTON_DOWN);
+    step();
+    check(input.paused && input.keys.empty(), "wait for foreground completion");
+    SDL_OnApplicationDidEnterForeground();
+    step();
+    check(!input.paused && input.resumed && input.surfaceReset, "foreground resets surface");
+    input.surfaceReset = false;
+    step();
+    check(!input.resumed && !input.surfaceReset, "resume delivered once");
+
+    input.keys.insert("space");
+    SDL_OnApplicationDidEnterBackground();
+    SDL_OnApplicationDidEnterForeground();
+    push(SDL_EVENT_MOUSE_BUTTON_DOWN);
+    push(SDL_EVENT_MOUSE_BUTTON_UP);
+    step();
+    check(input.resumed && !input.paused && input.keys.empty() && input.up.contains("space"),
+          "pause and resume in one poll");
+    check(input.hit.contains("mouse1") && input.up.contains("mouse1"), "first tap after resume");
+    input.surfaceReset = false;
+    push(SDL_EVENT_RENDER_DEVICE_RESET);
+    step();
+    check(input.surfaceReset && !input.resumed, "renderer reset without app resume");
+
+    SDL_OnApplicationDidEnterForeground();
+    SDL_OnApplicationDidEnterBackground();
+    step();
+    check(input.paused && !input.resumed, "last lifecycle event wins");
+    SDL_OnApplicationDidEnterForeground();
+    step();
+}
+
 int main() {
     using Edge = rook::Input::Edge;
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -161,6 +218,7 @@ int main() {
         check(!input.count() && input.button(0, "a", Edge::Release), "release on disconnect");
     }
     testRelativeMouseAccumulation(window);
+    testLifecycleCallbacks(window);
     SDL_CloseJoystick(pad);
     SDL_DestroyWindow(window);
     SDL_Quit();

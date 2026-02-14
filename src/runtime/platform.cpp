@@ -12,9 +12,6 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #endif
-#ifdef __ANDROID__
-#include <atomic>
-#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 EM_ASYNC_JS(void, castrelWebWaitFrame, (), {
@@ -280,6 +277,9 @@ struct Game final : Platform {
         return cv_array(ctx, int(std::size(values)), values);
     }
     Clock::time_point lastPresent;
+#ifdef __ANDROID__
+    unsigned missedPresents = 0;
+#endif
     double elapsedMillis = 0;
     Raster raster;
     Input input;
@@ -366,6 +366,12 @@ struct Game final : Platform {
     }
     void poll() {
         input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live, preserveEdges);
+        if (input.resumed) {
+            // SDL may have blocked the entire game thread during the pause.
+            previous = lastPresent = deadline = Clock::now();
+            accumulator = elapsedMillis = 0;
+            preserveEdges = false;
+        }
         if (opts.frames && frame >= opts.frames) live = false;
     }
     void openGL(const char* title) {
@@ -443,6 +449,10 @@ struct Game final : Platform {
             render.reset(SDL_CreateSoftwareRenderer(canvas.get()));
             sdlCheck(render != nullptr);
         }
+#ifdef __ANDROID__
+        // Keep the system bars off the game canvas in landscape.
+        if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
+#endif
         drawing.open(gpu.get(), render.get(), width, height);
         live = true;
         lastPresent = deadline = Clock::now();
@@ -456,28 +466,24 @@ struct Game final : Platform {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
             if (win && !input.paused) {
-                static std::atomic<bool> androidSurfaceDirty{false};
-                static bool androidWatchInstalled = false;
-                if (!androidWatchInstalled) {
-                    androidWatchInstalled = true;
-                    SDL_AddEventWatch(
-                        [](void* dirtyPtr, SDL_Event* ev) -> bool {
-                            if (ev && (ev->type == SDL_EVENT_DID_ENTER_FOREGROUND ||
-                                       ev->type == SDL_EVENT_RENDER_DEVICE_RESET ||
-                                       ev->type == SDL_EVENT_RENDER_TARGETS_RESET)) {
-                                static_cast<std::atomic<bool>*>(dirtyPtr)->store(true);
-                            }
-                            return true;
-                        },
-                        &androidSurfaceDirty);
+                if (input.surfaceReset) {
+                    sdlCheck(SDL_DestroyWindowSurface(win.get()));
+                    input.surfaceReset = false;
                 }
-                if (androidSurfaceDirty.exchange(false)) {
-                    SDL_DestroyWindowSurface(win.get());
-                }
-                if (auto* screen = SDL_GetWindowSurface(win.get())) {
+                auto* screen = SDL_GetWindowSurface(win.get());
+                if (screen)
                     sdlCheck(SDL_BlitSurfaceScaled(canvas.get(), nullptr, screen, nullptr,
                                                    SDL_SCALEMODE_NEAREST));
-                    sdlCheck(SDL_UpdateWindowSurface(win.get()));
+                if (screen && SDL_UpdateWindowSurface(win.get())) {
+                    missedPresents = 0;
+                } else {
+                    // Android can replace the surface between blit and present.
+                    // Retry after poll(), with diagnostics for persistent failures.
+                    input.surfaceReset = true;
+                    if (++missedPresents == 1 || missedPresents % 60 == 0)
+                        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                                    "CastrelAndroid: surface unavailable (%u frames): %s",
+                                    missedPresents, SDL_GetError());
                 }
             }
 #else

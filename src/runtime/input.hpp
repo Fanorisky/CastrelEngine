@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -35,6 +36,15 @@ class Input {
     std::map<int, Pad> pads;
     std::map<int, Pad> pressed, released;
     bool initialized = false, replaying = false, relativeMode = false;
+    bool watching = false, backgrounded = false;
+    // SDL sends application lifecycle events directly to watchers, sometimes
+    // from a platform thread. Apply transitions to game state in poll().
+    enum Lifecycle : unsigned { Background = 1, Foreground = 2, SurfaceReset = 4 };
+    std::atomic<unsigned> lifecycle{0};
+    static bool SDLCALL watch(void* user, SDL_Event* event);
+    void applyLifecycle();
+    void pauseInput();
+    void clearPresses();
     double relX = 0, relY = 0;
     static int buttonIndex(const std::string& name);
     static int axisIndex(const std::string& name);
@@ -65,7 +75,7 @@ class Input {
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;
-    bool paused = false;
+    bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };
 } // namespace rook

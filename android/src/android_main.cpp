@@ -16,7 +16,6 @@ namespace {
 struct AndroidRuntimeState {
     std::mutex guard;
     std::set<SDL_FingerID> activeFingers;
-    std::atomic<bool> inBackground{false};
     std::atomic<int> pauseCount{0};
     std::atomic<int> resumeCount{0};
     std::atomic<int> touchCount{0};
@@ -34,17 +33,15 @@ void pushSyntheticKey(SDL_Keycode key, SDL_Scancode scancode, bool down) {
     SDL_PushEvent(&ev);
 }
 
-bool androidEventWatch(void* userdata, SDL_Event* event) {
+bool SDLCALL androidEventWatch(void* userdata, SDL_Event* event) {
     auto* state = static_cast<AndroidRuntimeState*>(userdata);
     if (!state || !event) return true;
 
     switch (event->type) {
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
-        state->inBackground.store(true);
         SDL_Log("CastrelAndroid: lifecycle WILL_ENTER_BACKGROUND");
         break;
     case SDL_EVENT_DID_ENTER_BACKGROUND: {
-        state->inBackground.store(true);
         const int pauses = state->pauseCount.fetch_add(1) + 1;
         {
             std::lock_guard<std::mutex> lock(state->guard);
@@ -58,7 +55,6 @@ bool androidEventWatch(void* userdata, SDL_Event* event) {
         SDL_Log("CastrelAndroid: lifecycle WILL_ENTER_FOREGROUND");
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND: {
-        state->inBackground.store(false);
         const int resumes = state->resumeCount.fetch_add(1) + 1;
         SDL_Log("CastrelAndroid: lifecycle DID_ENTER_FOREGROUND (resumes=%d)", resumes);
         break;
@@ -197,7 +193,12 @@ int main(int, char**) {
     }
 
     AndroidRuntimeState state;
-    SDL_AddEventWatch(androidEventWatch, &state);
+    if (!SDL_AddEventWatch(androidEventWatch, &state)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: event watch failed: %s",
+                     SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
 
     int result = 1;
     try {
