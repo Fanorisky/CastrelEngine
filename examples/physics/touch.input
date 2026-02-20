@@ -1,0 +1,6 @@
+# Each line gives the complete set of held controls at this frame.
+0
+200 mouse=276,55 mouse1
+201 mouse=276,55
+400 mouse=276,55 mouse1
+401 mouse=276,55

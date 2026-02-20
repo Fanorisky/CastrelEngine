@@ -3,7 +3,10 @@ plugins {
 }
 
 def castrelAbi = (project.findProperty('CASTREL_ANDROID_ABI') ?: System.getenv('CASTREL_ANDROID_ABI') ?: 'arm64-v8a').toString()
-def vcpkgTriplet = (project.findProperty('VCPKG_TARGET_TRIPLET') ?: System.getenv('VCPKG_TARGET_TRIPLET') ?: (castrelAbi == 'x86_64' ? 'x64-android' : 'arm64-android')).toString()
+def castrelTriplets = ['arm64-v8a': 'arm64-android', 'armeabi-v7a': 'arm-neon-android', 'x86_64': 'x64-android']
+def vcpkgTriplet = (project.findProperty('VCPKG_TARGET_TRIPLET') ?: System.getenv('VCPKG_TARGET_TRIPLET') ?: castrelTriplets[castrelAbi]).toString()
+def gameStage = (project.findProperty('CASTREL_GAME_STAGE') ?: '').toString()
+def gameMode = (project.findProperty('CASTREL_ANDROID_MODE') ?: 'bytecode').toString()
 def vcpkgRoot = (project.findProperty('VCPKG_ROOT') ?: System.getenv('VCPKG_ROOT') ?: '').toString()
 def vcpkgInstalledDir = (project.findProperty('VCPKG_INSTALLED_DIR') ?: System.getenv('VCPKG_INSTALLED_DIR') ?: '').toString()
 def castrelSourceRoot = (project.findProperty('CASTREL_SOURCE_ROOT') ?: System.getenv('CASTREL_SOURCE_ROOT') ?: '').toString()
@@ -11,7 +14,7 @@ def castlevmSourceRoot = (project.findProperty('CASTLEVM_SOURCE_ROOT') ?: System
 def sdl3SourceRoot = (project.findProperty('SDL3_SOURCE_ROOT') ?: System.getenv('SDL3_SOURCE_ROOT') ?: '').toString()
 def castrelAndroidSrcDir = (project.findProperty('CASTREL_ANDROID_SRC_DIR') ?: System.getenv('CASTREL_ANDROID_SRC_DIR') ?: '').toString()
 def castrelCmakePath = (project.findProperty('CASTREL_CMAKE_PATH') ?: System.getenv('CASTREL_CMAKE_PATH') ?: 'jni/CMakeLists.txt').toString()
-def castrelAppId = (project.findProperty('CASTREL_APPLICATION_ID') ?: System.getenv('CASTREL_APPLICATION_ID') ?: 'org.castrel.form').toString()
+def castrelAppId = (project.findProperty('CASTREL_APPLICATION_ID') ?: System.getenv('CASTREL_APPLICATION_ID') ?: 'org.castrel.chess').toString()
 def castrelNdkVersion = (project.findProperty('CASTREL_NDK_VERSION') ?: System.getenv('CASTREL_NDK_VERSION') ?: '30.0.16248370').toString()
 
 if (!vcpkgRoot || !vcpkgInstalledDir) {
@@ -41,6 +44,8 @@ android {
                 arguments(
                     "-DANDROID_PLATFORM=android-28",
                     "-DANDROID_STL=c++_static",
+                    "-DCASTREL_GAME_STAGE=${gameStage}",
+                    "-DCASTREL_ANDROID_MODE=${gameMode}",
                     "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
                     "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${ndkToolchain}",
                     "-DVCPKG_MANIFEST_MODE=OFF",

@@ -48,7 +48,8 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/gltf.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp")
-target_include_directories(castrel_platform PRIVATE "${castle_source}/include")
+target_include_directories(castrel_platform PRIVATE "${castle_source}/include"
+    "${CASTREL_SOURCE_ROOT}/extensions/frame/native")
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:SDL3::SDL3>
@@ -67,4 +68,23 @@ if(TARGET castlevm)
 endif()
 
 add_library(main SHARED "${CASTREL_ANDROID_SRC_DIR}/android_main.cpp")
-target_link_libraries(main PRIVATE CastleVM::castle SDL3::SDL3 android log)
+target_link_libraries(main PRIVATE SDL3::SDL3 android log)
+if(CASTREL_GAME_STAGE)
+    add_subdirectory("${CASTREL_GAME_STAGE}/plugins" "${CMAKE_CURRENT_BINARY_DIR}/rook-components")
+    target_link_libraries(main PRIVATE rook_components)
+endif()
+set(CASTREL_ANDROID_MODE "bytecode" CACHE STRING "Build bytecode or native C11")
+if(CASTREL_ANDROID_MODE STREQUAL "native")
+    if(NOT CASTREL_GAME_STAGE OR NOT EXISTS "${CASTREL_GAME_STAGE}/game.c")
+        message(FATAL_ERROR "Android native mode requires a staged Rook C11 program")
+    endif()
+    target_sources(main PRIVATE "${CASTREL_GAME_STAGE}/game.c")
+    target_compile_definitions(main PRIVATE ROOK_EMBEDDED)
+    target_compile_features(main PRIVATE c_std_11)
+    target_compile_options(main PRIVATE -fexceptions -ffp-contract=off)
+    target_link_libraries(main PRIVATE CastleVM::castle_runtime)
+elseif(CASTREL_ANDROID_MODE STREQUAL "bytecode")
+    target_link_libraries(main PRIVATE CastleVM::castle)
+else()
+    message(FATAL_ERROR "Expected bytecode or native for CASTREL_ANDROID_MODE")
+endif()

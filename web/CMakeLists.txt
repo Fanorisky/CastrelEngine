@@ -70,6 +70,7 @@ add_library(castrel_platform STATIC
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_include_directories(castrel_platform PRIVATE
+    "${CASTREL_ROOT}/extensions/frame/native"
     "${castle_source}/include"
     "${CASTREL_STAGED_INCLUDES}"
 )
@@ -84,6 +85,11 @@ add_subdirectory("${castle_source}" "${CMAKE_BINARY_DIR}/castle" EXCLUDE_FROM_AL
 
 add_executable(castrel_web main.cpp)
 target_link_libraries(castrel_web PRIVATE CastleVM::castle)
+set(CASTREL_PLUGIN_DIR "" CACHE PATH "Trusted static components staged by rook stage-plugins")
+if(CASTREL_PLUGIN_DIR)
+    add_subdirectory("${CASTREL_PLUGIN_DIR}" "${CMAKE_BINARY_DIR}/rook-components")
+    target_link_libraries(castrel_web PRIVATE rook_components)
+endif()
 set_target_properties(castrel_web PROPERTIES
     OUTPUT_NAME "index"
     SUFFIX ".html"

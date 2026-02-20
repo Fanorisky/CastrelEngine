@@ -46,10 +46,10 @@ if [[ "${GAME_INPUT}" != /* ]]; then
 fi
 
 mkdir -p "${BUILD_DIR}"
-GAME_RBC="${BUILD_DIR}/game.rbc"
-
-echo "==> Compiling Rook game bytecode: ${GAME_INPUT} -> ${GAME_RBC}"
-"${ROOK_BIN}" build "${GAME_INPUT}" -o "${GAME_RBC}"
+BUILD_DIR="$(cd "$BUILD_DIR" && pwd -P)"
+source "${CASTREL_ROOT}/tools/stage-game.sh"
+castrel_stage_game "$ROOK_BIN" "$GAME_INPUT" "$BUILD_DIR" wasm32-web-emscripten bytecode
+GAME_RBC="${CASTREL_GAME_STAGE}/game.rbc"
 
 ASSETS_DIR=""
 if [[ -d "${GAME_INPUT}/assets" ]]; then
@@ -64,6 +64,7 @@ CMAKE_ARGS=(
     -DCMAKE_BUILD_TYPE=Release
     "-DCASTREL_CASTLEVM_SOURCE=${CASTLEVM_DIR}"
     "-DCASTREL_WEB_GAME_RBC=${GAME_RBC}"
+    "-DCASTREL_PLUGIN_DIR=${CASTREL_GAME_STAGE}/plugins"
 )
 if [[ -n "${ASSETS_DIR}" ]]; then
     echo "==> Preloading game assets: ${ASSETS_DIR}"
@@ -76,7 +77,7 @@ echo "==> Configuring Emscripten Web/WASM build in ${BUILD_DIR}"
 emcmake cmake "${CMAKE_ARGS[@]}"
 
 echo "==> Building Castrel Web/WASM bundle"
-cmake --build "${BUILD_DIR}" --target castrel_web -j"$(nproc)"
+cmake --build "${BUILD_DIR}" --target castrel_web -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 
 echo "==> Web bundle ready: ${BUILD_DIR}/dist/index.html"
 ls -lh "${BUILD_DIR}/dist/"

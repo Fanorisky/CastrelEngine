@@ -2,6 +2,9 @@
 #include <fstream>
 #include <iostream>
 #include <rook/vm.hpp>
+#ifdef ROOK_STATIC_PLUGINS
+#include <rook_static_plugins.h>
+#endif
 #include <stdexcept>
 #include <string>
 
@@ -25,6 +28,9 @@ int main() {
         options.renderer = "gl";
         options.assets = "/game/assets";
         options.renderStats = true;
+#ifdef ROOK_STATIC_PLUGINS
+        rook_register_vm_plugins(options);
+#endif
 
         rook::VM vm(rook::load(source), options);
         return vm.run();

@@ -1,0 +1,10 @@
+{
+  "name": "physics",
+  "entry": "src/main.rook",
+  "dependencies": {
+    "box2d": "github:Fanorisky/rook-box2d@4b073378a10bb507e38e8414bcda049d4e7fe789",
+    "mathx": "github:Fanorisky/rook-mathx@e57fe6c933dac51b81ad5397e1b75418d52f0932",
+    "sqlite": "github:Fanorisky/rook-sqlite@7f8b084be94175edb86a3487ce462acd1f9d4e48",
+    "castrel_frame": "../../extensions/frame"
+  }
+}
