@@ -33,7 +33,7 @@ class Font {
 
 fn load(path: String, pixels: Int) -> Font { return Font(castrelFont(path), pixels) }
 fn backspace(value: String) -> String { return castrelBackspace(value) }
-// Rook strings use byte offsets. A zero direction snaps to the start of a code point.
+// String offsets count Unicode scalar values. A zero direction clamps to the text.
 fn boundary(value: String, cursor: Int, direction: Int) -> Int {
     return castrelBoundary(value, cursor, direction)
 }

@@ -1,6 +1,6 @@
 # Developing Castrel Engine
 
-Start with the [build instructions](README.md#build-on-linux). The engine combines Rook modules with a C++ platform linked into the compiler, VM, and native runtime.
+Start with the [build instructions](README.md#build-on-linux). Windows desktop builds use the MinGW-w64 steps in the README. The engine combines Rook modules with a C++ platform linked into the compiler, VM, and native runtime.
 
 ## Changes and compatibility
 

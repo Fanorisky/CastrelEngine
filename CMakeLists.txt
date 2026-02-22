@@ -28,6 +28,9 @@ add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.c
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
+if(WIN32)
+    target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)
+endif()
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_link_libraries(castrel_platform PRIVATE SDL3::SDL3 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
@@ -42,7 +45,13 @@ set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
-set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL -lsndfile -ljpeg -lfreetype)
+if(WIN32)
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 -lsndfile -ljpeg -lfreetype
+        -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
+        -ldinput8 -lgdi32 -luser32)
+else()
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL -lsndfile -ljpeg -lfreetype)
+endif()
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)
 castrel_dependency(RookLang CASTREL_ROOK_SOURCE rook_source)

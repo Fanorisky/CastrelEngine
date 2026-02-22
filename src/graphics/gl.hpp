@@ -2,6 +2,9 @@
 #include <SDL3/SDL.h>
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #include <GLES3/gl3.h>
+#elif defined(_WIN32) && !defined(__CYGWIN__)
+#include <SDL3/SDL_opengl.h>
+#include "gl_win.hpp"
 #else
 #define GL_GLEXT_PROTOTYPES
 #include <SDL3/SDL_opengl.h>

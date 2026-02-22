@@ -240,21 +240,25 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     return result;
 }
 int64_t Fonts::boundary(std::string_view text, int64_t cursor, int64_t direction) {
-    size_t i = std::clamp<int64_t>(cursor, 0, text.size());
-    auto continuation = [&] { return i < text.size() && (uint8_t(text[i]) & 0xc0) == 0x80; };
-    if (direction > 0 && i < text.size()) {
-        ++i;
-        while (continuation())
-            ++i;
-    } else {
-        if (direction < 0 && i) --i;
-        while (i && continuation())
-            --i;
+    int64_t length = 0;
+    for (size_t offset = 0; offset < text.size();) {
+        unsigned char first = uint8_t(text[offset]);
+        size_t width = first <= 0x7f ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+        if (offset + width > text.size()) width = 1;
+        offset += width;
+        ++length;
     }
-    return int64_t(i);
+    int64_t i = std::clamp<int64_t>(cursor, 0, length);
+    if (direction > 0 && i < length) ++i;
+    else if (direction < 0 && i > 0) --i;
+    return i;
 }
 std::string Fonts::backspace(std::string value) {
-    value.resize(boundary(value, value.size(), -1));
+    size_t offset = value.size();
+    while (offset && (uint8_t(value[offset - 1]) & 0xc0) == 0x80)
+        --offset;
+    if (offset) --offset;
+    value.resize(offset);
     return value;
 }
 } // namespace rook

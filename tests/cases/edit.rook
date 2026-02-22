@@ -12,24 +12,24 @@ fn main() {
     field.submitted.connect(fn(value: String) { submitted = value })
     for tick in 0..20 {
         root.update()
-        if tick == 0 { assert(field.value == "Aé😀Z" && field.cursor() == 8, "initial input") }
-        if tick == 1 { assert(field.cursor() == 7, "left") }
-        if tick == 3 { assert(field.selection() == "😀" && field.cursor() == 3, "shift-left") }
-        if tick == 4 { assert(field.value == "AéΩZ" && field.cursor() == 5, "replace") }
+        if tick == 0 { assert(field.value == "Aé😀Z" && field.cursor() == 4, "initial input") }
+        if tick == 1 { assert(field.cursor() == 3, "left") }
+        if tick == 3 { assert(field.selection() == "😀" && field.cursor() == 2, "shift-left") }
+        if tick == 4 { assert(field.value == "AéΩZ" && field.cursor() == 3, "replace") }
         if tick == 6 { assert(field.value == "éΩZ" && field.cursor() == 0, "delete forward") }
-        if tick == 8 { assert(field.value == "éΩ" && field.cursor() == 4, "backspace") }
+        if tick == 8 { assert(field.value == "éΩ" && field.cursor() == 2, "backspace") }
         if tick == 9 { assert(field.selection() == "éΩ", "select all") }
         if tick == 10 { assert(field.value == "abc😀", "byte limit at a character boundary") }
         if tick == 11 { assert(field.cursor() == 1, "pointer position") }
         if tick == 12 { assert(field.selection() == "bc", "pointer drag") }
         if tick == 14 { assert(submitted == "aδ😀" && edits == 6, "submit") }
-        if tick == 15 { assert(field.cursor() == 3, "controller navigation") }
+        if tick == 15 { assert(field.cursor() == 2, "controller navigation") }
         if tick == 16 { assert(field.selection() == "😀", "extend to end") }
         if tick == 17 { assert(field.value == "aδ", "erase selection") }
         if tick == 18 { assert(field.value == "aδ😀", "insert after deletion") }
         if tick == 19 {
             field.select(2, 5)
-            assert(field.selection() == "δ", "snap invalid byte offsets")
+            assert(field.selection() == "😀", "clamp offsets past the end")
         }
         clear(0x182236)
         root.draw()
