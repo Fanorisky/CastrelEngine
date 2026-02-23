@@ -23,5 +23,5 @@ export SDL_AUDIO_DRIVER=dummy
   --assets examples/runner/assets --input examples/runner/perfect.input \
   --screenshot build/runner-vm.png
 ./build/rook.exe bundle examples/runner -o build/runner-native
-./build/runner-native/runner.exe --headless --frames 820 \
+./build/runner-native/runner --headless --frames 820 \
   --input examples/runner/perfect.input --screenshot build/runner-native.png
