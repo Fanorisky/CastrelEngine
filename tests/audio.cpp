@@ -36,4 +36,33 @@ int main(int argc, char** argv) {
     offline.render(music);
     for (float x : music)
         check(x == 0, "pause must return silence");
+
+    Audio busy(true);
+    sample = busy.store(Audio::decode(argv[1], false));
+    stream = busy.store(Audio::decode(argv[1], true));
+    auto active = [&](int64_t id) { return busy.query(id, Audio::Stop) == 1; };
+    auto song = busy.play(sample, 1, false, 1);
+    auto ambience = busy.play(sample, 1, true, 2);
+    auto speech = busy.play(stream, 1, false, 3);
+    std::vector<int64_t> effects;
+    while (busy.count() < Audio::capacity)
+        effects.push_back(busy.play(sample, 1, false, 2));
+    busy.control(effects[1], Audio::Pause, 1);
+    auto extra = busy.play(sample, 1, true, 2);
+    check(!active(effects[0]) && active(effects[1]) && active(song) && active(ambience) &&
+              active(speech),
+          "replace the oldest effect");
+    busy.control(effects[5], Audio::Stop, 0);
+    busy.play(sample, 1, true, 2);
+    check(active(effects[1]) && busy.count() == Audio::capacity, "prefer a free voice");
+    for (size_t i = 1; i < effects.size(); ++i)
+        if (i != 5) busy.play(sample, 1, true, 2);
+    check(!active(effects.back()) && active(ambience) && active(speech), "effects before loops");
+    busy.play(sample, 1, true, 1);
+    check(!active(ambience) && active(speech) && active(extra), "oldest loop or stream");
+    for (int i = 0; i < Audio::capacity - 2; ++i)
+        busy.play(sample, 1, true, 1);
+    check(!active(extra) && active(song), "music last");
+    busy.play(sample, 1, true, 1);
+    check(!active(song) && busy.count() == Audio::capacity, "oldest music");
 }

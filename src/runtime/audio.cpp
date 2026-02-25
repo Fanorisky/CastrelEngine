@@ -92,6 +92,7 @@ File open(const std::filesystem::path& path, SF_INFO& info) {
 void range(double v, double min, double max, const char* message) {
     if (!(v >= min && v <= max)) throw std::runtime_error(message);
 }
+constexpr int musicBus = 1;
 void checkBus(int64_t id) {
     if (id < 0 || id > 3) throw std::runtime_error("invalid audio bus");
 }
@@ -295,6 +296,12 @@ struct Audio::Mixer {
                 if (v.id == id) return &v;
         return nullptr;
     }
+    // Voices with a lower rank are replaced first, then the oldest within a rank.
+    static int rank(const Voice& v) {
+        if (!v.id) return 0;
+        if (v.bus == musicBus) return 3;
+        return v.loop || v.stream ? 2 : 1;
+    }
     int64_t start(Clip source, double gain, bool loop, int bus) {
         openDevice();
         Voice v;
@@ -305,7 +312,9 @@ struct Audio::Mixer {
         v.bus = bus;
         std::lock_guard lock(guard);
         auto it = std::min_element(voices.begin(), voices.end(),
-                                   [](auto& a, auto& b) { return a.id < b.id; });
+                                   [](auto& a, auto& b) {
+                                       return std::pair(rank(a), a.id) < std::pair(rank(b), b.id);
+                                   });
         v.id = next++;
         *it = std::move(v);
         return it->id;
