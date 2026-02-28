@@ -132,6 +132,12 @@ struct Game final : Platform {
     Window win{nullptr, SDL_DestroyWindow};
     Surface canvas{nullptr, SDL_DestroySurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
+#ifdef __ANDROID__
+    // Scaling to a full display on the CPU every frame is slow on phones.
+    Presenter presenter{true};
+#else
+    Presenter presenter{false};
+#endif
     std::unique_ptr<castrel::Device> gpu;
     std::unique_ptr<castrel::Effects> effects;
     std::unique_ptr<castrel::Scene> scene3d;
@@ -482,10 +488,10 @@ struct Game final : Platform {
 #ifdef __ANDROID__
             if (win && !input.paused) {
                 if (input.surfaceReset) {
-                    sdlCheck(SDL_DestroyWindowSurface(win.get()));
+                    sdlCheck(presenter.reset(win.get()));
                     input.surfaceReset = false;
                 }
-                if (presentSurface(win.get(), canvas.get(), input.scaleMode)) {
+                if (presenter.present(win.get(), canvas.get(), input.scaleMode)) {
                     missedPresents = 0;
                 } else {
                     // Android can replace the surface between blit and present.
@@ -498,7 +504,7 @@ struct Game final : Platform {
                 }
             }
 #else
-            if (win) sdlCheck(presentSurface(win.get(), canvas.get(), input.scaleMode));
+            if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaleMode));
 #endif
         }
 #ifdef __EMSCRIPTEN__
