@@ -352,8 +352,10 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             }
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
-            int logicalX = int(int64_t(mx) * width / std::max(1, windowWidth));
-            int logicalY = int(int64_t(my) * height / std::max(1, windowHeight));
+            const auto mouse =
+                toCanvas(mx, my, width, height, windowWidth, windowHeight, scaleMode);
+            int logicalX = int(std::floor(mouse.x));
+            int logicalY = int(std::floor(mouse.y));
             bool relative = SDL_GetWindowRelativeMouseMode(window);
             float rmx = 0, rmy = 0;
             if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);

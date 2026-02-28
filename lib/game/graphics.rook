@@ -12,6 +12,7 @@ extern fn castrelSprite(handle: Int, sx: Int, sy: Int, sw: Int, sh: Int,
                         pivotX: Float, pivotY: Float, flipX: Bool, flipY: Bool, rgb: Int, alpha: Float)
 extern fn castrelImageWidth(handle: Int) -> Int
 extern fn castrelImageHeight(handle: Int) -> Int
+extern fn castrelScaleMode(mode: String)
 
 const ALPHA = 1
 const ADD = 2
@@ -50,6 +51,8 @@ fn transform(x: Float, y: Float, angle: Float, sx: Float, sy: Float) {
 fn clip(x: Float, y: Float, width: Float, height: Float) { castrelClip(x, y, width, height) }
 fn blend(mode: Int) { castrelBlend(mode) }
 fn opacity(alpha: Float) { castrelOpacity(alpha) }
+// Place the canvas in the window: "fit" (default), "integer" or "stretch".
+fn scaleMode(mode: String) { castrelScaleMode(mode) }
 fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {
     castrelRect(x, y, w, h, 0, color.rgb, color.alpha)
 }
