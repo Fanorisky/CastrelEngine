@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remove staged Android assets that are no longer in the package. Saves are kept.
 - Support `CASTREL_GRADLE_TASK=bundleRelease` in `android/build.sh` and prefer the
   pinned NDK over the newest installed one.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
