@@ -4,12 +4,14 @@
 
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.
+- Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with
+  `InputMap.bindSource` and `bindAxisSource`.
 - Deliver typed text in live windows. Add `startTextInput`, `stopTextInput`,
   `textInputActive` and `textInputArea`. Focused `ui.TextInput` controls open the
   on-screen keyboard; `ui.Root.dispose()` closes it.
 - Report the Android Back button as the `"back"` key after `trapBack(true)`.
 - Android no longer turns a two-finger touch into the Space key. Games that used
-  it can read `game.touch`.
+  it can read `game.touch` or bind a `VirtualButton`.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
   `x86_64-windows-gnu`.
 - Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`

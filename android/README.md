@@ -14,7 +14,7 @@ This directory contains the Android APK integration for running real Castrel Roo
 
 - **Touch input**
   - `SDL_HINT_TOUCH_MOUSE_EVENTS=1` maps primary finger touch directly to Castrel's pointer (`mouseX()`, `mouseY()`) and `"mouse1"` button edges, so all Castrel UI widgets (tabs, sliders, checkboxes, buttons, text fields) respond to touch taps and drags.
-  - `game.touch` reports every finger.
+  - `game.touch` reports every finger, and `game.touchpad` provides on-screen buttons and sticks.
   - The on-screen keyboard opens when a `ui.TextInput` gains focus or the game calls `startTextInput()`.
   - The Back button leaves the game by default. After `input.trapBack(true)` it arrives as the `"back"` key.
 - **Android lifecycle**

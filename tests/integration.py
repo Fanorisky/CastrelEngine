@@ -94,6 +94,15 @@ fn main() {
     for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
     assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
+    touch = repo / "tests/cases/touch.rook"
+    run(rook, "build", touch, "-o", "touch.rbc")
+    run(rook, "build", touch, "--native", "-o", "touch-app")
+    flags = ["--headless", "--input", repo / "tests/cases/touch.input"]
+    for cmd in ((rook, "run", touch), (vm, "touch.rbc"), ("./touch-app",)):
+        assert run(*cmd, *flags).stdout == "ok\n"
+    Path("bad-touch.input").write_text("0 touch10=1,1\n")
+    assert "invalid replay" in run(rook, "run", touch, "--headless", "--input", "bad-touch.input",
+                                   code=1).stderr
     # A live window accepts text without a UI, and an explicit stop is honoured.
     path = source('''import game.input as input
 fn main() {

@@ -26,6 +26,7 @@ const summaries = {
   'game.text': 'Font loading and text rendering.',
   'game.tiles': 'Tile sets and tile layers.',
   'game.touch': 'Simultaneous touch positions and edges.',
+  'game.touchpad': 'On-screen buttons and analog sticks.',
   'game.ui': 'User interface controls, layout and focus.',
   'three.camera': 'Perspective and orthographic cameras and camera controllers.',
   'three.debug': '3D debugging and visual guides.',
