@@ -7,6 +7,7 @@
 #include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
+#include "presenter.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
 #if defined(__linux__)
@@ -131,6 +132,12 @@ struct Game final : Platform {
     Window win{nullptr, SDL_DestroyWindow};
     Surface canvas{nullptr, SDL_DestroySurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
+#ifdef __ANDROID__
+    // Scaling to a full display on the CPU every frame is slow on phones.
+    Presenter presenter{true};
+#else
+    Presenter presenter{false};
+#endif
     std::unique_ptr<castrel::Device> gpu;
     std::unique_ptr<castrel::Effects> effects;
     std::unique_ptr<castrel::Scene> scene3d;
@@ -325,6 +332,11 @@ struct Game final : Platform {
             if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
         }
     }
+    void scaleMode(std::string_view name) {
+        const auto mode = scaleModeNamed(name);
+        if (!mode) throw std::runtime_error("expected scale mode fit, integer or stretch");
+        input.scaleMode = *mode;
+    }
     int steps(bool paused) {
         auto now = Clock::now();
         // Replays and headless simulations use one tick per presented frame.
@@ -483,20 +495,16 @@ struct Game final : Platform {
     void present() {
         requireScreen();
         if (gpu) {
-            gpu->present(!opts.headless);
+            gpu->present(!opts.headless, input.scaleMode);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
             if (win && !input.paused) {
                 if (input.surfaceReset) {
-                    sdlCheck(SDL_DestroyWindowSurface(win.get()));
+                    sdlCheck(presenter.reset(win.get()));
                     input.surfaceReset = false;
                 }
-                auto* screen = SDL_GetWindowSurface(win.get());
-                if (screen)
-                    sdlCheck(SDL_BlitSurfaceScaled(canvas.get(), nullptr, screen, nullptr,
-                                                   SDL_SCALEMODE_NEAREST));
-                if (screen && SDL_UpdateWindowSurface(win.get())) {
+                if (presenter.present(win.get(), canvas.get(), input.scaleMode)) {
                     missedPresents = 0;
                 } else {
                     // Android can replace the surface between blit and present.
@@ -509,12 +517,7 @@ struct Game final : Platform {
                 }
             }
 #else
-            if (win) {
-                auto* screen = SDL_GetWindowSurface(win.get());
-                sdlCheck(screen && SDL_BlitSurfaceScaled(canvas.get(), nullptr, screen, nullptr,
-                                                         SDL_SCALEMODE_NEAREST));
-                sdlCheck(SDL_UpdateWindowSurface(win.get()));
-            }
+            if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaleMode));
 #endif
         }
 #ifdef __EMSCRIPTEN__

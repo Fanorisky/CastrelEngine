@@ -359,12 +359,20 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
         batch.push_back({p[i] * focal, p[i + 1] * focal, p[i + 2], 0, 0, c});
 }
 
-void Device::present(bool visible) {
+void Device::present(bool visible, rook::ScaleMode mode) {
     flush();
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        glBlitFramebuffer(0, 0, width, height, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        const auto view = rook::viewport(width, height, w, h, mode);
+        // Swapped buffers keep stale or undefined contents under the bars.
+        if (view.w != w || view.h != h) {
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        const int bottom = h - view.y - view.h;
+        glBlitFramebuffer(0, 0, width, height, view.x, bottom, view.x + view.w, bottom + view.h,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
         SDL_GL_SwapWindow(context.window);
         bindCanvas();
     } else

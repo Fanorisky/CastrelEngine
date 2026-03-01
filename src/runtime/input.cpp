@@ -377,7 +377,7 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             bool relative = SDL_GetWindowRelativeMouseMode(window);
             float rmx = 0, rmy = 0;
             if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);
-            updateMouse(int(logical.x), int(logical.y), relative, rmx, rmy);
+            updateMouse(int(std::floor(logical.x)), int(std::floor(logical.y)), relative, rmx, rmy);
             for (auto& t : touches) {
                 if (!t.active()) continue;
                 auto canvas = [&](SDL_FPoint p) {
@@ -444,12 +444,12 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
     }
 }
 SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) const {
-    return {float(double(windowX) * width / std::max(1, windowWidth)),
-            float(double(windowY) * height / std::max(1, windowHeight))};
+    return rook::toCanvas(windowX, windowY, width, height, windowWidth, windowHeight, scaleMode);
 }
 SDL_FPoint Input::toWindow(float canvasX, float canvasY, int width, int height) const {
-    return {float(double(canvasX) * windowWidth / std::max(1, width)),
-            float(double(canvasY) * windowHeight / std::max(1, height))};
+    const auto view = viewport(width, height, windowWidth, windowHeight, scaleMode);
+    return {float(view.x + double(canvasX) * view.w / std::max(1, width)),
+            float(view.y + double(canvasY) * view.h / std::max(1, height))};
 }
 
 void Input::press(size_t slot, SDL_TouchID device, SDL_FingerID finger) {

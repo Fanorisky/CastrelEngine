@@ -127,6 +127,11 @@ fn main() {
     assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
     path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
     assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
+    for mode in ("fit", "integer", "stretch", "zoom"):
+        path = source('import game.graphics as graphics\n'
+                      f'fn main() {{ window(8,8,"",1); graphics.scaleMode("{mode}"); present() }}')
+        result = run(rook, "run", path, "--headless", code=int(mode == "zoom"))
+        assert mode != "zoom" or "expected scale mode" in result.stderr
 
 
 def audio():

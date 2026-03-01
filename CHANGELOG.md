@@ -12,6 +12,13 @@
 - Report the Android Back button as the `"back"` key after `trapBack(true)`.
 - Android no longer turns a two-finger touch into the Space key. Games that used
   it can read `game.touch` or bind a `VirtualButton`.
+- Keep the canvas aspect ratio in windows and displays of another shape. The
+  default changed from stretching to `fit`, with centered black bars. Call
+  `game.graphics.scaleMode("stretch")` to restore the old behavior or use
+  `"integer"` for whole multiples. Pointer positions over the bars fall outside
+  the canvas.
+- Scale the software canvas on the GPU on Android. The CPU path remains as a
+  fallback when SDL cannot create a renderer.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
   `x86_64-windows-gnu`.
 - Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`

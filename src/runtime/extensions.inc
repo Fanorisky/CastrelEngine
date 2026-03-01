@@ -22,6 +22,7 @@ EXT(castrelWindowWidth, "", CV_INT, cv_int(g.input.windowWidth))
 EXT(castrelWindowHeight, "", CV_INT, cv_int(g.input.windowHeight))
 EXT(castrelCanvasWidth, "", CV_INT, cv_int(g.canvasWidth()))
 EXT(castrelCanvasHeight, "", CV_INT, cv_int(g.canvasHeight()))
+EXT(castrelScaleMode, "s", CV_VOID, (g.scaleMode(cv_chars(a[0])), cv_void()))
 EXT(castrelGPU, "", CV_BOOL, cv_bool(g.gpu != nullptr))
 
 EXT(castrelPush, "ffffff", CV_VOID, (g.drawing.push({a[0].f,a[1].f,a[2].f,a[3].f,a[4].f,a[5].f}), cv_void()))
