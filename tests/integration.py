@@ -94,6 +94,21 @@ fn main() {
     for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
     assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
+    # A live window accepts text without a UI, and an explicit stop is honoured.
+    path = source('''import game.input as input
+fn main() {
+    window(16, 16, "live text", 1)
+    assert(input.textInputActive(), "active at open")
+    input.stopTextInput()
+    assert(!input.textInputActive(), "stopped")
+    input.startTextInput()
+    input.textInputArea(2, 2, 10, 10, 4)
+    present()
+    assert(input.textInputActive(), "started")
+    print("ok")
+}''')
+    assert run(rook, "run", path, "--frames", 2).stdout == "ok\n"
+    flags = ["--headless", "--frames", "6", "--input", "controls.input"]
     lifecycle = (repo / "tests/cases/lifecycle.rook").read_text()
     path = source(lifecycle.replace("e32x16uvld", "e32x16uvpv80x60vruvuvld"))
     Path("lifecycle.input").write_text("1 focus=lost\n2 resize=80,60\n3 focus=gained\n")

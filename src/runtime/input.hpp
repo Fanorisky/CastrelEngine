@@ -56,6 +56,8 @@ class Input {
     void event(const SDL_Event& event);
     void pointer(int x, int y);
     void accumulateRelative(float rx, float ry);
+    SDL_Window* textWindow = nullptr;
+    bool textRequested = true;
 
   public:
     explicit Input(const std::filesystem::path& path);
@@ -72,6 +74,14 @@ class Input {
     bool button(int64_t pad, const std::string& name, Edge edge) const;
     double axis(int64_t pad, const std::string& name) const;
     int count() const { return int(pads.size()); }
+    // Positions in window coordinates and the logical canvas. Mouse, touch and
+    // the text input area all use this mapping.
+    SDL_FPoint toCanvas(float windowX, float windowY, int width, int height) const;
+    SDL_FPoint toWindow(float canvasX, float canvasY, int width, int height) const;
+    void attach(SDL_Window* window);
+    void textInput(bool active);
+    bool textActive() const;
+    void textArea(SDL_FRect area, float cursor, int width, int height);
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;

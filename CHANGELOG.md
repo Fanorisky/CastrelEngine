@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deliver typed text in live windows. Add `startTextInput`, `stopTextInput`,
+  `textInputActive` and `textInputArea`. Focused `ui.TextInput` controls open the
+  on-screen keyboard; `ui.Root.dispose()` closes it.
+- Report the Android Back button as the `"back"` key after `trapBack(true)`.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
   `x86_64-windows-gnu`.
 - Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`

@@ -13,6 +13,7 @@ std::string keyName(std::string name) {
         if (c >= 'A' && c <= 'Z') c += 32;
     if (name == "return") return "enter";
     if (name == "esc") return "escape";
+    if (name == "ac back") return "back";
     return name;
 }
 
@@ -352,12 +353,11 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             }
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
-            int logicalX = int(int64_t(mx) * width / std::max(1, windowWidth));
-            int logicalY = int(int64_t(my) * height / std::max(1, windowHeight));
+            const auto logical = toCanvas(mx, my, width, height);
             bool relative = SDL_GetWindowRelativeMouseMode(window);
             float rmx = 0, rmy = 0;
             if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);
-            updateMouse(logicalX, logicalY, relative, rmx, rmy);
+            updateMouse(int(logical.x), int(logical.y), relative, rmx, rmy);
             if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
@@ -400,6 +400,40 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
         if (s.pointer) pointer(s.pointer->x, s.pointer->y);
     }
 }
+SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) const {
+    return {float(double(windowX) * width / std::max(1, windowWidth)),
+            float(double(windowY) * height / std::max(1, windowHeight))};
+}
+SDL_FPoint Input::toWindow(float canvasX, float canvasY, int width, int height) const {
+    return {float(double(canvasX) * windowWidth / std::max(1, width)),
+            float(double(canvasY) * windowHeight / std::max(1, height))};
+}
+
+void Input::attach(SDL_Window* window) {
+    if (replaying || !window) return;
+    textWindow = window;
+    // Games may poll typed text without asking for it. Keep that working unless
+    // it would cover the game with an on-screen keyboard.
+    if (!SDL_HasScreenKeyboardSupport() || SDL_HasKeyboard()) SDL_StartTextInput(window);
+}
+void Input::textInput(bool active) {
+    textRequested = active;
+    if (textWindow && !(active ? SDL_StartTextInput(textWindow) : SDL_StopTextInput(textWindow)))
+        throw std::runtime_error(std::string("SDL: ") + SDL_GetError());
+}
+bool Input::textActive() const {
+    return textWindow ? SDL_TextInputActive(textWindow) : textRequested;
+}
+void Input::textArea(SDL_FRect area, float cursor, int width, int height) {
+    if (!textWindow) return;
+    auto pixel = [](float n) { return int(std::clamp(n, -100000.f, 100000.f)); };
+    const auto from = toWindow(area.x, area.y, width, height);
+    const auto to = toWindow(area.x + area.w, area.y + area.h, width, height);
+    const auto caret = toWindow(area.x + cursor, area.y, width, height);
+    const SDL_Rect rect{pixel(from.x), pixel(from.y), pixel(to.x - from.x), pixel(to.y - from.y)};
+    SDL_SetTextInputArea(textWindow, &rect, pixel(caret.x - from.x));
+}
+
 bool Input::button(int64_t index, const std::string& name, Edge edge) const {
     int code = buttonIndex(name);
     if (index < 0 || index >= 16) return false;

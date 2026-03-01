@@ -5,12 +5,27 @@ extern fn castrelMouseDX() -> Int
 extern fn castrelMouseDY() -> Int
 extern fn castrelCursor(visible: Bool, relative: Bool)
 extern fn castrelTextInput() -> String
+extern fn castrelTextStart()
+extern fn castrelTextStop()
+extern fn castrelTextActive() -> Bool
+extern fn castrelTextArea(x: Float, y: Float, width: Float, height: Float, cursor: Float)
+extern fn castrelTrapBack(enabled: Bool)
 extern fn castrelGamepadReleased(index: Int, button: String) -> Bool
 
 fn mouseDeltaX() -> Int { return castrelMouseDX() }
 fn mouseDeltaY() -> Int { return castrelMouseDY() }
 fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }
 fn typedText() -> String { return castrelTextInput() }
+// Text input starts with the window unless that would open an on-screen keyboard.
+fn startTextInput() { castrelTextStart() }
+fn stopTextInput() { castrelTextStop() }
+fn textInputActive() -> Bool { return castrelTextActive() }
+// Logical area being edited, with the cursor offset from its left edge.
+fn textInputArea(x: Float, y: Float, width: Float, height: Float, cursor: Float) {
+    castrelTextArea(x, y, width, height, cursor)
+}
+// Android reports Back as the "back" key while trapped instead of leaving the game.
+fn trapBack(enabled: Bool) { castrelTrapBack(enabled) }
 fn consume() { castrelConsume() }
 fn gamepadReleased(index: Int, button: String) -> Bool {
     return castrelGamepadReleased(index, button)

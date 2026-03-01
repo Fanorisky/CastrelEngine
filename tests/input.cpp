@@ -182,6 +182,45 @@ void testLifecycleCallbacks(SDL_Window* window) {
     step();
 }
 
+void testText(SDL_Window* window) {
+    rook::Input input({});
+    input.start();
+    check(!SDL_TextInputActive(window), "text input starts inactive");
+    input.attach(window);
+    check(SDL_TextInputActive(window) && input.textActive(), "active without a screen keyboard");
+    input.textInput(false);
+    check(!SDL_TextInputActive(window) && !input.textActive(), "stop text input");
+    input.textInput(true);
+    check(SDL_TextInputActive(window) && input.textActive(), "restart text input");
+    bool live = true;
+    input.poll(window, 50, 200, 0, live);
+    input.textArea({5, 20, 10, 40}, 5, 50, 200);
+    SDL_Rect area;
+    int cursor = 0;
+    check(SDL_GetTextInputArea(window, &area, &cursor), "text area");
+    check(area.x == 10 && area.y == 10 && area.w == 20 && area.h == 20 && cursor == 10,
+          "text area in window coordinates");
+    SDL_Event e{};
+    e.type = SDL_EVENT_TEXT_INPUT;
+    e.text.text = "\u00e9";
+    check(SDL_PushEvent(&e), "push text");
+    e.text.text = "b";
+    check(SDL_PushEvent(&e), "push text");
+    input.poll(window, 50, 200, 1, live);
+    check(input.text == "\u00e9b", "typed text");
+    input.poll(window, 50, 200, 2, live);
+    check(input.text.empty(), "text lasts one tick");
+    input.textInput(false);
+
+    SDL_Event back{};
+    back.type = SDL_EVENT_KEY_DOWN;
+    back.key.key = SDLK_AC_BACK;
+    back.key.down = true;
+    check(SDL_PushEvent(&back), "push back");
+    input.poll(window, 50, 200, 3, live);
+    check(input.hit.contains("back") && rook::keyName("AC Back") == "back", "back key name");
+}
+
 int main() {
     using Edge = rook::Input::Edge;
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -219,6 +258,7 @@ int main() {
     }
     testRelativeMouseAccumulation(window);
     testLifecycleCallbacks(window);
+    testText(window);
     SDL_CloseJoystick(pad);
     SDL_DestroyWindow(window);
     SDL_Quit();
