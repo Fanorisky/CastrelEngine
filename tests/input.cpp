@@ -1,4 +1,5 @@
 #include "input.hpp"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -221,6 +222,88 @@ void testText(SDL_Window* window) {
     check(input.hit.contains("back") && rook::keyName("AC Back") == "back", "back key name");
 }
 
+void testTouch(SDL_Window* window) {
+    rook::Input input({});
+    input.start();
+    input.attach(window);
+    bool live = true;
+    uint64_t tick = 0;
+    auto push = [](SDL_EventType type, SDL_FingerID finger, float x, float y,
+                   SDL_TouchID device = 7) {
+        SDL_Event e{};
+        e.type = type;
+        e.tfinger.touchID = device;
+        e.tfinger.fingerID = finger;
+        e.tfinger.x = x;
+        e.tfinger.y = y;
+        check(SDL_PushEvent(&e), "push finger");
+    };
+    auto poll = [&](bool preserve = false) {
+        input.poll(window, 200, 50, tick++, live, preserve);
+    };
+    auto& t = input.touches;
+    poll();
+    check(!input.touchAvailable() && !input.touchCount(), "no touch yet");
+    push(SDL_EVENT_FINGER_DOWN, 40, 0.25f, 0.5f, SDL_MOUSE_TOUCHID);
+    poll();
+    check(!input.touchCount(), "ignore touches made from the mouse");
+
+    push(SDL_EVENT_FINGER_DOWN, 40, 0.25f, 0.5f);
+    push(SDL_EVENT_FINGER_MOTION, 40, 0.5f, 1);
+    push(SDL_EVENT_FINGER_DOWN, 41, 1, 0);
+    poll();
+    check(input.touchAvailable() && input.touchCount() == 2, "two fingers");
+    check(t[0].pressed && t[0].held && t[0].position.x == 100 && t[0].position.y == 50 &&
+              t[0].start.x == 50 && t[0].start.y == 25,
+          "logical touch position");
+    check(t[1].finger == 41 && t[1].position.x == 200, "second slot");
+    push(SDL_EVENT_FINGER_UP, 40, 0.5f, 1);
+    poll();
+    check(t[0].released && !t[0].held && !t[0].pressed && t[1].held && !t[1].pressed,
+          "release keeps the other slot");
+    push(SDL_EVENT_FINGER_DOWN, 42, 0, 0);
+    push(SDL_EVENT_FINGER_CANCELED, 41, 1, 0);
+    poll();
+    check(t[0].finger == 42 && t[0].pressed && t[1].released, "reuse free slot");
+    push(SDL_EVENT_FINGER_UP, 42, 0, 0);
+    poll();
+
+    push(SDL_EVENT_FINGER_DOWN, 50, 0.5f, 0.5f);
+    push(SDL_EVENT_FINGER_UP, 50, 0.5f, 0.5f);
+    poll();
+    auto tap = std::find_if(t.begin(), t.end(), [](auto& item) { return item.finger == 50; });
+    check(tap != t.end() && tap->pressed && tap->released && !tap->held && !input.touchCount(),
+          "tap within one frame");
+    poll(true);
+    check(tap->pressed && tap->released, "preserve edges without a simulation tick");
+    input.clearEdges();
+    check(!tap->active(), "consume clears edges");
+
+    for (int i = 0; i < 12; ++i)
+        push(SDL_EVENT_FINGER_DOWN, 100 + i, 0, 0);
+    poll();
+    check(input.touchCount() == 10, "touch limit");
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    check(SDL_PushEvent(&lost), "push focus lost");
+    push(SDL_EVENT_FINGER_DOWN, 200, 0, 0);
+    poll();
+    check(!input.touchCount() && t[0].released && !t[0].pressed, "pause releases touches");
+    lost.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    check(SDL_PushEvent(&lost), "push focus gained");
+    push(SDL_EVENT_FINGER_MOTION, 100, 1, 1);
+    poll();
+    check(!input.touchCount() && !t[0].active(), "stale finger stays released");
+
+    SDL_Event mouse{};
+    mouse.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    mouse.button.button = SDL_BUTTON_LEFT;
+    mouse.button.which = SDL_TOUCH_MOUSEID;
+    check(SDL_PushEvent(&mouse), "push touch mouse");
+    poll();
+    check(input.touchMouse && input.hit.contains("mouse1"), "first finger drives the mouse");
+}
+
 int main() {
     using Edge = rook::Input::Edge;
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -259,6 +342,7 @@ int main() {
     testRelativeMouseAccumulation(window);
     testLifecycleCallbacks(window);
     testText(window);
+    testTouch(window);
     SDL_CloseJoystick(pad);
     SDL_DestroyWindow(window);
     SDL_Quit();
