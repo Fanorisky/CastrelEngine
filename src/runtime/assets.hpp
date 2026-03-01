@@ -4,6 +4,7 @@
 #include "documents.hpp"
 #include "text.hpp"
 #include <functional>
+#include <iosfwd>
 #include <memory>
 
 namespace rook {
@@ -24,7 +25,8 @@ class Assets {
     int64_t references(int64_t id) const;
     void release(int64_t id);
     bool reload(int64_t id);
-    int refresh();
+    // Reload assets whose files changed. Each failed version is tried and logged once.
+    int refresh(std::ostream* log = nullptr);
     size_t count() const;
     double loadTime(int64_t id) const;
 
