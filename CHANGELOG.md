@@ -19,6 +19,8 @@
 - Include public constructors in the API reference and support qualified searches.
 - Reset held input and frame timing through SDL lifecycle callbacks.
 
+- Three quarters of the panorama used to be black.
+
 ## 0.1.1
 
 Version 0.1.1 expands Castrel's Rook game API across input, lifecycle, 2D, UI, audio, assets, persistence, 3D scenes, and post-processing. The same game scripts run in the Rook runner, CastleVM, and native bundles.
