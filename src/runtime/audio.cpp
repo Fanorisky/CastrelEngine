@@ -8,7 +8,7 @@
 #include <cstring>
 #include <vorbis/vorbisfile.h>
 #else
-#include <sndfile.h>
+#include "decoder.hpp"
 #endif
 #include <stdexcept>
 #include <thread>
@@ -75,17 +75,12 @@ bool decodeWebOgg(const std::filesystem::path& path, Audio::Source& source) {
     return true;
 }
 #else
-using File = std::unique_ptr<SNDFILE, decltype(&sf_close)>;
-File open(const std::filesystem::path& path, SF_INFO& info) {
-    File file(sf_open(path.string().c_str(), SFM_READ, &info), sf_close);
-    if (!file) throw std::runtime_error("cannot read WAV or Ogg Vorbis: " + path.string());
-    int format = info.format & SF_FORMAT_TYPEMASK;
-    if ((format != SF_FORMAT_WAV && format != SF_FORMAT_WAVEX &&
-         !(format == SF_FORMAT_OGG && (info.format & SF_FORMAT_SUBMASK) == SF_FORMAT_VORBIS)) ||
-        info.channels < 1 || info.channels > 2 || info.frames < 1 || info.frames > (1LL << 44) ||
-        info.samplerate < 1000 || info.samplerate > 384000)
-        throw std::runtime_error("expected mono or stereo WAV or Ogg Vorbis: " + path.string());
-    return file;
+std::unique_ptr<Decoder> open(const std::filesystem::path& path) {
+#ifdef CASTREL_AUDIO_VORBISFILE
+    return openVorbisfile(path);
+#else
+    return openSndfile(path);
+#endif
 }
 #endif
 
@@ -104,21 +99,20 @@ struct Stream {
 };
 #else
 struct Stream {
-    File file{nullptr, sf_close};
+    std::unique_ptr<Decoder> file;
     std::array<float, 8192> block{};
     int64_t first = 0, end = 0;
     explicit Stream(const Audio::Source& source) {
-        SF_INFO info{};
-        file = open(source.path, info);
-        if (info.frames != source.frames || info.channels != source.channels ||
-            info.samplerate != source.frequency)
+        file = open(source.path);
+        if (file->frames != source.frames || file->channels != source.channels ||
+            file->frequency != source.frequency)
             throw std::runtime_error("music changed, reload it");
     }
     const float* at(int64_t index, int channels) {
         if (index < first || index >= end) {
-            if (index != end && sf_seek(file.get(), index, SEEK_SET) != index) return nullptr;
+            if (index != end && !file->seek(index)) return nullptr;
             first = index;
-            end = first + sf_readf_float(file.get(), block.data(), block.size() / channels);
+            end = first + file->read(block.data(), int64_t(block.size()) / channels);
             if (end <= first) return nullptr;
         }
         return block.data() + (index - first) * channels;
@@ -333,20 +327,19 @@ Audio::Clip Audio::decode(const std::filesystem::path& path, bool streaming) {
         throw std::runtime_error("cannot read WAV or Ogg Vorbis: " + path.string());
     return source;
 #else
-    SF_INFO info{};
-    auto file = open(path, info);
+    auto file = open(path);
     auto source = std::make_shared<Source>();
     source->path = path;
     source->streaming = streaming;
-    source->channels = info.channels;
-    source->frequency = info.samplerate;
-    source->frames = info.frames;
+    source->channels = file->channels;
+    source->frequency = file->frequency;
+    source->frames = file->frames;
     if (!streaming) {
-        if (info.frames * info.channels > 32 * 1024 * 1024)
+        if (file->frames * file->channels > 32 * 1024 * 1024)
             throw std::runtime_error("audio clip too large, open as streaming music");
-        source->samples.resize(size_t(info.frames) * info.channels);
-        if (sf_readf_float(file.get(), source->samples.data(), info.frames) != info.frames)
-            throw std::runtime_error("truncated audio clip");
+        source->samples.resize(size_t(file->frames) * file->channels);
+        if (file->read(source->samples.data(), file->frames) != file->frames)
+            throw std::runtime_error("corrupt or truncated audio clip: " + path.string());
     }
     return source;
 #endif
