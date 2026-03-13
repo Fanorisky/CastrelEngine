@@ -29,6 +29,7 @@ std::vector<uint8_t> fileBytes(const fs::path& path, size_t limit) {
 struct Resources {
     fs::path root, directory;
     ModelData& model;
+    std::vector<fs::path>* visited;
     size_t remaining = maxBytes;
 
     fs::path relative(std::string uri) {
@@ -38,7 +39,9 @@ struct Resources {
             throw std::runtime_error("expected a relative glTF resource path");
         auto path = fs::weakly_canonical(directory / uri);
         auto rel = path.lexically_relative(root);
-        if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(path))
+        const bool inside = !rel.empty() && *rel.begin() != "..";
+        if (inside && visited) visited->push_back(path);
+        if (!inside || !fs::is_regular_file(path))
             throw std::runtime_error("glTF resource unavailable in assets: " + uri);
         model.dependencies.push_back(path);
         return path;
@@ -347,7 +350,8 @@ struct Import {
 };
 } // namespace
 
-ModelData readModel(const fs::path& name, const fs::path& directory) {
+ModelData readModel(const fs::path& name, const fs::path& directory,
+                    std::vector<fs::path>* visited) {
     auto root =
         fs::weakly_canonical(fs::absolute(directory.empty() ? fs::path("assets") : directory));
     auto path = fs::weakly_canonical(root / name);
@@ -363,7 +367,7 @@ ModelData readModel(const fs::path& name, const fs::path& directory) {
         result.parts.emplace_back();
         return result;
     }
-    Resources files{root, path.parent_path(), result};
+    Resources files{root, path.parent_path(), result, visited};
     auto document = fileBytes(path, maxBytes);
     files.consume(document.size());
     std::vector<std::vector<uint8_t>> storage;

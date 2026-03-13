@@ -1,7 +1,10 @@
 #include "assets.hpp"
+#include "raster.hpp"
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 
 using namespace rook;
 namespace fs = std::filesystem;
@@ -15,6 +18,40 @@ struct Directory {
     Directory() { fs::create_directories(path / "nested"); }
     ~Directory() { fs::remove_all(path); }
 };
+
+// A failed glTF reload must also watch the resources that it newly refers to.
+void modelDependencies(const fs::path& root) {
+    castrel::Canvas canvas;
+    Audio audio(true);
+    Fonts fonts(canvas);
+    Documents docs;
+    Raster raster;
+    castrel::Scene scene(nullptr, nullptr, nullptr, raster, canvas);
+    Assets assets(root, canvas, audio, fonts, docs, [&]() -> castrel::Scene& { return scene; });
+    auto model = [&](const std::string& buffer) {
+        std::ofstream(root / "model.gltf")
+            << R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":36,"uri":")" << buffer
+            << R"("}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,)"
+            << R"("componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],)"
+            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+            << R"("nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]})";
+    };
+    auto buffer = [&](const char* name) {
+        const float points[]{0, 0, 0, 1, 0, 0, 0, 1, 0};
+        std::ofstream(root / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(points), sizeof points);
+    };
+    buffer("a.bin");
+    model("a.bin");
+    auto id = assets.load(Assets::Mesh, "model.gltf", false);
+    check(assets.refresh() == 0, "unchanged model");
+    model("second.bin");
+    check(assets.refresh() == 0 && !assets.error(id).empty(), "missing model buffer");
+    buffer("second.bin");
+    check(assets.refresh() == 1 && assets.refresh() == 0 && assets.error(id).empty(),
+          "model buffer added later");
+    assets.release(id);
+}
 
 int main() {
     Directory root;
@@ -39,6 +76,32 @@ int main() {
     check(assets.refresh() == 1 && assets.refresh() == 0, "timestamp change");
     check(assets.handle(a) == id && docs.get<int64_t>(id, "/levels/0/hp", 0) == 50,
           "stable handle");
+    auto future = fs::last_write_time(file) + std::chrono::seconds(5);
+    auto write = [&](const fs::path& path, const char* text) {
+        std::ofstream(path) << text;
+        fs::last_write_time(path, future);
+    };
+    std::ostringstream log;
+    auto lines = [&] {
+        auto text = log.str();
+        return std::count(text.begin(), text.end(), '\n');
+    };
+    write(file, R"({"levels":[)");
+    check(assets.refresh(&log) == 0 && assets.refresh(&log) == 0, "incomplete file");
+    check(log.str().starts_with("[castrel] keeping asset config.json: ") && lines() == 1,
+          "report each failed version once");
+    check(docs.get<int64_t>(id, "/levels/0/hp", 0) == 50, "keep data after a failed refresh");
+    log.str("");
+    write(file, R"({"levels":[{"hp":25}]})");
+    check(assets.refresh(&log) == 1 && assets.refresh(&log) == 0, "same time, different size");
+    check(log.str() == "[castrel] reloaded config.json\n" && assets.error(a).empty() &&
+              docs.get<int64_t>(id, "/levels/0/hp", 0) == 25,
+          "recover from a failed refresh");
+    fs::rename(file, root.path / "moved.json");
+    log.str("");
+    check(!assets.refresh(&log) && !assets.refresh(&log) && lines() == 1, "missing file");
+    fs::rename(root.path / "moved.json", file);
+    check(assets.refresh() == 1 && assets.error(a).empty(), "restored file");
     assets.release(a);
     assets.release(b);
     check(assets.count() == 0, "release");
@@ -56,4 +119,5 @@ int main() {
     for (int i = 0; i < 128; ++i)
         assets.release(assets.load(Assets::Json, "config.json", true));
     check(!assets.count(), "release outstanding work");
+    modelDependencies(root.path);
 }
