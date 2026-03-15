@@ -67,6 +67,7 @@ class Presenter {
         return SDL_DestroyWindowSurface(window);
     }
     bool present(SDL_Window* window, SDL_Surface* canvas, ScaleMode mode) {
+        if (texture && (texture->w != canvas->w || texture->h != canvas->h)) release();
         if (accelerated && !renderer && !unavailable) unavailable = !create(window, canvas);
         return renderer ? render(canvas, mode) : blit(window, canvas, mode);
     }

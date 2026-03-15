@@ -35,6 +35,22 @@ void Canvas::open(Device* device, SDL_Renderer* software, int w, int h) {
     height = h;
 }
 
+void Canvas::createTexture(Sprite& sprite) const {
+    const int w = sprite.width, h = sprite.height;
+    sprite.texture.reset(
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h));
+    check(sprite.texture &&
+          SDL_UpdateTexture(sprite.texture.get(), nullptr, sprite.pixels.data(), w * 4));
+    check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND));
+}
+
+void Canvas::resize(SDL_Renderer* software, int w, int h) {
+    open(gpu, software, w, h);
+    if (gpu) return;
+    for (auto& sprite : images)
+        if (sprite.width) createTexture(sprite);
+}
+
 const Sprite& Canvas::image(int64_t handle) const {
     if (handle <= 0 || uint64_t(handle) > images.size() || !images[handle - 1].width)
         throw std::runtime_error("invalid texture handle");
@@ -53,14 +69,10 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
         sprite.width = w;
         sprite.height = h;
     } else {
-        sprite.texture.reset(
-            SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h));
-        check(sprite.texture &&
-              SDL_UpdateTexture(sprite.texture.get(), nullptr, bitmap.pixels.data(), w * 4));
-        check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND));
-        ++uploads;
-        uploadBytes += bitmap.pixels.size();
         static_cast<Bitmap&>(sprite) = std::move(bitmap);
+        createTexture(sprite);
+        ++uploads;
+        uploadBytes += sprite.pixels.size();
     }
     if (replace) {
         images[replace - 1] = std::move(sprite);

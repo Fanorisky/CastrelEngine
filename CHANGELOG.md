@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `game.display` with run-time fullscreen switching and the safe area of
+  displays with a notch.
+- Add the `"expand"` scale mode, which grows the canvas to fill a window of any shape.
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.
 - Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with
@@ -33,8 +36,8 @@
   SDK, frame adapter and locked native package inputs in the distribution.
 - Link native plugins into Android and Web builds. Android supports both RBC
   assets and generated C11 with ARM64, ARMv7 NEON and x86_64 toolchains.
-- Keep music and loops playing when all 32 mixer voices are busy. A new sound
-  replaces the oldest one-shot effect first.
+- Prefer one-shot effects when a new sound needs one of 32 busy mixer voices.
+  Music and loops are only replaced when every voice holds one.
 - Decode audio on Android with libvorbisfile and a built-in WAV reader instead of the
   statically linked LGPL libsndfile. Ogg Vorbis files now load on Android. ADPCM, A-law
   and u-law WAV files no longer do. Set `CASTREL_AUDIO_DECODER=vorbisfile` to use the

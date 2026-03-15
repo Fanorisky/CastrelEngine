@@ -1,0 +1,22 @@
+import game
+import game.display as display
+import game.graphics as graphics
+
+fn main() {
+    window(640, 360, "Expand", 1)
+    let tile = texture("tiles.png")
+    graphics.scaleMode("expand")
+    assert(!display.fullscreen() && !display.toggleFullscreen(), "headless has no fullscreen")
+    let widths = [640, 640, 800, 800, 640, 640, 640, 640]
+    let heights = [360, 360, 360, 360, 1422, 1422, 360, 360]
+    while running() && frame() < widths.length {
+        let i = frame()
+        assert(canvasWidth() == widths[i] && canvasHeight() == heights[i],
+               "canvas ${canvasWidth()}x${canvasHeight()} at ${i}")
+        let safe = display.safeArea()
+        assert(safe.x == 0 && safe.w == canvasWidth() && safe.h == canvasHeight(), "safe area")
+        clear(0x102030)
+        blit(tile, 0, 0, 16, 16, canvasWidth() - 16, canvasHeight() - 16, 1, false)
+        present()
+    }
+}
