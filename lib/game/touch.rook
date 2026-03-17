@@ -1,0 +1,35 @@
+namespace game.touch
+import game
+
+extern fn castrelTouches() -> [Float]
+extern fn castrelTouchCount() -> Int
+extern fn castrelTouchAvailable() -> Bool
+
+// Positions use logical canvas coordinates and may lie outside the canvas.
+class Touch {
+    var id: Int
+    var x: Float
+    var y: Float
+    var startX: Float
+    var startY: Float
+    var held: Bool
+    var pressed: Bool
+    var released: Bool
+}
+
+fn count() -> Int { return castrelTouchCount() }
+fn available() -> Bool { return castrelTouchAvailable() }
+
+// Includes touches lifted during this tick. Their held field is false.
+fn touches() -> [Touch] {
+    let data = castrelTouches()
+    var result: [Touch] = []
+    var i = 0
+    while i < data.length {
+        let state = int(data[i + 5])
+        result.push(Touch(int(data[i]), data[i + 1], data[i + 2], data[i + 3], data[i + 4],
+                          state % 2 == 1, state / 2 % 2 == 1, state / 4 == 1))
+        i += 6
+    }
+    return result
+}

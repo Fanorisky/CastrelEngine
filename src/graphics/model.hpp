@@ -40,5 +40,7 @@ struct ModelData {
     std::vector<ModelNode> nodes;
     std::vector<std::filesystem::path> dependencies;
 };
-ModelData readModel(const std::filesystem::path& path, const std::filesystem::path& root);
+// A failed read also reports the resources it reached in `visited`.
+ModelData readModel(const std::filesystem::path& path, const std::filesystem::path& root,
+                    std::vector<std::filesystem::path>* visited = nullptr);
 } // namespace castrel

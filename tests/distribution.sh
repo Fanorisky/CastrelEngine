@@ -73,6 +73,7 @@ sample/out/sample --headless --frames 2 --screenshot sample.png
 test -s sample.png
 
 rook test "$prefix/examples/runner"
+export XDG_DATA_HOME="$temp/data"
 for game in platformer runner; do
     if [[ "$game" == platformer ]]; then
         frames=550

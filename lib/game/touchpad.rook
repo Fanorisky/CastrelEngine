@@ -1,0 +1,146 @@
+namespace game.touchpad
+import game
+import game.graphics as gfx
+import game.input as input
+import game.touch as touch
+
+extern fn castrelTouchMouse() -> Bool
+
+fn available() -> Bool { return touch.available() }
+
+// The real mouse stands in for one finger while nothing touches the screen.
+private fn contacts() -> [touch.Touch] {
+    let result = touch.touches()
+    if result.length == 0 && !castrelTouchMouse() {
+        let held = down("mouse1")
+        if held || released("mouse1") {
+            result.push(touch.Touch(-1, mouseX(), mouseY(), mouseX(), mouseY(), held,
+                                    pressed("mouse1"), released("mouse1")))
+        }
+    }
+    return result
+}
+
+// A control follows the touch that started on it until that touch lifts.
+class VirtualControl extends input.Source {
+    var x: Float = 0
+    var y: Float = 0
+    var radius: Float = 0
+    var color: Int = 0xffffff
+    var alpha: Float = 0.35
+    var enabled: Bool = true
+    protected var contactX: Float = 0
+    protected var contactY: Float = 0
+    private var id: Int = 0
+    private var startX: Float = 0
+    private var startY: Float = 0
+    private var isHeld: Bool = false
+    private var wasPressed: Bool = false
+    private var wasReleased: Bool = false
+
+    fn place(x: Float, y: Float, radius: Float) {
+        assert(radius > 0, "touch control radius must be positive")
+        this.x = x
+        this.y = y
+        this.radius = radius
+    }
+    fn contains(x: Float, y: Float) -> Bool {
+        let dx = x - this.x
+        let dy = y - this.y
+        return dx * dx + dy * dy <= this.radius * this.radius
+    }
+    private fn follows(item: touch.Touch) -> Bool {
+        return item.id == this.id &&
+               (item.id < 0 || item.startX == this.startX && item.startY == this.startY)
+    }
+    // Call once per simulation tick before reading the control.
+    fn update() {
+        let before = this.isHeld
+        this.isHeld = false
+        this.wasPressed = false
+        this.wasReleased = false
+        if !this.enabled { this.wasReleased = before; return }
+        let items = contacts()
+        if before {
+            for item in items {
+                if item.held && this.follows(item) {
+                    this.isHeld = true
+                    this.contactX = item.x
+                    this.contactY = item.y
+                    return
+                }
+            }
+            this.wasReleased = true
+        }
+        for item in items {
+            if !item.pressed || !this.contains(item.startX, item.startY) ||
+               before && this.follows(item) { continue }
+            this.id = item.id
+            this.startX = item.startX
+            this.startY = item.startY
+            this.contactX = item.x
+            this.contactY = item.y
+            this.wasPressed = true
+            this.isHeld = item.held
+            if item.held { return }
+            this.wasReleased = true
+        }
+    }
+    // Forget the current touch, for example when a scene hides the controls.
+    fn reset() {
+        this.isHeld = false
+        this.wasPressed = false
+        this.wasReleased = false
+    }
+    override fn down() -> Bool { return this.isHeld }
+    override fn pressed() -> Bool { return this.wasPressed }
+    override fn released() -> Bool { return this.wasReleased }
+    fn draw() {}
+}
+
+class VirtualButton extends VirtualControl {
+    var label: String
+    constructor(x: Float, y: Float, radius: Float, label: String) {
+        this.label = label
+        this.place(x, y, radius)
+    }
+    override fn draw() {
+        var alpha = this.alpha
+        var ink = this.color
+        if this.down() { alpha = min(1, alpha * 2); ink = 0x101522 }
+        gfx.disk(this.x, this.y, this.radius, gfx.Color(this.color, alpha))
+        gfx.push()
+        gfx.opacity(min(1, this.alpha * 2))
+        text(this.label, this.x - this.label.length * 3 + 0.5, this.y - 3, ink, 1)
+        gfx.pop()
+    }
+}
+
+class VirtualStick extends VirtualControl {
+    var deadzone: Float = 0.15
+    constructor(x: Float, y: Float, radius: Float) { this.place(x, y, radius) }
+    private fn axis(offset: Float) -> Float {
+        if !this.down() { return 0 }
+        let dx = (this.contactX - this.x) / this.radius
+        let dy = (this.contactY - this.y) / this.radius
+        let length = sqrt(dx * dx + dy * dy)
+        if length <= this.deadzone { return 0 }
+        return offset / this.radius / length * input.deadzone(length, this.deadzone)
+    }
+    // Both axes are in -1..1 with a radial dead zone. Positive y points down.
+    fn axisX() -> Float { return this.axis(this.contactX - this.x) }
+    fn axisY() -> Float { return this.axis(this.contactY - this.y) }
+    override fn draw() {
+        gfx.disk(this.x, this.y, this.radius, gfx.Color(this.color, this.alpha * 0.5))
+        var x = this.x
+        var y = this.y
+        if this.down() {
+            let dx = this.contactX - x
+            let dy = this.contactY - y
+            let scale = min(1, this.radius / max(this.radius * 0.001, sqrt(dx * dx + dy * dy)))
+            x += dx * scale
+            y += dy * scale
+        }
+        gfx.disk(x, y, this.radius * 0.45, gfx.Color(this.color, min(1, this.alpha * 1.5)))
+    }
+}

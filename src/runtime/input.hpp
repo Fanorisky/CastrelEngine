@@ -1,4 +1,5 @@
 #pragma once
+#include "viewport.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <atomic>
@@ -26,6 +27,7 @@ class Input {
         int wheelX = 0, wheelY = 0;
         std::optional<bool> pause;
         std::string text;
+        std::map<int, SDL_Point> touches;
     };
     struct Device {
         SDL_JoystickID id;
@@ -56,6 +58,11 @@ class Input {
     void event(const SDL_Event& event);
     void pointer(int x, int y);
     void accumulateRelative(float rx, float ry);
+    void touch(const SDL_TouchFingerEvent& finger, Uint32 type);
+    void press(size_t slot, SDL_TouchID device, SDL_FingerID finger);
+    void release(size_t slot);
+    SDL_Window* textWindow = nullptr;
+    bool textRequested = true, touchSeen = false;
 
   public:
     explicit Input(const std::filesystem::path& path);
@@ -72,9 +79,30 @@ class Input {
     bool button(int64_t pad, const std::string& name, Edge edge) const;
     double axis(int64_t pad, const std::string& name) const;
     int count() const { return int(pads.size()); }
+    static constexpr size_t MaxTouches = 10;
+    struct Touch {
+        SDL_TouchID device = 0;
+        SDL_FingerID finger = 0;
+        SDL_FPoint normal{}, normalStart{}, position{}, start{};
+        bool held = false, pressed = false, released = false, fresh = false;
+        bool active() const { return held || released; }
+    };
+    // Positions in window coordinates and the logical canvas. Mouse, touch and
+    // the text input area all use this mapping.
+    SDL_FPoint toCanvas(float windowX, float windowY, int width, int height) const;
+    SDL_FPoint toWindow(float canvasX, float canvasY, int width, int height) const;
+    void attach(SDL_Window* window);
+    void textInput(bool active);
+    bool textActive() const;
+    void textArea(SDL_FRect area, float cursor, int width, int height);
+    int touchCount() const;
+    bool touchAvailable() const;
+    std::array<Touch, MaxTouches> touches{};
+    bool touchMouse = false;
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;
+    ScaleMode scaleMode = ScaleMode::Fit;
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };

@@ -7,6 +7,7 @@
 #include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
+#include "presenter.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
 #if defined(__linux__)
@@ -131,6 +132,12 @@ struct Game final : Platform {
     Window win{nullptr, SDL_DestroyWindow};
     Surface canvas{nullptr, SDL_DestroySurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
+#ifdef __ANDROID__
+    // Scaling to a full display on the CPU every frame is slow on phones.
+    Presenter presenter{true};
+#else
+    Presenter presenter{false};
+#endif
     std::unique_ptr<castrel::Device> gpu;
     std::unique_ptr<castrel::Effects> effects;
     std::unique_ptr<castrel::Scene> scene3d;
@@ -270,6 +277,18 @@ struct Game final : Platform {
         total.uploadBytes += drawing.uploadBytes;
         return total;
     }
+    CvValue touches(CvContext* ctx) const {
+        std::vector<CvValue> values;
+        for (size_t i = 0; i < input.touches.size(); ++i) {
+            auto& t = input.touches[i];
+            if (!t.active()) continue;
+            for (double n : {double(i), double(t.position.x), double(t.position.y),
+                             double(t.start.x), double(t.start.y),
+                             double(t.held + 2 * t.pressed + 4 * t.released)})
+                values.push_back(cv_float(n));
+        }
+        return cv_array(ctx, int(values.size()), values.data());
+    }
     CvValue counters(CvContext* ctx) const {
         const auto s = stats();
         const CvValue values[]{cv_int(s.draws),       cv_int(s.triangles), cv_int(s.models),
@@ -301,6 +320,13 @@ struct Game final : Platform {
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
     bool preserveEdges = false;
+    // Set by `rook run --watch`.
+    const bool watch = [] {
+        const char* value = SDL_getenv("ROOK_WATCH");
+        return value && *value && std::string_view(value) != "0";
+    }();
+    Clock::time_point nextRefresh;
+    int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
     void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
@@ -312,6 +338,11 @@ struct Game final : Platform {
                 sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
             if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
         }
+    }
+    void scaleMode(std::string_view name) {
+        const auto mode = scaleModeNamed(name);
+        if (!mode) throw std::runtime_error("expected scale mode fit, integer or stretch");
+        input.scaleMode = *mode;
     }
     int steps(bool paused) {
         auto now = Clock::now();
@@ -382,6 +413,10 @@ struct Game final : Platform {
             preserveEdges = false;
         }
         if (opts.frames && frame >= opts.frames) live = false;
+        if (watch && Clock::now() >= nextRefresh) {
+            refreshAssets();
+            nextRefresh = Clock::now() + std::chrono::milliseconds(250);
+        }
     }
     void openGL(const char* title) {
         OffscreenDevice device;
@@ -463,6 +498,7 @@ struct Game final : Platform {
         if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
         drawing.open(gpu.get(), render.get(), width, height);
+        if (!opts.headless) input.attach(win.get());
         live = true;
         lastPresent = deadline = Clock::now();
         poll();
@@ -470,20 +506,16 @@ struct Game final : Platform {
     void present() {
         requireScreen();
         if (gpu) {
-            gpu->present(!opts.headless);
+            gpu->present(!opts.headless, input.scaleMode);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
             if (win && !input.paused) {
                 if (input.surfaceReset) {
-                    sdlCheck(SDL_DestroyWindowSurface(win.get()));
+                    sdlCheck(presenter.reset(win.get()));
                     input.surfaceReset = false;
                 }
-                auto* screen = SDL_GetWindowSurface(win.get());
-                if (screen)
-                    sdlCheck(SDL_BlitSurfaceScaled(canvas.get(), nullptr, screen, nullptr,
-                                                   SDL_SCALEMODE_NEAREST));
-                if (screen && SDL_UpdateWindowSurface(win.get())) {
+                if (presenter.present(win.get(), canvas.get(), input.scaleMode)) {
                     missedPresents = 0;
                 } else {
                     // Android can replace the surface between blit and present.
@@ -496,12 +528,7 @@ struct Game final : Platform {
                 }
             }
 #else
-            if (win) {
-                auto* screen = SDL_GetWindowSurface(win.get());
-                sdlCheck(screen && SDL_BlitSurfaceScaled(canvas.get(), nullptr, screen, nullptr,
-                                                         SDL_SCALEMODE_NEAREST));
-                sdlCheck(SDL_UpdateWindowSurface(win.get()));
-            }
+            if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaleMode));
 #endif
         }
 #ifdef __EMSCRIPTEN__
