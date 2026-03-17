@@ -159,6 +159,17 @@ std::string selectRenderer() {
     return "software";
 }
 
+// SDL applies this hint when it opens the window, over the manifest's setting.
+const char* packagedOrientation() {
+    size_t size = 0;
+    void* bytes = SDL_LoadFile("castrel/orientation.txt", &size);
+    const std::string name = bytes ? std::string(static_cast<const char*>(bytes), size) : "";
+    SDL_free(bytes);
+    if (name == "portrait") return "Portrait PortraitUpsideDown";
+    if (name == "any") return "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown";
+    return "LandscapeLeft LandscapeRight";
+}
+
 // SDL's default output also writes to stderr, which would log every message twice.
 void SDLCALL logOutput(void*, int category, SDL_LogPriority priority, const char* message) {
     int level = ANDROID_LOG_INFO;
@@ -214,7 +225,6 @@ int main(int, char**) {
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
-    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
 
     if (!SDL_Init(SDL_INIT_EVENTS)) {
@@ -223,6 +233,8 @@ int main(int, char**) {
         showFatalError(error);
         return 1;
     }
+
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, packagedOrientation());
 
     AndroidRuntimeState state;
     if (!SDL_AddEventWatch(androidEventWatch, &state)) {
