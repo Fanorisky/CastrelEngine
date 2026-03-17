@@ -8,7 +8,7 @@ extern fn castrelBillboard(x: Float, y: Float, z: Float, size: Float,
                            rgb: Int, alpha: Float, image: Int)
 
 fn billboard(center: Vec3, size: Float, color: gfx.Color, texture: Int) {
-    if size > 0 && color.alpha > 0 {
+    if size > 0.0001 && color.alpha > 0 {
         castrelBillboard(center.x, center.y, center.z, size, color.rgb, color.alpha, texture)
     }
 }
@@ -86,7 +86,7 @@ class Emitter3D extends scene.Node3D {
             let t = item.age / item.life
             let tint = this.color.mix(this.endColor, t)
             let size = math.lerp(this.size, this.endSize, t)
-            if size > 0 && tint.alpha > 0 {
+            if size > 0.0001 && tint.alpha > 0 {
                 castrelBillboard(item.x, item.y, item.z, size, tint.rgb, tint.alpha, this.texture)
             }
         }

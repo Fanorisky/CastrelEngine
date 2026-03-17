@@ -39,8 +39,11 @@ class Theme {
         if this.typeface.length > 0 { return this.typeface[0].height("M", 0) }
         return 7
     }
+    // Glyphs lose rows of pixels at fractional positions.
     fn write(value: String, x: Float, y: Float, color: Int) {
-        if this.typeface.length > 0 { this.typeface[0].draw(value, x, y, gfx.Color(color)) }
+        if this.typeface.length > 0 {
+            this.typeface[0].draw(value, floor(x + 0.5), floor(y + 0.5), gfx.Color(color))
+        }
         else { text(value, x, y, color, 1) }
     }
 }

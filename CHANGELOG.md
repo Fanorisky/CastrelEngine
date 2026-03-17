@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
+  lose a row of pixels.
+- Stop `Emitter3D` from failing when a particle shrinks almost to zero.
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.
 - Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with
