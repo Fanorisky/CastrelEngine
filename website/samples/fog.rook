@@ -1,0 +1,74 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.environment as environment
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+import game.math as math
+
+class Forest extends App {
+    var world: scene.World = scene.World()
+    var sky: environment.Environment = environment.Environment()
+    var walk: camera.Free = camera.Free()
+    var post: effects.PostProcess = effects.PostProcess()
+    var thick: Float = 1
+    var target: Float = 1
+
+    override fn init() {
+        let ground = this.world.addChild(mesh.plane())
+        ground.scale = Vec3(300, 1, 300)
+        ground.setMaterial(material.pbr(0x3f5a4a, 0.95, 0))
+        let trunk = mesh.cylinder(8)
+        let leaves = mesh.cone(9)
+        let random = math.RandomStream(12)
+        for i in 0..170 {
+            var x = random.nextFloat() * 60 - 30
+            if abs(x) < 2.5 { x = 2.5 + abs(x) }
+            let size = 0.8 + random.nextFloat() * 0.9
+            let tree = scene.Node3D()
+            tree.position = Vec3(x, 0, random.nextFloat() * 90)
+            tree.scale = Vec3(size, size, size)
+            let stem = tree.addChild(mesh.instance(trunk.mesh))
+            stem.position = Vec3(0, 0.6, 0)
+            stem.scale = Vec3(0.3, 1.2, 0.3)
+            stem.setMaterial(material.pbr(0x5a4238, 0.9, 0))
+            let crown = tree.addChild(mesh.instance(leaves.mesh))
+            crown.position = Vec3(0, 2.6, 0)
+            crown.scale = Vec3(1.9, 3.4, 1.9)
+            crown.setMaterial(material.pbr(0x3d7a5e, 0.9, 0))
+            this.world.addChild(tree)
+        }
+        this.world.sky = this.sky
+        this.world.camera = this.walk
+        this.walk.eye = Vec3(0, 1.8, -4)
+        this.walk.fov = 60
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        if pressed("space") || pressed("mouse1") { this.target = 1 - this.target }
+        this.thick = math.moveTowards(this.thick, this.target, dt)
+        this.sky.gradient(0x9fc0cf, 0xd8ddd2)
+        this.sky.linearFog(math.lerp(30, 3, this.thick), math.lerp(120, 32, this.thick), 0xd8ddd2)
+
+        var turn = 0.0
+        if down("left") { turn = -1 }
+        if down("right") { turn = 1 }
+        this.walk.look(turn * dt, 0)
+        this.walk.move(0, 0, 2 * dt)
+        if this.walk.eye.z > 70 || abs(this.walk.eye.x) > 28 || this.walk.eye.z < -20 {
+            this.walk.eye = Vec3(0, 1.8, -4)
+            this.walk.yaw = 0
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Forest(), 640, 360, "Fog", 2) }
