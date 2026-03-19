@@ -4,6 +4,7 @@
 #include "assets.hpp"
 #include "audio.hpp"
 #include "castrel/frame.h"
+#include "device.hpp"
 #include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
@@ -46,6 +47,14 @@ EM_JS(void, castrelWebReportFrame,
               Module.onCastrelFrame(info);
           }
       });
+EM_JS(void, castrelWebDownload, (const char* name, const void* data, int size), {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(
+        new Blob([HEAPU8.slice(data, data + size)], {type : 'image/png'}));
+    link.download = UTF8ToString(name).split('/').pop();
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+});
 #endif
 #include <fstream>
 #include <iostream>
@@ -144,6 +153,7 @@ struct Game final : Platform {
     std::unique_ptr<castrel::Scene> scene3d;
     castrel::Canvas drawing;
     Documents documents;
+    HostDevice device;
     Audio audio;
     Fonts fonts{drawing};
     Assets assets;
@@ -339,8 +349,37 @@ struct Game final : Platform {
             if (currentlyResizable != resizable) SDL_SetWindowResizable(win.get(), resizable);
             if (fullscreen)
                 sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
-            if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+            setVsync(vsync);
         }
+    }
+#ifdef __EMSCRIPTEN__
+    // Browsers always present on the display's refresh.
+    bool synced = true;
+#else
+    bool synced = false;
+#endif
+    bool setVsync(bool on) {
+        if (opts.headless) return false;
+#ifndef __EMSCRIPTEN__
+        if (gpu) gpu->activate();
+        if (gpu ? SDL_GL_SetSwapInterval(on ? 1 : 0) : presenter.setVsync(win.get(), on))
+            synced = on;
+#endif
+        return synced == on;
+    }
+    bool setWindowSize(int64_t w, int64_t h) {
+        [[maybe_unused]] const int nextWidth = dim(w, 1, 8192), nextHeight = dim(h, 1, 8192);
+#ifdef __ANDROID__
+        return false;
+#else
+        if (opts.headless || !SDL_SetWindowSize(win.get(), nextWidth, nextHeight)) return false;
+        // SDL keeps the size for when the window leaves fullscreen.
+        if (fullscreen()) return true;
+        SDL_SyncWindow(win.get());
+        int actualWidth = 0, actualHeight = 0;
+        return SDL_GetWindowSize(win.get(), &actualWidth, &actualHeight) &&
+               actualWidth == nextWidth && actualHeight == nextHeight;
+#endif
     }
     void scaleMode(std::string_view name) {
         const auto mode = scaleModeNamed(name);
@@ -423,7 +462,7 @@ struct Game final : Platform {
         return count;
     }
     explicit Game(const Options& o)
-        : opts(o), audio(o.headless), assets(o.assets, drawing, audio, fonts, documents,
+        : opts(o), device(o.headless || !o.input.empty()), audio(o.headless), assets(o.assets, drawing, audio, fonts, documents,
                                              [this]() -> castrel::Scene& { return scene(); }),
           input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
@@ -609,8 +648,7 @@ struct Game final : Platform {
         ++frame;
         poll();
     }
-    void capture() {
-        if (!width) throw std::runtime_error("no window to capture");
+    std::vector<uint8_t> canvasPNG() {
         Image png;
         auto& img = png.img;
         img.width = width;
@@ -622,8 +660,35 @@ struct Game final : Platform {
         else
             sdlCheck(SDL_FlushRenderer(render.get()));
         auto* data = gpu ? pixels.data() : canvas->pixels;
-        if (!png_image_write_to_file(&img, opts.screenshot.string().c_str(), 0, data,
-                                     gpu ? width * 4 : canvas->pitch, nullptr))
+        const int pitch = gpu ? width * 4 : canvas->pitch;
+        std::vector<uint8_t> file;
+        png_alloc_size_t size = 0;
+        if (png_image_write_to_memory(&img, nullptr, &size, 0, data, pitch, nullptr)) {
+            file.resize(size);
+            if (png_image_write_to_memory(&img, file.data(), &size, 0, data, pitch, nullptr)) {
+                file.resize(size);
+                return file;
+            }
+        }
+        throw std::runtime_error(std::string("cannot encode screenshot: ") + img.message);
+    }
+    bool screenshot(const char* path) {
+        requireScreen();
+        if (gpu) gpu->activate();
+        const auto png = canvasPNG();
+#ifdef __EMSCRIPTEN__
+        castrelWebDownload(path, png.data(), int(png.size()));
+        return true;
+#else
+        return SDL_SaveFile(path, png.data(), png.size());
+#endif
+    }
+    void capture() {
+        if (!width) throw std::runtime_error("no window to capture");
+        const auto png = canvasPNG();
+        std::ofstream file(opts.screenshot, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
+        if (!file.flush())
             throw std::runtime_error("cannot save screenshot: " + opts.screenshot.string());
     }
     void finish() override {

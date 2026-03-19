@@ -8,7 +8,7 @@ namespace rook {
 // Show the software canvas in a window. An SDL_Renderer uploads the canvas once
 // and scales it on the GPU. Without one, the window surface is scaled on the CPU.
 class Presenter {
-    bool accelerated, unavailable = false;
+    bool accelerated, unavailable = false, vsync = false;
     // The texture must be destroyed before its renderer.
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{nullptr,
                                                                            SDL_DestroyRenderer};
@@ -27,8 +27,10 @@ class Presenter {
             texture.reset(SDL_CreateTexture(renderer.get(), canvas->format,
                                             SDL_TEXTUREACCESS_STREAMING, canvas->w, canvas->h));
         if (texture && SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST) &&
-            SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE))
+            SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE)) {
+            SDL_SetRenderVSync(renderer.get(), vsync ? 1 : 0);
             return true;
+        }
         release();
         return false;
     }
@@ -65,6 +67,18 @@ class Presenter {
         release();
         unavailable = false;
         return SDL_DestroyWindowSurface(window);
+    }
+    bool setVsync(SDL_Window* window, bool on) {
+        const int interval = on ? 1 : 0;
+        if (renderer) {
+            if (!SDL_SetRenderVSync(renderer.get(), interval)) return false;
+        } else if (!accelerated || unavailable) {
+            // The window surface must exist before it accepts the setting.
+            if (!SDL_GetWindowSurface(window) || !SDL_SetWindowSurfaceVSync(window, interval))
+                return false;
+        }
+        vsync = on;
+        return true;
     }
     bool present(SDL_Window* window, SDL_Surface* canvas, ScaleMode mode) {
         if (texture && (texture->w != canvas->w || texture->h != canvas->h)) release();
