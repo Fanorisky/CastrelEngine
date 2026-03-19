@@ -1,0 +1,65 @@
+import game
+import game.graphics as gfx
+import game.state as state
+
+enum Mood { Patrol, Chase, Rest }
+
+class Guard extends App {
+    var brain: state.StateMachine<Mood> = state.StateMachine<Mood>(Mood.Patrol)
+    var guard: Vec2 = Vec2(60, 90)
+    var thief: Vec2 = Vec2(250, 90)
+    var way: Float = 1
+    var time: Float = 0
+
+    override fn init() {
+        this.brain.changed.connect(fn(mood: Mood) {
+            match mood {
+                Chase => tone(660, 0.1)
+                Rest => tone(220, 0.15)
+                _ => {}
+            }
+        })
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.brain.update(dt)
+        this.thief = Vec2(190 + cos(this.time * 0.6) * 100, 90 + sin(this.time * 1.2) * 56)
+        if down("mouse1") { this.thief = Vec2(mouseX(), mouseY()) }
+        let gap = this.thief - this.guard
+
+        match this.brain.current {
+            Patrol => {
+                this.guard.x += this.way * 45 * dt
+                if this.guard.x > 260 { this.way = -1 }
+                if this.guard.x < 60 { this.way = 1 }
+                if gap.length() < 62 { this.brain.change(Mood.Chase) }
+            }
+            Chase => {
+                this.guard = this.guard + gap.unit() * (80 * dt)
+                if this.brain.elapsed > 2.5 { this.brain.change(Mood.Rest) }
+            }
+            Rest => { if this.brain.elapsed > 1.5 { this.brain.change(Mood.Patrol) } }
+        }
+    }
+
+    override fn draw() {
+        clear(0x22332f)
+        let color = match this.brain.current {
+            Patrol => 0x6fd3a8
+            Chase => 0xff6b5e
+            Rest => 0x8f9bb3
+        }
+        let label = match this.brain.current {
+            Patrol => "PATROL"
+            Chase => "CHASE"
+            Rest => "REST"
+        }
+        gfx.disk(this.guard.x, this.guard.y, 62, gfx.Color(color, 0.14))
+        circle(this.guard.x, this.guard.y, 11, color)
+        text(label, this.guard.x - label.length * 3, this.guard.y - 24, 0xffffff, 1)
+        circle(this.thief.x, this.thief.y, 7, 0xffd27a)
+    }
+}
+
+fn main() { run(Guard(), 320, 180, "State machine", 3) }

@@ -1,0 +1,64 @@
+import game
+import game.graphics as gfx
+
+class Piece {
+    var at: Vec2
+    var home: Vec2
+    var color: Int
+    fn placed() -> Bool { return (this.at - this.home).length() < 1 }
+}
+
+class Puzzle extends App {
+    var pieces: [Piece] = [Piece(Vec2(60, 40), Vec2(220, 60), 0xff7a59),
+                          Piece(Vec2(90, 90), Vec2(264, 60), 0xffd27a),
+                          Piece(Vec2(44, 130), Vec2(220, 104), 0x53d3c0),
+                          Piece(Vec2(120, 140), Vec2(264, 104), 0x8f9cff)]
+    var held: Int = -1
+    var grip: Vec2 = Vec2()
+
+    fn under(point: Vec2) -> Int {
+        for i in 0..this.pieces.length {
+            let index = this.pieces.length - 1 - i
+            let gap = point - this.pieces[index].at
+            if abs(gap.x) < 20 && abs(gap.y) < 20 { return index }
+        }
+        return -1
+    }
+
+    override fn update(dt: Float) {
+        let pointer = Vec2(mouseX(), mouseY())
+        if pressed("mouse1") {
+            this.held = this.under(pointer)
+            if this.held >= 0 { this.grip = this.pieces[this.held].at - pointer }
+        }
+        if this.held < 0 { return }
+        let piece = this.pieces[this.held]
+        piece.at = pointer + this.grip
+        if !down("mouse1") {
+            if (piece.at - piece.home).length() < 18 {
+                piece.at = piece.home
+                tone(700, 0.06)
+            }
+            this.held = -1
+        }
+    }
+
+    override fn draw() {
+        clear(0xe9e4f5)
+        for piece in this.pieces {
+            gfx.roundedRect(piece.home.x - 20, piece.home.y - 20, 40, 40, 8, gfx.Color(0xcfc6e6))
+        }
+        let hover = this.under(Vec2(mouseX(), mouseY()))
+        for i in 0..this.pieces.length {
+            let piece = this.pieces[i]
+            var lift = 0
+            if i == this.held { lift = 4 } else if i == hover { lift = 2 }
+            if !piece.placed() {
+                gfx.roundedRect(piece.at.x - 20, piece.at.y - 18, 40, 40, 8, gfx.Color(0x3b2a63, 0.25))
+            }
+            gfx.roundedRect(piece.at.x - 20, piece.at.y - 20 - lift, 40, 40, 8, gfx.Color(piece.color))
+        }
+    }
+}
+
+fn main() { run(Puzzle(), 320, 180, "Drag and drop", 3) }
