@@ -1,13 +1,10 @@
 // Backend of `rook build|run --target android`: packs bytecode into the prebuilt runtime APK.
-#include <SDL3/SDL.h>
+#include "../platform.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <regex>
 #include <set>
@@ -15,8 +12,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace fs = std::filesystem;
-using Json = nlohmann::json;
+using namespace castrel::tools;
 
 namespace {
 #if defined(_WIN32)
@@ -24,27 +20,6 @@ constexpr const char* exe = ".exe";
 #else
 constexpr const char* exe = "";
 #endif
-
-std::string text(const fs::path& path) {
-    const auto value = path.u8string();
-    return {value.begin(), value.end()};
-}
-fs::path file(const std::string& utf8) {
-    return fs::path(std::u8string(utf8.begin(), utf8.end()));
-}
-std::string env(const char* name) {
-    const char* value = SDL_getenv(name);
-    return value ? value : "";
-}
-std::string read(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + text(path));
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-void write(const fs::path& path, const std::string& data) {
-    std::ofstream out(path, std::ios::binary);
-    if (!(out << data).flush()) throw std::runtime_error("cannot write " + text(path));
-}
 
 struct Result {
     int code = -1;
@@ -126,15 +101,8 @@ struct Toolchain {
     }
 
     Toolchain() {
-        const char* base = SDL_GetBasePath();
-        runtime = env("CASTREL_ANDROID_RUNTIME").empty()
-                      ? file(base ? base : "").parent_path().parent_path() / "share/castrel/android"
-                      : file(env("CASTREL_ANDROID_RUNTIME"));
-        std::string built;
-        try {
-            built = Json::parse(read(runtime / "runtime.json")).at("castrel").get<std::string>();
-        } catch (const std::exception&) {
-        }
+        runtime = runtimePath("CASTREL_ANDROID_RUNTIME", "android");
+        const auto built = runtimeVersion(runtime);
         add(built == CASTREL_VERSION, "Castrel runtime", text(runtime),
             built.empty() ? "this SDK was built without it, run tools/android-runtime.sh"
                           : "it is for Castrel " + built + ", expected " CASTREL_VERSION);
@@ -273,11 +241,8 @@ Config configure(const Json& project, const fs::path& runtime) {
                                          : item);
     }
     if (raw.contains("icon")) {
-        const auto root = fs::weakly_canonical(file(project.at("root").get<std::string>()));
-        config.icon = fs::weakly_canonical(root / file(string("icon", "")));
-        const auto inside = config.icon.lexically_relative(root);
-        if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(config.icon) ||
-            !read(config.icon).starts_with("\x89PNG\r\n\x1a\n"))
+        config.icon = projectIcon(project, string("icon", ""));
+        if (config.icon.empty())
             fail("'icon' must be a PNG file inside the project");
     }
     const auto available = runtimeAbis(runtime);
@@ -323,21 +288,13 @@ void replace(std::string& in, const std::string& from, const std::string& to) {
 }
 
 void stageAssets(const fs::path& from, const fs::path& to) {
-    std::set<std::string> names;
-    if (fs::is_directory(from))
-        for (fs::recursive_directory_iterator it(from), end; it != end; ++it) {
-            if (it->is_symlink()) {
-                it.disable_recursion_pending();
-                continue;
-            }
-            if (!it->is_regular_file()) continue;
-            const auto name = text(it->path().lexically_relative(from).generic_u8string());
-            if (name.find_first_of("\r\n") != std::string::npos)
-                throw std::runtime_error("asset name contains a line break: " + name);
-            fs::create_directories((to / file(name)).parent_path());
-            fs::copy_file(it->path(), to / file(name));
-            names.insert(name);
-        }
+    const auto names = assetNames(from);
+    for (auto& name : names) {
+        if (name.find_first_of("\r\n") != std::string::npos)
+            throw std::runtime_error("asset name contains a line break: " + name);
+        fs::create_directories((to / file(name)).parent_path());
+        fs::copy_file(from / file(name), to / file(name));
+    }
     fs::create_directories(to);
     std::string lines;
     for (auto& name : names)

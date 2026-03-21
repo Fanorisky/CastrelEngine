@@ -1,4 +1,9 @@
 #include <emscripten.h>
+#ifdef ROOK_EMBEDDED
+#include <iterator>
+#include <string>
+extern "C" int rook_game_main(int argc, char** argv);
+#else
 #include <fstream>
 #include <iostream>
 #include <rook/vm.hpp>
@@ -7,6 +12,7 @@
 #endif
 #include <stdexcept>
 #include <string>
+#endif
 
 namespace {
 EM_JS(void, castrelWebReportError, (const char* message), {
@@ -18,6 +24,18 @@ EM_JS(void, castrelWebReportError, (const char* message), {
 });
 } // namespace
 
+#ifdef ROOK_EMBEDDED
+int main() {
+    std::string args[]{"game", "--renderer", "gl", "--assets", "/game/assets", "--render-stats"};
+    char* argv[std::size(args) + 1]{};
+    for (size_t i = 0; i < std::size(args); ++i)
+        argv[i] = args[i].data();
+    // The runtime prints the reason and the Rook stack trace to the console.
+    const int code = rook_game_main(int(std::size(args)), argv);
+    if (code) castrelWebReportError("The game stopped with an error. See the browser console.");
+    return code;
+}
+#else
 int main() {
     try {
         std::ifstream source("/game/game.rbc", std::ios::binary);
@@ -40,3 +58,4 @@ int main() {
         return 1;
     }
 }
+#endif

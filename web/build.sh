@@ -48,8 +48,11 @@ fi
 mkdir -p "${BUILD_DIR}"
 BUILD_DIR="$(cd "$BUILD_DIR" && pwd -P)"
 source "${CASTREL_ROOT}/tools/stage-game.sh"
-castrel_stage_game "$ROOK_BIN" "$GAME_INPUT" "$BUILD_DIR" wasm32-web-emscripten bytecode
-GAME_RBC="${CASTREL_GAME_STAGE}/game.rbc"
+# Native mode compiles the game itself to WebAssembly instead of running its bytecode.
+MODE="${CASTREL_WEB_MODE:-bytecode}"
+castrel_stage_game "$ROOK_BIN" "$GAME_INPUT" "$BUILD_DIR" wasm32-web-emscripten "$MODE"
+GAME_RBC="" GAME_C=""
+if [[ "$MODE" == native ]]; then GAME_C="${CASTREL_GAME_STAGE}/game.c"; else GAME_RBC="${CASTREL_GAME_STAGE}/game.rbc"; fi
 
 ASSETS_DIR=""
 if [[ -d "${GAME_INPUT}/assets" ]]; then
@@ -63,21 +66,16 @@ CMAKE_ARGS=(
     -B "${BUILD_DIR}"
     -DCMAKE_BUILD_TYPE=Release
     "-DCASTREL_CASTLEVM_SOURCE=${CASTLEVM_DIR}"
-    "-DCASTREL_WEB_GAME_RBC=${GAME_RBC}"
     "-DCASTREL_PLUGIN_DIR=${CASTREL_GAME_STAGE}/plugins"
+    "-DCASTREL_WEB_NATIVE_SOURCE=${GAME_C}"
 )
-if [[ -n "${ASSETS_DIR}" ]]; then
-    echo "==> Preloading game assets: ${ASSETS_DIR}"
-    CMAKE_ARGS+=("-DCASTREL_WEB_ASSETS_DIR=${ASSETS_DIR}")
-else
-    CMAKE_ARGS+=("-DCASTREL_WEB_ASSETS_DIR=")
-fi
-
 echo "==> Configuring Emscripten Web/WASM build in ${BUILD_DIR}"
 emcmake cmake "${CMAKE_ARGS[@]}"
 
 echo "==> Building Castrel Web/WASM bundle"
 cmake --build "${BUILD_DIR}" --target castrel_web -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+
+node "${SCRIPT_DIR}/pack.mjs" "$GAME_RBC" "$ASSETS_DIR" "${BUILD_DIR}/dist/game.data"
 
 echo "==> Web bundle ready: ${BUILD_DIR}/dist/index.html"
 ls -lh "${BUILD_DIR}/dist/"
