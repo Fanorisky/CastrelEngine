@@ -12,9 +12,22 @@ if (location.protocol === 'file:') {
 Module['preRun'] = [].concat(Module['preRun'] || [], () => {
   addRunDependency('castrel-game');
   const load = async () => {
-    const response = await fetch('game.data');
+    const name = 'game.data';
+    const response = await fetch(Module['locateFile']?.(name, '') ?? name);
     if (!response.ok) throw new Error('Cannot load game.data (HTTP ' + response.status + ')');
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    // The size is unknown to the page when the host compresses the file.
+    const total = response.headers.get('Content-Encoding') ? 0
+      : Number(response.headers.get('Content-Length'));
+    const chunks = [];
+    let received = 0;
+    for (const reader = response.body.getReader();;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (total) Module['setStatus']?.(`Downloading data... (${received}/${total})`);
+    }
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
     const decode = (from, to) => new TextDecoder().decode(bytes.subarray(from, to));
     if (decode(0, 4) !== 'CSTL') throw new Error('game.data is damaged');
     const indexSize = new DataView(bytes.buffer).getUint32(4, true);
