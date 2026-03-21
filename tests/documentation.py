@@ -1,6 +1,7 @@
 """Check Markdown links and assets, then execute all Rook examples with the SDK."""
 from functools import lru_cache
 from html.parser import HTMLParser
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -73,7 +74,8 @@ def execute_example(doc, line, code, folder):
     if doc.name == "game.md" and "class Gallery extends App" in code:
         asset_root = repo / "examples/gpu-scene/assets"
     result = subprocess.run([rook, *args, "--frames", "3", "--limit", "1000000",
-                             "--assets", asset_root], capture_output=True, text=True, timeout=20)
+                             "--assets", asset_root], capture_output=True, text=True, timeout=20,
+                            env=dict(os.environ, XDG_DATA_HOME=str(folder)))
     if result.returncode:
         raise AssertionError(f"{doc}:{line}\n{result.stdout}\n{result.stderr}")
 

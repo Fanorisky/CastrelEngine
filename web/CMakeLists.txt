@@ -101,6 +101,7 @@ set(CASTREL_WEB_LINK_FLAGS
     -sINITIAL_MEMORY=67108864
     -sSTACK_SIZE=2097152
     -sFORCE_FILESYSTEM=1
+    -lidbfs.js
     "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=['$addRunDependency','$removeRunDependency']"
     "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html"

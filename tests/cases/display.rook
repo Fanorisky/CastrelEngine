@@ -1,0 +1,26 @@
+import game
+import game.display as display
+import game.system as system
+
+fn main() {
+    window(64, 48, "Display", 2)
+    let visible = display.setWindowSize(200, 150)
+    // Drivers may not support vsync for software rendering.
+    let synced = display.setVsync(true)
+    assert(display.vsync() == synced, "vsync state")
+    assert(display.setVsync(false) || !visible, "vsync off")
+    assert(!display.vsync(), "vsync state after switching off")
+    clear(0x102030)
+    rect(10, 10, 20, 12, 0xffaa00)
+    present()
+    if visible {
+        assert(display.windowWidth() == 200 && display.windowHeight() == 150, "window size")
+    }
+    assert(canvasWidth() == 64 && canvasHeight() == 48, "the canvas keeps its size")
+    assert(display.screenshot("shot é.png"), "screenshot")
+    assert(!display.screenshot("missing/shot.png"), "missing folder")
+    assert(system.setClipboard("São 🎮\nPaulo") && system.clipboard() == "São 🎮\nPaulo", "clipboard")
+    assert(system.setClipboard("") && system.clipboard() == "", "empty clipboard")
+    assert(!system.vibrate(0.1, 1) && !system.vibrate(0, 0), "no motor on a desktop")
+    if visible { print("window") } else { print("headless") }
+}

@@ -13,6 +13,12 @@
   `platforms.android` in `rook.json`. Release builds use your own signing key.
 - Add `game.display` with run-time fullscreen switching and the safe area of
   displays with a notch.
+- Add `setWindowSize`, `windowWidth`, `windowHeight`, `vsync`, `setVsync` and
+  `screenshot` to `game.display`.
+- Add `game.system` with clipboard text and phone vibration. Android games need
+  the `VIBRATE` permission in `rook.json`.
+- Add `game.save.directory`, the folder of a game's saves on each platform.
+- Keep saves in browsers after the page closes. They were lost on every reload.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any shape.
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.

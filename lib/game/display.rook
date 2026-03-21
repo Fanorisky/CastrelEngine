@@ -4,6 +4,10 @@ import game
 extern fn castrelFullscreen() -> Bool
 extern fn castrelSetFullscreen(on: Bool) -> Bool
 extern fn castrelSafeArea() -> [Float]
+extern fn castrelSetWindowSize(width: Int, height: Int) -> Bool
+extern fn castrelVsync() -> Bool
+extern fn castrelSetVsync(on: Bool) -> Bool
+extern fn castrelScreenshot(path: String) -> Bool
 
 fn fullscreen() -> Bool { return castrelFullscreen() }
 // Borderless fullscreen on the current display. Returns false when the system refuses.
@@ -15,3 +19,16 @@ fn safeArea() -> Box {
     let area = castrelSafeArea()
     return Box(area[0], area[1], area[2], area[3])
 }
+
+// The window as of the start of this frame, in window units rather than canvas pixels.
+fn windowWidth() -> Int { return castrelWindowWidth() }
+fn windowHeight() -> Int { return castrelWindowHeight() }
+// Returns false when the system keeps another size. In fullscreen it applies on leaving.
+fn setWindowSize(width: Int, height: Int) -> Bool { return castrelSetWindowSize(width, height) }
+
+fn vsync() -> Bool { return castrelVsync() }
+// Returns false when the display driver refuses.
+fn setVsync(on: Bool) -> Bool { return castrelSetVsync(on) }
+
+// Saves the canvas as a PNG, with everything drawn so far. Browsers download the file.
+fn screenshot(path: String) -> Bool { return castrelScreenshot(path) }
