@@ -1,0 +1,44 @@
+import game
+import game.graphics as gfx
+
+class Shapes extends App {
+    var time: Float = 0
+
+    override fn update(dt: Float) { this.time += dt }
+
+    fn star(points: Int, outer: Float, inner: Float) -> [Vec2] {
+        let shape: [Vec2] = []
+        for i in 0..points * 2 {
+            let radius = match i % 2 == 0 { true => outer, false => inner }
+            let angle = i * 3.14159 / points
+            shape.push(Vec2(cos(angle) * radius, sin(angle) * radius))
+        }
+        return shape
+    }
+
+    override fn draw() {
+        clear(0x20284a)
+        rect(24, 24, 56, 40, 0xff7a59)
+        gfx.roundedRect(104, 24, 56, 40, 12, gfx.Color(0xffd27a))
+        circle(212, 44, 21, 0x53d3c0)
+        gfx.disk(268, 44, 21, gfx.Color(0xb9a0ff, 0.5))
+        gfx.disk(282, 44, 21, gfx.Color(0xff5fa2, 0.5))
+
+        line(24, 96, 80, 152, 0xffffff)
+        gfx.thickLine(24, 152, 80, 96, 5, gfx.Color(0x5f8bff))
+
+        gfx.transform(132, 124, this.time, 1, 1)
+        gfx.polygon([Vec2(-26, 18), Vec2(0, -28), Vec2(26, 18)], gfx.Color(0x9be564))
+        gfx.pop()
+
+        // Split the star into triangles, because polygon() fills convex shapes.
+        let star = this.star(5, 34, 15)
+        gfx.transform(232, 124, -this.time * 0.6, 1, 1)
+        for i in 0..star.length {
+            gfx.polygon([Vec2(), star[i], star[(i + 1) % star.length]], gfx.Color(0xfff1b8))
+        }
+        gfx.pop()
+    }
+}
+
+fn main() { run(Shapes(), 320, 180, "Shapes", 3) }

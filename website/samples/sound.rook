@@ -1,0 +1,62 @@
+import game
+import game.audio as audio
+import game.graphics as gfx
+
+class Ring {
+    var at: Vec2
+    var age: Float = 0
+}
+
+class Chimes extends App {
+    var chime: audio.Sound = audio.Sound(0)
+    var rings: [Ring] = []
+    var auto: Float = 0
+    var step: Int = 0
+
+    override fn init() { this.chime = audio.load("chime.wav") }
+
+    // Horizontal position sets the pan and height sets the pitch.
+    fn strike(x: Float, y: Float) {
+        let voice = this.chime.playAt(0.7)
+        voice.setPan(x / 160 - 1)
+        voice.setPitch(1.8 - y / 180 * 1.2)
+        this.rings.push(Ring(Vec2(x, y)))
+    }
+
+    override fn update(dt: Float) {
+        if pressed("mouse1") {
+            this.strike(mouseX(), mouseY())
+            this.auto = -3
+        }
+        this.auto += dt
+        if this.auto > 0.7 {
+            this.auto = 0
+            this.step += 1
+            this.strike(40 + this.step * 80 % 260, 40 + this.step * 50 % 120)
+        }
+        let live: [Ring] = []
+        for ring in this.rings {
+            ring.age += dt
+            if ring.age < 1.4 { live.push(ring) }
+        }
+        this.rings = live
+    }
+
+    override fn draw() {
+        clear(0x122a3a)
+        rect(160, 0, 1, 180, 0x1f4256)
+        rect(0, 90, 320, 1, 0x1f4256)
+        text("LEFT", 8, 95, 0x5d8ba3, 1)
+        text("RIGHT", 283, 95, 0x5d8ba3, 1)
+        text("HIGH", 165, 8, 0x5d8ba3, 1)
+        text("LOW", 165, 166, 0x5d8ba3, 1)
+        for ring in this.rings {
+            let fade = 1 - ring.age / 1.4
+            gfx.disk(ring.at.x, ring.at.y, 8 + ring.age * 46, gfx.Color(0x6fe0e8, fade * 0.35))
+            gfx.disk(ring.at.x, ring.at.y, 7, gfx.Color(0xffe2a8, fade))
+        }
+        text("VOICES ${audio.activeVoices()}", 8, 8, 0xffe2a8, 1)
+    }
+}
+
+fn main() { run(Chimes(), 320, 180, "Sound", 3) }

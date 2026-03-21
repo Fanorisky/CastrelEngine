@@ -1,0 +1,49 @@
+import game
+import three
+import three.camera as camera
+import three.debug as debug
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Helpers extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var shapes: [scene.Node3D] = []
+
+    override fn init() {
+        this.shapes = [mesh.cube(), mesh.cylinder(20), mesh.cone(20), mesh.sphere(20, 12)]
+        let colors = [0xff8a5c, 0xffd27a, 0x6fe0c0, 0x9b9cff]
+        for i in 0..4 {
+            this.shapes[i].position = Vec3((i - 1.5) * 1.9, 0.7, 0)
+            this.shapes[i].scale = Vec3(1.2, 1.2, 1.2)
+            this.shapes[i].setMaterial(material.pbr(colors[i], 0.6, 0))
+            this.world.addChild(this.shapes[i])
+        }
+        this.world.sky.background = false
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 0.5, 0)
+        this.view.distance = 9
+        this.view.pitch = 0.4
+        this.view.fov = 45
+    }
+
+    override fn update(dt: Float) {
+        this.view.orbit(dt * 0.3, 0)
+        for shape in this.shapes { shape.rotation.y += dt }
+        if pressed("space") || pressed("mouse1") {
+            for shape in this.shapes { shape.wireframe = !shape.wireframe }
+        }
+    }
+
+    override fn draw() {
+        clear(0x1e2233)
+        this.world.draw()
+        let guides = debug.Guides(this.view)
+        guides.grid(5, 1, 0x4a5478)
+        guides.axes(Vec3(-4.5, 0, -4.5), 1.5)
+        for shape in this.shapes { guides.bounds(shape, 0xffffff) }
+    }
+}
+
+fn main() { run(Helpers(), 640, 360, "Guides", 2) }
