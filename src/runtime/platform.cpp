@@ -16,35 +16,63 @@
 #endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-EM_ASYNC_JS(void, castrelWebWaitFrame, (), {
-    await new Promise((resolve) => {
-        let settled = false;
-        const done = () => {
-            if (settled) return;
-            settled = true;
-            resolve();
+// Resolves with the display timestamp of the next frame to draw. Displays faster
+// than the interval skip refreshes, and a hidden page only ticks a few times a second.
+EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval), {
+    let pace = Module.castrelPace;
+    if (!pace) {
+        pace = Module.castrelPace = {next : 0, interval : 0, resolve : null};
+        const finish = (time) => {
+            const resolve = pace.resolve;
+            pace.resolve = null;
+            if (resolve) resolve(time);
         };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => done());
-        }
-        setTimeout(done, 50);
+        const idle = () => setTimeout(() => {
+            if (!pace.resolve) return;
+            if (document.hidden) finish(performance.now());
+            else requestAnimationFrame(refresh);
+        }, 250);
+        const refresh = (time) => {
+            if (!pace.resolve) return;
+            if (time < pace.next - 2) {
+                requestAnimationFrame(refresh);
+                return;
+            }
+            pace.next = Math.max(pace.next, time - pace.interval) + pace.interval;
+            finish(time);
+        };
+        pace.wait = () => document.hidden ? idle() : requestAnimationFrame(refresh);
+        // A pending refresh never fires once the page is hidden.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && pace.resolve) idle();
+        });
+    }
+    pace.interval = interval;
+    return await new Promise((resolve) => {
+        pace.resolve = resolve;
+        pace.wait();
     });
 });
+EM_JS(void, castrelWebReportDriver, (const char* driver), {
+    globalThis.__castrel = {
+        ready : true,
+        frame : 0,
+        width : 0,
+        height : 0,
+        draws : 0,
+        triangles : 0,
+        driver : UTF8ToString(driver)
+    };
+});
 EM_JS(void, castrelWebReportFrame,
-      (int frame, int width, int height, double draws, double triangles, const char* driver), {
-          const info = {
-              ready: true,
-              frame: frame,
-              width: width,
-              height: height,
-              draws: draws,
-              triangles: triangles,
-              driver: driver ? UTF8ToString(driver) : 'software'
-          };
-          globalThis.__castrel = info;
-          if (typeof Module !== 'undefined' && typeof Module.onCastrelFrame === 'function') {
-              Module.onCastrelFrame(info);
-          }
+      (int frame, int width, int height, double draws, double triangles), {
+          const info = globalThis.__castrel;
+          info.frame = frame;
+          info.width = width;
+          info.height = height;
+          info.draws = draws;
+          info.triangles = triangles;
+          if (typeof Module.onCastrelFrame === 'function') Module.onCastrelFrame(info);
       });
 #endif
 #include <fstream>
@@ -322,6 +350,13 @@ struct Game final : Platform {
     Clock::time_point deadline, previous;
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
+#ifdef __EMSCRIPTEN__
+    Clock::time_point presented;
+    // Display timestamps are steady, unlike the moment a frame happens to run.
+    Clock::time_point now() const { return presented; }
+#else
+    static Clock::time_point now() { return Clock::now(); }
+#endif
     bool preserveEdges = false;
     // Set by `rook run --watch`.
     const bool watch = [] {
@@ -330,7 +365,8 @@ struct Game final : Platform {
     }();
     Clock::time_point nextRefresh;
     int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
-    void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
+    void configure(int64_t fps, int64_t hz, bool fullscreen,
+                   [[maybe_unused]] bool vsync, bool resizable) {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
         if (!opts.headless) {
@@ -339,7 +375,9 @@ struct Game final : Platform {
             if (currentlyResizable != resizable) SDL_SetWindowResizable(win.get(), resizable);
             if (fullscreen)
                 sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
+#ifndef __EMSCRIPTEN__
             if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+#endif
         }
     }
     void scaleMode(std::string_view name) {
@@ -406,7 +444,7 @@ struct Game final : Platform {
         return cv_array(ctx, 4, values);
     }
     int steps(bool paused) {
-        auto now = Clock::now();
+        const auto now = this->now();
         // Replays and headless simulations use one tick per presented frame.
         bool deterministic = opts.headless || !opts.input.empty();
         if (paused || !frame || deterministic) {
@@ -415,7 +453,12 @@ struct Game final : Platform {
             preserveEdges = false;
             return paused ? 0 : 1;
         }
-        accumulator += std::chrono::duration<double>(now - previous).count() * fixedHz;
+        double due = std::chrono::duration<double>(now - previous).count() * fixedHz;
+        // A display close to the simulation rate would otherwise drift between zero and two
+        // steps per frame, which is visible as stutter.
+        if (const double whole = std::round(due); whole > 0 && std::abs(due - whole) < 0.05 * whole)
+            due = whole;
+        accumulator += due;
         previous = now;
         int count = int(std::min(8., accumulator));
         accumulator -= std::floor(accumulator);
@@ -470,7 +513,7 @@ struct Game final : Platform {
         fitCanvas();
         if (input.resumed) {
             // SDL may have blocked the entire game thread during the pause.
-            previous = lastPresent = deadline = Clock::now();
+            previous = lastPresent = deadline = now();
             accumulator = elapsedMillis = 0;
             preserveEdges = false;
         }
@@ -558,7 +601,10 @@ struct Game final : Platform {
         drawing.open(gpu.get(), render.get(), width, height);
         if (!opts.headless) input.attach(win.get());
         live = true;
-        lastPresent = deadline = Clock::now();
+#ifdef __EMSCRIPTEN__
+        presented = Clock::now();
+#endif
+        lastPresent = deadline = now();
         poll();
     }
     void present() {
@@ -591,10 +637,11 @@ struct Game final : Platform {
         }
 #ifdef __EMSCRIPTEN__
         const auto s = stats();
-        const std::string driverName = gpu ? gpu->driver() : "software";
-        castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles),
-                              driverName.c_str());
-        castrelWebWaitFrame();
+        if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software");
+        castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles));
+        const double time = castrelWebWaitFrame(targetFPS > 0 ? 1000. / targetFPS : 0);
+        presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double, std::milli>(time)));
 #else
         if (!opts.headless && targetFPS > 0) {
             deadline += std::chrono::nanoseconds(1000000000 / targetFPS);
@@ -602,7 +649,7 @@ struct Game final : Platform {
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
 #endif
-        auto now = Clock::now();
+        const auto now = this->now();
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
         audio.advance(1.0 / fixedHz);

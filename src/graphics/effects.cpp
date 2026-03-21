@@ -76,10 +76,9 @@ void main() {
 )glsl";
 #undef CASTREL_EFFECT_HEADER
 
-void sample(GLuint unit, GLuint texture) {
-    glActiveTexture(GL_TEXTURE0 + unit);
-    glBindSampler(unit, 0);
-    glBindTexture(GL_TEXTURE_2D, texture);
+void sample(Device& d, GLuint unit, GLuint texture) {
+    d.state.sampler(unit, 0);
+    d.state.texture(unit, texture);
 }
 void draw(Device& d) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -108,7 +107,8 @@ struct Effects::Filter {
 
 Effects::Target::Target(int w, int h, bool useDepth) : width(w), height(h) {
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
-    sample(0, color);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, color);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -138,6 +138,7 @@ int64_t Effects::create(int w, int h) {
     device.flush();
     auto id = next++;
     targets.try_emplace(id, w, h, true);
+    device.state.forget();
     device.bindCanvas();
     return id;
 }
@@ -163,7 +164,7 @@ void Effects::blit(int64_t id, int x, int y, int w, int h) {
                       device.height - y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     ++device.stats.draws;
     device.bindCanvas();
-    checkGL("drawing render target");
+    checkFrame("drawing render target");
 }
 void Effects::release(int64_t id) {
     if (!id || !targets.contains(id)) throw std::runtime_error("invalid render target");
@@ -177,44 +178,50 @@ void Effects::apply(const Grade& settings) {
           settings.contrast <= 4 && settings.saturation >= 0 && settings.saturation <= 4))
         throw std::runtime_error("invalid post-processing settings");
     device.flush();
-    if (!filter) filter = std::make_unique<Filter>();
+    auto& state = device.state;
+    if (!filter) {
+        filter = std::make_unique<Filter>();
+        state.forget();
+    }
     auto& pass = *filter;
     int w = device.width, h = device.height;
     if (!copy || copy->width != w || copy->height != h) {
         copy = std::make_unique<Target>(w, h, false);
         bright.reset();
         blur.reset();
+        state.forget();
     }
     if (settings.bloom > 0 && !bright) {
         int bw = (w + 1) / 2, bh = (h + 1) / 2;
         bright = std::make_unique<Target>(bw, bh, false);
         blur = std::make_unique<Target>(bw, bh, false);
+        state.forget();
     }
     device.bindCanvas();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy->frame);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glBindVertexArray(pass.layout);
+    state.toggle(GL_DEPTH_TEST, false);
+    state.blend(0);
+    state.toggle(GL_CULL_FACE, false);
+    state.bind(pass.layout);
     if (settings.bloom > 0) {
-        pass.soften.use();
+        state.use(pass.soften);
         glViewport(0, 0, bright->width, bright->height);
         glBindFramebuffer(GL_FRAMEBUFFER, bright->frame);
-        sample(0, copy->color);
+        sample(device, 0, copy->color);
         glUniform2f(pass.axis, 1.f / bright->width, 0);
         glUniform1f(pass.threshold, settings.threshold);
         draw(device);
         glBindFramebuffer(GL_FRAMEBUFFER, blur->frame);
-        sample(0, bright->color);
+        sample(device, 0, bright->color);
         glUniform2f(pass.axis, 0, 1.f / bright->height);
         glUniform1f(pass.threshold, -1);
         draw(device);
     }
     device.bindCanvas();
-    pass.finish.use();
-    sample(0, copy->color);
-    sample(1, settings.bloom > 0 ? GLuint(blur->color) : 0);
+    state.use(pass.finish);
+    sample(device, 0, copy->color);
+    sample(device, 1, settings.bloom > 0 ? GLuint(blur->color) : 0);
     glUniform2f(pass.stepSize, 1.f / w, 1.f / h);
     glUniform1i(pass.fxaa, settings.fxaa);
     glUniform1f(pass.bloom, settings.bloom);
@@ -223,7 +230,6 @@ void Effects::apply(const Grade& settings) {
     auto c = settings.tint;
     glUniform3f(pass.tint, uint8_t(c >> 16) / 255.f, uint8_t(c >> 8) / 255.f, uint8_t(c) / 255.f);
     draw(device);
-    glActiveTexture(GL_TEXTURE0);
-    checkGL("applying post-processing");
+    checkFrame("applying post-processing");
 }
 } // namespace castrel

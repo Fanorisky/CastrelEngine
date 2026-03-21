@@ -87,10 +87,12 @@ Pipeline::Pipeline(Device& d)
     glSamplerParameteri(tile, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glSamplerParameteri(tile, GL_TEXTURE_WRAP_T, GL_REPEAT);
     checkGL("creating the scene pipeline");
+    device.state.forget();
 }
 
 std::unique_ptr<GpuMesh> Pipeline::upload(const Geometry& data) {
     auto mesh = std::make_unique<GpuMesh>(data, instances);
+    device.state.forget();
     ++device.stats.uploads;
     device.stats.uploadBytes +=
         data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
@@ -101,7 +103,7 @@ void Pipeline::setupShadow(int size) {
     glBindFramebuffer(GL_FRAMEBUFFER, target);
     glViewport(0, 0, size, size);
     if (size != resolution) {
-        glBindTexture(GL_TEXTURE_2D, shadow);
+        device.state.edit(shadow);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT,
                      GL_UNSIGNED_INT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -126,11 +128,20 @@ void Pipeline::setupShadow(int size) {
 
 void Pipeline::batches(const View& frame, bool casting) {
     const auto& pass = casting ? shadowPass : colorPass;
+    auto& state = device.state;
     glBindBuffer(GL_ARRAY_BUFFER, instances);
-    glBindSampler(0, tile);
+    state.sampler(0, tile);
     if (!casting)
         for (unsigned i = 2; i <= 5; ++i)
-            glBindSampler(i, tile);
+            state.sampler(i, tile);
+    // Consecutive batches usually share their material switches.
+    std::array<int, 7> switches;
+    switches.fill(-1);
+    auto set = [&](size_t index, GLint location, int value) {
+        if (switches[index] == value) return;
+        glUniform1i(location, value);
+        switches[index] = value;
+    };
     size_t i = 0;
     while (i < frame.draws.size()) {
         const auto& first = frame.draws[i];
@@ -142,31 +153,24 @@ void Pipeline::batches(const View& frame, bool casting) {
                  frame.draws[i].maps == first.maps);
         if (staging.empty()) continue;
         const auto& mesh = *first.mesh->gpu;
-        glBindVertexArray(mesh.layout);
+        state.bind(mesh.layout);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(staging.size() * sizeof(Instance)), staging.data(),
                      GL_STREAM_DRAW);
-        glUniform1i(pass.textured, first.maps.base != 0);
-        glUniform1i(pass.alphaMode, first.maps.alphaMode);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, first.maps.base ? device.texture(first.maps.base) : 0);
+        set(0, pass.textured, first.maps.base != 0);
+        set(1, pass.alphaMode, first.maps.alphaMode);
+        state.texture(0, first.maps.base ? device.texture(first.maps.base) : 0);
         if (!casting) {
             std::array<int64_t, 4> maps{first.maps.surface, first.maps.normal, first.maps.emission,
                                         first.maps.occlusion};
             std::array<GLint, 4> toggles{surfaceMapEnabled, normalMapEnabled, emissionMapEnabled,
                                          occlusionMapEnabled};
             for (int j = 0; j < 4; ++j) {
-                glUniform1i(toggles[j], maps[j] != 0);
-                glActiveTexture(GL_TEXTURE0 + GLenum(j + 2));
-                glBindTexture(GL_TEXTURE_2D, maps[j] ? device.texture(maps[j]) : 0);
+                set(size_t(j + 2), toggles[j], maps[j] != 0);
+                state.texture(GLuint(j + 2), maps[j] ? device.texture(maps[j]) : 0);
             }
-            glUniform1i(unlit, first.maps.unlit);
-            if (first.maps.alphaMode == Blend) {
-                glEnable(GL_BLEND);
-                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
-                                    GL_ONE_MINUS_SRC_ALPHA);
-            } else
-                glDisable(GL_BLEND);
-            glDepthMask(first.maps.alphaMode == Blend ? GL_FALSE : GL_TRUE);
+            set(6, unlit, first.maps.unlit);
+            state.blend(first.maps.alphaMode == Blend ? 1 : 0);
+            state.depthMask(first.maps.alphaMode != Blend);
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
             glPolygonMode(GL_FRONT_AND_BACK, first.maps.wireframe ? GL_LINE : GL_FILL);
 #endif
@@ -183,27 +187,20 @@ void Pipeline::batches(const View& frame, bool casting) {
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 #endif
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glBindSampler(0, 0);
-    if (!casting)
-        for (unsigned i = 2; i <= 5; ++i)
-            glBindSampler(i, 0);
-    glActiveTexture(GL_TEXTURE0);
+    state.depthMask(true);
 }
 
 void Pipeline::render(const View& frame) {
     device.flush();
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glActiveTexture(GL_TEXTURE0);
+    auto& state = device.state;
+    state.toggle(GL_DEPTH_TEST, true);
+    state.depthMask(true);
+    state.blend(0);
+    state.toggle(GL_CULL_FACE, false);
     const auto& env = frame.sky;
     if (env.shadowSize) {
         setupShadow(env.shadowSize);
-        depth.use();
+        state.use(depth);
         matrix(shadowPass.matrix, frame.sun);
         batches(frame, true);
     }
@@ -211,21 +208,21 @@ void Pipeline::render(const View& frame) {
     device.bindCanvas();
     glClear(GL_DEPTH_BUFFER_BIT);
     if (env.background) {
-        glDisable(GL_DEPTH_TEST);
-        sky.use();
+        state.toggle(GL_DEPTH_TEST, false);
+        state.use(sky);
+        state.sampler(0, 0);
         matrix(view, frame.view);
         glUniform2f(slope, 1 / frame.projection.v[0], 1 / frame.projection.v[5]);
         background.set(env);
         glUniform1i(usePanorama, env.panorama != 0);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, env.panorama ? device.texture(env.panorama) : 0);
-        glBindVertexArray(fullscreen);
+        state.texture(0, env.panorama ? device.texture(env.panorama) : 0);
+        state.bind(fullscreen);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         ++device.stats.draws;
         ++device.stats.triangles;
-        glEnable(GL_DEPTH_TEST);
+        state.toggle(GL_DEPTH_TEST, true);
     }
-    lit.use();
+    state.use(lit);
     matrix(colorPass.matrix, frame.projection * frame.view);
     matrix(lightMatrix, frame.sun);
     vector(eye, frame.camera.eye);
@@ -235,9 +232,8 @@ void Pipeline::render(const View& frame) {
     glUniform2f(fogRange, env.fogStart, env.fogEnd);
     glUniform1f(shadowBias, env.shadowBias);
     glUniform1i(shadows, env.shadowSize != 0);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, env.shadowSize ? GLuint(shadow) : 0);
-    glActiveTexture(GL_TEXTURE0);
+    state.sampler(1, 0);
+    state.texture(1, env.shadowSize ? GLuint(shadow) : 0);
 
     std::array<GLfloat, 16> cones{};
     std::array<GLfloat, 64> pos{}, power{}, direction{};
@@ -268,6 +264,6 @@ void Pipeline::render(const View& frame) {
     glUniform4fv(directions, frame.count, direction.data());
     glUniform1fv(inner, frame.count, cones.data());
     batches(frame, false);
-    checkGL("rendering the scene");
+    checkFrame("rendering the scene");
 }
 } // namespace castrel
