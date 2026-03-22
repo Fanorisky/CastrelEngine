@@ -138,6 +138,16 @@ class VorbisDecoder final : public Decoder {
     Input input;
     File file;
 
+    // The size of the page at the start of a view, or 0 if it is cut off.
+    static size_t pageLength(std::string_view page) {
+        if (page.size() < 27) return 0;
+        size_t length = 27 + size_t(uint8_t(page[26]));
+        if (page.size() < length) return 0;
+        for (char lacing : page.substr(27, length - 27))
+            length += uint8_t(lacing);
+        return page.size() < length ? 0 : length;
+    }
+
     // libvorbisfile silently shortens a file that lost its last pages.
     bool complete() {
         std::vector<char> tail(size_t(std::min<int64_t>(input.size, 65536)));
@@ -145,14 +155,19 @@ class VorbisDecoder final : public Decoder {
             input.read(tail.data(), tail.size()) != tail.size())
             return false;
         std::string_view view(tail.data(), tail.size());
-        size_t page = view.rfind("OggS");
-        if (page == view.npos || view.size() - page < 27) return false;
-        view.remove_prefix(page);
-        size_t length = 27 + size_t(uint8_t(view[26]));
-        if (view.size() < length) return false;
-        for (char lacing : view.substr(27, length - 27))
-            length += uint8_t(lacing);
-        return view.size() >= length && (view[5] & 4);
+        // The marker can also occur inside a page, so follow pages up to the end of the stream.
+        for (size_t first = 0; (first = view.find("OggS", first)) != view.npos; ++first) {
+            bool ended = false;
+            auto rest = view.substr(first);
+            while (rest.starts_with("OggS")) {
+                const size_t length = pageLength(rest);
+                ended = length && (rest[5] & 4);
+                if (!length) break;
+                rest.remove_prefix(length);
+            }
+            if (ended) return true;
+        }
+        return false;
     }
 
   public:

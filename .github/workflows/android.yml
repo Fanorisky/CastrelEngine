@@ -121,6 +121,10 @@ jobs:
           sleep 10
           adb exec-out screencap -p > check/platformer.png
           adb shell pidof org.castrel.platformer
+          # A game that failed keeps its process alive behind an error dialog.
+          adb logcat -d > platformer.log
+          grep -q "launching Rook bytecode" platformer.log
+          if grep "CastrelAndroid: fatal error\|runtime error: " platformer.log; then exit 1; fi
       - name: Collect emulator logs
         if: failure()
         run: |
