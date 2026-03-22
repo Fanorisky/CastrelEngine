@@ -1,0 +1,70 @@
+import game
+import game.math as math
+
+const Cols = 80
+const Rows = 45
+
+class Cave extends App {
+    var seed: Int = 7
+    var cells: [Bool] = []
+    var passes: Int = 0
+    var wait: Float = 0
+
+    override fn init() { this.generate() }
+
+    fn generate() {
+        let random = math.RandomStream(this.seed)
+        this.cells = []
+        this.passes = 0
+        this.wait = 0
+        for i in 0..Cols * Rows { this.cells.push(random.nextFloat() < 0.46) }
+    }
+
+    fn rock(col: Int, row: Int) -> Bool {
+        if col < 0 || row < 0 || col >= Cols || row >= Rows { return true }
+        return this.cells[row * Cols + col]
+    }
+
+    // A cell turns to rock when most of the nine cells around it are rock.
+    fn smooth() {
+        let next: [Bool] = []
+        for row in 0..Rows {
+            for col in 0..Cols {
+                var count = 0
+                for y in row - 1..row + 2 {
+                    for x in col - 1..col + 2 { if this.rock(x, y) { count += 1 } }
+                }
+                next.push(count >= 5)
+            }
+        }
+        this.cells = next
+        this.passes += 1
+    }
+
+    override fn update(dt: Float) {
+        if pressed("space") || pressed("mouse1") {
+            this.seed += 1
+            this.generate()
+        }
+        this.wait += dt
+        if this.passes < 5 && this.wait > 0.5 {
+            this.wait = 0
+            this.smooth()
+        }
+    }
+
+    override fn draw() {
+        clear(0x1a1420)
+        for row in 0..Rows {
+            for col in 0..Cols {
+                if this.rock(col, row) { continue }
+                rect(col * 4, row * 4, 4, 4,
+                     match this.rock(col, row - 1) { true => 0x8a5fb0, false => 0x4b3566 })
+            }
+        }
+        rect(8, 8, 104, 15, 0x1a1420)
+        text("SEED ${this.seed}  PASS ${this.passes}", 13, 12, 0xffe2a8, 1)
+    }
+}
+
+fn main() { run(Cave(), 320, 180, "Cave", 3) }
