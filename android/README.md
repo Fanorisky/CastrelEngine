@@ -15,8 +15,8 @@ rook run my_game --target android
 
 `rook doctor android` lists what is installed and how to get what is missing. Set
 `ANDROID_HOME` if the Android SDK is not in its default directory. `build` writes
-`out/NAME.apk`. `run` also installs it on the connected device, starts it and shows its
-log until the game closes. Turn on USB debugging on the phone first. With several devices,
+`out/NAME.apk`. `run` installs a package for the connected device,
+starts it and shows its log until the game closes. It leaves `out/NAME.apk` alone. Turn on USB debugging on the phone first. With several devices,
 add `-- --device SERIAL`. `-- --no-logs` returns as soon as the game starts.
 
 Describe the app in `rook.json`. Every field is optional.

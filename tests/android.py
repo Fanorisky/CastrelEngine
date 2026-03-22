@@ -51,7 +51,7 @@ import pathlib, sys
 pathlib.Path(sys.argv[sys.argv.index("-keystore") + 1]).write_text("key")
 '''
 ADB = '''
-import os, sys, time
+import os, sys, time, zipfile
 args = sys.argv[1:]
 if args == ["version"]: sys.exit(print("adb 1"))
 if args == ["devices"]:
@@ -62,6 +62,10 @@ open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
 args = args[2:]
 if args[0] == "install" and os.environ.get("FAKE_INSTALL"):
     sys.exit(os.environ["FAKE_INSTALL"])
+if args[0] == "install":
+    with zipfile.ZipFile(args[-1]) as apk:
+        abis = sorted({n.split("/")[1] for n in apk.namelist() if n.startswith("lib/")})
+    open(os.environ["FAKE_LOG"], "a").write(f"lib {abis}\\n")
 if args[:2] == ["shell", "getprop"]: print("x86_64,arm64-v8a")
 if args[:2] == ["shell", "pidof"]:
     path = os.environ["FAKE_LOG"] + ".pid"
@@ -100,7 +104,9 @@ def main(root):
         (repo / "android/project/app/src/main/AndroidManifest.xml").read_text())
     version = next(line.split()[2] for line in (repo / "CMakeLists.txt").read_text().splitlines()
                    if line.startswith("project(CastrelEngine"))
-    (runtime / "runtime.json").write_text(json.dumps({"castrel": version}))
+    description = json.dumps({"castrel": version, "abis": ["arm64-v8a", "x86_64"]})
+    script(runtime / "lib/armeabi-v7a/libmain.so", "")  # left by an older SDK
+    (runtime / "runtime.json").write_text(description)
     game = root / "game folder"
     (game / "assets/art").mkdir(parents=True)
     (game / "assets/art/hero.png").write_text("hero")
@@ -133,7 +139,7 @@ def main(root):
     assert "Java 1," in run("doctor", code=1, env={"FAKE_JAVA": "1.8.0"})
     (runtime / "runtime.json").write_text('{"castrel": "0.1.0"}')
     assert "it is for Castrel 0.1.0" in run("build", code=1)
-    (runtime / "runtime.json").write_text(json.dumps({"castrel": version}))
+    (runtime / "runtime.json").write_text(description)
 
     # Defaults.
     assert run("build").strip() == str(game / "out/demo.apk")
@@ -189,13 +195,14 @@ def main(root):
     assert "phone: unauthorized" in run("run", code=1, env={"FAKE_DEVICES": "phone=unauthorized"})
     two = {"FAKE_DEVICES": "one=device;two=device"}
     assert "choose a device" in run("run", code=1, env=two)
+    built = (game / "out/demo.apk").read_bytes()
     text = run("run", env=two, args=["--device", "two"])
     assert "hello from the game" in text and "The game was closed" in text
     calls = log.read_text()
     assert "-s two shell am start -n org.castrel.demo/org.libsdl.app.SDLActivity" in calls
-    with zipfile.ZipFile(game / "out/demo.apk") as apk:
-        assert not any(name.startswith("lib/arm64") for name in apk.namelist())
-    assert "adb uninstall org.castrel.demo" in run(
+    assert (game / "out/demo.apk").read_bytes() == built
+    assert "lib ['x86_64']" in calls
+    assert "adb -s one uninstall org.castrel.demo" in run(
         "run", code=1, env={"FAKE_DEVICES": "one=device",
                             "FAKE_INSTALL": "INSTALL_FAILED_UPDATE_INCOMPATIBLE"})
 
