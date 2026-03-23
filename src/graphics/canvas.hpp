@@ -8,9 +8,10 @@ struct Bitmap {
     std::vector<uint8_t> pixels;
 };
 
+using SoftwareTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+
 struct Sprite : Bitmap {
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr,
-                                                                        SDL_DestroyTexture};
+    SoftwareTexture texture{nullptr, SDL_DestroyTexture};
 };
 
 struct Point2 {
@@ -37,7 +38,7 @@ class Canvas {
     SDL_Renderer* renderer = nullptr;
     int width = 0, height = 0;
     std::vector<SDL_Vertex> buffer;
-    void createTexture(Sprite& sprite) const;
+    SoftwareTexture createTexture(SDL_Renderer* software, const Sprite& sprite) const;
     SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
     SDL_FColor tint(uint32_t rgb, double alpha) const;
     void triangles(std::span<const SDL_Vertex> vertices, int64_t handle = 0);

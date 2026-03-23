@@ -90,9 +90,13 @@ install(DIRECTORY extensions/frame DESTINATION extensions)
 # `rook --target android` starts this tool, which sits beside the CLI in the SDK.
 add_executable(castrel_android tools/android/main.cpp)
 target_compile_features(castrel_android PRIVATE cxx_std_20)
+include(GNUInstallDirs)
+file(RELATIVE_PATH castrel_android_data "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_FULL_DATADIR}/castrel/android")
 target_compile_options(castrel_android PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(castrel_android PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
-    CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36)
+    CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36
+    CASTREL_ANDROID_DATA="${castrel_android_data}")
 target_link_libraries(castrel_android PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
 set_target_properties(castrel_android PROPERTIES OUTPUT_NAME rook-platform-android
     RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")

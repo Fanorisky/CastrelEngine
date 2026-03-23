@@ -1,0 +1,33 @@
+import game
+import game.graphics as gfx
+
+class Blending extends App {
+    var names: [String] = ["ALPHA", "ADD", "MULTIPLY"]
+    var modes: [Int] = [gfx.ALPHA, gfx.ADD, gfx.MULTIPLY]
+    var paper: [Int] = [0x39406b, 0x10122a, 0xf2ecdf]
+    var time: Float = 0
+
+    override fn update(dt: Float) { this.time += dt }
+
+    override fn draw() {
+        clear(0x10122a)
+        for i in 0..3 {
+            let x = i * 107
+            rect(x, 0, 107, 180, this.paper[i])
+            gfx.blend(this.modes[i])
+            this.lamp(x + 53, 0, 0xe8484f)
+            this.lamp(x + 53, 2.094, 0x38b86b)
+            this.lamp(x + 53, 4.189, 0x3f6df0)
+            gfx.blend(gfx.ALPHA)
+            let ink = match i { 2 => 0x2b2440, _ => 0xffffff }
+            text(this.names[i], x + 53 - this.names[i].length * 3, 158, ink, 1)
+        }
+    }
+
+    fn lamp(x: Float, phase: Float, color: Int) {
+        let angle = this.time + phase
+        gfx.disk(x + cos(angle) * 17, 80 + sin(angle) * 17, 28, gfx.Color(color, 0.85))
+    }
+}
+
+fn main() { run(Blending(), 320, 180, "Blending", 3) }

@@ -41,8 +41,8 @@ inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, Sca
             h = std::clamp<int64_t>((2 * ow * ch + cw) / (2 * cw), 1, oh);
         else
             w = std::clamp<int64_t>((2 * oh * cw + ch) / (2 * ch), 1, ow);
-        // An expanded canvas is rounded to whole pixels, so absorb the remainder.
-        if (mode == ScaleMode::Expand && (ow - w) * ch <= oh && (oh - h) * cw <= ow) {
+        // Both the canvas and this size are rounded to whole pixels, so absorb the remainder.
+        if (mode == ScaleMode::Expand && (ow - w - 1) * ch <= oh && (oh - h - 1) * cw <= ow) {
             w = ow;
             h = oh;
         }

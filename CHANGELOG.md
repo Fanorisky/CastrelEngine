@@ -16,6 +16,9 @@
 - Add `game.save.directory`, the folder of a game's saves on each platform.
 - Keep saves in browsers after the page closes. They were lost on every reload.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any shape.
+- Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
+  lose a row of pixels.
+- Stop `Emitter3D` from failing when a particle shrinks almost to zero.
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.
 - Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with
@@ -61,6 +64,8 @@
 - Exercise OpenGL through EGL on CI and check GitHub private reporting before releases.
 - Include public constructors in the API reference and support qualified searches.
 - Reset held input and frame timing through SDL lifecycle callbacks.
+
+- Three quarters of the panorama used to be black.
 
 ## 0.1.1
 
