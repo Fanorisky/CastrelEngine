@@ -1,0 +1,53 @@
+import game
+import game.save as save
+
+class Counter extends App {
+    var slot: [save.SaveData] = []
+    var trees: [Vec2] = []
+    var note: String = "TAP TO PLANT"
+
+    // Open the file after the window exists.
+    override fn init() { this.slot = [save.SaveData("castrel-samples", "counter")] }
+
+    override fn update(dt: Float) {
+        if pressed("mouse1") && mouseY() < 150 { this.trees.push(Vec2(mouseX(), mouseY())) }
+        if pressed("s") { this.store() }
+        if pressed("c") { this.trees = []; this.note = "CLEARED" }
+        if pressed("l") { this.restore() }
+    }
+
+    fn store() {
+        let file = this.slot[0]
+        file.setInt("count", this.trees.length)
+        for i in 0..this.trees.length {
+            file.setFloat("x${i}", this.trees[i].x)
+            file.setFloat("y${i}", this.trees[i].y)
+        }
+        this.note = match file.save() { true => "SAVED ${this.trees.length}", false => "SAVE FAILED" }
+    }
+
+    fn restore() {
+        let file = this.slot[0]
+        if !file.load() { this.note = "NOTHING SAVED YET"; return }
+        this.trees = []
+        for i in 0..file.getInt("count", 0) {
+            this.trees.push(Vec2(file.getFloat("x${i}", 0), file.getFloat("y${i}", 0)))
+        }
+        this.note = "LOADED ${this.trees.length}"
+    }
+
+    override fn draw() {
+        clear(0x86b86b)
+        for i in 0..14 { rect(i * 24 + 4, i * 53 % 140, 5, 2, 0x9ccb7e) }
+        for tree in this.trees {
+            rect(tree.x - 2, tree.y, 4, 10, 0x6b4a33)
+            circle(tree.x, tree.y - 6, 10, 0x2f6b45)
+            circle(tree.x - 3, tree.y - 9, 5, 0x4a8f5c)
+        }
+        rect(0, 156, 320, 24, 0x24382c)
+        text(this.note, 10, 165, 0xffe2a8, 1)
+        text("S SAVE   C CLEAR   L LOAD", 160, 165, 0xcfe3c8, 1)
+    }
+}
+
+fn main() { run(Counter(), 320, 180, "Save data", 3) }

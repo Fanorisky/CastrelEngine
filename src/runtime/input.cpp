@@ -444,6 +444,20 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
         if (s.pointer) pointer(s.pointer->x, s.pointer->y);
     }
 }
+void Input::remap(SDL_Window* window, int width, int height) {
+    if (!window || replaying) return;
+    float mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    const auto logical = toCanvas(mx, my, width, height);
+    x = int(std::floor(logical.x));
+    y = int(std::floor(logical.y));
+    for (auto& t : touches) {
+        if (!t.active()) continue;
+        t.position = toCanvas(t.normal.x * windowWidth, t.normal.y * windowHeight, width, height);
+        t.start = toCanvas(t.normalStart.x * windowWidth, t.normalStart.y * windowHeight, width,
+                           height);
+    }
+}
 SDL_Point Input::canvasFor(int baseW, int baseH) const {
     if (scaleMode != ScaleMode::Expand || !windowWidth) return {baseW, baseH};
     return expandedCanvas(baseW, baseH, windowWidth, windowHeight);

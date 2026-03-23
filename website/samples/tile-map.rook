@@ -1,0 +1,45 @@
+import game
+import game.tiles as tiles
+
+class Level extends App {
+    var map: [tiles.TileLayer] = []
+    var view: Box = Box(0, 0, 320, 180)
+    var direction: Float = 1
+    var heights: [Int] = [3, 3, 4, 5, 5, 3, 2, 2, 4, 6, 6, 5, 3, 3, 2, 4, 4, 5, 3, 3]
+
+    override fn init() {
+        let ground = tiles.TileLayer(tiles.TileSet(texture("tiles.png"), 16, 16), 60, 12)
+        for col in 0..ground.cols {
+            let height = this.heights[col / 3 % this.heights.length]
+            for depth in 0..height {
+                let grass = depth == height - 1
+                ground.set(col, 11 - depth, 1 + col % 4 + match grass { true => 0, false => 4 })
+            }
+        }
+        for col in 14..18 { ground.set(col, 4, 1 + col % 4) }
+        for col in 38..43 { ground.set(col, 3, 1 + col % 4) }
+        this.map = [ground]
+    }
+
+    override fn update(dt: Float) {
+        let limit = this.map[0].cols * 16 - this.view.w
+        var move = this.direction * 40
+        if down("left") { move = -160 }
+        if down("right") { move = 160 }
+        this.view.x = clamp(this.view.x + move * dt, 0, limit)
+        if this.view.x == 0 { this.direction = 1 }
+        if this.view.x == limit { this.direction = -1 }
+    }
+
+    override fn draw() {
+        clear(0x3b3f7a)
+        circle(250, 46, 22, 0xffe2a8)
+        camera(this.view.x, 12)
+        this.map[0].draw(Box(this.view.x, 12, 320, 180))
+        camera(0, 0)
+        rect(8, 8, 138, 15, 0x17152c)
+        text("${this.map[0].drawn} OF ${60 * 12} CELLS DRAWN", 13, 12, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Level(), 320, 180, "Tile map", 3) }

@@ -1,0 +1,40 @@
+import game
+import game.graphics as gfx
+import game.particles as particles
+
+class Sparks extends App {
+    var fire: particles.Emitter2D = particles.Emitter2D(7)
+    var time: Float = 0
+
+    override fn init() {
+        this.fire.rate = 220
+        this.fire.capacity = 600
+        this.fire.lifetime = 1.4
+        this.fire.speed = 55
+        this.fire.gravity = 60
+        this.fire.size = 4
+        this.fire.color = 0xffd27a
+        this.fire.endColor = 0xd8315b
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.fire.x = 160 + sin(this.time * 1.7) * 90
+        this.fire.y = 80 + sin(this.time * 2.9) * 34
+        if down("mouse1") {
+            this.fire.x = mouseX()
+            this.fire.y = mouseY()
+        }
+        this.fire.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x171327)
+        gfx.blend(gfx.ADD)
+        this.fire.draw()
+        gfx.disk(this.fire.x, this.fire.y, 7, gfx.Color(0xfff2c9))
+        gfx.blend(gfx.ALPHA)
+    }
+}
+
+fn main() { run(Sparks(), 320, 180, "Particles", 3) }

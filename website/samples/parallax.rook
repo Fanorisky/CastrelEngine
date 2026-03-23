@@ -1,0 +1,44 @@
+import game
+
+class Horizon extends App {
+    var sky: Int = 0
+    var city: Int = 0
+    var tiles: Int = 0
+    var hero: Sprite = Sprite(0, 24, 24)
+    var distance: Float = 0
+    var speed: Float = 60
+
+    override fn init() {
+        this.sky = texture("sky.png")
+        this.city = texture("city.png")
+        this.tiles = texture("tiles.png")
+        this.hero = Sprite(texture("sprites.png"), 24, 24, 90, 176)
+        this.hero.animate(0, 4, 10)
+    }
+
+    override fn update(dt: Float) {
+        if down("right") { this.speed = min(240, this.speed + 200 * dt) }
+        if down("left") { this.speed = max(20, this.speed - 200 * dt) }
+        this.distance += this.speed * dt
+        this.hero.fps = 4 + this.speed / 12
+        this.hero.update(dt)
+    }
+
+    // Nearer layers pass by faster.
+    fn layer(image: Int, width: Int, y: Float, factor: Float) {
+        let shift = int(this.distance * factor) % width
+        for i in 0..3 { blit(image, 0, 0, width, 216, i * width - shift, y, 1, false) }
+    }
+
+    override fn draw() {
+        this.layer(this.sky, 384, 0, 0.05)
+        this.layer(this.city, 480, -14, 0.3)
+        let shift = int(this.distance) % 64
+        for i in 0..8 {
+            blit(this.tiles, 0, 0, 64, 16, i * 64 - shift, 200, 1, false)
+        }
+        this.hero.draw()
+    }
+}
+
+fn main() { run(Horizon(), 384, 216, "Parallax", 3) }

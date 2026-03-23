@@ -1,0 +1,49 @@
+import game
+import game.events as events
+
+class Doors extends App {
+    var lever: events.Signal<Bool> = events.Signal<Bool>()
+    var open: Bool = false
+    var doors: [Float] = [0, 0, 0]
+    var target: Float = 0
+    var bulb: Bool = false
+    var count: Int = 0
+    var auto: Float = 0
+
+    // The lever does not know who listens to it.
+    override fn init() {
+        this.lever.connect(fn(on: Bool) { this.target = match on { true => 1, false => 0 } })
+        this.lever.connect(fn(on: Bool) { this.bulb = on })
+        this.lever.connect(fn(on: Bool) { this.count += 1 })
+        this.lever.connect(fn(on: Bool) { tone(match on { true => 523, false => 262 }, 0.08) })
+    }
+
+    override fn update(dt: Float) {
+        this.auto += dt
+        if pressed("space") || pressed("mouse1") || this.auto > 2.2 {
+            this.auto = 0
+            this.open = !this.open
+            this.lever.emit(this.open)
+        }
+        for i in 0..3 { this.doors[i] += (this.target - this.doors[i]) * dt * (3 + i * 2) }
+    }
+
+    override fn draw() {
+        clear(0x2a2233)
+        rect(0, 140, 320, 40, 0x1b1622)
+        for i in 0..3 {
+            let x = 110 + i * 64
+            rect(x, 56, 44, 84, 0xffcf87)
+            rect(x, 56, 44, 84 * (1 - this.doors[i]), 0x7a4d8f)
+        }
+        rect(107, 48, 178, 8, 0x4a3a5c)
+        circle(196, 30, 9, match this.bulb { true => 0xfff3b0, false => 0x4a3a5c })
+        rect(40, 124, 28, 16, 0x6b5a80)
+        let tip = match this.open { true => 72, false => 36 }
+        line(54, 124, tip, 100, 0xffffff)
+        circle(tip, 100, 5, 0xff6b6b)
+        text("PULLED ${this.count}", 26, 154, 0xb9abc9, 1)
+    }
+}
+
+fn main() { run(Doors(), 320, 180, "Signals", 3) }

@@ -14,6 +14,18 @@ npm run dev
 
 Run `npm run build` to validate the production site. The default deployment base is `/CastrelEngine/`. Set `CASTREL_SITE_BASE=/` for a root-domain build.
 
+## Demos and samples
+
+`samples/*.rook` are the programs on the Samples pages. Titles, help text and touch buttons live in `.vitepress/theme/games.mjs`.
+
+`public/play` holds one browser runtime and a data pack for each game and sample. After changing a sample, a game or the engine, rebuild it with an active Emscripten SDK. The script takes an optional path to another engine checkout.
+
+```sh
+ROOK_BIN=/path/to/castrel/bin/rook website/scripts/build-play.sh
+```
+
+`public/play/engine-revision.txt` records the engine commit used. `node scripts/check-play.mjs` checks that every demo has its pack and images, and that each pack matches its sample source.
+
 ## Publish
 
 In the repository settings, open **Pages**, then set **Build and deployment / Source** to **GitHub Actions**. Merge the documentation workflow into `main` or run it manually on `main`. The workflow builds the site and deploys the Pages artifact. Pull requests only build the site.

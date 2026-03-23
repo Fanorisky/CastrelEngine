@@ -1,0 +1,54 @@
+import game
+import game.text as fonts
+import game.ui as ui
+
+class Form extends App {
+    var root: ui.Root = ui.Root()
+    var name: ui.TextInput = ui.TextInput(0, 0, 240, 32)
+    var tabs: ui.Tabs = ui.Tabs(["Knight", "Ranger", "Mage"], 0, 0, 240, 32)
+    var level: ui.Dropdown = ui.Dropdown(["Easy", "Normal", "Hard"], 0, 0, 240, 32)
+    var power: ui.ProgressBar = ui.ProgressBar(0, 0, 200, 14)
+    var card: ui.Label = ui.Label("", 0, 0)
+    var detail: ui.Label = ui.Label("", 0, 0)
+
+    override fn init() {
+        this.root.width = 640
+        this.root.height = 360
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 16))
+        this.root.theme.surface = 0x3c3560
+        this.root.theme.field = 0x1a1630
+        this.root.theme.accent = 0xff9f68
+        this.name.placeholder = "Your name"
+        this.level.select(1)
+
+        let left = ui.Column(48, 44, 10)
+        left.add(ui.Label("Name", 0, 0))
+        left.add(this.name)
+        left.add(ui.Label("Class", 0, 0))
+        left.add(this.tabs)
+        left.add(ui.Label("Difficulty", 0, 0))
+        left.add(this.level)
+        this.root.add(left)
+
+        this.root.add(ui.Panel(344, 44, 248, 200))
+        let right = ui.Column(368, 70, 16)
+        right.add(this.card)
+        right.add(this.detail)
+        right.add(this.power)
+        this.root.add(right)
+    }
+
+    override fn update(dt: Float) {
+        this.root.update()
+        this.card.value = match this.name.value.length > 0 { true => this.name.value, false => "Nobody yet" }
+        this.detail.value = "${this.tabs.value()}, ${this.level.value()}"
+        this.power.value = 0.4 + this.tabs.selected * 0.15 + (2 - this.level.selected) * 0.15
+    }
+
+    override fn draw() {
+        clear(0x272145)
+        this.root.draw()
+    }
+}
+
+fn main() { run(Form(), 640, 360, "Form", 2) }
