@@ -21,12 +21,12 @@
     #canvas {
       position: fixed;
       inset: 0;
-      margin: auto;
+      width: 100%;
+      height: 100%;
       outline: 0;
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
     }
-    #canvas.pixel { image-rendering: pixelated; }
     #status {
       position: fixed;
       inset: 0;
@@ -68,16 +68,17 @@
     }
     reload.addEventListener('click', () => location.reload());
 
-    let size = [16, 9];
-    // SDL also sets an inline size, so these declarations need the higher priority.
-    function fit() {
-      const scale = Math.min(innerWidth / size[0], innerHeight / size[1]);
-      canvas.style.setProperty('width', size[0] * scale + 'px', 'important');
-      canvas.style.setProperty('height', size[1] * scale + 'px', 'important');
-    }
-    addEventListener('resize', fit);
     canvas.addEventListener('pointerdown', () => canvas.focus());
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    // Fill the whole phone screen, turned to suit the game. Browsers only allow this after a tap.
+    if (matchMedia('(pointer: coarse)').matches && self === top) {
+      canvas.addEventListener('pointerup', async () => {
+        try {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+          await screen.orientation.lock(globalThis.__castrel?.landscape ? 'landscape' : 'portrait');
+        } catch { /* The game also works in the page. */ }
+      }, { once: true });
+    }
     // Phones reclaim the GPU from pages in the background.
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
@@ -99,11 +100,6 @@
         if (part) bar.firstElementChild.style.transform = 'scaleX(' + Math.min(1, part[1] / part[2]) + ')';
       },
       onCastrelFrame(info) {
-        if (info.width !== size[0] || info.height !== size[1]) {
-          size = [info.width, info.height];
-          canvas.classList.toggle('pixel', info.width < 640);
-          fit();
-        }
         if (info.frame === 1) {
           statusPanel.hidden = true;
           canvas.focus();
