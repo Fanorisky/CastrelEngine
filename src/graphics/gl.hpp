@@ -106,6 +106,7 @@ class Device {
 
     void prepare(bool perspective, GLuint texture, int mode = 0,
                  SDL_Rect bounds = {-1, -1, -1, -1});
+    void allocate();
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
 
@@ -118,6 +119,7 @@ class Device {
     std::string driver() const;
     void bindCanvas() const;
     void setTarget(GLuint id, int width, int height);
+    void resize(int width, int height);
     void flush();
     void clear(uint32_t rgb);
     void rectangle(int x, int y, int w, int h, uint32_t rgb);

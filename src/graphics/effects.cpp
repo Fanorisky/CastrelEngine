@@ -126,7 +126,7 @@ Effects::Target::Target(int w, int h, bool useDepth) : width(w), height(h) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     checkGL("creating render target");
 }
-Effects::Effects(Device& d) : device(d), screenWidth(d.width), screenHeight(d.height) {}
+Effects::Effects(Device& d) : device(d) {}
 Effects::~Effects() = default;
 Effects::Target& Effects::get(int64_t id) {
     auto it = targets.find(id);
@@ -144,6 +144,8 @@ int64_t Effects::create(int w, int h) {
 void Effects::begin(int64_t id) {
     if (active) throw std::runtime_error("render targets cannot be nested");
     auto& target = get(id);
+    screenWidth = device.width;
+    screenHeight = device.height;
     device.setTarget(target.frame, target.width, target.height);
     active = id;
 }

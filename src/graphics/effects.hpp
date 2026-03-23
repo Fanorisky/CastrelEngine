@@ -21,7 +21,7 @@ class Effects {
     };
     struct Filter;
     Device& device;
-    int screenWidth, screenHeight;
+    int screenWidth = 0, screenHeight = 0;
     int64_t next = 1, active = 0;
     std::map<int64_t, Target> targets;
     std::unique_ptr<Filter> filter;

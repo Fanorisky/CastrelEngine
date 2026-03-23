@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -128,7 +129,20 @@ fn main() {
     assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
     path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
     assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
-    for mode in ("fit", "integer", "stretch", "zoom"):
+    path = repo / "tests/cases/expand.rook"
+    Path("expand.input").write_text("0\n2 resize=2400,1080\n4 resize=1080,2400\n6 resize=640,360\n")
+    run(rook, "build", path, "--native", "-o", "expand-app")
+    shots = []
+    for cmd in ((rook, "run", path), ("./expand-app",)):
+        for frames in (2, 3, 8):
+            shots.append(f"expand{len(shots)}.png")
+            run(*cmd, "--headless", "--frames", frames, "--input", "expand.input",
+                "--assets", game_dir / "assets", "--screenshot", shots[-1])
+    assert [Path(p).read_bytes()[16:24] for p in shots] == [
+        struct.pack(">II", w, h) for w, h in ((640, 360), (800, 360), (640, 360))] * 2
+    assert Path(shots[0]).read_bytes() == Path(shots[3]).read_bytes()
+    assert Path(shots[0]).read_bytes() == Path(shots[2]).read_bytes()
+    for mode in ("fit", "integer", "stretch", "expand", "zoom"):
         path = source('import game.graphics as graphics\n'
                       f'fn main() {{ window(8,8,"",1); graphics.scaleMode("{mode}"); present() }}')
         result = run(rook, "run", path, "--headless", code=int(mode == "zoom"))

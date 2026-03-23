@@ -37,6 +37,28 @@ void testMath() {
     for (auto mode : modes)
         for (int scale = 1; scale <= 16; ++scale)
             place({321, 179}, {321 * scale, 179 * scale}, mode, {0, 0, 321 * scale, 179 * scale});
+    auto expand = [](SDL_Point base, SDL_Point output, SDL_Point expected) {
+        const auto size = rook::expandedCanvas(base.x, base.y, output.x, output.y);
+        check(size.x == expected.x && size.y == expected.y,
+              "expanded " + std::to_string(size.x) + "x" + std::to_string(size.y));
+        place(size, output, ScaleMode::Expand, {0, 0, output.x, output.y});
+    };
+    expand({384, 216}, {2400, 1080}, {480, 216});
+    expand({384, 216}, {2340, 1080}, {468, 216});
+    expand({384, 216}, {2316, 1080}, {463, 216});
+    expand({384, 216}, {1024, 768}, {384, 288});
+    expand({384, 216}, {1080, 2400}, {384, 853});
+    expand({384, 216}, {384, 216}, {384, 216});
+    expand({384, 216}, {239, 136}, {384, 219});
+    for (int w = 60; w <= 900; w += 7)
+        for (int h = 60; h <= 900; h += 11) {
+            const auto size = rook::expandedCanvas(384, 216, w, h);
+            if (size.x < 4096 && size.y < 4096)
+                place(size, {w, h}, ScaleMode::Expand, {0, 0, w, h});
+        }
+    const auto capped = rook::expandedCanvas(4000, 4000, 8000, 1000);
+    check(capped.x == 4096 && capped.y == 4000, "canvas limit");
+    place({4096, 4000}, {8000, 1000}, ScaleMode::Expand, {3488, 0, 1024, 1000});
     check(rook::scaleModeNamed("fit") == ScaleMode::Fit && !rook::scaleModeNamed("Fit"), "names");
 }
 
@@ -109,6 +131,13 @@ void testPresenter(bool accelerated, bool available) {
             auto c = source(x, y);
             SDL_WriteSurfacePixel(canvas.get(), x, y, Uint8(c >> 16), Uint8(c >> 8), Uint8(c), 255);
         }
+    // A new canvas size replaces the uploaded texture.
+    Surface wide(SDL_CreateSurface(canvasSize.x * 2, canvasSize.y, SDL_PIXELFORMAT_RGBA32),
+                 SDL_DestroySurface);
+    rook::Presenter resized(accelerated);
+    check(resized.present(window.get(), wide.get(), ScaleMode::Fit), "first size");
+    check(resized.present(window.get(), canvas.get(), ScaleMode::Fit), "second size");
+    check(resized.reset(window.get()), "release the resized presenter");
     // Switching from stretch must erase what is now under the bars.
     rook::Presenter presenter(accelerated);
     for (auto mode : {ScaleMode::Stretch, ScaleMode::Fit, ScaleMode::Integer}) {

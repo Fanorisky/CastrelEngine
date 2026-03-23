@@ -27,7 +27,7 @@ add_subdirectory("${SDL3_SOURCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/sdl3")
 find_package(PNG REQUIRED)
 find_package(JPEG REQUIRED)
 find_package(Freetype REQUIRED)
-find_package(SndFile CONFIG REQUIRED)
+find_package(Vorbis CONFIG REQUIRED)
 find_package(nlohmann_json 3.9 CONFIG REQUIRED)
 
 set(CASTLEVM_PLATFORM_TARGET castrel_platform)
@@ -37,6 +37,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/runtime/platform.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/input.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/audio.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/decoder_vorbisfile.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/documents.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/text.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/images.cpp"
@@ -50,13 +51,14 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp")
 target_include_directories(castrel_platform PRIVATE "${castle_source}/include"
     "${CASTREL_SOURCE_ROOT}/extensions/frame/native")
+target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:SDL3::SDL3>
     $<BUILD_INTERFACE:PNG::PNG>
     $<BUILD_INTERFACE:JPEG::JPEG>
     $<BUILD_INTERFACE:Freetype::Freetype>
-    $<BUILD_INTERFACE:SndFile::sndfile>
+    $<BUILD_INTERFACE:Vorbis::vorbisfile>
     $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
     GLESv3 EGL log)
 install(TARGETS castrel_platform EXPORT CastrelEngineTargets)

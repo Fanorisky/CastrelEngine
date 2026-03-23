@@ -1,6 +1,7 @@
 #pragma once
 #include "canvas.hpp"
 #include "geometry.hpp"
+#include <functional>
 
 namespace castrel {
 enum AlphaMode { Opaque, Mask, Blend };
@@ -40,7 +41,7 @@ struct ModelData {
     std::vector<ModelNode> nodes;
     std::vector<std::filesystem::path> dependencies;
 };
-// A failed read also reports the resources it reached in `visited`.
+// Calls `visit` before reading each resource, also when the read fails.
 ModelData readModel(const std::filesystem::path& path, const std::filesystem::path& root,
-                    std::vector<std::filesystem::path>* visited = nullptr);
+                    const std::function<void(const std::filesystem::path&)>& visit = {});
 } // namespace castrel

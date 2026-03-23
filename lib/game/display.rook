@@ -1,0 +1,17 @@
+namespace game.display
+import game
+
+extern fn castrelFullscreen() -> Bool
+extern fn castrelSetFullscreen(on: Bool) -> Bool
+extern fn castrelSafeArea() -> [Float]
+
+fn fullscreen() -> Bool { return castrelFullscreen() }
+// Borderless fullscreen on the current display. Returns false when the system refuses.
+fn setFullscreen(on: Bool) -> Bool { return castrelSetFullscreen(on) }
+fn toggleFullscreen() -> Bool { return castrelSetFullscreen(!castrelFullscreen()) }
+
+// The part of the canvas clear of notches, rounded corners and system bars.
+fn safeArea() -> Box {
+    let area = castrelSafeArea()
+    return Box(area[0], area[1], area[2], area[3])
+}

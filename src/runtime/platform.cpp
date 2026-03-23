@@ -53,6 +53,7 @@ EM_JS(void, castrelWebReportFrame,
 #include <set>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 namespace rook {
 namespace {
@@ -304,6 +305,8 @@ struct Game final : Platform {
     Raster raster;
     Input input;
     int width = 0, height = 0, scale = 1;
+    // The size passed to window(), before Expand grows it.
+    int baseWidth = 0, baseHeight = 0;
     uint32_t ink = 0;
     double camX = 0, camY = 0;
     bool live = false;
@@ -328,21 +331,87 @@ struct Game final : Platform {
     Clock::time_point nextRefresh;
     int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
     void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
+        resizable |= rotates();
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
         if (!opts.headless) {
             const bool currentlyResizable = SDL_GetWindowFlags(win.get()) & SDL_WINDOW_RESIZABLE;
-            if (currentlyResizable != resizable)
-                sdlCheck(SDL_SetWindowResizable(win.get(), resizable));
+            // Some video drivers have a fixed window.
+            if (currentlyResizable != resizable) SDL_SetWindowResizable(win.get(), resizable);
             if (fullscreen)
                 sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
             if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
         }
     }
+    // SDL lets the player turn an Android window only if it can be resized.
+    static bool rotates() { return SDL_GetHintBoolean("CASTREL_ANDROID_ROTATES", false); }
     void scaleMode(std::string_view name) {
         const auto mode = scaleModeNamed(name);
-        if (!mode) throw std::runtime_error("expected scale mode fit, integer or stretch");
-        input.scaleMode = *mode;
+        if (!mode) throw std::runtime_error("expected scale mode fit, integer, stretch or expand");
+        if (!width) throw std::runtime_error("call window() before using the game API");
+        const auto previousMode = std::exchange(input.scaleMode, *mode);
+        try {
+            fitCanvas();
+        } catch (...) {
+            input.scaleMode = previousMode;
+            throw;
+        }
+        input.remap(opts.headless ? nullptr : win.get(), width, height);
+    }
+    void createCanvas(int w, int h, Surface& surface, Renderer& software) {
+        surface.reset(SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32));
+        sdlCheck(surface != nullptr);
+        sdlCheck(SDL_SetSurfaceBlendMode(surface.get(), SDL_BLENDMODE_NONE));
+        software.reset(SDL_CreateSoftwareRenderer(surface.get()));
+        sdlCheck(software != nullptr);
+    }
+    void fitCanvas() {
+        const auto size = input.canvasFor(baseWidth, baseHeight);
+        if (size.x == width && size.y == height) return;
+        requireScreen();
+        if (gpu) {
+            gpu->resize(size.x, size.y);
+            drawing.resize(nullptr, size.x, size.y);
+        } else {
+            Surface surface{nullptr, SDL_DestroySurface};
+            Renderer software{nullptr, SDL_DestroyRenderer};
+            createCanvas(size.x, size.y, surface, software);
+            drawing.resize(software.get(), size.x, size.y);
+            render = std::move(software);
+            canvas = std::move(surface);
+            if (scene3d) scene3d->retarget(canvas.get(), render.get());
+        }
+        width = size.x;
+        height = size.y;
+    }
+    bool fullscreen() const {
+        return win && (SDL_GetWindowFlags(win.get()) & SDL_WINDOW_FULLSCREEN);
+    }
+    bool setFullscreen(bool on) {
+        if (!width) throw std::runtime_error("call window() before using the game API");
+        if (opts.headless) return false;
+        // The window manager may refuse or apply the change later.
+        if (!SDL_SetWindowFullscreen(win.get(), on)) return false;
+        SDL_SyncWindow(win.get());
+        return fullscreen() == on;
+    }
+    CvValue safeArea(CvContext* ctx) const {
+        SDL_Rect area;
+        SDL_FPoint from{0, 0}, to{float(width), float(height)};
+        if (!opts.headless && SDL_GetWindowSafeArea(win.get(), &area) && area.w > 0 && area.h > 0) {
+            // The window may have changed since the last poll.
+            int w = 0, h = 0;
+            SDL_GetWindowSize(win.get(), &w, &h);
+            auto map = [&](int x, int y) {
+                return toCanvas(float(x), float(y), width, height, w, h, input.scaleMode);
+            };
+            const auto a = map(area.x, area.y), b = map(area.x + area.w, area.y + area.h);
+            from = {std::clamp(a.x, 0.f, to.x), std::clamp(a.y, 0.f, to.y)};
+            to = {std::clamp(b.x, from.x, to.x), std::clamp(b.y, from.y, to.y)};
+        }
+        const CvValue values[]{cv_float(from.x), cv_float(from.y), cv_float(to.x - from.x),
+                               cv_float(to.y - from.y)};
+        return cv_array(ctx, 4, values);
     }
     int steps(bool paused) {
         auto now = Clock::now();
@@ -405,14 +474,16 @@ struct Game final : Platform {
                        a[12].i, a[13].i, a[14].i, a[15].f);
     }
     void poll() {
-        input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live, preserveEdges);
+        input.poll(opts.headless ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+        if (opts.frames && frame >= opts.frames) live = false;
+        // Keep the last frame for the screenshot when no other will be drawn.
+        if (live) fitCanvas();
         if (input.resumed) {
             // SDL may have blocked the entire game thread during the pause.
             previous = lastPresent = deadline = Clock::now();
             accumulator = elapsedMillis = 0;
             preserveEdges = false;
         }
-        if (opts.frames && frame >= opts.frames) live = false;
         if (watch && Clock::now() >= nextRefresh) {
             refreshAssets();
             nextRefresh = Clock::now() + std::chrono::milliseconds(250);
@@ -437,7 +508,8 @@ struct Game final : Platform {
 #endif
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
         int zoom = opts.headless ? 1 : scale;
-        Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : 0);
+        Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : 0) |
+                       (rotates() ? SDL_WINDOW_RESIZABLE : 0);
         win.reset(SDL_CreateWindow(title, width * zoom, height * zoom, flags));
         sdlCheck(win != nullptr);
         if (!opts.headless)
@@ -447,8 +519,8 @@ struct Game final : Platform {
     }
     void open(const CvValue* a) {
         if (width) throw std::runtime_error("window already open");
-        width = dim(a[0].i);
-        height = dim(a[1].i);
+        width = baseWidth = dim(a[0].i);
+        height = baseHeight = dim(a[1].i);
         scale = dim(a[3].i, 1, 16);
         if (width * scale > 8192 || height * scale > 8192)
             throw std::runtime_error("scaled window exceeds 8192 pixels");
@@ -483,15 +555,12 @@ struct Game final : Platform {
         }
         if (!gpu) {
             if (!opts.headless) {
-                win.reset(SDL_CreateWindow(cv_chars(a[2]), width * scale, height * scale, 0));
+                win.reset(SDL_CreateWindow(cv_chars(a[2]), width * scale, height * scale,
+                                           rotates() ? SDL_WINDOW_RESIZABLE : 0));
                 sdlCheck(win != nullptr);
                 SDL_SetWindowPosition(win.get(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
             }
-            canvas.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32));
-            sdlCheck(canvas != nullptr);
-            sdlCheck(SDL_SetSurfaceBlendMode(canvas.get(), SDL_BLENDMODE_NONE));
-            render.reset(SDL_CreateSoftwareRenderer(canvas.get()));
-            sdlCheck(render != nullptr);
+            createCanvas(width, height, canvas, render);
         }
 #ifdef __ANDROID__
         // Keep the system bars off the game canvas in landscape.
