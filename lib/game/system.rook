@@ -1,0 +1,13 @@
+namespace game.system
+
+extern fn castrelClipboard() -> String
+extern fn castrelSetClipboard(text: String) -> Bool
+extern fn castrelVibrate(seconds: Float, strength: Float) -> Bool
+
+// Empty when the clipboard holds no text.
+fn clipboard() -> String { return castrelClipboard() }
+fn setClipboard(text: String) -> Bool { return castrelSetClipboard(text) }
+
+// Runs the phone's motor for up to 10 seconds with a strength of 0 to 1.
+// A zero stops it. Returns false on devices without a motor.
+fn vibrate(seconds: Float, strength: Float) -> Bool { return castrelVibrate(seconds, strength) }
