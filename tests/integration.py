@@ -149,6 +149,25 @@ fn main() {
         assert mode != "zoom" or "expected scale mode" in result.stderr
 
 
+def display():
+    path = repo / "tests/cases/display.rook"
+    run(rook, "build", path, "--native", "-o", "display-app")
+    run(rook, "build", path, "-o", "display.rbc")
+    shot = Path("shot é.png")
+    for cmd in ((rook, "run", path), (vm, "display.rbc"), ("./display-app",)):
+        for flags in ((), ("--headless",)):
+            result = run(*cmd, *flags, "--screenshot", "exit.png")
+            assert result.stdout == ("headless\n" if flags else "window\n")
+            assert shot.read_bytes() == Path("exit.png").read_bytes()
+            with Image.open(shot) as image:
+                assert image.size == (64, 48)
+                assert image.convert("RGB").getpixel((2, 2)) == (0x10, 0x20, 0x30)
+            shot.unlink()
+    path = source('import game.display as display\n'
+                  'fn main() { window(8,8,"",1); display.setWindowSize(0, 8) }')
+    assert "expected dimension" in run(rook, "run", path, code=1).stderr
+
+
 def audio():
     path = repo / "tests/cases/audio.rook"
     shutil.copy(game_dir / "assets/chime.wav", "chime.wav")

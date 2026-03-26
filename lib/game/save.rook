@@ -1,5 +1,6 @@
 namespace game.save
 
+extern fn castrelSaveDirectory(gameName: String) -> String
 extern fn castrelSaveOpen(gameName: String, slot: String) -> Int
 extern fn castrelSaveClose(id: Int)
 extern fn castrelSaveRead(id: Int) -> Bool
@@ -15,6 +16,9 @@ extern fn castrelSetInt(id: Int, key: String, value: Int)
 extern fn castrelSetFloat(id: Int, key: String, value: Float)
 extern fn castrelSetBool(id: Int, key: String, value: Bool)
 extern fn castrelSetString(id: Int, key: String, value: String)
+
+// The folder that holds this game's saves, ending with a separator. It is created if missing.
+fn directory(gameName: String) -> String { return castrelSaveDirectory(gameName) }
 
 class Json {
     protected var handle: Int
