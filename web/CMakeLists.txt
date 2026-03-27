@@ -41,8 +41,8 @@ set(CASTREL_EMSCRIPTEN_PORTS
     -sUSE_VORBIS=1
 )
 
-# Enable JS-based C++ exceptions compatible with Asyncify across VM and platform targets.
-add_compile_options(-fexceptions ${CASTREL_EMSCRIPTEN_PORTS})
+# Emulated exceptions call every function in a try block through JavaScript.
+add_compile_options(-fwasm-exceptions ${CASTREL_EMSCRIPTEN_PORTS})
 
 add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/runtime/platform.cpp"
@@ -76,27 +76,37 @@ set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory("${castle_source}" "${CMAKE_BINARY_DIR}/castle" EXCLUDE_FROM_ALL)
 
-add_executable(castrel_web main.cpp)
-target_link_libraries(castrel_web PRIVATE CastleVM::castle)
 set(CASTREL_PLUGIN_DIR "" CACHE PATH "Trusted static components staged by rook stage-plugins")
 if(CASTREL_PLUGIN_DIR)
     add_subdirectory("${CASTREL_PLUGIN_DIR}" "${CMAKE_BINARY_DIR}/rook-components")
-    target_link_libraries(castrel_web PRIVATE rook_components)
 endif()
-set_target_properties(castrel_web PROPERTIES
-    OUTPUT_NAME "index"
-    SUFFIX ".html"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist"
-)
+set(CASTREL_WEB_NATIVE_SOURCE "" CACHE FILEPATH "Rook program emitted as C11 to link instead of the VM")
+
+function(castrel_web_link target scope)
+    if(CASTREL_WEB_NATIVE_SOURCE)
+        target_link_libraries(${target} ${scope} CastleVM::castle_runtime)
+    else()
+        target_link_libraries(${target} ${scope} CastleVM::castle)
+    endif()
+    if(CASTREL_PLUGIN_DIR)
+        target_link_libraries(${target} ${scope} rook_components)
+    endif()
+endfunction()
+
+add_library(castrel_web_main OBJECT main.cpp)
+castrel_web_link(castrel_web_main PRIVATE)
+if(CASTREL_WEB_NATIVE_SOURCE)
+    target_sources(castrel_web_main PRIVATE "${CASTREL_WEB_NATIVE_SOURCE}")
+    target_compile_definitions(castrel_web_main PRIVATE ROOK_EMBEDDED)
+    target_compile_features(castrel_web_main PRIVATE c_std_11)
+    target_compile_options(castrel_web_main PRIVATE -ffp-contract=off)
+endif()
 
 set(CASTREL_WEB_LINK_FLAGS
-    -fexceptions
+    -fwasm-exceptions
     ${CASTREL_EMSCRIPTEN_PORTS}
     -sMIN_WEBGL_VERSION=2
     -sMAX_WEBGL_VERSION=2
-    -sFULL_ES3=1
-    -sASYNCIFY
-    -sASYNCIFY_STACK_SIZE=262144
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=67108864
     -sSTACK_SIZE=2097152
@@ -104,12 +114,31 @@ set(CASTREL_WEB_LINK_FLAGS
     -lidbfs.js
     "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=['$addRunDependency','$removeRunDependency']"
-    "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/loader.js"
 )
 
-target_link_options(castrel_web PRIVATE ${CASTREL_WEB_LINK_FLAGS})
-set_property(TARGET castrel_web APPEND PROPERTY LINK_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
-    "${CMAKE_CURRENT_SOURCE_DIR}/loader.js"
+# The game loop blocks in present(). Browsers with JavaScript Promise Integration suspend it
+# directly. The others get a build instrumented by Asyncify, which is larger and slower.
+# shell.html picks one of them.
+function(castrel_web_variant target name)
+    add_executable(${target})
+    target_link_libraries(${target} PRIVATE castrel_web_main)
+    castrel_web_link(${target} PRIVATE)
+    set_target_properties(${target} PROPERTIES
+        OUTPUT_NAME "${name}"
+        SUFFIX ".js"
+        LINKER_LANGUAGE CXX
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist"
+    )
+    target_link_options(${target} PRIVATE ${CASTREL_WEB_LINK_FLAGS} ${ARGN})
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/loader.js")
+endfunction()
+castrel_web_variant(castrel_web_jspi index -sJSPI)
+castrel_web_variant(castrel_web_asyncify index.compat -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144)
+
+add_custom_target(castrel_web ALL
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
+        "${CMAKE_BINARY_DIR}/dist/index.html"
 )
+add_dependencies(castrel_web castrel_web_jspi castrel_web_asyncify)

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Run browser games with roughly half the CPU time per frame or less. The runtime uses
+  native WebAssembly exceptions and stack switching, merges draw calls and never
+  waits for the GPU. Older browsers get a compatible build automatically.
+- Pace browser frames with the display's own clock, which removes stutter, and
+  fill phone screens at their real resolution. The first tap goes fullscreen.
+- Compile a game's code to WebAssembly with `CASTREL_WEB_MODE=native`.
+- Smooth the picture when a window is smaller than the canvas.
 - Build browser games with `rook build --target web` and play them with
   `rook run --target web`. The release SDK includes a prebuilt runtime, so games
   need no Emscripten. Set the page title and icon under `platforms.web` in

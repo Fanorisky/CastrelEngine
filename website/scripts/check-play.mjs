@@ -16,7 +16,7 @@ assert.deepEqual(sources.sort(), Object.keys(samples).sort(), 'Every sample need
 
 for (const id of ids) {
   const { size } = await stat(path.join(play, id + '.data'))
-  assert.equal(size, packs[id].pack.remote_package_size, 'Stale pack for ' + id)
+  assert.equal(size, packs[id].size, 'Stale pack for ' + id)
 }
 for (const id of Object.keys(samples)) {
   const hash = createHash('sha256').update(await readFile(path.join(site, 'samples', id + '.rook'))).digest('hex')
@@ -26,6 +26,5 @@ for (const id of Object.keys(samples)) {
 for (const id of Object.keys(games)) {
   for (const type of ['.webp', '.mp4']) await access(path.join(media, id + type))
 }
-await access(path.join(play, 'runtime.js'))
-await access(path.join(play, 'runtime.wasm'))
+for (const file of ['js', 'wasm', 'compat.js', 'compat.wasm']) await access(path.join(play, 'runtime.' + file))
 console.log('Demo checks passed: ' + ids.length + ' packs')

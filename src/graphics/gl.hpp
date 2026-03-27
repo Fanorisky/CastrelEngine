@@ -53,11 +53,44 @@ class Program {
     Program& operator=(const Program&) = delete;
     ~Program() { glDeleteProgram(id); }
     void use() const { glUseProgram(id); }
+    GLuint name() const { return id; }
     GLint uniform(const char* name) const;
 };
 
 void checkGL(const char* operation);
+// Reading the error state makes a browser wait for the GPU process, so the
+// per-frame checks only run on other platforms.
+inline void checkFrame([[maybe_unused]] const char* operation) {
+#ifndef __EMSCRIPTEN__
+    checkGL(operation);
+#endif
+}
 void checkTarget(const char* name);
+
+// Skips redundant state changes, which are expensive to validate in WebGL.
+// Names can be reused after a deletion, so call forget() after creating GL objects.
+class State {
+    static constexpr GLuint unknown = ~GLuint(0);
+    static constexpr size_t units = 6;
+    GLuint program, layout, unit;
+    std::array<GLuint, units> textures, samplers;
+    std::array<int, 4> toggles;
+    int blending, depthWrites;
+    void select(GLuint index);
+
+  public:
+    State() { forget(); }
+    void forget();
+    void use(const Program& next);
+    void bind(const Layout& next);
+    void texture(GLuint index, GLuint name);
+    // Selects a texture for the following uploads.
+    void edit(GLuint name);
+    void sampler(GLuint index, GLuint name);
+    void toggle(GLenum capability, bool on);
+    void blend(int mode);
+    void depthMask(bool on);
+};
 
 struct RenderStats {
     uint64_t draws = 0;
@@ -88,6 +121,13 @@ class Device {
         float u, v;
         std::array<uint8_t, 4> color;
     };
+    struct Command {
+        size_t first;
+        GLuint image;
+        int blend;
+        SDL_Rect clip;
+        bool spatial;
+    };
 
     Context context;
     Framebuffer canvas;
@@ -97,14 +137,15 @@ class Device {
     Layout layout;
     Buffer stream;
     std::vector<std::optional<Texture>> textures;
-    GLint modeUniform, textureUniform;
+    Texture blank;
+    GLint modeUniform, scaleUniform;
     std::vector<Vertex> batch;
-    bool spatial = false;
-    GLuint image = 0, target = 0;
-    int blend = 0;
-    SDL_Rect clip{-1, -1, -1, -1};
+    std::vector<Command> commands;
+    int spatial = -1;
+    GLuint target = 0;
 
-    void prepare(bool perspective, GLuint texture, int mode = 0,
+    bool pending(GLuint texture) const;
+    void prepare(bool perspective, GLuint texture, int mode = 1,
                  SDL_Rect bounds = {-1, -1, -1, -1});
     void allocate();
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
@@ -113,6 +154,7 @@ class Device {
   public:
     int width, height;
     RenderStats stats;
+    State state;
     Device(SDL_Window*, int w, int h);
     ~Device();
     void activate() const { context.activate(); }
