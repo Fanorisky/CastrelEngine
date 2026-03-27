@@ -31,6 +31,9 @@ export SDL_AUDIO_DRIVER=dummy
 data="$PWD/build/José 日本"
 mkdir -p "$data"
 shell_folders='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+saved=$(cygpath -w "$work/shell_folders.reg")
+MSYS2_ARG_CONV_EXCL='*' reg.exe export "$shell_folders" "$saved" /y
+trap 'MSYS2_ARG_CONV_EXCL="*" reg.exe import "$saved"; rm -rf "$work"' EXIT
 MSYS2_ARG_CONV_EXCL='*' reg.exe add "$shell_folders" /v AppData /t REG_EXPAND_SZ \
   /d "$(cygpath -w "$data")" /f
 test "$(./build/rook.exe run tests/cases/save.rook --headless | tr -d '\r')" = ok
