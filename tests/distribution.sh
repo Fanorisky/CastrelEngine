@@ -24,6 +24,7 @@ cmp "$name/extensions/frame/native/castrel/frame.h" "$sdk/include/castrel/frame.
 cmp "$name/deps/RookLang/deps/CastleVM/include/rook/plugin.h" "$sdk/include/rook/plugin.h"
 test -s "$sdk/lib/cmake/RookPlugin/RookPluginConfig.cmake"
 test -s "$sdk/extensions/frame/rook.json"
+test -x "$sdk/bin/rook-platform-web"
 test -s "$name/deps/RookLang/deps/CastleVM/src/runtime/runtime.cpp"
 test -s "$name/deps/RookLang/deps/CastleVM/cmake/vendor/mbedtls-3.6.8.tar.gz"
 test ! -e "$name/deps/RookLang/.git"

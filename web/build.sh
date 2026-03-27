@@ -63,21 +63,15 @@ CMAKE_ARGS=(
     -B "${BUILD_DIR}"
     -DCMAKE_BUILD_TYPE=Release
     "-DCASTREL_CASTLEVM_SOURCE=${CASTLEVM_DIR}"
-    "-DCASTREL_WEB_GAME_RBC=${GAME_RBC}"
     "-DCASTREL_PLUGIN_DIR=${CASTREL_GAME_STAGE}/plugins"
 )
-if [[ -n "${ASSETS_DIR}" ]]; then
-    echo "==> Preloading game assets: ${ASSETS_DIR}"
-    CMAKE_ARGS+=("-DCASTREL_WEB_ASSETS_DIR=${ASSETS_DIR}")
-else
-    CMAKE_ARGS+=("-DCASTREL_WEB_ASSETS_DIR=")
-fi
-
 echo "==> Configuring Emscripten Web/WASM build in ${BUILD_DIR}"
 emcmake cmake "${CMAKE_ARGS[@]}"
 
 echo "==> Building Castrel Web/WASM bundle"
 cmake --build "${BUILD_DIR}" --target castrel_web -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+
+node "${SCRIPT_DIR}/pack.mjs" "$GAME_RBC" "$ASSETS_DIR" "${BUILD_DIR}/dist/game.data"
 
 echo "==> Web bundle ready: ${BUILD_DIR}/dist/index.html"
 ls -lh "${BUILD_DIR}/dist/"

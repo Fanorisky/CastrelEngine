@@ -22,8 +22,14 @@ jobs:
             libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri \
             libegl-mesa0 python3-pil pkg-config libsndfile1-dev vorbis-tools \
             nlohmann-json3-dev
+      - name: Build the web runtime
+        run: |
+          source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
+          tools/web-runtime.sh "$RUNNER_TEMP/web-runtime"
       - name: Configure Release
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCASTREL_TEST_VIDEO_DRIVER=offscreen
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCASTREL_TEST_VIDEO_DRIVER=offscreen "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
       - name: Check tag version
         run: test "$(<build/castrel-version.txt)" = "${GITHUB_REF_NAME#v}"
       - name: Build
