@@ -5,8 +5,8 @@ import { useSidebar } from 'vitepress/theme'
 const { hasSidebar } = useSidebar()
 const groups = [
   { title: 'Castrel', links: [
-    ['Quick start', '/guide/quick-start.html'], ['Samples', '/samples/'], ['Showcase', '/showcase.html'],
-    ['Engine guide', '/reference/engine-guide.html'], ['API reference', '/api/']
+    ['Documentation', '/guide/'], ['Samples', '/samples/'], ['Showcase', '/showcase.html'],
+    ['Quick start', '/guide/quick-start.html'], ['API reference', '/api/']
   ] },
   { title: 'Rook and CastleVM', links: [
     ['Rook website', 'https://fanorisky.github.io/RookLang/'], ['Rook on GitHub', 'https://github.com/Fanorisky/RookLang'],

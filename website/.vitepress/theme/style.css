@@ -135,6 +135,12 @@
 .player-bar p { flex: 1; color: #cabddd; }
 .player-bar button { min-height: 40px; padding: 0 14px; border-radius: 5px; background: #3b2c58; color: #fff; white-space: nowrap; }
 .player-bar button:hover { background: #523d79; }
+.vp-doc .live-sample { margin: 24px 0; }
+.vp-doc .live-sample p { margin: 0; }
+.vp-doc .live-sample img { max-width: none; }
+.live-sample .player-run { background: var(--castrel-ember); color: #2a1520; font-weight: 650; }
+.live-sample .player-run:hover { background: #ffb48f; }
+.live-sample figcaption { margin-top: 10px; color: var(--castrel-soft); font-size: 15px; }
 .player:fullscreen { display: flex; flex-direction: column; border-radius: 0; }
 .player:fullscreen .player-screen { flex: 1; aspect-ratio: auto !important; }
 

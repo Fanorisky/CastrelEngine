@@ -27,4 +27,4 @@ CastleVM verifies and executes RBC bytecode. It also provides the managed runtim
 3. Run tests with `rook test demo`.
 4. Package a native game with `rook bundle demo -o dist/demo`.
 
-[Get started](/guide/quick-start)
+[Get started](/guide/)
