@@ -9,7 +9,11 @@ class SndfileDecoder final : public Decoder {
   public:
     explicit SndfileDecoder(const std::filesystem::path& path) {
         SF_INFO info{};
-        file.reset(sf_open(path.string().c_str(), SFM_READ, &info));
+#ifdef _WIN32
+        file.reset(sf_wchar_open(path.c_str(), SFM_READ, &info));
+#else
+        file.reset(sf_open(path.c_str(), SFM_READ, &info));
+#endif
         if (!file) throw std::runtime_error("cannot read WAV or Ogg Vorbis: " + path.string());
         int format = info.format & SF_FORMAT_TYPEMASK;
         if (format == SF_FORMAT_WAV || format == SF_FORMAT_WAVEX ||

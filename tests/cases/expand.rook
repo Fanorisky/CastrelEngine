@@ -16,6 +16,7 @@ fn main() {
         let safe = display.safeArea()
         assert(safe.x == 0 && safe.w == canvasWidth() && safe.h == canvasHeight(), "safe area")
         clear(0x102030)
+        triangle3D(-9,-9,2, 0,9,2, 9,-9,2, 200, 0x406080)
         blit(tile, 0, 0, 16, 16, canvasWidth() - 16, canvasHeight() - 16, 1, false)
         present()
     }

@@ -1,0 +1,23 @@
+import game
+import game.assets as assets
+
+// Loads one asset of every type and prints each failure.
+fn main() {
+    window(64, 48, "Folders", 1)
+    let manager = assets.AssetManager()
+    let kinds = [assets.TEXTURE, assets.FONT, assets.JSON, assets.MESH, assets.MESH,
+                 assets.SOUND, assets.MUSIC, assets.SOUND, assets.MUSIC]
+    let files = ["tiles.png", "font.ttf", "data.json", "cube.obj", "scene.glb",
+                 "chime.wav", "chime.wav", "nada é.ogg", "nada é.ogg"]
+    var tickets: [assets.Ticket] = []
+    for i in 0..files.length { tickets.push(manager.preload(kinds[i], files[i])) }
+    var failures = 0
+    for i in 0..files.length {
+        while !tickets[i].ready() && tickets[i].error() == "" { present() }
+        if tickets[i].error() != "" {
+            failures += 1
+            print("${files[i]}: ${tickets[i].error()}")
+        }
+    }
+    if failures == 0 { print("ok") }
+}

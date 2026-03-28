@@ -25,6 +25,8 @@ done
 # The statically linked libraries require their notices next to every game.
 cp "$root/LICENSE" "$stage/licenses/Castrel.txt"
 cp "$root/deps/cgltf/LICENSE" "$stage/licenses/cgltf.txt"
+sed -n '/Source: https:\/\/github.com\/zserge\/jsmn/,/THE SOFTWARE\.$/s/^ \* \{0,1\}//p' \
+    "$root/deps/cgltf/cgltf.h" > "$stage/licenses/jsmn.txt"
 castle="${CASTLEVM_DIR:-$root/deps/RookLang/deps/CastleVM}"
 cp "$castle/LICENSE" "$stage/licenses/CastleVM.txt"
 for archive in "$castle"/cmake/vendor/*.tar.gz; do
