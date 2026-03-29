@@ -37,7 +37,7 @@ fn main() { run(Tower(), 320, 180, "Tower", 3) }
 
 ## Each draw by hand
 
-`GpuScene3D` is what `World` uses inside. You tell it what to draw in every frame.
+`GpuScene3D` is what `World` uses inside. You tell it what to draw in every frame. `cube.obj` is one of the [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game

@@ -106,7 +106,7 @@ fn main() {
 
 ## Loading assets into fields
 
-Every field needs a type and either a default or a constructor argument. Assets can only be loaded after the window opens, so give the field a harmless start value and fill it in `init`. An image handle can start at `0`. For a type without a useful empty value, use an array.
+Every field needs a type and either a default or a constructor argument. Assets can only be loaded after the window opens, so give the field a harmless start value and fill it in `init`. An image handle can start at `0`. For a type without a useful empty value, use an array. The images here are [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game
