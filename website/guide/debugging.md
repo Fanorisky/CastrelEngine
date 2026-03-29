@@ -1,0 +1,145 @@
+# Debugging and hot reload
+
+## Read an error
+
+A runtime error stops the game and prints the message with the path that led to it. The top line is where it happened.
+
+```text
+runtime error: index 3 out of bounds for length 1
+  at Level.draw (src/level.rook:42:19)
+  at Demo.draw (src/main.rook:12:14)
+```
+
+On Android and the web, the same text appears in a dialog on screen. [Troubleshooting](/guide/troubleshooting) lists common messages.
+
+## Hot reload
+
+```sh
+rook run demo --watch
+```
+
+Save a file and the running game picks up the change. The window, objects and score stay as they are.
+
+| Change | Result |
+| --- | --- |
+| Code inside a function | Active at once |
+| An image or sound file | Replaced within a quarter of a second |
+| The start value of a field | Used for new objects only |
+| New fields, functions, classes or files | Restart the game |
+| A 3D model | Restart the game |
+
+When the new code has an error, the message is printed and the last working version keeps running.
+
+## Print and draw
+
+`print` writes to the terminal. For values that change all the time, draw them.
+
+```rook
+import game
+import game.debug as debug
+
+class Check extends App {
+    var body: Box = Box(100, 60, 20, 30)
+    var info: debug.Overlay = debug.Overlay()
+    var show: Bool = true
+
+    override fn update(dt: Float) {
+        if down("right") { this.body.x += 60 * dt }
+        if pressed("f3") { this.show = !this.show }
+    }
+
+    override fn draw() {
+        clear(0x22332f)
+        rect(this.body.x, this.body.y, this.body.w, this.body.h, 0xffc766)
+        if !this.show { return }
+        debug.bounds(this.body, 0xff5d73)
+        debug.cross(Vec2(this.body.x, this.body.y), 6, 0xffffff)
+        text("X ${int(this.body.x)}", 8, 160, 0xffffff, 1)
+        this.info.draw(8, 8)
+    }
+}
+
+fn main() { run(Check(), 320, 180, "Check", 3) }
+```
+
+`Overlay` shows the frame time and draw counts. In 3D, [guides](#guides-in-3d) draw a grid, axes and boxes.
+
+## Step through code
+
+```sh
+rook debug demo
+```
+
+The debugger stops before the first line and waits for commands.
+
+| Command | Action |
+| --- | --- |
+| `break 42` | Stop at line 42 of the current file |
+| `continue` | Run to the next stop |
+| `step`, `next` | Go to the next line, into calls or over them |
+| `locals`, `print name` | Show variables |
+| `bt` | Show the call stack |
+| `clear`, `quit` | Remove all stops, or leave |
+
+## Find slow code
+
+```sh
+rook run demo --headless --frames 600 --input play.input --profile
+```
+
+`--profile` prints how often each function ran, its number of instructions and its time including the functions it called. Sort by instructions to see where the work is.
+
+In your game, `debug.stats()` returns counters for draws, triangles and uploads. Subtract an older result to get the numbers of one section.
+
+```rook
+import game
+import game.debug as debug
+
+class Count extends App {
+    override fn draw() {
+        let before = debug.stats()
+        clear(0)
+        for i in 0..50 { rect(i * 6, 80, 4, 20, 0xffffff) }
+        let used = debug.stats().since(before)
+        text("DRAWS ${used.draws}", 8, 8, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Count(), 320, 180, "Count", 3) }
+```
+
+[Performance](/guide/performance) explains what to do with the numbers.
+
+## Guides in 3D
+
+<LiveSample id="guides" />
+
+```rook
+import game
+import three
+import three.debug as debug
+import three.mesh as mesh
+import three.scene as scene
+
+class Guide extends App {
+    var world: scene.World = scene.World()
+    var box: scene.Node3D = scene.Node3D()
+
+    override fn init() { this.box = this.world.addChild(mesh.cone(20)) }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        let guides = debug.Guides(this.world.camera)
+        guides.grid(5, 1, 0x4a5478)
+        guides.axes(Vec3(), 2)
+        guides.bounds(this.box, 0xffffff)
+    }
+}
+
+fn main() { run(Guide(), 640, 360, "Guides", 2) }
+```
+
+## Errors while you type
+
+`rook lsp` is a language server. Any editor that supports the Language Server Protocol can use it for errors, completion, hover text and go to definition. Register the command `rook lsp` for `.rook` files and start it in the project folder.

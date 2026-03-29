@@ -1,0 +1,89 @@
+# Materials
+
+A material describes how the surface of a 3D object looks and reacts to light.
+
+<LiveSample id="materials" />
+
+## Create a material
+
+| Function | Result |
+| --- | --- |
+| `material.pbr(color, roughness, metallic)` | A surface that reacts to light |
+| `material.flat(color)` | A plain color that ignores light |
+
+Roughness goes from 0 (polished) to 1 (chalk). Metallic is usually 0 or 1.
+
+| Surface | Roughness | Metallic |
+| --- | --- | --- |
+| Clay, cloth, soil | 0.9 | 0 |
+| Wood | 0.7 | 0 |
+| Plastic | 0.4 | 0 |
+| Wet or glazed | 0.15 | 0 |
+| Brushed steel | 0.45 | 1 |
+| Gold, chrome | 0.15 | 1 |
+
+## Add properties
+
+The methods return the material, so you can chain them.
+
+```rook
+import game
+import three
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Shelf extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        let looks = [
+            material.pbr(0xffc877, 0.2, 1),
+            material.pbr(0xffffff, 0.9, 0).baseMap(texture("tiles.png")),
+            material.pbr(0x203040, 0.5, 0).glow(0x34d1ff, 2),
+            material.pbr(0x9fd8ff, 0.1, 0).transparent(0.4)
+        ]
+        for i in 0..looks.length {
+            let ball = this.world.addChild(mesh.sphere(32, 20))
+            ball.position = Vec3((i - 1.5) * 1.3, 0, 0)
+            ball.setMaterial(looks[i])
+        }
+        this.world.camera.eye = Vec3(0, 0.6, -4)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Shelf(), 640, 360, "Shelf", 2) }
+```
+
+| Method | Effect |
+| --- | --- |
+| `tint(color)` | Multiply the surface with a color |
+| `baseMap(image)` | Wrap an image around the mesh. Use white as the color to keep it unchanged |
+| `surface(roughness, metallic)` | Change both values |
+| `glow(color, strength)` | Shine in the dark. It does not light other objects |
+| `transparent(alpha)` | See-through, from 0 to 1 |
+| `mask(cutoff)` | Cut out pixels whose alpha is below the cutoff, for leaves and fences |
+
+Prefer `mask` to `transparent` where you can. Cut-out objects cast shadows and sort correctly in every case.
+
+## Image maps
+
+Set these fields to images loaded with `texture`. They need [OpenGL](/guide/performance#renderers).
+
+| Field | Contents |
+| --- | --- |
+| `normalMap` | Small bumps. `normalScale` sets their strength |
+| `surfaceMap` | Roughness in green and metallic in blue, as in glTF |
+| `emissiveMap` | Glowing areas |
+| `occlusionMap` | Soft shading in corners, in red |
+
+`repeat` tiles all images, for example `repeat = 8` for a large floor. `castsShadow = false` leaves an object out of the shadows.
+
+## Metals look dark?
+
+Metals have no soft color of their own under a lamp or the sun, only highlights, and Castrel does not mirror the sky in them. Raise the roughness, lower the metallic value to about 0.5, or add [lights](/guide/lights) from several sides.
