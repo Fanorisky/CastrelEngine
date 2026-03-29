@@ -152,6 +152,7 @@ class Stars extends ui.Control {
     override fn adjust(step: Int) { this.value = int(clamp(this.value + step, 0, 5)) }
     override fn pointerClick(x: Float, y: Float) { this.value = int((x - this.x) / 20) + 1 }
     override fn draw() {
+        if this.focused { rect(this.x, this.y + 20, this.width, 2, this.theme.focus) }
         for i in 0..5 {
             var color = this.theme.muted
             if i < this.value { color = this.theme.accent }

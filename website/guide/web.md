@@ -52,7 +52,7 @@ Keep the `licenses` folder with the game. Opening `index.html` directly from dis
 | --- | --- |
 | Sound | Starts after the first click, tap or key press |
 | Saved data | Stays in the browser for this page address. Clearing site data deletes it |
-| Fullscreen | Only after a click or key press. The first tap on a phone switches to it |
+| Fullscreen | Only after a click or key press. The first tap on a phone switches to it, unless the game is embedded in another page |
 | Hidden tab | The game slows to four frames per second |
 | Music | Loaded completely before playing. Prefer small Ogg files |
 | `quit()` | Ends the game but cannot close the tab |
