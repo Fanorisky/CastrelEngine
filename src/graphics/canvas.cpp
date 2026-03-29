@@ -62,6 +62,13 @@ const Sprite& Canvas::image(int64_t handle) const {
     return images[handle - 1];
 }
 
+void Canvas::restore() {
+    for (size_t i = 0; i < images.size(); ++i)
+        if (images[i].width)
+            gpu->restore(int64_t(i + 1), images[i].width, images[i].height,
+                         images[i].pixels.data());
+}
+
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     if (replace) image(replace);
     Sprite sprite;
@@ -71,6 +78,7 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     if (gpu) {
         gpu->activate();
         gpu->upload(w, h, bitmap.pixels.data(), replace);
+        if (gpu->recoverable) sprite.pixels = std::move(bitmap.pixels);
         sprite.width = w;
         sprite.height = h;
     } else {
@@ -99,14 +107,15 @@ void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
     if (gpu) {
         gpu->activate();
         gpu->update(handle, area, data, dest.width);
-        return;
+        if (!gpu->recoverable) return;
+    } else {
+        check(SDL_UpdateTexture(dest.texture.get(), &area, data, pitch));
+        ++uploads;
+        uploadBytes += uint64_t(area.w) * area.h * 4;
     }
-    check(SDL_UpdateTexture(dest.texture.get(), &area, data, pitch));
     auto* pixels = images[handle - 1].pixels.data() + offset;
     for (int row = 0; row < area.h; ++row)
         std::copy_n(data + row * pitch, area.w * 4, pixels + row * pitch);
-    ++uploads;
-    uploadBytes += uint64_t(area.w) * area.h * 4;
 }
 
 void Canvas::release(int64_t handle) {

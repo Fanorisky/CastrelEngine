@@ -20,6 +20,19 @@
 
 namespace castrel {
 
+// Names from a context the system took away mean nothing in its replacement, where
+// deleting them could hit new objects. They are dropped while this scope is open.
+class LostNames {
+    static inline bool open = false;
+
+  public:
+    LostNames() { open = true; }
+    ~LostNames() { open = false; }
+    LostNames(const LostNames&) = delete;
+    LostNames& operator=(const LostNames&) = delete;
+    static bool dropping() { return open; }
+};
+
 // All GL names belong to the current context and are destroyed before it.
 template <auto generate, auto destroy> class Name {
     GLuint id = 0;
@@ -27,7 +40,7 @@ template <auto generate, auto destroy> class Name {
   public:
     Name() { generate(1, &id); }
     ~Name() {
-        if (id) destroy(1, &id);
+        if (id && !LostNames::dropping()) destroy(1, &id);
     }
     Name(const Name&) = delete;
     Name& operator=(const Name&) = delete;
@@ -51,7 +64,13 @@ class Program {
     Program(const char* vertex, const char* fragment);
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
-    ~Program() { glDeleteProgram(id); }
+    Program& operator=(Program&& other) noexcept {
+        std::swap(id, other.id);
+        return *this;
+    }
+    ~Program() {
+        if (!LostNames::dropping()) glDeleteProgram(id);
+    }
     void use() const { glUseProgram(id); }
     GLuint name() const { return id; }
     GLint uniform(const char* name) const;
@@ -113,6 +132,9 @@ class Context {
     Context& operator=(const Context&) = delete;
     ~Context() { SDL_GL_DestroyContext(handle); }
     void activate() const;
+    // Android replaces a context that did not survive in the background.
+    bool replaced() const;
+    void adopt() { SDL_GL_DestroyContext(std::exchange(handle, SDL_GL_GetCurrentContext())); }
 };
 
 class Device {
@@ -147,17 +169,27 @@ class Device {
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
                  SDL_Rect bounds = {-1, -1, -1, -1});
+    void initialize();
     void allocate();
+    void fill(GLuint name, int w, int h, const unsigned char* rgba);
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
 
   public:
     int width, height;
+    // Whether owners keep CPU copies of what they upload, to survive a lost context.
+    const bool recoverable;
     RenderStats stats;
     State state;
     Device(SDL_Window*, int w, int h);
     ~Device();
     void activate() const { context.activate(); }
+    bool lost() const { return context.replaced(); }
+    // Rebuilds the canvas in the replacement context. Textures need restore() next.
+    void recover();
+    void restore(int64_t handle, int w, int h, const unsigned char* rgba);
+    // Moves to a new context the way Android does, for tests.
+    void loseContext();
     std::string driver() const;
     void bindCanvas() const;
     void setTarget(GLuint id, int width, int height);

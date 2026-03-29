@@ -133,6 +133,19 @@ Effects::Target& Effects::get(int64_t id) {
     if (it == targets.end()) throw std::runtime_error("invalid render target");
     return it->second;
 }
+void Effects::restore() {
+    auto lost = std::exchange(targets, {});
+    for (const auto& [id, target] : lost)
+        targets.try_emplace(id, target.width, target.height, true);
+    LostNames names;
+    lost.clear();
+    filter.reset();
+    copy.reset();
+    bright.reset();
+    blur.reset();
+    device.state.forget();
+    device.bindCanvas();
+}
 int64_t Effects::create(int w, int h) {
     if (targets.size() >= 64) throw std::runtime_error("render target limit exceeded");
     device.flush();

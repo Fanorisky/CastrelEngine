@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Draw Android games on the GPU with OpenGL ES 3, including shadows, material maps
+  and post effects. They used the software renderer before. Images and meshes come
+  back when Android discards the graphics of a game in the background.
 - Run browser games with roughly half the CPU time per frame or less. The runtime uses
   native WebAssembly exceptions and stack switching, merges draw calls and never
   waits for the GPU. Older browsers get a compatible build automatically.

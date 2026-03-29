@@ -595,8 +595,25 @@ struct Game final : Platform {
         drawing.sprite(a[0].i, source, a[5].f, a[6].f, a[7].f, a[8].f, a[9].f, a[10].f, a[11].f,
                        a[12].i, a[13].i, a[14].i, a[15].f);
     }
+    void recoverGraphics() {
+        if (!gpu || !gpu->recoverable) return;
+        if (const char* at = SDL_GetHint("CASTREL_LOSE_CONTEXT");
+            at && frame && std::to_string(frame) == at)
+            gpu->loseContext();
+        if (!gpu->lost()) return;
+        SDL_Log("Castrel: restoring graphics after losing the OpenGL context");
+        gpu->recover();
+        drawing.restore();
+        if (scene3d) scene3d->restore();
+        if (effects) effects->restore();
+        SDL_GL_SetSwapInterval(synced ? 1 : 0);
+    }
     void poll() {
         input.poll(opts.headless ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+        // Android takes the window surface away in the background. SDL blocks until it returns.
+        while (gpu && live && input.suspended())
+            input.poll(win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+        recoverGraphics();
         if (opts.frames && frame >= opts.frames) live = false;
         // Keep the last frame for the screenshot when no other will be drawn.
         if (live) fitCanvas();
@@ -640,6 +657,9 @@ struct Game final : Platform {
         if (!opts.headless)
             SDL_SetWindowPosition(win.get(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
         gpu = std::make_unique<castrel::Device>(win.get(), width, height);
+#ifdef __ANDROID__
+        SDL_Log("CastrelAndroid: OpenGL renderer: %s", gpu->driver().c_str());
+#endif
         if (opts.renderStats) std::cerr << "Castrel OpenGL: " << gpu->driver() << "\n";
     }
     void open(const CvValue* a) {
@@ -674,6 +694,10 @@ struct Game final : Platform {
                 if (opts.renderer == "gl")
                     throw std::runtime_error(std::string("OpenGL 3.3 unavailable: ") +
                                              error.what());
+#ifdef __ANDROID__
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "CastrelAndroid: using the software renderer: %s", error.what());
+#endif
                 if (opts.renderStats)
                     std::cerr << "Castrel using the software renderer: " << error.what() << '\n';
             }

@@ -55,11 +55,11 @@ fn main() {
 
 | `--renderer` | Behavior |
 | --- | --- |
-| `auto` | OpenGL in a window, or software when OpenGL is missing. Headless runs use software |
+| `auto` | OpenGL in a window or on Android, or software when OpenGL is missing. Headless runs use software |
 | `gl` | OpenGL 3.3 or newer. Stops with an error when it is missing |
 | `software` | Draws on the CPU. The result is the same on every computer |
 
-2D looks the same on both. The software renderer has no shadows, extra material maps, [post effects or render targets](/guide/effects), and simpler light. Android uses it for now, so test 3D games there early.
+2D looks the same on both. The software renderer has no shadows, extra material maps, [post effects or render targets](/guide/effects), and simpler light.
 
 `debug.driver()` returns the renderer's name while the game runs.
 

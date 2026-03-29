@@ -195,12 +195,31 @@ void Context::activate() const {
     if (current == this) return;
     current = this;
 #endif
-    if (SDL_GL_GetCurrentContext() != handle && !SDL_GL_MakeCurrent(window, handle))
-        throw std::runtime_error(std::string("cannot activate OpenGL context: ") + SDL_GetError());
+    if (SDL_GL_GetCurrentContext() == handle || SDL_GL_MakeCurrent(window, handle)) return;
+#ifndef __ANDROID__
+    // An Android game that closes in the background has no surface left, and GL ignores its calls.
+    throw std::runtime_error(std::string("cannot activate OpenGL context: ") + SDL_GetError());
+#endif
 }
 
+bool Context::replaced() const {
+    const auto current = SDL_GL_GetCurrentContext();
+    return current && current != handle;
+}
+
+// Phones can discard the context of a game in the background.
 Device::Device(SDL_Window* window, int w, int h)
-    : context(window), basic(vertexSource, fragmentSource), width(w), height(h) {
+    : context(window), basic(vertexSource, fragmentSource), width(w), height(h),
+#ifdef __ANDROID__
+      recoverable(true)
+#else
+      recoverable(SDL_GetHint("CASTREL_LOSE_CONTEXT") != nullptr)
+#endif
+{
+    initialize();
+}
+
+void Device::initialize() {
     glDisable(GL_DITHER);
 #ifdef GL_MULTISAMPLE
     glDisable(GL_MULTISAMPLE);
@@ -218,7 +237,7 @@ Device::Device(SDL_Window* window, int w, int h)
     modeUniform = basic.uniform("spatial");
     scaleUniform = basic.uniform("scale");
     glUniform1i(basic.uniform("atlas"), 0);
-    glUniform2f(scaleUniform, 2.f / w, 2.f / h);
+    glUniform2f(scaleUniform, 2.f / width, 2.f / height);
     glDepthFunc(GL_LESS);
     glBindVertexArray(layout);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
@@ -233,6 +252,32 @@ Device::Device(SDL_Window* window, int w, int h)
     state.forget();
     clear(0);
     checkGL("initializing the canvas");
+}
+
+void Device::recover() {
+    context.adopt();
+    batch.clear();
+    commands.clear();
+    spatial = -1;
+    target = 0;
+    {
+        LostNames lost;
+        canvas = Framebuffer();
+        color = Texture();
+        depth = Renderbuffer();
+        basic = Program(vertexSource, fragmentSource);
+        layout = Layout();
+        stream = Buffer();
+        blank = Texture();
+        for (auto& texture : textures)
+            if (texture) texture.emplace();
+    }
+    initialize();
+}
+
+void Device::loseContext() {
+    if (!SDL_GL_CreateContext(context.window))
+        throw std::runtime_error(std::string("OpenGL context: ") + SDL_GetError());
 }
 
 void Device::allocate() {
@@ -403,18 +448,26 @@ void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int 
     }
 }
 
+void Device::fill(GLuint name, int w, int h, const unsigned char* pixels) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, name);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    sampling(GL_NEAREST);
+    checkGL("uploading the texture");
+    state.forget();
+}
+
+void Device::restore(int64_t handle, int w, int h, const unsigned char* pixels) {
+    fill(texture(handle), w, h, pixels);
+}
+
 void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) {
     if (replace) {
         texture(replace);
         flush();
     }
     Texture t;
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, t);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    sampling(GL_NEAREST);
-    checkGL("uploading the texture");
-    state.forget();
+    fill(t, w, h, pixels);
     if (replace)
         textures[replace - 1] = std::move(t);
     else
@@ -476,6 +529,8 @@ void Device::present(bool visible, rook::ScaleMode mode) {
         glBlitFramebuffer(0, 0, width, height, view.x, bottom, view.x + view.w, bottom + view.h,
                           GL_COLOR_BUFFER_BIT, view.w < width ? GL_LINEAR : GL_NEAREST);
         SDL_GL_SwapWindow(context.window);
+        // Android can pause and resume the game inside the swap.
+        if (recoverable && lost()) return;
         bindCanvas();
     } else
         glFlush();
