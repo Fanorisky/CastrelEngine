@@ -56,9 +56,9 @@ Commands take a file or a project folder, and use the current folder when you le
 | `rook run demo` | Compile and play |
 | `rook run demo --watch` | Play and reload changed code and assets |
 | `rook test demo` | Run the tests |
-| `rook build demo` | Write bytecode to `out/demo.rbc` |
+| `rook build demo` | Write bytecode to `demo/out/demo.rbc` |
 | `rook bundle demo -o dist/demo` | Write a native program with its assets |
-| `rook build demo --target web` | Write a browser build to `out/web` |
+| `rook build demo --target web` | Write a browser build to `demo/out/web` |
 | `rook build demo --target android` | Write an APK |
 
 ## Options for running

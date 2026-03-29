@@ -18,6 +18,8 @@ def execute(job):
     home = folder / f"{page.stem}-{line}"
     home.mkdir()
     source = home / "main.rook"
+    # Saves on Windows ignore XDG_DATA_HOME, so keep them apart from real games.
+    code = re.sub(r'\b(SaveData|Preferences|directory)\("', rf'\1("guide-test-{page.stem}-{line}-', code)
     source.write_text(code, encoding="utf-8")
     commands = []
     if re.search(r"^fn main\(", code, re.M):
