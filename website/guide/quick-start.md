@@ -20,7 +20,7 @@ Leave the game open. In `demo/src/main.rook`, change `90` to `240` in both movem
 
 ## Read the program
 
-Replace the file with this version. It moves in two directions and leaves out the test.
+Replace the file with this version. It moves in all directions and leaves out the test. New fields and classes need a restart, so close the game and start it again.
 
 ```rook
 import game

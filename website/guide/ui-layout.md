@@ -107,7 +107,7 @@ fn main() {
 }
 ```
 
-To respect the notch of a phone, set the root's `x`, `y`, `width` and `height` from [`display.safeArea()`](/guide/window#keep-clear-of-the-notch).
+To keep anchored controls clear of the notch of a phone, set the root's `x`, `y`, `width` and `height` from [`display.safeArea()`](/guide/window#keep-clear-of-the-notch).
 
 ## Colors and fonts
 

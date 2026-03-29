@@ -47,7 +47,7 @@ A test that needs images, meshes, saved data or other engine functions must open
 ```rook
 import game
 
-test "the hero sheet has four frames" {
+test "the hero sheet loads and draws" {
     window(64, 64, "Test", 1)
     let hero = Sprite(texture("sprites.png"), 24, 24)
     hero.animate(0, 4, 10)

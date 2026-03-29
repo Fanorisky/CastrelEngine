@@ -1,6 +1,6 @@
 # Controls
 
-This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `height`, `visible` and `enabled`. Those that hold a value report changes through a `changed` [signal](/guide/signals).
+This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `height`, `visible` and `enabled`. Controls that the player can change report it through a `changed` [signal](/guide/signals).
 
 <LiveSample id="form" />
 

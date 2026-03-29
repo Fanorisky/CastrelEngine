@@ -86,4 +86,4 @@ Set these fields to images loaded with `texture`. They need [OpenGL](/guide/perf
 
 ## Metals look dark?
 
-Metals show mostly reflections of the sky. With a dark sky or `background = false`, they turn black. Add a brighter [sky](/guide/sky), or lower the metallic value.
+Metals have no soft color of their own under a lamp or the sun, only highlights, and Castrel does not mirror the sky in them. Raise the roughness, lower the metallic value to about 0.5, or add [lights](/guide/lights) from several sides.

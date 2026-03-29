@@ -62,7 +62,7 @@ A nested `opacity` replaces the outer value and is not multiplied with it.
 
 ## Cut off a region
 
-`clip(x, y, width, height)` limits drawing to a rectangle until `pop`. Use it for scrolling lists, minimaps and split screens.
+`clip(x, y, width, height)` limits drawing to a rectangle. Call `push` before it and `pop` to end it. Use it for scrolling lists, minimaps and split screens.
 
 <LiveSample id="clipping" />
 

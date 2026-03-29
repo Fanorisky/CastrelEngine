@@ -67,7 +67,7 @@ test "a click finds the right place" {
 
 ## Stay inside the level
 
-Clamp the center after `follow` so that the camera never shows the area past the edge.
+Clamp the center after `follow` so that the camera stays inside. A level smaller than the view is shown from its top-left corner, and a shake can still show a few pixels past the edge.
 
 ```rook
 import game

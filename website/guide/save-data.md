@@ -37,7 +37,7 @@ class Game extends App {
 fn main() { run(Game(), 320, 180, "Best score", 3) }
 ```
 
-The second argument of a getter is returned when nothing was saved yet, or when the value has another type. New versions of a game can therefore read old saves.
+The second argument of a getter is returned when nothing was saved yet, or when the value has another type. New versions of a game can therefore read old saves. `save()` returns `false` when the file cannot be written, for example on a full disk.
 
 ## Save slots
 
@@ -93,8 +93,12 @@ fn main() {
     slot.setInt("count", trees.length)
     for i in 0..trees.length { slot.setInt("tree${i}", trees[i]) }
 
+    assert(slot.save(), "written")
+
+    let again = save.SaveData("garden", "trees")
+    assert(again.load(), "read")
     let loaded: [Int] = []
-    for i in 0..slot.getInt("count", 0) { loaded.push(slot.getInt("tree${i}", 0)) }
+    for i in 0..again.getInt("count", 0) { loaded.push(again.getInt("tree${i}", 0)) }
     assert(loaded.length == 3 && loaded[2] == 77, "same trees")
 }
 ```
