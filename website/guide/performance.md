@@ -19,7 +19,8 @@ The renderer combines draws that follow each other and use the same image. Each 
 
 - Put small images into one sheet and draw them as [regions](/guide/sprites#named-regions).
 - Draw everything from one image before moving on to the next.
-- Use [tile layers](/guide/tiles). They skip what is off screen.
+- Use [tile layers](/guide/tiles). They skip what is off screen, and the GPU draws a whole layer at once.
+- Use [emitters](/guide/particles) instead of your own particle objects. The engine moves and draws them outside your Rook code.
 - Skip your own objects outside the [camera's view](/guide/camera).
 
 ```rook

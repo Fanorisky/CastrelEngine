@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -95,13 +96,13 @@ class State {
     std::array<GLuint, units> textures, samplers;
     std::array<int, 4> toggles;
     int blending, depthWrites;
-    void select(GLuint index);
 
   public:
     State() { forget(); }
     void forget();
     void use(const Program& next);
     void bind(const Layout& next);
+    void select(GLuint index);
     void texture(GLuint index, GLuint name);
     // Selects a texture for the following uploads.
     void edit(GLuint name);
@@ -120,6 +121,19 @@ struct RenderStats {
     uint64_t uploadBytes = 0;
     uint64_t shadowDraws = 0;
     uint64_t readbacks = 0;
+};
+
+// A window of tile numbers from a map, where zero is an empty cell.
+struct TileGrid {
+    const void* map; // Identifies the map, so an unchanged window is not uploaded again.
+    int columns, rows;
+    std::span<const uint32_t> cells;
+    int64_t image;
+    int tileWidth, tileHeight, imageColumns;
+};
+// Where local pixels land on the canvas.
+struct Placement {
+    float x, y, ax, ay, bx, by;
 };
 
 class Context {
@@ -151,6 +165,18 @@ class Device {
         bool spatial;
     };
 
+    struct TileProgram {
+        Program program;
+        GLint scale, origin, axes, size, tile, columns, opacity;
+        TileProgram();
+    };
+    struct TileWindow {
+        Texture texture;
+        int columns = 0, rows = 0;
+        std::vector<uint32_t> cells;
+        uint64_t used = 0;
+    };
+
     Context context;
     Framebuffer canvas;
     Texture color;
@@ -164,6 +190,10 @@ class Device {
     std::vector<Vertex> batch;
     std::vector<Command> commands;
     int spatial = -1;
+    std::optional<TileProgram> tileProgram;
+    std::optional<Layout> corners;
+    std::unordered_map<const void*, TileWindow> tileWindows;
+    uint64_t presents = 0;
     GLuint target = 0;
 
     bool pending(GLuint texture) const;
@@ -171,6 +201,7 @@ class Device {
                  SDL_Rect bounds = {-1, -1, -1, -1});
     void initialize();
     void allocate();
+    void scissor(const SDL_Rect& clip);
     void fill(GLuint name, int w, int h, const unsigned char* rgba);
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
@@ -202,6 +233,8 @@ class Device {
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip);
+    // Draws a whole grid as one quad. The fragment shader looks up the tiles.
+    void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);

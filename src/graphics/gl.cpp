@@ -10,7 +10,8 @@ constexpr size_t capacity = 6 * 32768;
 // Marks untextured vertices, which can then share a draw with any texture.
 constexpr float solid = -1;
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-#define CASTREL_GLSL_HEADER "#version 300 es\nprecision highp float;"
+#define CASTREL_GLSL_HEADER                                                                        \
+    "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp usampler2D;"
 #else
 #define CASTREL_GLSL_HEADER "#version 330 core"
 #endif
@@ -42,6 +43,36 @@ out vec4 result;
 void main() {
     vec4 texel = texture(atlas, texcoord);
     result = texcoord.x < -0.5 ? color : texel * color;
+}
+)glsl";
+constexpr auto tileVertex = CASTREL_GLSL_HEADER R"glsl(
+uniform vec2 scale;
+uniform vec2 origin;
+uniform vec4 axes;
+uniform vec2 size;
+out vec2 place;
+void main() {
+    place = vec2(gl_VertexID & 1, gl_VertexID >> 1) * size;
+    vec2 p = (origin + axes.xy * place.x + axes.zw * place.y) * scale - 1.0;
+    gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}
+)glsl";
+constexpr auto tileFragment = CASTREL_GLSL_HEADER R"glsl(
+in vec2 place;
+uniform sampler2D atlas;
+uniform usampler2D cells;
+uniform vec2 size;
+uniform vec2 tile;
+uniform int columns;
+uniform float opacity;
+out vec4 result;
+void main() {
+    ivec2 step = ivec2(tile);
+    ivec2 at = clamp(ivec2(floor(place)), ivec2(0), ivec2(size) - 1);
+    int id = int(texelFetch(cells, at / step, 0).r) - 1;
+    if (id < 0) discard;
+    result = texelFetch(atlas, ivec2(id % columns, id / columns) * step + at % step, 0);
+    result.a *= opacity;
 }
 )glsl";
 #undef CASTREL_GLSL_HEADER
@@ -179,6 +210,16 @@ void State::depthMask(bool on) {
     depthWrites = on;
 }
 
+Device::TileProgram::TileProgram()
+    : program(tileVertex, tileFragment), scale(program.uniform("scale")),
+      origin(program.uniform("origin")), axes(program.uniform("axes")),
+      size(program.uniform("size")), tile(program.uniform("tile")),
+      columns(program.uniform("columns")), opacity(program.uniform("opacity")) {
+    program.use();
+    glUniform1i(program.uniform("atlas"), 0);
+    glUniform1i(program.uniform("cells"), 1);
+}
+
 Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
     if (!handle) throw std::runtime_error(std::string("OpenGL 3.3 context: ") + SDL_GetError());
 #if defined(_WIN32) && !defined(__CYGWIN__)
@@ -269,6 +310,9 @@ void Device::recover() {
         layout = Layout();
         stream = Buffer();
         blank = Texture();
+        tileProgram.reset();
+        corners.reset();
+        tileWindows.clear();
         for (auto& texture : textures)
             if (texture) texture.emplace();
     }
@@ -329,6 +373,10 @@ void Device::resize(int w, int h) {
     clear(0);
     checkGL("resizing the canvas");
 }
+void Device::scissor(const SDL_Rect& clip) {
+    state.toggle(GL_SCISSOR_TEST, clip.w >= 0);
+    if (clip.w >= 0) glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+}
 void Device::flush() {
     if (commands.empty()) return;
     state.use(basic);
@@ -349,9 +397,7 @@ void Device::flush() {
         state.texture(0, command.image ? command.image : GLuint(blank));
         state.blend(command.blend);
         state.toggle(GL_DEPTH_TEST, command.spatial);
-        const auto& clip = command.clip;
-        state.toggle(GL_SCISSOR_TEST, clip.w >= 0);
-        if (clip.w >= 0) glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+        scissor(command.clip);
         glDrawArrays(GL_TRIANGLES, GLint(command.first), GLsizei(end - command.first));
         stats.triangles += (end - command.first) / 3;
         ++stats.draws;
@@ -489,6 +535,58 @@ void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowL
     stats.uploadBytes += uint64_t(area.w) * area.h * 4;
 }
 
+void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int mode,
+                   SDL_Rect clip) {
+    const auto atlas = texture(grid.image);
+    flush();
+    if (!tileProgram) {
+        tileProgram.emplace();
+        corners.emplace();
+        state.forget();
+    }
+    const auto [found, added] = tileWindows.try_emplace(grid.map);
+    auto& window = found->second;
+    if (added) state.forget();
+    window.used = presents;
+    if (window.columns != grid.columns || window.rows != grid.rows ||
+        !std::ranges::equal(window.cells, grid.cells)) {
+        state.texture(1, window.texture);
+        state.select(1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, grid.columns, grid.rows, 0, GL_RED_INTEGER,
+                     GL_UNSIGNED_INT, grid.cells.data());
+        sampling(GL_NEAREST);
+        window.columns = grid.columns;
+        window.rows = grid.rows;
+        window.cells.assign(grid.cells.begin(), grid.cells.end());
+        ++stats.uploads;
+        stats.uploadBytes += grid.cells.size_bytes();
+    }
+    auto& pass = *tileProgram;
+    state.use(pass.program);
+    state.bind(*corners);
+    state.sampler(0, 0);
+    state.sampler(1, 0);
+    state.texture(0, atlas);
+    state.texture(1, window.texture);
+    state.toggle(GL_CULL_FACE, false);
+    state.toggle(GL_DEPTH_TEST, false);
+    state.blend(mode);
+    glUniform2f(pass.scale, 2.f / width, 2.f / height);
+    glUniform2f(pass.origin, at.x, at.y);
+    const GLfloat axes[]{at.ax, at.ay, at.bx, at.by};
+    glUniform4fv(pass.axes, 1, axes);
+    glUniform2f(pass.size, float(grid.columns * grid.tileWidth),
+                float(grid.rows * grid.tileHeight));
+    glUniform2f(pass.tile, float(grid.tileWidth), float(grid.tileHeight));
+    glUniform1i(pass.columns, grid.imageColumns);
+    glUniform1f(pass.opacity, opacity);
+    scissor(clip);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    state.toggle(GL_SCISSOR_TEST, false);
+    ++stats.draws;
+    stats.triangles += 2;
+}
+
 GLuint Device::texture(int64_t handle) const {
     if (handle <= 0 || uint64_t(handle) > textures.size() || !textures[handle - 1])
         throw std::runtime_error("invalid texture handle");
@@ -516,6 +614,11 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
 
 void Device::present(bool visible, rook::ScaleMode mode) {
     flush();
+    // Forget maps that are no longer drawn.
+    ++presents;
+    std::erase_if(tileWindows, [&](const auto& entry) {
+        return presents - entry.second.used > 120;
+    });
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
