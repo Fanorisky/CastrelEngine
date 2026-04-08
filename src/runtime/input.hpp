@@ -111,6 +111,8 @@ class Input {
     // The canvas for the current window. Only Expand changes the base size.
     SDL_Point canvasFor(int baseW, int baseH) const;
     bool suspended() const { return backgrounded; }
+    // Handles a move to the background that polling has not seen yet.
+    bool enteredBackground();
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };

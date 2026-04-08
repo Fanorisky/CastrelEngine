@@ -138,6 +138,7 @@ struct Placement {
 
 class Context {
     SDL_GLContext handle;
+    bool offscreen = false;
 
   public:
     SDL_Window* window;
@@ -146,6 +147,11 @@ class Context {
     Context& operator=(const Context&) = delete;
     ~Context() { SDL_GL_DestroyContext(handle); }
     void activate() const;
+    // SDL releases the context when Android pauses the game. Binding it without a surface
+    // lets the game finish a frame, until attach() hands it back before SDL waits.
+    bool detach();
+    void attach();
+    bool detached() const { return offscreen; }
     // Android replaces a context that did not survive in the background.
     bool replaced() const;
     void adopt() { SDL_GL_DestroyContext(std::exchange(handle, SDL_GL_GetCurrentContext())); }
@@ -216,6 +222,9 @@ class Device {
     ~Device();
     void activate() const { context.activate(); }
     bool lost() const { return context.replaced(); }
+    bool detach() { return context.detach(); }
+    void attach() { context.attach(); }
+    bool detached() const { return context.detached(); }
     // Rebuilds the canvas in the replacement context. Textures need restore() next.
     void recover();
     void restore(int64_t handle, int w, int h, const unsigned char* rgba);

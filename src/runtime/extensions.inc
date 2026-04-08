@@ -17,7 +17,7 @@ EXT(castrelGamepadReleased, "is", CV_BOOL, cv_bool(g.input.button(a[0].i, cv_cha
 EXT(castrelConfigure, "iibbb", CV_VOID, (g.configure(a[0].i, a[1].i, a[2].i, a[3].i, a[4].i), cv_void()))
 EXT(castrelSteps, "b", CV_INT, cv_int(g.steps(a[0].i)))
 EXT(castrelConsume, "", CV_VOID, (g.input.clearEdges(), cv_void()))
-EXT(castrelUnfocused, "", CV_BOOL, cv_bool(g.input.paused))
+EXT(castrelUnfocused, "", CV_BOOL, cv_bool(g.input.paused || g.interrupted))
 EXT(castrelWindowWidth, "", CV_INT, cv_int(g.input.windowWidth))
 EXT(castrelWindowHeight, "", CV_INT, cv_int(g.input.windowHeight))
 EXT(castrelCanvasWidth, "", CV_INT, cv_int(g.canvasWidth()))

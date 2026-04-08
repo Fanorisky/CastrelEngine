@@ -3,6 +3,9 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#endif
 
 namespace castrel {
 namespace {
@@ -229,7 +232,23 @@ Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
     SDL_GL_SetSwapInterval(0);
 }
 
+bool Context::detach() {
+#ifdef __ANDROID__
+    offscreen = eglMakeCurrent(SDL_EGL_GetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE,
+                               reinterpret_cast<EGLContext>(handle));
+#endif
+    return offscreen;
+}
+void Context::attach() {
+#ifdef __ANDROID__
+    if (offscreen)
+        eglMakeCurrent(SDL_EGL_GetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+#endif
+    offscreen = false;
+}
+
 void Context::activate() const {
+    if (offscreen) return;
 #ifdef __EMSCRIPTEN__
     // A page has one canvas, and its context stays current.
     static const Context* current = nullptr;
