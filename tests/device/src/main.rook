@@ -7,7 +7,13 @@ import game.system as system
 fn main() {
     window(320, 180, "Device", 1)
     var reported = false
+    var away = false
     while running() {
+        // Games save their progress here, so it must run before the game stops.
+        if away != castrelUnfocused() {
+            away = !away
+            if away { print("device paused") } else { print("device resumed") }
+        }
         clear(0x102030)
         rect(10, 10, 20, 12, 0xffaa00)
         // Android only shares the clipboard once the window has focus.

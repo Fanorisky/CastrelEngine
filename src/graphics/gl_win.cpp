@@ -3,6 +3,15 @@
 #include <stdexcept>
 #include <string>
 
+// Laptops with two GPUs read these exports of the game's executable. Without them
+// NVIDIA and AMD drivers run it on the slower integrated one.
+extern "C" {
+__declspec(dllexport) extern const DWORD NvOptimusEnablement;
+__declspec(dllexport) extern const DWORD AmdPowerXpressRequestHighPerformance;
+const DWORD NvOptimusEnablement = 1;
+const DWORD AmdPowerXpressRequestHighPerformance = 1;
+}
+
 namespace {
 using Fn_glActiveTexture = void(APIENTRY*)(GLenum texture);
 Fn_glActiveTexture pfn_glActiveTexture = nullptr;

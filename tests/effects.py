@@ -36,3 +36,32 @@ with tempfile.TemporaryDirectory(prefix="castrel-effects-") as directory:
                           'let target = effects.RenderTarget(4,4)\n' + code + '\n}\n')
         error = run(rook, "run", source, "--headless", "--renderer", mode, status=1).stderr
         assert message in error, error
+
+    # Targets and filters are created again when Android replaces the context.
+    source = Path("lost.rook")
+    source.write_text("""import game
+import three
+import three.mesh as mesh
+import three.scene as scene
+import three.effects as effects
+fn main() {
+    window(100, 60, "", 1)
+    let world = scene.World()
+    world.addChild(mesh.cube())
+    let target = effects.RenderTarget(32, 32)
+    let post = effects.PostProcess()
+    post.bloom = 1
+    while running() {
+        target.begin(); clear(0x224466); rect(4, 4, 20, 20, 0xffff00); target.end()
+        clear(0); world.draw(); target.draw(4, 4); post.apply(); present()
+    }
+}
+""")
+    frames = []
+    for lost in ("", "2"):
+        os.environ["CASTREL_LOSE_CONTEXT"] = lost
+        log = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 4,
+                  "--screenshot", "lost.png").stderr
+        assert ("restoring graphics" in log) == bool(lost), log
+        frames.append(Path("lost.png").read_bytes())
+    assert frames[0] == frames[1], "restored effects differ"

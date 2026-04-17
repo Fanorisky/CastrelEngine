@@ -38,6 +38,28 @@ Scene::~Scene() {
     }
 }
 
+void Scene::store(Mesh& mesh, Geometry geometry) {
+    if (pipeline) mesh.gpu = pipeline->upload(geometry);
+    if (!pipeline || device->recoverable)
+        mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
+}
+
+void Scene::restore() {
+    {
+        LostNames lost;
+        pipeline.reset();
+        for (auto& [id, model] : models)
+            for (auto& mesh : model.meshes)
+                mesh.gpu.reset();
+        if (particle) particle->gpu.reset();
+    }
+    pipeline = std::make_unique<Pipeline>(*device);
+    for (auto& [id, model] : models)
+        for (auto& mesh : model.meshes)
+            mesh.gpu = pipeline->upload(*mesh.cpu);
+    if (particle) particle->gpu = pipeline->upload(*particle->cpu);
+}
+
 int64_t Scene::upload(Geometry data, int64_t replace) {
     ModelData model;
     model.meshes.push_back(std::move(data));
@@ -64,14 +86,12 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
         for (auto& geometry : source.meshes) {
             Mesh mesh;
             mesh.bounds = geometry.validate();
-            if (pipeline)
-                mesh.gpu = pipeline->upload(geometry);
-            else {
+            if (!pipeline) {
                 ++previewStats.uploads;
                 previewStats.uploadBytes += geometry.vertices.size() * sizeof(Vertex) +
                                             geometry.indices.size() * sizeof(uint32_t);
-                mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
             }
+            store(mesh, std::move(geometry));
             model.meshes.push_back(std::move(mesh));
         }
         for (auto& part : model.parts) {
@@ -230,10 +250,7 @@ void Scene::billboard(Vec3 position, float size, const Material& material) {
                       {0, 1, 2, 0, 2, 3}};
         Mesh mesh;
         mesh.bounds = quad.validate();
-        if (pipeline)
-            mesh.gpu = pipeline->upload(quad);
-        else
-            mesh.cpu = std::make_unique<Geometry>(std::move(quad));
+        store(mesh, std::move(quad));
         particle.emplace(std::move(mesh));
     }
     const auto& v = frame.view.v;

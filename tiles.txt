@@ -1,0 +1,42 @@
+rook    1001001 task-clock:ppp: 
+	    7fba1b1d2d27 mmap64 (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1b4f69 _dl_map_object_from_fd (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1b6519 _dl_map_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1afa2d openaux (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1ae51c _dl_catch_exception (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1afe67 _dl_map_object_deps (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cf40c dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cbf36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cd74e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cc538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+
+rook    1001001 task-clock:ppp: 
+	    7fba1b1b7964 do_lookup_x (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1b81ec _dl_lookup_symbol_x (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1bcad3 _dl_relocate_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cf6e2 dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cbf36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cd74e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cc538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+
+rook    1001001 task-clock:ppp: 
+	    7fba1b1b80f8 _dl_lookup_symbol_x (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1bcad3 _dl_relocate_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cf779 dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cbf36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cd74e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cc538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+
+rook    1001001 task-clock:ppp: 
+	ffffffff812b4bfa folio_add_file_rmap_ptes ([kernel.kallsyms])
+	ffffffff812abaaa set_pte_range ([kernel.kallsyms])
+	ffffffff8128fa9a filemap_map_pages ([kernel.kallsyms])
+	ffffffff812ac311 do_fault ([kernel.kallsyms])
+	ffffffff812b000f __handle_mm_fault ([kernel.kallsyms])
+	ffffffff812b0c7e handle_mm_fault ([kernel.kallsyms])
+	ffffffff82326d20 exc_page_fault ([kernel.kallsyms])
+	ffffffff81000c92 asm_exc_page_fault ([kernel.kallsyms])
+	    7fba1a89d000 [unknown] (/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33)
+	    7fba1b1b2824 _dl_init (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7fba1b1cc590 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+

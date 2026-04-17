@@ -154,9 +154,8 @@ rook::Program loadPackagedProgram() {
 std::string selectRenderer() {
     const char* hint = SDL_GetHint("CASTREL_ANDROID_RENDERER");
     if (hint && (*hint != '\0')) return std::string(hint);
-    // Default to Castrel's SDL software renderer on Android so Activity pause/resume
-    // surface recreation never invalidates cached GL textures or framebuffers.
-    return "software";
+    // OpenGL ES 3, or the software renderer on devices without it.
+    return "auto";
 }
 
 // SDL applies this hint when it opens the window, over the manifest's setting.

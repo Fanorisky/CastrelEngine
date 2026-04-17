@@ -50,6 +50,8 @@ class Canvas {
     void open(Device* device, SDL_Renderer* software, int width, int height);
     // Rebuild software textures for a new renderer, before the old one goes away.
     void resize(SDL_Renderer* software, int width, int height);
+    // Upload every image again after the device recovered from a lost context.
+    void restore();
     int64_t upload(Bitmap bitmap, int64_t replace = 0);
     void update(int64_t handle, const Bitmap& bitmap, SDL_Rect area);
     void release(int64_t handle);
@@ -64,6 +66,8 @@ class Canvas {
     void opacity(double alpha);
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
     void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
+    // One local unit is one tile pixel, starting at the given position.
+    void tiles(const TileGrid& grid, double x, double y);
     void polygon(std::span<const Point2> points, uint32_t rgb, double alpha);
     void sprite(int64_t handle, SDL_Rect source, double x, double y, double w, double h,
                 double rotation, double pivotX, double pivotY, bool flipX, bool flipY, uint32_t rgb,

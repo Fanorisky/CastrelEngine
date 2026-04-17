@@ -94,8 +94,9 @@ under `assets/licenses`.
   - `SDL_EVENT_WILL_ENTER_BACKGROUND` / `SDL_EVENT_DID_ENTER_BACKGROUND` pause Castrel input/simulation (`Input::paused`), release held inputs, and clear active touch state.
   - SDL delivers these notifications directly to event watchers. The game thread applies them when it polls input. It waits for `SDL_EVENT_DID_ENTER_FOREGROUND` before resuming, discards time spent in the background and refreshes the window surface.
   - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
-  - The software canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
-  - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
+  - With the software renderer, the canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
+  - Games render with OpenGL ES 3. Devices without it use the software renderer.
+  - Android may discard the OpenGL context while a game is in the background. Castrel keeps copies of images and meshes in memory and uploads them again on return. [Render targets](../website/guide/effects.md) come back black, so draw them again in `resume()`.
 
 ## Audio Files
 
