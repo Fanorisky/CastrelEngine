@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
 
 - Draw Android games on the GPU with OpenGL ES 3, including shadows, material maps
   and post effects. They used the software renderer before. Images and meshes come

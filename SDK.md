@@ -47,7 +47,7 @@ For a different CPU architecture or incompatible system libraries, rebuild from 
 
 ## Install packages offline
 
-This SDK includes Rook 0.2, CastleVM with RBC 7 support, the registry in
+This SDK includes Rook 0.2.2, CastleVM with RBC 8 support, the registry in
 `share/rook/registry`, and a Git bundle for `scoreboard@1.0.0`. With Git
 installed, run these commands from a game project.
 
