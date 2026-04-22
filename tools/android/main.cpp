@@ -290,7 +290,10 @@ void stageAssets(const fs::path& from, const fs::path& to) {
         if (name.find_first_of("\r\n") != std::string::npos)
             throw std::runtime_error("asset name contains a line break: " + name);
         fs::create_directories((to / file(name)).parent_path());
-        fs::copy_file(from / file(name), to / file(name));
+        if (isShader(file(name)))
+            write(to / file(name), shaderArtifact(from / file(name), "assets/" + name));
+        else
+            fs::copy_file(from / file(name), to / file(name));
     }
     fs::create_directories(to);
     std::string lines;

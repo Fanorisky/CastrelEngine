@@ -39,6 +39,7 @@ const guide = [
     { text: '2D camera', link: '/guide/camera' },
     { text: 'Collisions', link: '/guide/collisions' },
     { text: 'Text and fonts', link: '/guide/text' },
+    { text: 'Shaders', link: '/guide/shaders' },
     { text: '2D particles', link: '/guide/particles' }
   ] },
   { text: 'Input', collapsed: false, items: [

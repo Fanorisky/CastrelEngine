@@ -128,6 +128,12 @@ extern fn castrelSurface(handle: Int, color: Int, emission: Float, roughness: Fl
                          normalMap: Int, emissiveMap: Int, occlusionMap: Int, emissive: Int,
                          strength: Float, opacity: Float, cutoff: Float, alphaMode: Int,
                          normalScale: Float, occlusion: Float, wireframe: Bool, unlit: Bool)
+extern fn castrelShadedSurface(handle: Int, color: Int, emission: Float, roughness: Float, metallic: Float,
+                               repeat: Float, texture: Int, castsShadow: Bool, surfaceMap: Int,
+                               normalMap: Int, emissiveMap: Int, occlusionMap: Int, emissive: Int,
+                               strength: Float, opacity: Float, cutoff: Float, alphaMode: Int,
+                               normalScale: Float, occlusion: Float, wireframe: Bool, unlit: Bool,
+                               shader: Int)
 extern fn castrelSpotLight(x: Float, y: Float, z: Float, radius: Float, color: Int,
                            power: Float, dx: Float, dy: Float, dz: Float,
                            outer: Float, inner: Float)
@@ -221,8 +227,19 @@ class Material3D {
     var occlusionStrength: Float = 1
     var wireframe: Bool = false
     var unlit: Bool = false
+    // The handle of a surface shader from game.shader.
+    var shader: Int = 0
 
     fn submit(handle: Int, wireframe: Bool) {
+        if this.shader != 0 {
+            castrelShadedSurface(handle, this.color, this.emission, this.roughness, this.metallic,
+                                 this.repeat, this.texture, this.castsShadow, this.surfaceMap,
+                                 this.normalMap, this.emissiveMap, this.occlusionMap, this.emissive,
+                                 this.emissiveStrength, this.opacity, this.alphaCutoff, this.alphaMode,
+                                 this.normalScale, this.occlusionStrength, wireframe || this.wireframe,
+                                 this.unlit, this.shader)
+            return
+        }
         castrelSurface(handle, this.color, this.emission, this.roughness, this.metallic,
                        this.repeat, this.texture, this.castsShadow, this.surfaceMap,
                        this.normalMap, this.emissiveMap, this.occlusionMap, this.emissive,

@@ -54,7 +54,7 @@ fn main() { run(Neon(), 640, 360, "Neon", 2) }
 | `tint` | Multiply with a color | `0xRRGGBB` | White |
 | `fxaa` | Smooth jagged edges | on, off | off |
 
-`apply()` returns `false` and changes nothing when effects are not available. The game still works, so no check is needed. The effects also work on 2D games.
+`apply()` returns `false` and changes nothing when effects are not available. The game still works, so no check is needed. The effects also work on 2D games. Write your own with a [screen shader](/guide/shaders#a-shader-for-the-whole-screen).
 
 ## Render to a texture
 

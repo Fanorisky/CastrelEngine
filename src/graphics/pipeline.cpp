@@ -1,6 +1,8 @@
 #include "pipeline.hpp"
 #include "shaders.hpp"
+#include <algorithm>
 #include <cstddef>
+#include <utility>
 
 namespace castrel {
 namespace {
@@ -42,16 +44,22 @@ GpuMesh::GpuMesh(const Geometry& g, GLuint instances) : count(GLsizei(g.indices.
     checkGL("uploading a mesh");
 }
 
-Pipeline::Pass::Pass(const Program& p)
-    : matrix(p.uniform("viewProjection")), textured(p.uniform("textured")),
-      alphaMode(p.uniform("alphaMode")) {
+namespace {
+// RKSL programs may lose inputs that a game's code does not need.
+GLint location(const Program& p, const char* name, bool complete) {
+    return complete ? p.uniform(name) : glGetUniformLocation(p.name(), name);
+}
+} // namespace
+Pipeline::Pass::Pass(const Program& p, bool complete)
+    : matrix(location(p, "viewProjection", complete)), textured(location(p, "textured", complete)),
+      alphaMode(location(p, "alphaMode", complete)) {
     p.use();
-    glUniform1i(p.uniform("baseMap"), 0);
+    glUniform1i(location(p, "baseMap", complete), 0);
 }
 
-Pipeline::Atmosphere::Atmosphere(const Program& p)
-    : zenith(p.uniform("zenith")), horizon(p.uniform("horizon")), sun(p.uniform("sun")),
-      radiance(p.uniform("radiance")) {}
+Pipeline::Atmosphere::Atmosphere(const Program& p, bool complete)
+    : zenith(location(p, "zenith", complete)), horizon(location(p, "horizon", complete)),
+      sun(location(p, "sun", complete)), radiance(location(p, "radiance", complete)) {}
 void Pipeline::Atmosphere::set(const Sky& values) const {
     vector(zenith, values.zenith);
     vector(horizon, values.horizon);
@@ -59,29 +67,40 @@ void Pipeline::Atmosphere::set(const Sky& values) const {
     vector(radiance, values.light * values.intensity);
 }
 
+Pipeline::Lit::Lit(const Program& p, bool complete) : pass(p, complete), colors(p, complete) {
+    const std::pair<GLint&, const char*> inputs[] = {
+        {eye, "eye"},
+        {lightCount, "lightCount"},
+        {positions, "lightPosition[0]"},
+        {powers, "lightColor[0]"},
+        {directions, "lightDirection[0]"},
+        {shadows, "shadows"},
+        {lightMatrix, "lightMatrix"},
+        {ambient, "ambient"},
+        {fog, "fog"},
+        {surfaceMapEnabled, "surfaceMapEnabled"},
+        {normalMapEnabled, "normalMapEnabled"},
+        {emissionMapEnabled, "emissionMapEnabled"},
+        {occlusionMapEnabled, "occlusionMapEnabled"},
+        {unlit, "unlit"},
+        {inner, "lightInner[0]"},
+        {fogRange, "fogRange"},
+        {shadowBias, "shadowBias"},
+    };
+    for (auto [input, name] : inputs)
+        input = location(p, name, complete);
+    GLint unit = 1;
+    for (auto name : {"shadowMap", "surfaceMap", "normalMap", "emissiveMap", "occlusionMap"})
+        glUniform1i(location(p, name, complete), unit++);
+}
+
 Pipeline::Pipeline(Device& d)
     : device(d), lit(shader::vertex, shader::fragment), depth(shader::vertex, shader::depth),
-      sky(shader::skyVertex, shader::skyFragment), colorPass(lit), shadowPass(depth), colors(lit),
-      background(sky), eye(lit.uniform("eye")), lightCount(lit.uniform("lightCount")),
-      positions(lit.uniform("lightPosition[0]")), powers(lit.uniform("lightColor[0]")),
-      directions(lit.uniform("lightDirection[0]")), shadows(lit.uniform("shadows")),
-      lightMatrix(lit.uniform("lightMatrix")), ambient(lit.uniform("ambient")),
-      fog(lit.uniform("fog")), view(sky.uniform("view")),
-      surfaceMapEnabled(lit.uniform("surfaceMapEnabled")),
-      normalMapEnabled(lit.uniform("normalMapEnabled")),
-      emissionMapEnabled(lit.uniform("emissionMapEnabled")),
-      occlusionMapEnabled(lit.uniform("occlusionMapEnabled")), unlit(lit.uniform("unlit")),
-      slope(sky.uniform("slope")), inner(lit.uniform("lightInner[0]")),
-      fogRange(lit.uniform("fogRange")), shadowBias(lit.uniform("shadowBias")),
+      sky(shader::skyVertex, shader::skyFragment), surfaces(lit, true), shadowPass(depth, true),
+      background(sky, true), view(sky.uniform("view")), slope(sky.uniform("slope")),
       usePanorama(sky.uniform("usePanorama")) {
     sky.use();
     glUniform1i(sky.uniform("panorama"), 0);
-    lit.use();
-    glUniform1i(lit.uniform("shadowMap"), 1);
-    glUniform1i(lit.uniform("surfaceMap"), 2);
-    glUniform1i(lit.uniform("normalMap"), 3);
-    glUniform1i(lit.uniform("emissiveMap"), 4);
-    glUniform1i(lit.uniform("occlusionMap"), 5);
     glSamplerParameteri(tile, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glSamplerParameteri(tile, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glSamplerParameteri(tile, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -127,11 +146,14 @@ void Pipeline::setupShadow(int size) {
 }
 
 void Pipeline::batches(const View& frame, bool casting) {
-    const auto& pass = casting ? shadowPass : colorPass;
     auto& state = device.state;
+    const Lit* material = nullptr;
+    const Pass* pass = nullptr;
+    int64_t shader = -1;
     glBindBuffer(GL_ARRAY_BUFFER, instances);
     state.sampler(0, tile);
-    if (!casting)
+    // A shader decides about visibility from every map.
+    if (!casting || std::ranges::any_of(frame.draws, [](const Draw& d) { return d.maps.shader != 0; }))
         for (unsigned i = 2; i <= 5; ++i)
             state.sampler(i, tile);
     // Consecutive batches usually share their material switches.
@@ -153,22 +175,31 @@ void Pipeline::batches(const View& frame, bool casting) {
                  frame.draws[i].maps == first.maps);
         if (staging.empty()) continue;
         const auto& mesh = *first.mesh->gpu;
+        if (first.maps.shader != shader) {
+            shader = first.maps.shader;
+            material = casting && !shader ? nullptr : &select(shader, frame, casting);
+            pass = material ? &material->pass : &shadowPass;
+            if (!material) state.use(depth);
+            switches.fill(-1);
+        }
         state.bind(mesh.layout);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(staging.size() * sizeof(Instance)), staging.data(),
                      GL_STREAM_DRAW);
-        set(0, pass.textured, first.maps.base != 0);
-        set(1, pass.alphaMode, first.maps.alphaMode);
-        state.texture(0, first.maps.base ? device.texture(first.maps.base) : 0);
-        if (!casting) {
+        set(0, pass->textured, first.maps.base != 0);
+        set(1, pass->alphaMode, first.maps.alphaMode);
+        state.texture(0, first.maps.base ? device.texture(first.maps.base) : shader ? device.white() : 0);
+        if (material) {
             std::array<int64_t, 4> maps{first.maps.surface, first.maps.normal, first.maps.emission,
                                         first.maps.occlusion};
-            std::array<GLint, 4> toggles{surfaceMapEnabled, normalMapEnabled, emissionMapEnabled,
-                                         occlusionMapEnabled};
+            std::array<GLint, 4> toggles{material->surfaceMapEnabled, material->normalMapEnabled,
+                                         material->emissionMapEnabled, material->occlusionMapEnabled};
             for (int j = 0; j < 4; ++j) {
                 set(size_t(j + 2), toggles[j], maps[j] != 0);
                 state.texture(GLuint(j + 2), maps[j] ? device.texture(maps[j]) : 0);
             }
-            set(6, unlit, first.maps.unlit);
+            set(6, material->unlit, first.maps.unlit);
+        }
+        if (!casting) {
             state.blend(first.maps.alphaMode == Blend ? 1 : 0);
             state.depthMask(first.maps.alphaMode != Blend);
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -192,6 +223,7 @@ void Pipeline::batches(const View& frame, bool casting) {
 
 void Pipeline::render(const View& frame) {
     device.flush();
+    ++frames;
     auto& state = device.state;
     state.toggle(GL_DEPTH_TEST, true);
     state.depthMask(true);
@@ -222,18 +254,42 @@ void Pipeline::render(const View& frame) {
         ++device.stats.triangles;
         state.toggle(GL_DEPTH_TEST, true);
     }
-    state.use(lit);
-    matrix(colorPass.matrix, frame.projection * frame.view);
-    matrix(lightMatrix, frame.sun);
-    vector(eye, frame.camera.eye);
-    colors.set(env);
-    glUniform1f(ambient, env.ambient);
-    glUniform1f(fog, env.fog);
-    glUniform2f(fogRange, env.fogStart, env.fogEnd);
-    glUniform1f(shadowBias, env.shadowBias);
-    glUniform1i(shadows, env.shadowSize != 0);
     state.sampler(1, 0);
     state.texture(1, env.shadowSize ? GLuint(shadow) : 0);
+    batches(frame, false);
+    std::erase_if(customs, [&](const auto& entry) { return frames - entry.second.used > 120; });
+    checkFrame("rendering the scene");
+}
+
+const Pipeline::Lit& Pipeline::select(int64_t id, const View& frame, bool casting) {
+    if (!id) {
+        device.state.use(lit);
+        if (std::exchange(surfacesFrame, frames) != frames)
+            illuminate(surfaces, frame, frame.projection * frame.view);
+        return surfaces;
+    }
+    const auto& program = device.shading->bind(id, casting);
+    auto& custom = customs[program.generation];
+    custom.used = frames;
+    auto& inputs = casting ? custom.shadow : custom.color;
+    if (!inputs) inputs.emplace(casting ? *program.depth : *program.main, false);
+    auto& current = casting ? custom.shadowFrame : custom.colorFrame;
+    if (std::exchange(current, frames) != frames)
+        illuminate(*inputs, frame, casting ? frame.sun : frame.projection * frame.view);
+    return *inputs;
+}
+
+void Pipeline::illuminate(const Lit& to, const View& frame, const Matrix& projection) const {
+    const auto& env = frame.sky;
+    matrix(to.pass.matrix, projection);
+    matrix(to.lightMatrix, frame.sun);
+    vector(to.eye, frame.camera.eye);
+    to.colors.set(env);
+    glUniform1f(to.ambient, env.ambient);
+    glUniform1f(to.fog, env.fog);
+    glUniform2f(to.fogRange, env.fogStart, env.fogEnd);
+    glUniform1f(to.shadowBias, env.shadowBias);
+    glUniform1i(to.shadows, env.shadowSize != 0);
 
     std::array<GLfloat, 16> cones{};
     std::array<GLfloat, 64> pos{}, power{}, direction{};
@@ -258,12 +314,10 @@ void Pipeline::render(const View& frame) {
             cones[i] = std::max(direction[o + 3] + 1e-6f, std::cos(light.inner));
         }
     }
-    glUniform1i(lightCount, frame.count);
-    glUniform4fv(positions, frame.count, pos.data());
-    glUniform4fv(powers, frame.count, power.data());
-    glUniform4fv(directions, frame.count, direction.data());
-    glUniform1fv(inner, frame.count, cones.data());
-    batches(frame, false);
-    checkFrame("rendering the scene");
+    glUniform1i(to.lightCount, frame.count);
+    glUniform4fv(to.positions, frame.count, pos.data());
+    glUniform4fv(to.powers, frame.count, power.data());
+    glUniform4fv(to.directions, frame.count, direction.data());
+    glUniform1fv(to.inner, frame.count, cones.data());
 }
 } // namespace castrel

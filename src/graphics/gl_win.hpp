@@ -94,10 +94,18 @@ void APIENTRY castrel_glUniform1i(GLint location, GLint v0);
 #define glUniform1i castrel_glUniform1i
 void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1);
 #define glUniform2f castrel_glUniform2f
+void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value);
+#define glUniform2fv castrel_glUniform2fv
 void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
 #define glUniform3f castrel_glUniform3f
+void APIENTRY castrel_glUniform3fv(GLint location, GLsizei count, const GLfloat* value);
+#define glUniform3fv castrel_glUniform3fv
 void APIENTRY castrel_glUniform4fv(GLint location, GLsizei count, const GLfloat* value);
 #define glUniform4fv castrel_glUniform4fv
+void APIENTRY castrel_glUniformMatrix2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
+#define glUniformMatrix2fv castrel_glUniformMatrix2fv
+void APIENTRY castrel_glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
+#define glUniformMatrix3fv castrel_glUniformMatrix3fv
 void APIENTRY castrel_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 #define glUniformMatrix4fv castrel_glUniformMatrix4fv
 void APIENTRY castrel_glUseProgram(GLuint program);

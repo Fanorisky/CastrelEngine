@@ -1,0 +1,4 @@
+shader Same {
+    vertex fn main(input: SurfaceVertex) -> Vec3 { return input.position }
+    fragment fn main(input: SurfaceInput) -> Surface { return input.surface }
+}

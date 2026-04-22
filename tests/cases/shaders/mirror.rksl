@@ -1,0 +1,8 @@
+shader Mirror {
+    uniform texture: Sampler2D
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let color = sample(texture, Vec2(1 - input.uv.x, input.uv.y))
+        if input.position.y > 90 { return Vec4(1 - color.rgb, 0) }
+        return color
+    }
+}

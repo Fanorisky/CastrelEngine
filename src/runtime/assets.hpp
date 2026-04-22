@@ -1,5 +1,6 @@
 #pragma once
 #include "../graphics/scene.hpp"
+#include "../graphics/shading.hpp"
 #include "audio.hpp"
 #include "documents.hpp"
 #include "text.hpp"
@@ -10,13 +11,14 @@
 namespace rook {
 class Assets {
   public:
-    enum Kind { Texture, Sound, Music, Font, Json, Mesh };
+    enum Kind { Texture, Sound, Music, Font, Json, Mesh, Shader };
     using SceneFactory = std::function<castrel::Scene&()>;
     Assets(const std::filesystem::path& directory, castrel::Canvas&, Audio&, Fonts&, Documents&,
-           SceneFactory);
+           castrel::Shading&, SceneFactory);
     ~Assets();
     std::filesystem::path resolve(const std::filesystem::path& relative) const;
     const std::filesystem::path& root() const;
+    std::string readText(const std::string& path) const;
     int64_t permanent(Kind kind, const std::string& path);
     int64_t load(int64_t kind, const std::string& path, bool async);
     bool ready(int64_t id);

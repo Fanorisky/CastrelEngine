@@ -3,7 +3,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <map>
 #include <ostream>
 #include <thread>
@@ -14,7 +16,8 @@ namespace fs = std::filesystem;
 namespace {
 using Clock = std::chrono::steady_clock;
 using Decoded =
-    std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::ModelData>;
+    std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::ModelData,
+                 castrel::rksl::Shader>;
 using Key = std::pair<Assets::Kind, fs::path>;
 
 // A missing file has the default stamp.
@@ -32,6 +35,32 @@ Stamp stamp(const fs::path& path) {
     return ec ? Stamp{} : result;
 }
 
+std::string readFile(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(file), {}};
+    if (!file.is_open() || file.bad()) throw std::runtime_error("cannot read " + path.string());
+    return text;
+}
+bool validText(std::string_view text) {
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const size_t width = lead < 0x80 ? 1 : lead >= 0xc2 && lead < 0xe0 ? 2 : (lead & 0xf0) == 0xe0 ? 3
+                             : lead >= 0xf0 && lead < 0xf5 ? 4 : 0;
+        if (!width || i + width > text.size() || !lead) return false;
+        uint32_t point = width == 1 ? lead : lead & (0x7f >> width);
+        for (size_t j = 1; j < width; ++j) {
+            const auto next = static_cast<unsigned char>(text[i + j]);
+            if ((next & 0xc0) != 0x80) return false;
+            point = point << 6 | (next & 0x3f);
+        }
+        if ((width == 3 && point < 0x800) || (width == 4 && point < 0x10000) || point > 0x10ffff ||
+            (point >= 0xd800 && point < 0xe000))
+            return false;
+        i += width;
+    }
+    return true;
+}
+
 Decoded decode(const Key& key, const fs::path& root, const std::function<void(const fs::path&)>& visit = {}) {
     auto& [kind, path] = key;
     switch (kind) {
@@ -46,6 +75,8 @@ Decoded decode(const Key& key, const fs::path& root, const std::function<void(co
         return Documents::decode(path);
     case Assets::Mesh:
         return castrel::readModel(path, root, visit);
+    case Assets::Shader:
+        return castrel::rksl::load(readFile(path), path.lexically_relative(root).generic_string());
     }
     throw std::runtime_error("unknown asset kind");
 }
@@ -124,14 +155,15 @@ struct Assets::Storage {
     Audio& audio;
     Fonts& fonts;
     Documents& docs;
+    castrel::Shading& shading;
     SceneFactory scene;
     int64_t next = 1;
     std::map<Key, int64_t> paths;
     std::map<int64_t, Record> assets;
     Workers workers;
     Storage(fs::path directory, castrel::Canvas& c, Audio& a, Fonts& f, Documents& d,
-            SceneFactory factory)
-        : root(std::move(directory)), canvas(c), audio(a), fonts(f), docs(d),
+            castrel::Shading& s, SceneFactory factory)
+        : root(std::move(directory)), canvas(c), audio(a), fonts(f), docs(d), shading(s),
           scene(std::move(factory)) {}
 
     Record& get(int64_t id) {
@@ -165,6 +197,10 @@ struct Assets::Storage {
             record.dependencies = std::move(stamps);
             break;
         }
+        case Shader:
+            handle = shading.store(std::get<castrel::rksl::Shader>(std::move(result)),
+                                   record.key.second.lexically_relative(root).generic_string(), old);
+            break;
         }
         record.handle = handle;
         record.error.clear();
@@ -203,6 +239,9 @@ struct Assets::Storage {
             case Mesh:
                 scene().release(handle);
                 break;
+            case Shader:
+                shading.release(handle);
+                break;
             }
         }
         paths.erase(record.key);
@@ -211,14 +250,20 @@ struct Assets::Storage {
 };
 
 Assets::Assets(const fs::path& path, castrel::Canvas& canvas, Audio& audio, Fonts& fonts,
-               Documents& docs, SceneFactory scene)
+               Documents& docs, castrel::Shading& shading, SceneFactory scene)
     : store(std::make_unique<Storage>(
           fs::weakly_canonical(fs::absolute(path.empty() ? fs::path("assets") : path)), canvas,
-          audio, fonts, docs, std::move(scene))) {}
+          audio, fonts, docs, shading, std::move(scene))) {}
 Assets::~Assets() = default;
 
 const fs::path& Assets::root() const {
     return store->root;
+}
+std::string Assets::readText(const std::string& name) const {
+    auto text = readFile(resolve(name));
+    if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
+    if (!validText(text)) throw std::runtime_error("asset is not UTF-8 text: " + name);
+    return text;
 }
 fs::path Assets::resolve(const fs::path& name) const {
     auto path = fs::weakly_canonical(store->root / name);
@@ -230,7 +275,7 @@ fs::path Assets::resolve(const fs::path& name) const {
 }
 
 int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
-    if (kind < Texture || kind > Mesh) throw std::runtime_error("unknown asset kind");
+    if (kind < Texture || kind > Shader) throw std::runtime_error("unknown asset kind");
     Key key{Kind(kind), resolve(path)};
     if (auto it = store->paths.find(key); it != store->paths.end()) {
         auto& existing = store->get(it->second);

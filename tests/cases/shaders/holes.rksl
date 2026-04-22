@@ -1,0 +1,9 @@
+shader Holes {
+    uniform glow: Vec3
+    fragment fn main(input: SurfaceInput) -> Surface {
+        if input.uv.x < 0.5 { discard }
+        var surface = input.surface
+        surface.emission += glow
+        return surface
+    }
+}

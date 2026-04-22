@@ -1,4 +1,4 @@
-#include "gl.hpp"
+#include "shading.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -398,7 +398,6 @@ void Device::scissor(const SDL_Rect& clip) {
 }
 void Device::flush() {
     if (commands.empty()) return;
-    state.use(basic);
     state.sampler(0, 0);
     state.toggle(GL_CULL_FACE, false);
     state.depthMask(true);
@@ -409,7 +408,12 @@ void Device::flush() {
     for (size_t i = 0; i < commands.size(); ++i) {
         const auto& command = commands[i];
         const size_t end = i + 1 < commands.size() ? commands[i + 1].first : batch.size();
-        if (spatial != int(command.spatial)) {
+        if (command.shader) {
+            glUniform2f(shading->bind(command.shader).area, 2.f / width, 2.f / height);
+        } else {
+            state.use(basic);
+        }
+        if (!command.shader && spatial != int(command.spatial)) {
             spatial = command.spatial;
             glUniform1i(modeUniform, spatial);
         }
@@ -426,22 +430,27 @@ void Device::flush() {
     commands.clear();
 }
 
+bool Device::draws(int64_t shader) const {
+    return std::ranges::any_of(commands, [&](const Command& c) { return c.shader == shader; });
+}
+
 bool Device::pending(GLuint id) const {
     return std::ranges::any_of(commands, [&](const Command& c) { return c.image == id; });
 }
 
-void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds) {
+void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, int64_t shader) {
     if (batch.size() >= capacity) flush();
     if (!commands.empty()) {
         auto& last = commands.back();
         if (last.spatial == perspective && last.blend == mode &&
-            SDL_RectsEqual(&last.clip, &bounds) &&
-            (!image || !last.image || last.image == image)) {
+            SDL_RectsEqual(&last.clip, &bounds) && last.shader == shader &&
+            // A shader reads the image even where a shape has none.
+            (shader ? last.image == image : !image || !last.image || last.image == image)) {
             if (image) last.image = image;
             return;
         }
     }
-    commands.push_back({batch.size(), image, mode, bounds, perspective});
+    commands.push_back({batch.size(), image, mode, bounds, perspective, shader});
 }
 
 void Device::clear(uint32_t rgb) {
@@ -496,8 +505,8 @@ void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
 }
 
 void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
-                      SDL_Rect bounds) {
-    prepare(false, handle ? texture(handle) : 0, mode, bounds);
+                      SDL_Rect bounds, int64_t shader) {
+    prepare(false, handle ? texture(handle) : 0, mode, bounds, shader);
     // The vertices of a shape nearly always share one color.
     SDL_FColor previous{};
     std::array<uint8_t, 4> color{};

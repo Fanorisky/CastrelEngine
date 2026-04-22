@@ -209,6 +209,7 @@ struct Game final : Platform {
     Presenter presenter{false};
 #endif
     std::unique_ptr<castrel::Device> gpu;
+    castrel::Shading shading;
     std::unique_ptr<castrel::Effects> effects;
     std::unique_ptr<castrel::Scene> scene3d;
     castrel::Canvas drawing;
@@ -249,6 +250,50 @@ struct Game final : Platform {
         filters().apply({float(a[0].f), float(a[1].f), float(a[2].f), float(a[3].f), float(a[4].f),
                          float(a[5].f), bool(a[6].i), uint32_t(a[7].i)});
     }
+    void useShader(int64_t id) {
+        if (id) shading.require(id, castrel::rksl::Kind::Sprite);
+        drawing.shader(id);
+    }
+    bool applyShader(int64_t id) {
+        shading.require(id, castrel::rksl::Kind::Screen);
+        if (gpu) filters().apply(id);
+        return gpu != nullptr;
+    }
+    void setShader(const CvValue* a) {
+        using castrel::rksl::Type;
+        const std::string name = cv_chars(a[1]);
+        std::vector<double> numbers;
+        for (const auto& value : static_cast<HeapObject*>(a[3].obj)->values) {
+            if (value.tag != CV_FLOAT) throw std::runtime_error("invalid uniform value");
+            numbers.push_back(value.f);
+        }
+        auto type = Type(dim(a[2].i, 0, int(Type::Mat4)));
+        if (type == Type::Void) {
+            // A color fits both vector types.
+            type = Type::Vec4;
+            const auto* uniform = shading.program(a[0].i).info.find(name);
+            if (uniform && uniform->type == Type::Vec3 && numbers.size() == 4) {
+                type = Type::Vec3;
+                numbers.pop_back();
+            }
+        }
+        if (type == Type::Int && (numbers.size() != 1 || std::abs(numbers[0]) > INT32_MAX))
+            throw std::runtime_error("uniform '" + name + "' must fit in 32 bits");
+        shading.set(a[0].i, name, type, std::move(numbers));
+    }
+    void setShaderImage(const CvValue* a) {
+        if (a[2].i) drawing.image(a[2].i);
+        shading.set(a[0].i, cv_chars(a[1]), a[2].i, a[3].i);
+    }
+    static int64_t copyTiles(const CvValue* a) {
+        auto& cells = static_cast<HeapObject*>(a[0].obj)->values;
+        const auto& source = static_cast<HeapObject*>(a[1].obj)->values;
+        if (cells.size() != source.size()) return -1;
+        for (size_t i = 0; i < source.size(); ++i)
+            if (source[i].tag != CV_INT || source[i].i < 0 || source[i].i > a[2].i) return int64_t(i) + 1;
+        std::ranges::copy(source, cells.begin());
+        return 0;
+    }
     castrel::Scene& scene() {
         if (gpu) gpu->activate();
         if (!scene3d)
@@ -284,8 +329,10 @@ struct Game final : Platform {
         material.unlit = a[19].i;
         return material;
     }
-    void drawSurface(const CvValue* a) {
+    void drawSurface(const CvValue* a, int64_t shader = 0) {
         auto material = surface(a + 1);
+        material.shader = shader;
+        if (shader) shading.require(shader, castrel::rksl::Kind::Surface);
         scene().draw(a[0].i, scene().current(), &material);
     }
     void beginScene(const CvValue* a, bool extended) {
@@ -373,7 +420,7 @@ struct Game final : Platform {
             return SDL_Rect{int(sx), int(sy), tileW, tileH};
         };
         // Larger windows exceed what every GPU accepts, in texture size or shader precision.
-        const bool shader = gpu && (right - left) <= 2048 && (bottom - top) <= 2048 &&
+        const bool shader = gpu && !drawing.shader() && (right - left) <= 2048 && (bottom - top) <= 2048 &&
                             (right - left) * tileW <= 65536 && (bottom - top) * tileH <= 65536;
         tileCells.clear();
         int64_t count = 0, largest = 0;
@@ -704,7 +751,7 @@ struct Game final : Platform {
         return count;
     }
     explicit Game(const Options& o)
-        : opts(o), device(o.headless || !o.input.empty()), audio(o.headless), assets(o.assets, drawing, audio, fonts, documents,
+        : opts(o), device(o.headless || !o.input.empty()), audio(o.headless), assets(o.assets, drawing, audio, fonts, documents, shading,
                                              [this]() -> castrel::Scene& { return scene(); }),
           input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
@@ -757,6 +804,7 @@ struct Game final : Platform {
         SDL_Log("Castrel: restoring graphics after losing the OpenGL context");
         gpu->recover();
         drawing.restore();
+        shading.restore();
         if (scene3d) scene3d->restore();
         if (effects) effects->restore();
         SDL_GL_SetSwapInterval(synced ? 1 : 0);
@@ -878,6 +926,8 @@ struct Game final : Platform {
         // Keep the system bars off the game canvas in landscape.
         if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
+        shading.open(gpu.get());
+        if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
         if (!opts.headless) input.attach(win.get());
         live = true;

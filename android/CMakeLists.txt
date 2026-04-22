@@ -48,7 +48,12 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/geometry.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/gltf.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/scene.cpp"
-    "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp")
+    "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/shading.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/rksl/parse.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/rksl/check.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/rksl/emit.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/rksl/artifact.cpp")
 target_include_directories(castrel_platform PRIVATE "${castle_source}/include"
     "${CASTREL_SOURCE_ROOT}/extensions/frame/native")
 target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)

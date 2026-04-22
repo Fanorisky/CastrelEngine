@@ -103,10 +103,18 @@ using Fn_glUniform1i = void(APIENTRY*)(GLint location, GLint v0);
 Fn_glUniform1i pfn_glUniform1i = nullptr;
 using Fn_glUniform2f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1);
 Fn_glUniform2f pfn_glUniform2f = nullptr;
+using Fn_glUniform2fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
+Fn_glUniform2fv pfn_glUniform2fv = nullptr;
 using Fn_glUniform3f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
 Fn_glUniform3f pfn_glUniform3f = nullptr;
+using Fn_glUniform3fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
+Fn_glUniform3fv pfn_glUniform3fv = nullptr;
 using Fn_glUniform4fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
 Fn_glUniform4fv pfn_glUniform4fv = nullptr;
+using Fn_glUniformMatrix2fv = void(APIENTRY*)(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
+Fn_glUniformMatrix2fv pfn_glUniformMatrix2fv = nullptr;
+using Fn_glUniformMatrix3fv = void(APIENTRY*)(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
+Fn_glUniformMatrix3fv pfn_glUniformMatrix3fv = nullptr;
 using Fn_glUniformMatrix4fv = void(APIENTRY*)(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 Fn_glUniformMatrix4fv pfn_glUniformMatrix4fv = nullptr;
 using Fn_glUseProgram = void(APIENTRY*)(GLuint program);
@@ -169,8 +177,12 @@ void castrelLoadGL() {
     pfn_glUniform1fv = reinterpret_cast<Fn_glUniform1fv>(requireProc("glUniform1fv"));
     pfn_glUniform1i = reinterpret_cast<Fn_glUniform1i>(requireProc("glUniform1i"));
     pfn_glUniform2f = reinterpret_cast<Fn_glUniform2f>(requireProc("glUniform2f"));
+    pfn_glUniform2fv = reinterpret_cast<Fn_glUniform2fv>(requireProc("glUniform2fv"));
     pfn_glUniform3f = reinterpret_cast<Fn_glUniform3f>(requireProc("glUniform3f"));
+    pfn_glUniform3fv = reinterpret_cast<Fn_glUniform3fv>(requireProc("glUniform3fv"));
     pfn_glUniform4fv = reinterpret_cast<Fn_glUniform4fv>(requireProc("glUniform4fv"));
+    pfn_glUniformMatrix2fv = reinterpret_cast<Fn_glUniformMatrix2fv>(requireProc("glUniformMatrix2fv"));
+    pfn_glUniformMatrix3fv = reinterpret_cast<Fn_glUniformMatrix3fv>(requireProc("glUniformMatrix3fv"));
     pfn_glUniformMatrix4fv = reinterpret_cast<Fn_glUniformMatrix4fv>(requireProc("glUniformMatrix4fv"));
     pfn_glUseProgram = reinterpret_cast<Fn_glUseProgram>(requireProc("glUseProgram"));
     pfn_glVertexAttribDivisor = reinterpret_cast<Fn_glVertexAttribDivisor>(requireProc("glVertexAttribDivisor"));
@@ -222,8 +234,12 @@ void APIENTRY castrel_glUniform1f(GLint location, GLfloat v0) { pfn_glUniform1f(
 void APIENTRY castrel_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform1fv(location, count, value); }
 void APIENTRY castrel_glUniform1i(GLint location, GLint v0) { pfn_glUniform1i(location, v0); }
 void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1) { pfn_glUniform2f(location, v0, v1); }
+void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform2fv(location, count, value); }
 void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) { pfn_glUniform3f(location, v0, v1, v2); }
+void APIENTRY castrel_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform3fv(location, count, value); }
 void APIENTRY castrel_glUniform4fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform4fv(location, count, value); }
+void APIENTRY castrel_glUniformMatrix2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) { pfn_glUniformMatrix2fv(location, count, transpose, value); }
+void APIENTRY castrel_glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) { pfn_glUniformMatrix3fv(location, count, transpose, value); }
 void APIENTRY castrel_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) { pfn_glUniformMatrix4fv(location, count, transpose, value); }
 void APIENTRY castrel_glUseProgram(GLuint program) { pfn_glUseProgram(program); }
 void APIENTRY castrel_glVertexAttribDivisor(GLuint index, GLuint divisor) { pfn_glVertexAttribDivisor(index, divisor); }

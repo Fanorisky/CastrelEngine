@@ -1,5 +1,6 @@
 // Helpers shared by the platform tools that `rook --target NAME` starts.
 #pragma once
+#include "../src/rksl/rksl.hpp"
 #include <SDL3/SDL.h>
 #include <filesystem>
 #include <fstream>
@@ -71,5 +72,12 @@ inline std::set<std::string> assetNames(const fs::path& from) {
             names.insert(text(it->path().lexically_relative(from).generic_u8string()));
     }
     return names;
+}
+// A packaged game gets compiled shaders, so an invalid shader fails the build.
+inline std::string shaderArtifact(const fs::path& path, const std::string& name) {
+    return rksl::artifact(rksl::load(read(path), name));
+}
+inline bool isShader(const fs::path& path) {
+    return path.extension() == ".rksl";
 }
 } // namespace castrel::tools

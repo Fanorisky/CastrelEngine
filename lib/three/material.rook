@@ -1,5 +1,6 @@
 namespace three.material
 import three
+import game.shader as shaders
 
 const OPAQUE = 0
 const MASK = 1
@@ -18,6 +19,7 @@ class Material extends Material3D {
         this.emissiveStrength = strength
         return this
     }
+    fn shade(shader: shaders.Shader) -> Material { this.shader = shader.handle; return this }
     fn transparent(alpha: Float) -> Material {
         this.alphaMode = BLEND
         this.opacity = alpha

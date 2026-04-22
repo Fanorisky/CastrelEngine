@@ -1,6 +1,7 @@
 #include "scene.hpp"
 #include "../runtime/raster.hpp"
 #include "pipeline.hpp"
+#include "shading.hpp"
 #include <limits>
 #include <tuple>
 
@@ -280,6 +281,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                   const Material& material) {
     material.validate();
     transform.validate();
+    if (material.shader && device) device->shading->require(material.shader, rksl::Kind::Surface);
     auto center = transform.point(mesh.bounds.center);
     auto radius = mesh.bounds.radius * transform.radiusScale();
     bool visible = cameraVolume->visible({center, radius});
@@ -288,7 +290,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
-    Maps maps{material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
+    Maps maps{material.shader, material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
               material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit};
     frame.draws.push_back({&mesh,
                            handle,

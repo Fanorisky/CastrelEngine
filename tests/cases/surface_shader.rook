@@ -1,0 +1,42 @@
+import env
+import game
+import game.assets as assets
+import game.shader as shader
+import three
+import three.mesh as mesh
+import three.material as material
+
+fn main() {
+    window(120, 90, "surface shaders", 1)
+    let mode = env.args()[0]
+    let library = assets.AssetManager()
+    let world = GpuScene3D()
+    world.camera.eye = Vec3(1.5, 2, -4)
+    world.sky.background = false
+    world.sky.shadowSize = 512
+    world.sky.shadowRadius = 5
+    let floor = mesh.plane().mesh
+    let box = mesh.cube().mesh
+    let look = material.pbr(0x60a0e0, 0.4, 0.2)
+    look.texture = texture("pair.png")
+    let program = library.shader("same.rksl")
+    let holes = library.shader("holes.rksl")
+    holes.setVec3("glow", 0, 0.5, 0)
+    let flat = library.shader("flat.rksl")
+    flat.setFloat("lift", 1)
+    if mode == "same" { look.shade(program) }
+    if mode == "holes" { look.shade(holes) }
+    if mode == "flat" { look.shade(flat) }
+    let mirror = library.shader("mirror.rksl")
+    while running() {
+        clear(0x203040)
+        world.begin()
+        world.draw(floor, Vec3(0, -1, 0), Vec3(), Vec3(6, 1, 6), material.pbr(0xc0c0c0, 0.9, 0))
+        world.draw(box, Vec3(), Vec3(0, 0.5, 0), Vec3(1, 1, 1), look)
+        world.end()
+        rect(2, 2, 6, 4, 0xff0000)
+        if mode == "mirror" { assert(mirror.apply() == hasGPU(), "apply") }
+        present()
+    }
+    print("ok")
+}

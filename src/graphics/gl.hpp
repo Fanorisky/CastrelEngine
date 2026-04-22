@@ -64,6 +64,7 @@ class Program {
   public:
     Program(const char* vertex, const char* fragment);
     Program(const Program&) = delete;
+    Program(Program&& other) noexcept : id(std::exchange(other.id, 0)) {}
     Program& operator=(const Program&) = delete;
     Program& operator=(Program&& other) noexcept {
         std::swap(id, other.id);
@@ -91,7 +92,7 @@ void checkTarget(const char* name);
 // Names can be reused after a deletion, so call forget() after creating GL objects.
 class State {
     static constexpr GLuint unknown = ~GLuint(0);
-    static constexpr size_t units = 6;
+    static constexpr size_t units = 14;
     GLuint program, layout, unit;
     std::array<GLuint, units> textures, samplers;
     std::array<int, 4> toggles;
@@ -157,6 +158,7 @@ class Context {
     void adopt() { SDL_GL_DestroyContext(std::exchange(handle, SDL_GL_GetCurrentContext())); }
 };
 
+class Shading;
 class Device {
     struct Vertex {
         float x, y, z;
@@ -169,6 +171,7 @@ class Device {
         int blend;
         SDL_Rect clip;
         bool spatial;
+        int64_t shader = 0;
     };
 
     struct TileProgram {
@@ -204,7 +207,7 @@ class Device {
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
-                 SDL_Rect bounds = {-1, -1, -1, -1});
+                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0);
     void initialize();
     void allocate();
     void scissor(const SDL_Rect& clip);
@@ -216,6 +219,7 @@ class Device {
     int width, height;
     // Whether owners keep CPU copies of what they upload, to survive a lost context.
     const bool recoverable;
+    Shading* shading = nullptr;
     RenderStats stats;
     State state;
     Device(SDL_Window*, int w, int h);
@@ -241,10 +245,14 @@ class Device {
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
-    void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip);
+    void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip,
+                  int64_t shader = 0);
     // Draws a whole grid as one quad. The fragment shader looks up the tiles.
     void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
+    GLuint white() const { return blank; }
+    // Whether unsubmitted work uses a shader.
+    bool draws(int64_t shader) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);
     void present(bool visible, rook::ScaleMode mode);

@@ -1,0 +1,57 @@
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.shader as shader
+import game.tiles as tiles
+
+fn main() {
+    window(160, 100, "shaders", 1)
+    assert(shader.supported() == hasGPU(), "support")
+    let image = texture("pair.png")
+    let test = shader.load("semantics.rksl")
+    test.setTexture("image", image)
+    test.setMatrix("turn", [1.0, 0.0, 0.0, 1.0])
+    let plain = shader.load("plain.rksl")
+    let shift = shader.load("shift.rksl")
+    let other = shift.copy()
+    shift.setVec2("offset", 10, 0)
+    shift.setColor("tint", 0xff8000)
+    other.setVec2("offset", 0, 10)
+    other.setVec4("tint", 0, 0, 1, 0.5)
+    assert(assets.readText("note.txt") == "héllo\n", "text asset")
+
+    let layer = tiles.TileLayer(tiles.TileSet(image, 1, 1), 2, 1)
+    layer.load([2, 1])
+    assert(layer.at(0, 0) == 2 && layer.at(1, 0) == 1, "tile load")
+
+    while running() {
+        clear(0x202020)
+        gfx.push()
+        test.use()
+        gfx.rectangle(10, 10, 20, 20, gfx.Color())
+        gfx.push()
+        shift.use()
+        gfx.rectangle(40, 10, 10, 10, gfx.Color())
+        // The first rectangle keeps the earlier value.
+        shift.setVec2("offset", 30, 0)
+        gfx.rectangle(40, 10, 10, 10, gfx.Color())
+        shift.setVec2("offset", 10, 0)
+        other.use()
+        gfx.rectangle(90, 10, 10, 10, gfx.Color())
+        gfx.pop()
+        gfx.rectangle(10, 32, 20, 6, gfx.Color())
+        gfx.pop()
+        // A shader that repeats the default look gives the same pixels.
+        for x in [40.0, 60.0] {
+            gfx.push()
+            if x > 50 { plain.use() }
+            gfx.roundedRect(x, 40, 16, 16, 5, gfx.Color(0x40a0ff, 0.7))
+            castrelSprite(image, 0, 0, 2, 1, x, 60, 12, 6, 0.3, 0, 0, false, false, 0xffc080, 0.8)
+            layer.offset = Vec2(x, 70)
+            layer.draw(Box(x, 70, 2, 1))
+            gfx.pop()
+        }
+        present()
+    }
+    print("ok")
+}

@@ -27,7 +27,8 @@ void modelDependencies(const fs::path& root) {
     Documents docs;
     Raster raster;
     castrel::Scene scene(nullptr, nullptr, nullptr, raster, canvas);
-    Assets assets(root, canvas, audio, fonts, docs, [&]() -> castrel::Scene& { return scene; });
+    castrel::Shading shading;
+    Assets assets(root, canvas, audio, fonts, docs, shading, [&]() -> castrel::Scene& { return scene; });
     auto model = [&](const std::string& buffer) {
         std::ofstream(root / "model.gltf")
             << R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":36,"uri":")" << buffer
@@ -59,7 +60,8 @@ int main() {
     Audio audio(true);
     Fonts fonts(canvas);
     Documents docs;
-    Assets assets(root.path, canvas, audio, fonts, docs,
+    castrel::Shading shading;
+    Assets assets(root.path, canvas, audio, fonts, docs, shading,
                   []() -> castrel::Scene& { throw std::runtime_error("unexpected scene"); });
     auto file = root.path / "config.json";
     std::ofstream(file) << R"({"levels":[{"hp":100}]})";

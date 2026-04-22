@@ -41,6 +41,9 @@ def main(root):
     (game / "assets/art/hero é.png").write_bytes(bytes(range(256)))
     (game / "assets/empty").write_bytes(b"")
     (game / "assets/link").symlink_to(root)
+    shader = game / "assets/look.rksl"
+    source = "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }"
+    shader.write_text(source)
     (game / "icon.png").write_bytes(PNG)
     env = os.environ | {"CASTREL_WEB_RUNTIME": str(runtime)}
 
@@ -69,7 +72,12 @@ def main(root):
 
     out = game / "out/web"
     assert run("build", {"title": "Tom & <Jerry>", "icon": "icon.png"}).strip() == str(out)
-    assert unpack(out / "game.data") == {
+    files = unpack(out / "game.data")
+    assert json.loads(files.pop("assets/look.rksl"))["name"] == "Look"
+    shader.write_text(source.replace("input.color", "input.uv"))
+    assert "assets/look.rksl:1:75: 'main' needs Vec4, not Vec2" in run("build", code=1)
+    shader.unlink()
+    assert files == {
         "game.rbc": b"bytecode", "assets/art/hero é.png": bytes(range(256)), "assets/empty": b""}
     page = (out / "index.html").read_text()
     assert "<title>Tom &amp; &lt;Jerry></title>" in page and 'href="icon.png"' in page

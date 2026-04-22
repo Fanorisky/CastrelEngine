@@ -49,6 +49,7 @@ add_graphics_test(render_api render_api.py)
 add_graphics_test(gltf_api gltf.py)
 add_graphics_test(world_api world.py)
 add_graphics_test(effects_api effects.py)
+add_graphics_test(shader shader.py $<TARGET_FILE:rkslc>)
 add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/physics.py $<TARGET_FILE:rook>)
 set_tests_properties(plugin_physics PROPERTIES TIMEOUT 1200

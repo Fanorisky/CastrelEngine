@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory(prefix="castrel guides ") as tmp:
         if only and page.stem not in only:
             continue
         text = page.read_text(encoding="utf-8")
+        for name, code in re.findall(r"^```rksl\n// (\S+)\n(.*?)^```$", text, re.M | re.S):
+            (folder / "assets" / name).write_text(code)
         jobs += [(page, text[:block.start()].count("\n") + 2, block[1], folder)
                  for block in fence.finditer(text)]
     if not jobs:

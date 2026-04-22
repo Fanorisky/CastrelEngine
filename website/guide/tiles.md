@@ -98,6 +98,7 @@ Give background, ground and foreground their own layer. `tiles.Map` draws severa
 | `at(col, row)` | The tile in a cell. 0 outside the grid |
 | `set(col, row, id)` | Change a cell |
 | `fill(id)` | Change all cells |
+| `load(ids)` | Replace all cells with a list, row by row. Fast for large maps |
 | `offset` | Move the layer, in pixels |
 | `opacity`, `visible` | Fade or hide the layer |
 | `drawn` | How many cells the last `draw` painted |

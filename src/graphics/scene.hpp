@@ -66,6 +66,7 @@ struct Model {
     Sphere bounds;
 };
 struct Maps {
+    int64_t shader;
     int64_t base, surface, normal, emission, occlusion;
     int alphaMode;
     bool wireframe, unlit;
