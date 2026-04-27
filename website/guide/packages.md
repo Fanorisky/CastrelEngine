@@ -19,6 +19,15 @@ fn main() {
 }
 ```
 
+Some packages for games:
+
+| Package | Use |
+| --- | --- |
+| [`tilemaps`](https://github.com/Fanorisky/rook-tilemaps) | Load maps from Tiled and LDtk |
+| [`grid`](https://github.com/Fanorisky/rook-grid) | Pathfinding, flow fields and line of sight |
+| [`netplay`](https://github.com/Fanorisky/rook-netplay) | Multiplayer rooms with a Rook server |
+| [`locale`](https://github.com/Fanorisky/rook-locale) | Several languages, with plural forms |
+
 `rook.json` now lists the package, and `rook.lock` records the exact version. Commit both files.
 
 ## Where packages come from

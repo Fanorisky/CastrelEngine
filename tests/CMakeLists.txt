@@ -55,6 +55,7 @@ add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
 set_tests_properties(plugin_physics PROPERTIES TIMEOUT 1200
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
+
 add_executable(geometry_tests geometry.cpp)
 target_include_directories(geometry_tests PRIVATE ../src/graphics)
 target_link_libraries(geometry_tests PRIVATE CastrelEngine::castrel_platform)
