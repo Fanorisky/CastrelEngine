@@ -36,7 +36,8 @@ REJECTED = [
     ("shader A { uniform a: Int\nuniform a: Int\n%s }" % WHITE, "2:9: 'a' already exists"),
     ("shader A { uniform texture: Vec4\n%s }" % WHITE, "'texture' is reserved"),
     ("shader A { uniform a: Vec2 = Vec2(1, 2, 3)\n%s }" % WHITE, "Vec2 needs 2 components, not 3"),
-    ("shader A { uniform a: Float = sin(1)\n%s }" % WHITE, "literals and constructors"),
+    ("shader A { uniform a: Float = engine.time\n%s }" % WHITE, "a constant cannot read 'engine.time'"),
+    ("shader A { uniform a: Float = 1 / 0.0\n%s }" % WHITE, "the default of a uniform is a constant"),
     ("shader A { uniform a: Float\nconst B = a\n%s }" % WHITE, "a constant cannot read 'a'"),
     ("shader A { varying a: Vec2\n%s }" % WHITE, "1:20: a varying needs a vertex stage"),
     ("shader A { varying a: Int\n%s }" % WHITE, "a varying is a Float or a vector"),
@@ -56,7 +57,39 @@ REJECTED = [
      % (SPRITE % "a = input.uv\nreturn Vec4(1)"), "only the vertex stage function can write a varying"),
     ("shader A { fn f(x: Float) -> Float { return g(x) }\nfn g(x: Float) -> Float { return f(x) }\n%s }"
      % WHITE, "calls itself"),
-    ("shader A { fn f(x: Sampler2D) {}\n%s }" % WHITE, "a function cannot take a sampler"),
+    ("shader A { fn f(x: Sampler2D) -> Sampler2D { return x }\n%s }" % WHITE, "cannot return a sampler"),
+    ("shader A { struct S { a: S }\n%s }" % WHITE, "unknown type 'S'"),
+    ("shader A { struct S { a: Int, a: Int }\n%s }" % WHITE, "'a' already exists"),
+    ("shader A { struct S { a: Sampler2D }\n%s }" % WHITE, "a struct cannot hold Sampler2D"),
+    ("shader A { struct S { a: Int }\nuniform s: S\n%s }" % WHITE, "a uniform cannot hold a struct"),
+    ("shader A { struct S { a: Int }\nconst B = S(1.5)\n%s }" % WHITE, "'a' needs Int, not Float"),
+    ("shader A { uniform a: Vec4[0]\n%s }" % WHITE, "an array has 1 to 1024 elements"),
+    ("shader A { uniform a: Vec4[129]\n%s }" % WHITE, "hold up to 128 vectors"),
+    ("shader A { struct S { a: Float[1024] }\nstruct T { a: S[1024] }\n%s }" % WHITE, "the array is too large"),
+    ("shader A { const A = [[1], [2]]\n%s }" % WHITE, "an array cannot hold Int[1]"),
+    ("shader A { const A = [1, Vec2(1)]\n%s }" % WHITE, "the array needs Int, not Vec2"),
+    ("shader A { const A = [1, 2]\nconst B = A[2]\n%s }" % WHITE, "the index is outside Int[2]"),
+    ("shader A { option a: Float = 1\n%s }" % WHITE, "an option is a Bool or an Int"),
+    ("shader A { option a: Int = 1\n%s }" % WHITE, "give the option a range"),
+    ("shader A { option a: Int = 9 in 1..9\n%s }" % WHITE, "the default is outside the range"),
+    ("shader A { option a: Bool = false\n%s }" % (SPRITE % "a = true\nreturn Vec4(1)"), "'a' cannot change"),
+    ("shader A { instance a: Int\n%s }" % WHITE, "an instance value is a Float or a vector"),
+    ("shader A { instance a: Float\nfragment fn main(input: ScreenInput) -> Vec4 { return Vec4(a) } }",
+     "a screen shader has no instance values"),
+    ("shader A { %s }" % (SPRITE % "return Vec4(engine.speed)"), "engine has time, delta and canvas"),
+    ("shader A { %s }" % (SPRITE % "assert(true)\nreturn Vec4(1)"), "assert() only works in a test"),
+    ("shader A { %s\ntest \"a\" { discard } }" % WHITE, "a test cannot discard"),
+    ("shader A { %s\ntest \"a\" { let x = ddx(1.0) } }" % WHITE, "ddx() does not work in a test"),
+    ("shader A { %s\ntest \"a\" { vertex(1) } }" % WHITE, "there is no vertex stage"),
+    ("import nothing\nshader A { %s }" % WHITE, "RKSL has no module 'nothing'"),
+    ("import \"missing.rksl\"\nshader A { %s }" % WHITE, "1:8: cannot import: cannot read missing.rksl"),
+    ("import \"bad.rksl\"\nshader A { %s }" % WHITE, "'bad.rksl' imports itself"),
+    ("import noise\nimport noise\nshader A { %s }" % WHITE, "Import one of them with as"),
+    ("import noise\nshader A { %s }" % (SPRITE % "return Vec4(noise.nothing(1))"),
+     "module 'noise' has no function 'nothing'"),
+    ("import noise\nshader A { %s }" % (SPRITE % "return Vec4(noise)"), "'noise' is a module"),
+    ("module a { uniform b: Float }", "a module holds constants, structs, functions and tests"),
+    ("module a { fragment fn main(input: SpriteInput) -> Vec4 { return Vec4(1) } }", "a module has no"),
     ("shader A { fn f(x: SurfaceInput) {}\n%s }" % WHITE, "does not belong to a sprite shader"),
     ("shader A { %s }" % (SPRITE % "if input.uv.x > 0 { return Vec4(1) }"), "on every path"),
     ("shader A { %s }" % (SPRITE % "let a = 1\na = 2\nreturn Vec4(1)"), "Declare it with var"),
@@ -83,7 +116,7 @@ REJECTED = [
 
 
 def compiler():
-    assert "RKSL 1" in run(rkslc, "--version").stdout
+    assert "RKSL 2" in run(rkslc, "--version").stdout
     for source, message in REJECTED:
         Path("bad.rksl").write_text(source, encoding="utf-8")
         error = run(rkslc, "bad.rksl", status=1).stderr
@@ -111,8 +144,62 @@ def compiler():
     Path("b.json").write_bytes(first)
     run(rkslc, "b.json", "-o", "c.json")
     assert Path("c.json").read_bytes() == first
-    Path("b.json").write_bytes(first.replace(b'"rksl": 1', b'"rksl": 99'))
+    Path("b.json").write_bytes(first.replace(b'"rksl": 2', b'"rksl": 99'))
     assert "another compiler version" in run(rkslc, "b.json", status=1).stderr
+
+    features, noise = shaders / "features.rksl", Path("noise.rksl")
+    run(rkslc, features, "-o", "a.json")
+    info = json.loads(Path("a.json").read_bytes())
+    assert info["options"][1] == {"name": "steps", "type": "Int", "default": 2, "low": 1, "high": 8}
+    assert [i["name"] for i in info["instances"]] == ["phase", "tint"]
+    assert info["uniforms"][0]["count"] == 4 and list(info["modules"]) == [str(shaders / "lib/shape.rksl")]
+    first = Path("a.json").read_bytes()
+    run(rkslc, "a.json", "-o", "b.json")
+    assert Path("b.json").read_bytes() == first, "an artifact holds its imports"
+
+    # Tests run on the CPU.
+    assert run(rkslc, "test", features, shaders / "lib/shape.rksl").stdout == "4 passed, 0 failed\n"
+    for name in ("noise", "color", "sdf", "easing"):
+        noise.write_text(run(rkslc, "--library", name).stdout)
+        assert run(rkslc, "test", noise).stdout == "1 passed, 0 failed\n"
+        run(rkslc, noise)
+    broken = Path("broken.rksl")
+    broken.write_text("shader A { %s\ntest \"sum\" { assert(1 + 1 == 3) }\ntest \"loop\" { while true {} }\n"
+                      "test \"zero\" { var a = 0; let b = 1 / a } }" % WHITE)
+    assert run(rkslc, "test", broken, status=1).stdout == (
+        'broken.rksl:2:14: assertion failed: 2 == 3 is false in "sum"\n'
+        'broken.rksl:3:21: the test runs for too long in "loop"\n'
+        'broken.rksl:4:36: division by zero in "zero"\n0 passed, 3 failed\n')
+
+    assert run(rkslc, "cost", shaders / "blur.rksl").stdout.startswith("fragment: 3 samples")
+    assert "fragment: 8 samples" in run(rkslc, "cost", shaders / "blur.rksl", "--option", "taps=8").stdout
+    run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 3)
+    assert "more than 2" in run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 2, status=1).stderr
+
+    bound = Path("bound.rook")
+    bind = (rkslc, "bind", *sorted(shaders.glob("*.rksl")), "--assets", shaders, "-o", bound)
+    run(*bind)
+    run(*bind, "--check")
+    text = bound.read_text()
+    assert 'fn loadFlash() -> Flash { return Flash(shaders.load("flash.rksl")) }' in text
+    assert "fn setTaps(value: Int)" in text and "fn setColorColor(rgb: Int, alpha: Float = 1)" in text
+    run(rook, "check", bound)
+    bound.write_text(text + "\n")
+    assert "is not current" in run(*bind, "--check", status=1).stderr
+
+    # Shaders that cannot work together fail when they are joined.
+    stack = lambda *names, status=0: run(rkslc, "stack", *(shaders / f"{n}.rksl" for n in names), status=status)
+    assert stack("wave", "flash", "flash").stdout == "pass 1: Wave + Flash + Flash\n"
+    assert stack("invert", "invert", "blur", "invert").stdout == "pass 1: Invert + Invert\npass 2: Blur + Invert\n"
+    for names, message in [
+        (("flash", "wave"), "wave.rksl:12:24: 'Wave' would hide the result of 'Flash'"),
+        (("flash", "invert"), "cannot mix the sprite shader 'Flash' and the screen shader 'Invert'"),
+        (("flat", "same"), "'Flat' returns a final color, so it must be the last"),
+        (("flash",) * 9, "a stack holds up to 8 shaders"),
+        (("semantics", *["flash"] * 0, "features"), "'Features' would hide the result of 'Semantics'"),
+    ]:
+        error = stack(*names, status=1).stderr
+        assert message in error, error
 
     # The reference compiler checks every stage of both profiles where it is installed.
     if validator := shutil.which("glslangValidator"):
@@ -146,6 +233,9 @@ def staged():
     pair = Image.new("RGBA", (2, 1))
     pair.putdata([(255, 0, 0, 255), (0, 0, 255, 255)])
     pair.save(assets / "pair.png")
+    for name, color in [("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)),
+                        ("white", (255, 255, 255)), ("gray", (128, 128, 128)), ("black", (0, 0, 0))]:
+        Image.new("RGB", (2, 2), color).save(assets / f"{name}.png")
     (assets / "note.txt").write_bytes("\ufeffhéllo\n".encode())
     return assets
 
@@ -206,6 +296,95 @@ def surfaces(assets):
     assert close(draw("holes"), draw("holes", CASTREL_LOSE_CONTEXT="1"), 0)
 
 
+def stacks(assets):
+    source = repo / "tests/cases/shader_stack.rook"
+
+    def draw(mode, renderer="gl", **env):
+        return frame((rook, "run", source), renderer, assets, "--", mode, **env)
+
+    features = draw("features")
+    for x, color in [(20, (0, 255, 128)), (60, (255, 255, 255)), (100, (0, 255, 128)), (140, (0, 255, 128))]:
+        assert close(features.crop((x, 5, x + 1, 35)), Image.new("RGB", (1, 30), color), 1), x
+    for mode, reference, tolerance in [("sprites", "fused", 1), ("screens", "separate", 3),
+                                       ("surfaces", "solid", 1)]:
+        image = draw(mode)
+        assert len(image.getcolors(99999)) >= 8 and close(image, draw(reference), tolerance), mode
+        assert close(image, draw(mode, CASTREL_SHADER_PROFILE="gles300"), 1), mode
+        assert close(image, draw(mode, CASTREL_LOSE_CONTEXT="1"), 0), mode
+        draw(mode, "software")
+    assert close(features, draw("features", CASTREL_LOSE_CONTEXT="1"), 0)
+    result = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 1, "--assets", assets,
+                 "--render-stats", "--screenshot", "frame.png", "--", "nodes")
+    assert " draws=1 " in result.stderr and " instances=400 " in result.stderr, result.stderr
+    colors = {c for _, c in Image.open("frame.png").convert("RGB").getcolors(99999)}
+    assert any(r > 60 for r, g, b in colors if g < 30) and any(r < 30 < b for r, g, b in colors)
+
+
+def folding(assets):
+    """Compare constants that the compiler calculates with the same arithmetic on the GPU."""
+    random = __import__("random").Random(7)
+    inputs = {"a": 1.3, "b": -0.7, "c": 2.5, "d": 0.2}
+    vectors = {"u": (0.3, -1.2, 2.1), "v": (1.5, 0.4, -0.6)}
+
+    def number(depth):
+        if depth == 0:
+            return random.choice([*inputs, "u.x", "v.y", "u.z", str(round(random.uniform(-3, 3), 2))])
+        a, b, c = (number(random.randrange(depth)) for _ in range(3))
+        return random.choice([
+            f"({a} + {b})", f"({a} - {b})", f"({a} * {b})", f"({a} / (abs({b}) + 0.5))", f"sin({a})",
+            f"cos({a})", f"exp(min({a}, 2))", f"sqrt(abs({a}) + 0.1)", f"mix({a}, {b}, {c})", f"min({a}, {b})",
+            f"clamp({a}, -0.5, 1.5)", f"pow(abs({a}) + 0.1, 1.7)", f"atan2({a}, abs({b}) + 0.2)",
+            f"smoothstep(-1, 2, {a})", f"dot({vector(depth - 1)}, {vector(depth - 1)})",
+            f"length({vector(depth - 1)})", f"select({a} < {b}, {c}, {a})", f"(-{a})", f"float(int({a} * 8))",
+            f"(Mat3({a}, 1, 2, {b}, 3, 1, 0, 2, {c}) * {vector(depth - 1)}).y"])
+
+    def vector(depth):
+        if depth <= 0:
+            return random.choice(list(vectors))
+        a, b = vector(depth - 1), vector(depth - 1)
+        return random.choice([f"({a} + {b})", f"({a} * {number(depth - 1)})", f"cross({a}, {b})", f"{a}.zxy",
+                              f"abs({a})", f"reflect({a}, {b})", f"Vec3({number(depth - 1)}, {a}.xy)"])
+
+    cells = [number(3) for _ in range(64)]
+    name = re.compile(r"(?<![\w.])([a-duv])(?!\w)")
+    text = "shader Folding {\n"
+    for kind in ("uniform", "const"):
+        for key, value in {**inputs, **vectors}.items():
+            wide = isinstance(value, tuple)
+            text += f"{kind} {kind[0]}_{key}: {'Vec3' if wide else 'Float'} = " \
+                    f"{'Vec3' + repr(value) if wide else value}\n"
+    checks = "".join(
+        "if cell == %d { x = %s; y = %s }\n" % (i, name.sub(r"u_\1", e), name.sub(r"c_\1", e))
+        for i, e in enumerate(cells))
+    text += SPRITE % ("let cell = int(input.uv.x * 64)\nvar x = 0.0\nvar y = 0.0\n" + checks +
+                      "let off = abs(x - y) / (1 + abs(x))\nreturn Vec4(select(off < 0.0005, 0.0, 1.0), "
+                      "select(off < 0.0005, 1.0, 0.0), 0, 1)") + "}"
+    (assets / "folding.rksl").write_text(text)
+    code = run(rkslc, assets / "folding.rksl", "--emit", "glsl330", "fragment").stdout
+    assert len(re.findall(r"l3_y = \(?-?[\d.e-]+\)?;", code)) > 55, "constants are calculated early"
+    Image.new("RGB", (1, 1), (255, 255, 255)).save(assets / "one.png")
+    source = Path("folding.rook")
+    source.write_text("""import game
+import game.graphics as gfx
+import game.shader as shader
+fn main() {
+    window(64, 4, "", 1)
+    let image = texture("one.png")
+    let test = shader.load("folding.rksl")
+    while running() {
+        test.use()
+        castrelSprite(image, 0, 0, 1, 1, 0, 0, 64, 4, 0, 0, 0, false, false, 0xffffff, 1)
+        shader.reset()
+        present()
+    }
+    print("ok")
+}
+""")
+    image = frame((rook, "run", source), "gl", assets)
+    for x, expression in enumerate(cells):
+        assert image.getpixel((x, 1)) == (0, 255, 0), expression
+
+
 def misuse(assets):
     path = Path("misuse.rook")
     for code, message in [
@@ -216,6 +395,16 @@ def misuse(assets):
         ('shader.load("shift.rksl").setFloat("size", 1)', "shift.rksl: no uniform 'size'"),
         ('shader.load("shift.rksl").setFloat("tint", 1)', "uniform 'tint' is Vec4, not Float"),
         ('shader.load("shift.rksl").setMatrix("tint", [1.0])', "wrong number of values"),
+        ('shader.stack([])', "a stack needs a shader"),
+        ('let f = shader.load("flash.rksl"); shader.stack([f, f]).setFloat("amount", 1)',
+         "a stack has no values of its own"),
+        ('shader.stack([shader.load("flash.rksl"), shader.load("plain.rksl")])', "'Plain' would hide the result"),
+        ('shader.load("blur.rksl").setInt("taps", 9)', "blur.rksl: the option 'taps' goes from 1 to 8"),
+        ('shader.load("blur.rksl").setFloat("taps", 1)', "option 'taps' is Int, not Float"),
+        ('shader.load("wave.rksl").setInstanceFloat("lift", 1)', "no instance value 'lift'"),
+        ('shader.load("wave.rksl").setInstanceVec2("shift", 1, 2)', "instance value 'shift' is Float"),
+        ('shader.load("features.rksl").setArray("palette", [1.0])', "wrong number of values"),
+        ('shader.load("features.rksl").setCube("sky", [1])', "invalid texture handle"),
         ('let s = shader.load("plain.rksl"); s.dispose(); s.use(); let t = shader.Shader(1); t.use()',
          "invalid shader handle"),
     ]:
@@ -292,6 +481,16 @@ fn main() {
         # The game still sets a uniform that the new version no longer has.
         write("return Vec4(0, 0, 1, 1)", "")
         assert color("reloaded live.rksl") == (0, 0, 255)
+        # Changes of an imported file reload the shader, and errors in it keep the last version.
+        module = assets / "lib/tone.rksl"
+        module.write_text("module tone { fn pick() -> Vec4 { return Vec4(1, 1, 0, 1) } }")
+        write("return tone.pick()")
+        live.write_text('import "lib/tone.rksl"\n' + live.read_text())
+        assert color("reloaded live.rksl") == (255, 255, 0)
+        module.write_text("module tone { fn pick() -> Vec4 { return 1 } }")
+        assert color("keeping asset live.rksl: lib/tone.rksl:1:42: 'pick' needs Vec4, not Int") == (255, 255, 0)
+        module.write_text("module tone { fn pick() -> Vec4 { return Vec4(0, 1, 1, 1) } }")
+        assert color("reloaded live.rksl") == (0, 255, 255)
     finally:
         game.kill()
         game.wait()
@@ -303,5 +502,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-shader-") as directory:
     assets = staged()
     sprites(assets)
     surfaces(assets)
+    stacks(assets)
+    folding(assets)
     misuse(assets)
     reload(assets)

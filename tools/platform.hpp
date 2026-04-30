@@ -74,8 +74,19 @@ inline std::set<std::string> assetNames(const fs::path& from) {
     return names;
 }
 // A packaged game gets compiled shaders, so an invalid shader fails the build.
+// Shaders carry what they import. The modules only stay for games that read them as text.
 inline std::string shaderArtifact(const fs::path& path, const std::string& name) {
-    return rksl::artifact(rksl::load(read(path), name));
+    const auto source = read(path);
+    // The names of imports start where the name of the shader starts.
+    auto root = path;
+    for ([[maybe_unused]] const auto& part : fs::path(name))
+        root = root.parent_path();
+    const auto import = [&](const std::string& file) { return read(root / file); };
+    if (!rksl::isArtifact(source) && rksl::isModule(source)) {
+        rksl::checkModule(source, name, import);
+        return source;
+    }
+    return rksl::artifact(rksl::load(source, name, import));
 }
 inline bool isShader(const fs::path& path) {
     return path.extension() == ".rksl";

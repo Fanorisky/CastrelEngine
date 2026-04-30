@@ -7,16 +7,21 @@ extern fn castrelShaderCopy(handle: Int) -> Int
 extern fn castrelShaderFree(handle: Int)
 extern fn castrelShaderSet(handle: Int, name: String, kind: Int, values: [Float])
 extern fn castrelShaderImage(handle: Int, name: String, image: Int, smooth: Bool)
+extern fn castrelShaderCube(handle: Int, name: String, images: [Int], smooth: Bool)
+extern fn castrelShaderOwn(handle: Int, name: String, values: [Float])
+extern fn castrelShaderStack(handles: [Int]) -> Int
+extern fn castrelShaderPrepare(handle: Int)
 extern fn castrelShaderUse(handle: Int)
 extern fn castrelShaderApply(handle: Int) -> Bool
 
 // The software renderer checks shaders but draws with the default look.
 fn supported() -> Bool { return hasGPU() }
 
-// A compiled RKSL file with its own uniform values.
+// A compiled RKSL file with its own uniform values, or a stack of them.
 class Shader {
     var handle: Int
 
+    // Bool and Int values can also name an option, which selects another variant of the program.
     fn setBool(name: String, value: Bool) {
         var number = 0.0
         if value { number = 1.0 }
@@ -43,10 +48,34 @@ class Shader {
         if values.length == 9 { kind = 8 }
         castrelShaderSet(this.handle, name, kind, values)
     }
+    // Fill an array uniform with the numbers of all elements, one after another.
+    fn setArray(name: String, values: [Float]) { castrelShaderSet(this.handle, name, 10, values) }
     // Bind an image. Zero restores the plain white default.
     fn setTexture(name: String, image: Int, smooth: Bool = false) {
         castrelShaderImage(this.handle, name, image, smooth)
     }
+
+    // Bind six square images for +X, -X, +Y, -Y, +Z and -Z. An empty list restores white.
+    // The shader keeps a copy of the images.
+    fn setCube(name: String, images: [Int], smooth: Bool = true) {
+        castrelShaderCube(this.handle, name, images, smooth)
+    }
+
+    // Set an instance value for whatever is drawn next. This does not split the batch.
+    fn setInstance(name: String, values: [Float]) { castrelShaderOwn(this.handle, name, values) }
+    fn setInstanceFloat(name: String, value: Float) { castrelShaderOwn(this.handle, name, [value]) }
+    fn setInstanceVec2(name: String, x: Float, y: Float) { castrelShaderOwn(this.handle, name, [x, y]) }
+    fn setInstanceVec3(name: String, x: Float, y: Float, z: Float) {
+        castrelShaderOwn(this.handle, name, [x, y, z])
+    }
+    fn setInstanceVec4(name: String, x: Float, y: Float, z: Float, w: Float) {
+        castrelShaderOwn(this.handle, name, [x, y, z, w])
+    }
+    // Return every instance value to its default.
+    fn resetInstance() { castrelShaderOwn(this.handle, "", []) }
+
+    // Compile the variant for the current options now, such as during a loading screen.
+    fn prepare() { castrelShaderPrepare(this.handle) }
 
     // Draw the following 2D shapes and sprites with this shader. gfx.pop() restores the
     // shader that was active at the matching gfx.push().
@@ -62,3 +91,11 @@ class Shader {
 
 fn load(path: String) -> Shader { return Shader(castrelShader(path)) }
 fn reset() { castrelShaderUse(0) }
+
+// Join shaders of one kind so that each continues with the result of the one before. The
+// uniforms stay on the given shaders, so changing them there changes the stack too.
+fn stack(shaders: [Shader]) -> Shader {
+    let handles: [Int] = []
+    for shader in shaders { handles.push(shader.handle) }
+    return Shader(castrelShaderStack(handles))
+}

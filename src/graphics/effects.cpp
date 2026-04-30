@@ -205,17 +205,20 @@ void Effects::copyCanvas(bool flipped) {
 void Effects::apply(int64_t shader) {
     device.shading->require(shader, rksl::Kind::Screen);
     device.flush();
-    // Images start at the top left, unlike the canvas.
-    copyCanvas(true);
-    if (!corners) {
-        corners.emplace();
-        device.state.forget();
+    for (size_t pass = 0, count = device.shading->passes(shader); pass < count; ++pass) {
+        // Images start at the top left, unlike the canvas.
+        copyCanvas(true);
+        if (!corners) {
+            corners.emplace();
+            device.state.forget();
+        }
+        device.bindCanvas();
+        device.state.bind(*corners);
+        glUniform2f(device.shading->bind(shader, false, pass).main.area, float(device.width),
+                    float(device.height));
+        sample(device, 0, copy->color);
+        draw(device);
     }
-    device.bindCanvas();
-    device.state.bind(*corners);
-    glUniform2f(device.shading->bind(shader).area, float(device.width), float(device.height));
-    sample(device, 0, copy->color);
-    draw(device);
     checkFrame("applying a screen shader");
 }
 void Effects::apply(const Grade& settings) {

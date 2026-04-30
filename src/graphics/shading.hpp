@@ -3,68 +3,130 @@
 #include "gl.hpp"
 #include <map>
 #include <memory>
+#include <set>
 
 namespace castrel {
-// Shaders written in RKSL. An asset holds a compiled program, and instances hold the
-// uniform values of its users. Without a device, shaders are only checked.
+// Shaders written in RKSL. An asset holds the checked source, and instances hold the values
+// of its users. A stack is an instance that joins others and reads their values. Programs
+// are made for the options in use and shared. Without a device, shaders are only checked.
 class Shading {
   public:
+    struct Linked {
+        std::optional<castrel::Program> gl{};
+        std::vector<GLint> locations{};
+        GLint area = -1; // The canvas scale of sprites or the canvas size of screens.
+        GLint time = -1, delta = -1, canvas = -1;
+        // Whose values the GL program holds.
+        std::vector<uint64_t> applied{};
+        uint64_t tick = 0;
+        int width = 0, height = 0;
+    };
     struct Program {
         rksl::Shader info;
         std::string file;
         // Changes with every link, so that pipelines notice a replacement.
         uint64_t generation = 0;
-        std::optional<castrel::Program> main{}, depth{};
-        std::vector<GLint> locations{}, depthLocations{};
-        GLint area = -1; // The canvas scale of sprites or the canvas size of screens.
-        // Whose values the GL programs hold.
-        uint64_t applied = 0, depthApplied = 0;
+        // Vectors that every drawn object has for itself.
+        int vectors = 0;
+        Linked main{}, depth{};
+    };
+    struct Own {
+        int vectors = 0;
+        std::array<float, 16> values{};
     };
 
   private:
+    struct Asset {
+        rksl::Shader info;
+        std::string file;
+    };
+    struct Cube {
+        int size = 0;
+        std::vector<uint8_t> pixels{};
+        std::optional<Texture> texture{};
+    };
     struct Value {
         rksl::Type type;
         std::vector<double> numbers;
         int64_t image = 0;
         bool smooth = false;
+        std::shared_ptr<Cube> cube{};
     };
+    using Passes = std::vector<Program>;
+    struct Instance;
+    using Layers = std::vector<std::shared_ptr<Instance>>;
     struct Instance {
-        std::shared_ptr<Program> program;
-        std::map<std::string, Value, std::less<>> values;
+        std::shared_ptr<Asset> asset{}; // Empty for stacks.
+        std::map<std::string, Value, std::less<>> values{};
+        std::map<std::string, std::vector<double>, std::less<>> own{};
+        rksl::Options options{};
         uint64_t revision = 0;
+        Layers layers{}; // Empty for single shaders.
+        // The handles that draw with these values.
+        std::set<int64_t> users{};
+        std::shared_ptr<Passes> passes{};
+    };
+    struct Cached {
+        std::shared_ptr<Passes> passes;
+        uint64_t used;
     };
     Device* device = nullptr;
-    std::map<int64_t, std::shared_ptr<Program>> programs;
-    std::map<int64_t, Instance> instances;
-    int64_t nextProgram = 1, nextInstance = 1;
-    uint64_t revisions = 0;
+    std::map<int64_t, std::shared_ptr<Asset>> assets;
+    std::map<int64_t, std::shared_ptr<Instance>> instances;
+    std::map<std::string, Cached> cache;
+    int64_t nextAsset = 1, nextInstance = 1;
+    uint64_t revisions = 0, uses = 0, tick = 1;
+    float time = 0, delta = 0;
     struct Samplers {
         Name<glGenSamplers, glDeleteSamplers> sharp, smooth;
         Samplers();
     };
     std::optional<Samplers> samplers;
+    std::optional<Texture> whiteCube;
 
     void link(Program&) const;
-    Instance& get(int64_t id);
-    const Instance& get(int64_t id) const;
-    void change(int64_t id, Instance&, std::string_view name, Value);
+    std::shared_ptr<Passes> build(std::span<Instance* const> layers);
+    Passes& resolve(Instance&);
+    Instance& get(int64_t id) const;
+    // One shader, whose values can change.
+    Instance& single(int64_t id) const;
+    static const Asset& asset(const Instance&);
+    template <class F> static void each(Instance&, F&&);
+    int64_t add(std::shared_ptr<Instance>);
+    // Earlier draws keep the earlier values.
+    void flush(const Instance&) const;
+    void change(int64_t id, std::string_view name, Value);
+    void upload(GLuint cube, int size, const uint8_t* pixels) const;
 
   public:
     static constexpr GLuint firstUnit = 6;
     ~Shading();
     void open(Device*);
+    // The time that shaders read as engine.time and engine.delta.
+    void clock(double time, double delta);
     // Links every program again after the device recovered from a lost context.
     void restore();
     int64_t store(rksl::Shader, std::string file, int64_t replace = 0);
-    void release(int64_t program);
-    int64_t create(int64_t program);
+    void release(int64_t asset);
+    int64_t create(int64_t asset);
     int64_t copy(int64_t instance);
+    int64_t stack(std::span<const int64_t> instances);
     void dispose(int64_t instance);
-    const Program& program(int64_t instance) const { return *get(instance).program; }
+    // Makes the program for the current options now instead of at the first use.
+    void prepare(int64_t instance);
+    const rksl::Uniform* uniform(int64_t instance, std::string_view name) const;
     void require(int64_t instance, rksl::Kind) const;
     void set(int64_t instance, std::string_view name, rksl::Type, std::vector<double>);
     void set(int64_t instance, std::string_view name, int64_t image, bool smooth);
+    void setArray(int64_t instance, std::string_view name, std::vector<double>);
+    // Six square images for +X, -X, +Y, -Y, +Z and -Z. None restores the white default.
+    void setCube(int64_t instance, std::string_view name, std::span<const int64_t> images, int size,
+                 bool smooth);
+    // Changes a value of whatever is drawn next. Without a name, all return to their defaults.
+    void setOwn(int64_t instance, std::string_view name, std::vector<double>);
+    Own own(int64_t instance);
+    size_t passes(int64_t instance) { return resolve(get(instance)).size(); }
     // Selects the GL program with the values and textures of an instance.
-    Program& bind(int64_t instance, bool depth = false);
+    Program& bind(int64_t instance, bool depth = false, size_t pass = 0);
 };
 } // namespace castrel

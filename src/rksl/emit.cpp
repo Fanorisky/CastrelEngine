@@ -1,90 +1,135 @@
 #include "../graphics/shaders.hpp"
-#include "syntax.hpp"
+#include "ir.hpp"
 #include <algorithm>
 #include <charconv>
 #include <set>
+#include <utility>
 
-namespace castrel::rksl {
+namespace castrel::rksl::ir {
 namespace {
-const char* glsl(Type type) {
-    static constexpr const char* names[] = {"void", "bool", "int",  "float", "vec2",     "vec3",
-                                            "vec4", "mat2", "mat3", "mat4",  "sampler2D"};
-    return type <= Type::Sampler2D ? names[size_t(type)] : name(type);
-}
 std::string number(double value) {
     char text[64];
     const auto end = std::to_chars(text, text + sizeof(text), float(value)).ptr;
     std::string result(text, end);
     if (result.find_first_of(".e") == std::string::npos) result += ".0";
-    return result;
+    return value < 0 ? "(" + result + ")" : result;
 }
 
 class Emitter {
-    const Module& module;
-    std::string out;
+    const Program& program;
+    std::string out, functions;
+    std::set<int> constants;
     int indent = 0;
 
+    std::string glsl(Type type) const {
+        static constexpr const char* names[] = {"void", "bool", "int",  "float", "vec2",      "vec3",
+                                                "vec4", "mat2", "mat3", "mat4",  "sampler2D", "samplerCube"};
+        if (const auto* own = program.compound(type))
+            return own->count ? glsl(own->element) + "[" + std::to_string(own->count) + "]"
+                              : "S" + std::to_string(int(type) - firstCompound) + "_" + own->name;
+        return type <= Type::SamplerCube ? names[size_t(type)] : name(type);
+    }
     void line(const std::string& text) { out += std::string(size_t(indent) * 4, ' ') + text + '\n'; }
     static std::string variable(int id, const std::string& text) {
         return "l" + std::to_string(id) + "_" + text;
     }
-    const char* image() const {
-        const auto kind = module.info.kind;
-        return kind == Kind::Sprite ? "atlas" : kind == Kind::Surface ? "baseMap" : "source";
+    std::string varying(const rksl::Varying& v) const {
+        return "vary" + std::to_string(v.layer) + "_" + v.name;
     }
-    std::string list(const Expr& e) {
+    std::string called(int id) const {
+        return "f" + std::to_string(id) + "_" + program.functions[size_t(id)].name;
+    }
+    const char* image() const {
+        return program.kind == Kind::Sprite ? "atlas" : program.kind == Kind::Surface ? "baseMap" : "source";
+    }
+    std::string value(Type type, const double*& at) const {
+        const auto* own = program.compound(type);
+        if (type == Type::Bool) return *at++ != 0 ? "true" : "false";
+        if (type == Type::Float) return number(*at++);
+        if (type == Type::Int) {
+            const auto n = int64_t(*at++);
+            // The smallest Int has no literal of its own.
+            if (n == INT32_MIN) return "(-2147483647 - 1)";
+            return n < 0 ? "(" + std::to_string(n) + ")" : std::to_string(n);
+        }
+        std::string parts;
+        const int count = !own ? components(type) : own->count ? own->count : int(own->fields.size());
+        for (int i = 0; i < count; ++i)
+            parts += (i ? ", " : "") +
+                     value(!own ? Type::Float : own->count ? own->element : own->fields[size_t(i)].type, at);
+        return glsl(type) + "(" + parts + ")";
+    }
+    std::string list(const Node& e) {
         std::string result;
         for (const auto& arg : e.args)
             result += (result.empty() ? "" : ", ") + expr(*arg);
-        return result;
+        return "(" + result + ")";
     }
-    std::string call(const Expr& e) {
-        const auto& n = e.text;
-        if (e.ref == Expr::Function) return "fn_" + n + "(" + list(e) + ")";
-        if (e.ref == Expr::Construct) return std::string(glsl(e.type)) + "(" + list(e) + ")";
-        if (n == "sample") return "texture(" + list(e) + ")";
-        if (n == "textureSize") return "vec2(textureSize(" + list(e) + ", 0))";
-        if (n == "select")
+    std::string builtin(const Node& e) {
+        const auto fn = Fn(e.id);
+        switch (fn) {
+        case Fn::TextureSize: return "vec2(textureSize(" + expr(*e.args[0]) + ", 0))";
+        case Fn::Select:
             return "(" + expr(*e.args[0]) + " ? " + expr(*e.args[1]) + " : " + expr(*e.args[2]) + ")";
-        if (n == "saturate") return "clamp(" + list(e) + ", 0.0, 1.0)";
+        case Fn::Saturate: return "clamp(" + expr(*e.args[0]) + ", 0.0, 1.0)";
         // GLSL lets each driver decide how round() treats halves.
-        if (n == "round") return "floor(" + list(e) + " + 0.5)";
-        static constexpr std::pair<std::string_view, const char*> renamed[] = {
-            {"inverseSqrt", "inversesqrt"}, {"atan2", "atan"}, {"ddx", "dFdx"}, {"ddy", "dFdy"}};
-        for (auto [from, to] : renamed)
-            if (n == from) return to + ("(" + list(e) + ")");
-        return n + "(" + list(e) + ")";
+        case Fn::Round: return "floor(" + expr(*e.args[0]) + " + 0.5)";
+        default: break;
+        }
+        static constexpr const char* names[] = {
+            "texture", "", "transpose", "inverse", "determinant", "", "sin", "cos", "tan", "asin", "acos",
+            "atan", "exp", "exp2", "log", "log2", "sqrt", "inversesqrt", "floor", "ceil", "", "trunc",
+            "fract", "", "abs", "sign", "dFdx", "dFdy", "fwidth", "length", "normalize", "dot", "distance",
+            "reflect", "cross", "refract", "min", "max", "clamp", "mod", "pow", "atan", "step", "mix",
+            "smoothstep"};
+        static_assert(std::size(names) == size_t(Fn::Assert));
+        return names[size_t(fn)] + list(e);
     }
-    std::string expr(const Expr& e) {
-        switch (e.kind) {
-        case Expr::Int:
-            return std::to_string(int64_t(e.number));
-        case Expr::Float:
-            return number(e.number);
-        case Expr::Bool:
-            return e.text;
-        case Expr::Name:
-            if (e.ref == Expr::Local) return variable(e.id, e.text);
-            if (e.ref == Expr::EngineTexture) return image();
-            if (e.ref == Expr::Varying) return "vary_" + e.text;
-            return (e.ref == Expr::Constant ? "const_" : "u_") + e.text;
-        case Expr::Field:
-            return expr(*e.args[0]) + "." + e.text;
-        case Expr::Index: {
+    std::string instance(const Node& e) const {
+        const auto& item = program.instances[size_t(e.id)];
+        const auto letters = std::string("xyzw").substr(size_t(item.offset), size_t(components(item.type)));
+        return "own" + std::to_string(item.slot) + "." + letters;
+    }
+    std::string expr(const Node& e) {
+        switch (e.op) {
+        case Op::Literal: {
+            const double* at = e.value.data();
+            return value(e.type, at);
+        }
+        case Op::Local: return variable(e.id, e.text);
+        case Op::Constant:
+            constants.insert(e.id);
+            return "const" + std::to_string(e.id);
+        case Op::Uniform: return program.uniforms[size_t(e.id)].symbol;
+        case Op::Texture: return image();
+        case Op::Varying: return varying(program.varyings[size_t(e.id)]);
+        case Op::Option: return "0";
+        case Op::Instance: return instance(e);
+        case Op::Engine: {
+            static constexpr const char* names[] = {"castrelTime", "castrelDelta", "castrelCanvas"};
+            return names[e.id];
+        }
+        case Op::Field:
+            if (!e.text.empty()) return expr(*e.args[0]) + "." + e.text;
+            return expr(*e.args[0]) + "." + (program.compound(e.args[0]->type) ? "m_" : "") +
+                   program.fields(e.args[0]->type)[size_t(e.id)].name;
+        case Op::Index: {
             // An index outside the value would be undefined.
             const auto& index = *e.args[1];
             const auto owner = e.args[0]->type;
-            const int last = (e.type == Type::Float ? components(owner) : components(e.type)) - 1;
-            const auto at = index.kind == Expr::Int
+            const auto* own = program.compound(owner);
+            const int last = (own ? own->count : width(owner)) - 1;
+            const auto at = index.op == Op::Literal
                                 ? expr(index)
                                 : "clamp(" + expr(index) + ", 0, " + std::to_string(last) + ")";
             return expr(*e.args[0]) + "[" + at + "]";
         }
-        case Expr::Call:
-            return call(e);
-        case Expr::Unary:
-            return "(" + e.text + expr(*e.args[0]) + ")";
-        case Expr::Binary: {
+        case Op::Construct: return glsl(e.type) + list(e);
+        case Op::Call: return called(e.id) + list(e);
+        case Op::Builtin: return builtin(e);
+        case Op::Negate: return "(-" + expr(*e.args[0]) + ")";
+        case Op::Not: return "(!" + expr(*e.args[0]) + ")";
+        case Op::Binary: {
             const auto left = expr(*e.args[0]), right = expr(*e.args[1]);
             // GLSL leaves the result undefined for negative numbers.
             if (e.text == "%") return "castrelRemainder(" + left + ", " + right + ")";
@@ -93,22 +138,20 @@ class Emitter {
         }
         return {};
     }
-    void block(const Block& body) {
+    void block(const Steps& body) {
         ++indent;
         for (const auto& s : body)
             statement(s);
         --indent;
     }
-    void statement(const Stmt& s) {
+    void statement(const Step& s) {
         switch (s.kind) {
-        case Stmt::Declare:
-            return line(std::string(glsl(*s.declared)) + " " + variable(s.id, s.text) + " = " +
-                        expr(*s.value) + ";");
-        case Stmt::Assign:
+        case Step::Declare:
+            return line(glsl(s.type) + " " + variable(s.id, s.text) + " = " + expr(*s.value) + ";");
+        case Step::Assign:
             return line(expr(*s.target) + " " + s.text + " " + expr(*s.value) + ";");
-        case Stmt::Evaluate:
-            return line(expr(*s.value) + ";");
-        case Stmt::If:
+        case Step::Evaluate: return line(expr(*s.value) + ";");
+        case Step::If:
             line("if (" + expr(*s.value) + ") {");
             block(s.body);
             if (!s.other.empty()) {
@@ -116,79 +159,150 @@ class Emitter {
                 block(s.other);
             }
             return line("}");
-        case Stmt::While:
+        case Step::While:
             line("while (" + expr(*s.value) + ") {");
             block(s.body);
             return line("}");
-        case Stmt::For: {
+        case Step::For: {
             const auto name = variable(s.id, s.text), last = "end" + std::to_string(s.id);
-            line("for (int " + name + " = " + expr(*s.value) + ", " + last + " = " + expr(*s.end) +
-                 "; " + name + " < " + last + "; ++" + name + ") {");
+            line("for (int " + name + " = " + expr(*s.value) + ", " + last + " = " + expr(*s.end) + "; " +
+                 name + " < " + last + "; ++" + name + ") {");
             block(s.body);
             return line("}");
         }
-        case Stmt::Return:
-            return line(s.value ? "return " + expr(*s.value) + ";" : "return;");
-        case Stmt::Break:
-            return line("break;");
-        case Stmt::Continue:
-            return line("continue;");
-        case Stmt::Discard:
-            return line("discard;");
-        case Stmt::Scope:
+        case Step::Return: return line(s.value ? "return " + expr(*s.value) + ";" : "return;");
+        case Step::Break: return line("break;");
+        case Step::Continue: return line("continue;");
+        case Step::Discard: return line("discard;");
+        case Step::Scope:
             line("{");
             block(s.body);
             return line("}");
         }
     }
-    std::string signature(const Function& f) const {
-        std::string params;
-        for (size_t i = 0; i < f.params.size(); ++i)
-            params += (i ? ", " : "") + std::string(glsl(f.params[i].type)) + " " +
-                      variable(int(i), f.params[i].name);
-        return std::string(glsl(f.result)) + " fn_" + f.name + "(" + params + ")";
+    void calls(const NodePtr& node, std::set<int>& done) {
+        if (!node) return;
+        if (node->op == Op::Call) function(node->id, done);
+        for (const auto& arg : node->args)
+            calls(arg, done);
+    }
+    void calls(const Steps& steps, std::set<int>& done) {
+        for (const auto& s : steps) {
+            calls(s.target, done);
+            calls(s.value, done);
+            calls(s.end, done);
+            calls(s.body, done);
+            calls(s.other, done);
+        }
     }
     // GLSL needs a function before its callers.
     void function(int id, std::set<int>& done) {
         if (!done.insert(id).second) return;
-        const auto& f = module.functions[size_t(id)];
-        for (int target : f.calls)
-            function(target, done);
-        line(signature(f) + " {");
+        const auto& f = program.functions[size_t(id)];
+        calls(f.body, done);
+        std::string params;
+        for (size_t i = 0; i < f.params.size(); ++i)
+            params += (i ? ", " : "") + glsl(f.params[i].type) + " " + variable(int(i), f.params[i].name);
+        line(glsl(f.result) + " " + called(id) + "(" + params + ") {");
         block(f.body);
         line("}");
     }
     void structure(Type type) {
-        line(std::string("struct ") + name(type) + " {");
-        for (const auto& field : fields(type))
-            line(std::string("    ") + glsl(field.type) + " " + field.name + ";");
+        line("struct " + glsl(type) + " {");
+        const bool own = program.compound(type);
+        for (const auto& field : program.fields(type))
+            line("    " + glsl(field.type) + (own ? " m_" : " ") + field.name + ";");
         line("};");
+    }
+    // Hands the result of each layer to the next one.
+    void chain(bool vertex) {
+        const auto kind = program.kind;
+        const char* from = kind == Kind::Screen    ? "ScreenInput"
+                           : kind == Kind::Sprite  ? (vertex ? "SpriteVertex" : "SpriteInput")
+                           : vertex ? "SurfaceVertex" : "SurfaceInput";
+        const auto& last = program.functions[size_t(program.layers.back().fragment)];
+        const auto result = vertex ? (kind == Kind::Sprite ? Type::Vec2 : Type::Vec3) : last.result;
+        const std::string part = vertex ? "position" : kind == Kind::Surface ? "surface" : "pixel";
+        line(glsl(result) + " fn_main(" + from + " given) {");
+        ++indent;
+        for (size_t i = 0; i < program.layers.size(); ++i) {
+            const int id = vertex ? program.layers[i].vertex : program.layers[i].fragment;
+            if (id < 0) continue;
+            if (!vertex && i + 1 == program.layers.size()) line("return " + called(id) + "(given);");
+            else line("given." + part + " = " + called(id) + "(given);");
+        }
+        if (vertex) line("return given.position;");
+        --indent;
+        line("}");
     }
 
   public:
-    explicit Emitter(const Module& m) : module(m) {}
+    explicit Emitter(const Program& p) : program(p) {}
     std::string stage(bool vertex) {
-        const auto& info = module.info;
-        if (info.kind == Kind::Surface) structure(Type::Surface);
-        const auto& main = module.functions[size_t(vertex ? module.vertex : module.fragment)];
-        structure(main.params[0].type);
-        for (const auto& uniform : info.uniforms)
-            if (vertex ? uniform.vertex : uniform.fragment)
-                line(std::string("uniform ") + glsl(uniform.type) + " u_" + uniform.name + ";");
-        for (const auto& varying : info.varyings)
-            line(std::string(vertex ? "out " : "in ") + glsl(varying.type) + " vary_" + varying.name + ";");
-        line("int castrelRemainder(int a, int b) { return a - a / b * b; }");
-        for (const auto& g : module.globals)
-            if (g.kind == Global::Constant)
-                line(std::string("const ") + glsl(g.type) + " const_" + g.name + " = " + expr(*g.value) + ";");
+        const auto kind = program.kind;
         std::set<int> done;
-        function(vertex ? module.vertex : module.fragment, done);
-        return std::move(out);
+        for (const auto& layer : program.layers)
+            if (const int id = vertex ? layer.vertex : layer.fragment; id >= 0) function(id, done);
+        chain(vertex);
+        functions = std::exchange(out, {});
+        if (kind == Kind::Surface) structure(Type::Surface);
+        structure(kind == Kind::Screen   ? Type::ScreenInput
+                  : kind == Kind::Sprite ? (vertex ? Type::SpriteVertex : Type::SpriteInput)
+                  : vertex ? Type::SurfaceVertex : Type::SurfaceInput);
+        for (size_t i = 0; i < program.types.size(); ++i)
+            if (!program.types[i].count) structure(Type(firstCompound + int(i)));
+        line("uniform float castrelTime;");
+        line("uniform float castrelDelta;");
+        line("uniform vec2 castrelCanvas;");
+        for (const auto& uniform : program.uniforms)
+            if (vertex ? uniform.vertex : uniform.fragment)
+                line("uniform " + glsl(uniform.type) + " " + uniform.symbol +
+                     (uniform.count ? "[" + std::to_string(uniform.count) + "]" : "") + ";");
+        for (size_t i = 0; i < program.varyings.size(); ++i) {
+            const auto& v = program.varyings[i];
+            if (program.usedVaryings[i])
+                line((vertex ? "out " : "in ") + glsl(v.type) + " " + varying(v) + ";");
+        }
+        if (!vertex)
+            for (int i = 0; i < slots(); ++i)
+                line("flat in vec4 own" + std::to_string(i) + ";");
+        line("int castrelRemainder(int a, int b) { return a - a / b * b; }");
+        // Writing one constant can add those that its value names.
+        std::map<int, std::string> texts;
+        for (bool more = true; std::exchange(more, false);)
+            for (int id : std::set(constants))
+                if (!texts.contains(id)) {
+                    const auto& c = program.constants[size_t(id)];
+                    texts[id] = "const " + glsl(c.type) + " const" + std::to_string(id) + " = " +
+                                expr(*c.value) + ";";
+                    more = true;
+                }
+        for (const auto& [id, text] : texts)
+            line(text);
+        return std::move(out) + functions;
+    }
+    int slots() const {
+        int result = 0;
+        for (const auto& item : program.instances)
+            result = std::max(result, item.slot + 1);
+        return result;
+    }
+    // Copies the instance values for both stages.
+    std::pair<std::string, std::string> instances(int location) const {
+        std::string declared, set;
+        for (int i = 0; i < slots(); ++i) {
+            const auto n = std::to_string(i);
+            declared += "layout(location=" + std::to_string(location + i) + ") in vec4 own" + n +
+                        "In;\nflat out vec4 own" + n + ";\n";
+            set += "own" + n + " = own" + n + "In; ";
+        }
+        return {declared, set};
     }
     std::string clearVaryings() const {
         std::string result;
-        for (const auto& varying : module.info.varyings)
-            result += "vary_" + varying.name + " = " + glsl(varying.type) + "(0.0); ";
+        for (size_t i = 0; i < program.varyings.size(); ++i)
+            if (program.usedVaryings[i])
+                result += varying(program.varyings[i]) + " = " + glsl(program.varyings[i].type) + "(0.0); ";
         return result;
     }
 };
@@ -208,6 +322,7 @@ void main() {
     texcoord = uv.x < -0.5 ? vec2(0.0) : uv;
     color = tint;
     place = position.xy;
+    CASTREL_INSTANCE
 #ifdef CASTREL_VERTEX_STAGE
     CASTREL_VARYINGS
     place = fn_main(SpriteVertex(place, texcoord, color));
@@ -224,7 +339,14 @@ uniform sampler2D atlas;
 out vec4 result;
 )glsl";
 constexpr auto spriteFragmentMain = R"glsl(
-void main() { result = fn_main(SpriteInput(texcoord, color, place)); }
+void main() {
+#ifdef CASTREL_PIXEL
+    vec4 pixel = texture(atlas, texcoord) * color;
+#else
+    vec4 pixel = vec4(0.0);
+#endif
+    result = fn_main(SpriteInput(texcoord, color, place, pixel));
+}
 )glsl";
 constexpr auto screenFragmentInputs = R"glsl(
 in vec2 screen;
@@ -235,51 +357,55 @@ out vec4 result;
 constexpr auto screenFragmentMain = R"glsl(
 void main() {
     vec2 uv = vec2(screen.x, -screen.y) * 0.5 + 0.5;
-    result = vec4(fn_main(ScreenInput(uv, uv * canvasSize)).rgb, 1.0);
+#ifdef CASTREL_PIXEL
+    vec4 pixel = texture(source, uv);
+#else
+    vec4 pixel = vec4(0.0);
+#endif
+    result = vec4(fn_main(ScreenInput(uv, uv * canvasSize, pixel)).rgb, 1.0);
 }
 )glsl";
 } // namespace
 
-std::string symbol(const std::string& uniform) {
-    return "u_" + uniform;
-}
-
-void emit(Module& module) {
-    auto& info = module.info;
-    const bool surface = info.kind == Kind::Surface, sprite = info.kind == Kind::Sprite;
-    const auto fragment = Emitter(module).stage(false);
-    std::string vertex, vertexDefines;
-    if (info.vertexStage) {
-        vertex = Emitter(module).stage(true);
-        vertexDefines = "#define CASTREL_VERTEX_STAGE\n#define CASTREL_VARYINGS " +
-                        Emitter(module).clearVaryings() + "\n";
+void emit(const Program& program, Shader& shader) {
+    const bool surface = program.kind == Kind::Surface, sprite = program.kind == Kind::Sprite;
+    Emitter emitter(program);
+    const auto fragment = Emitter(program).stage(false);
+    const auto [inputs, copies] = emitter.instances(sprite ? 3 : 11);
+    std::string vertex, vertexDefines = "#define CASTREL_INSTANCE " + copies + "\n";
+    if (shader.vertexStage) {
+        vertex = Emitter(program).stage(true);
+        vertexDefines += "#define CASTREL_VERTEX_STAGE\n#define CASTREL_VARYINGS " +
+                         emitter.clearVaryings() + "\n";
     }
     std::string defines = surface ? "#define CASTREL_FRAGMENT_STAGE\n" : "";
-    if (surface && module.functions[size_t(module.fragment)].result == Type::Vec4)
+    if (surface && program.functions[size_t(program.layers.back().fragment)].result == Type::Vec4)
         defines += "#define CASTREL_PIXEL_STAGE\n";
+    if (!surface && program.layers[0].pixel) defines += "#define CASTREL_PIXEL\n";
     for (auto profile : {Profile::GLSL330, Profile::GLSLES300}) {
         const std::string header =
             profile == Profile::GLSL330
                 ? "#version 330 core\n"
                 : "#version 300 es\nprecision highp float;\nprecision highp int;\n"
-                  "precision highp sampler2D;\nprecision highp sampler2DShadow;\n";
-        auto& out = profile == Profile::GLSL330 ? info.glsl330 : info.gles300;
+                  "precision highp sampler2D;\nprecision highp samplerCube;\n"
+                  "precision highp sampler2DShadow;\n";
+        auto& to = profile == Profile::GLSL330 ? shader.glsl330 : shader.gles300;
         if (sprite) {
-            out.vertex = header + vertexDefines + spriteVertexInputs + vertex + spriteVertexMain;
-            out.fragment = header + spriteFragmentInputs + fragment + spriteFragmentMain;
+            to.vertex = header + vertexDefines + spriteVertexInputs + inputs + vertex + spriteVertexMain;
+            to.fragment = header + defines + spriteFragmentInputs + fragment + spriteFragmentMain;
         } else if (surface) {
-            out.vertex = header + vertexDefines + shader::surfaceVertexInputs + vertex +
-                         shader::surfaceVertexMain;
-            out.fragment = header + defines + shader::surfaceFragmentInputs + fragment +
-                           shader::surfaceFragmentMain;
-            out.depth = info.cutout ? header + "#define CASTREL_DEPTH_STAGE\n" + defines +
-                                          shader::surfaceFragmentInputs + fragment +
-                                          shader::surfaceFragmentMain
-                                    : header + shader::surfaceDepth;
+            to.vertex = header + vertexDefines + shader::surfaceVertexInputs + inputs + vertex +
+                        shader::surfaceVertexMain;
+            to.fragment = header + defines + shader::surfaceFragmentInputs + fragment +
+                          shader::surfaceFragmentMain;
+            to.depth = shader.cutout ? header + "#define CASTREL_DEPTH_STAGE\n" + defines +
+                                           shader::surfaceFragmentInputs + fragment +
+                                           shader::surfaceFragmentMain
+                                     : header + shader::surfaceDepth;
         } else {
-            out.vertex = header + shader::screenVertex;
-            out.fragment = header + screenFragmentInputs + fragment + screenFragmentMain;
+            to.vertex = header + shader::screenVertex;
+            to.fragment = header + defines + screenFragmentInputs + fragment + screenFragmentMain;
         }
     }
 }
-} // namespace castrel::rksl
+} // namespace castrel::rksl::ir

@@ -1,0 +1,15 @@
+shader Wave {
+    uniform texture: Sampler2D
+    uniform mask: Sampler2D
+    uniform amount: Float = 3
+    instance shift: Float
+    varying lift: Float
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        lift = input.uv.x
+        return input.position + Vec2(shift, input.uv.y * amount)
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let c = sample(texture, input.uv + Vec2(0, lift * 0.25))
+        return c * input.color * (0.5 + sample(mask, input.uv).r * 0.5)
+    }
+}

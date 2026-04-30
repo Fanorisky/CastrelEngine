@@ -1,0 +1,8 @@
+import noise
+module shape {
+    const LIMIT = 0.9
+    struct Disc { size: Float, at: Vec2 }
+    fn disc(uv: Vec2) -> Disc { return Disc(length(uv) + noise.random(uv) * 0, uv) }
+    fn shade(from: Sampler2D, uv: Vec2) -> Vec4 { return sample(from, uv) * LIMIT }
+    test "disc" { assert(near(disc(Vec2(3, 4)).size, 5)) }
+}

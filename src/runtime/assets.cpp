@@ -76,7 +76,15 @@ Decoded decode(const Key& key, const fs::path& root, const std::function<void(co
     case Assets::Mesh:
         return castrel::readModel(path, root, visit);
     case Assets::Shader:
-        return castrel::rksl::load(readFile(path), path.lexically_relative(root).generic_string());
+        return castrel::rksl::load(readFile(path), path.lexically_relative(root).generic_string(),
+                                   [&](const std::string& name) {
+                                       const auto module = fs::weakly_canonical(root / name);
+                                       const auto inside = module.lexically_relative(root);
+                                       if (inside.empty() || *inside.begin() == "..")
+                                           throw std::runtime_error(name + " is outside the assets");
+                                       if (visit) visit(module);
+                                       return readFile(module);
+                                   });
     }
     throw std::runtime_error("unknown asset kind");
 }
@@ -197,10 +205,18 @@ struct Assets::Storage {
             record.dependencies = std::move(stamps);
             break;
         }
-        case Shader:
+        case Shader: {
+            const auto files = castrel::rksl::imports(std::get<castrel::rksl::Shader>(result));
+            Stamps stamps;
+            for (const auto& file : files) {
+                const auto path = fs::weakly_canonical(root / file);
+                stamps.emplace(path, stamp(path));
+            }
             handle = shading.store(std::get<castrel::rksl::Shader>(std::move(result)),
                                    record.key.second.lexically_relative(root).generic_string(), old);
+            record.dependencies = std::move(stamps);
             break;
+        }
         }
         record.handle = handle;
         record.error.clear();

@@ -6,7 +6,7 @@
 namespace castrel::rksl {
 namespace {
 struct Token {
-    enum Kind { End, Name, Int, Float, Symbol };
+    enum Kind { End, Name, Int, Float, Symbol, Text };
     Kind kind = End;
     std::string text;
     Loc loc;
@@ -19,9 +19,9 @@ bool digit(char c) {
     return c >= '0' && c <= '9';
 }
 
-std::vector<Token> tokenize(std::string_view source, const std::string& file) {
+std::vector<Token> tokenize(std::string_view source, const std::string& file, int index) {
     std::vector<Token> tokens;
-    Loc at;
+    Loc at{1, 1, index};
     size_t i = 0;
     bool newline = false;
     auto step = [&] {
@@ -89,6 +89,17 @@ std::vector<Token> tokenize(std::string_view source, const std::string& file) {
                 }
                 if (letter(peek(0))) fail(file, token.loc, "invalid number");
             }
+        } else if (c == '"') {
+            token.kind = Token::Text;
+            step();
+            while (peek(0) != '"') {
+                if (peek(0) == '\0' || peek(0) == '\n') fail(file, token.loc, "unterminated string");
+                step();
+            }
+            step();
+            token.text = source.substr(start + 1, i - start - 2);
+            tokens.push_back(std::move(token));
+            continue;
         } else {
             static constexpr std::string_view pairs[] = {"->", "==", "!=", "<=", ">=", "&&", "||",
                                                          "+=", "-=", "*=", "/=", ".."};
@@ -149,12 +160,22 @@ class Parser {
             error("names are at most 64 characters, without a leading '_' or a double '__'");
         return tokens[next++].text;
     }
-    Type type() {
-        const auto& token = now();
-        const auto found = typeNamed(token.text);
-        if (token.kind != Token::Name || !found) error("unknown type '" + token.text + "'");
-        ++next;
-        return *found;
+    TypeRef type() {
+        TypeRef result{{}, {}, now().loc};
+        if (now().kind != Token::Name) error("unknown type '" + now().text + "'");
+        result.text = tokens[next++].text;
+        if (eat(".")) {
+            result.space = std::move(result.text);
+            result.text = identifier("a type name");
+        }
+        if (at("[") && !now().newline) {
+            ++next;
+            ++brackets;
+            result.count = expression();
+            expect("]");
+            --brackets;
+        }
+        return result;
     }
     void endStatement() {
         if (eat(";") || now().newline || at("}")) return;
@@ -183,6 +204,14 @@ class Parser {
         result->number = double(value);
         return result;
     }
+    void arguments(Expr& to, std::string_view close) {
+        while (!at(close)) {
+            to.args.push_back(expression());
+            if (!eat(",")) break;
+        }
+        expect(close);
+        --brackets;
+    }
     ExprPtr primary() {
         const auto token = now();
         ExprPtr result;
@@ -196,18 +225,19 @@ class Parser {
             result = expression();
             expect(")");
             --brackets;
+        } else if (eat("[")) {
+            ++brackets;
+            result = make(Expr::List, token.loc, "[");
+            arguments(*result, "]");
         } else {
-            result = make(Expr::Name, token.loc, identifier("an expression"));
+            // Tests call the stages by these words.
+            const bool stage = (at("vertex") || at("fragment")) && tokens[next + 1].text == "(";
+            result = make(Expr::Name, token.loc, stage ? tokens[next++].text : identifier("an expression"));
             if (at("(") && !now().newline) {
                 ++next;
                 ++brackets;
                 result->kind = Expr::Call;
-                if (!at(")")) do {
-                        if (at(")")) break;
-                        result->args.push_back(expression());
-                    } while (eat(","));
-                expect(")");
-                --brackets;
+                arguments(*result, ")");
             }
         }
         while (true) {
@@ -215,6 +245,15 @@ class Parser {
             if (eat(".")) {
                 const auto name = now().loc;
                 auto field = make(Expr::Field, name, identifier("a field name"));
+                if (result->kind == Expr::Name && at("(") && !now().newline) {
+                    ++next;
+                    ++brackets;
+                    field->kind = Expr::Call;
+                    field->space = result->text;
+                    arguments(*field, ")");
+                    result = std::move(field);
+                    continue;
+                }
                 field->args.push_back(std::move(result));
                 result = std::move(field);
             } else if (at("[") && (brackets || !now().newline)) {
@@ -283,7 +322,7 @@ class Parser {
     }
     Stmt conditional(Loc loc) {
         Nested guard(*this);
-        Stmt result{Stmt::If, loc, {}};
+        Stmt result{ir::Step::If, loc, {}};
         result.value = expression();
         result.body = block();
         const auto otherwise = now().loc;
@@ -297,21 +336,21 @@ class Parser {
     }
     Stmt statement() {
         const auto token = now();
-        Stmt result{Stmt::Evaluate, token.loc, {}};
+        Stmt result{ir::Step::Evaluate, token.loc, {}};
         if (at("{")) {
-            result.kind = Stmt::Scope;
+            result.kind = ir::Step::Scope;
             result.body = block();
             return result;
         }
         if (eat("if")) return conditional(token.loc);
         if (eat("while")) {
-            result.kind = Stmt::While;
+            result.kind = ir::Step::While;
             result.value = expression();
             result.body = block();
             return result;
         }
         if (eat("for")) {
-            result.kind = Stmt::For;
+            result.kind = ir::Step::For;
             result.text = identifier("a loop variable");
             expect("in");
             result.value = expression();
@@ -321,28 +360,31 @@ class Parser {
             return result;
         }
         if (at("let") || at("var")) {
-            result.kind = Stmt::Declare;
+            result.kind = ir::Step::Declare;
             result.mutates = at("var");
             ++next;
             result.loc = now().loc;
             result.text = identifier("a variable name");
             if (eat(":")) result.declared = type();
-            expect("=");
-            result.value = expression();
+            // A declared type without a value starts at zero.
+            if (!result.declared || at("=")) {
+                expect("=");
+                result.value = expression();
+            }
         } else if (eat("return")) {
-            result.kind = Stmt::Return;
+            result.kind = ir::Step::Return;
             if (!now().newline && !at("}") && !at(";")) result.value = expression();
         } else if (eat("break")) {
-            result.kind = Stmt::Break;
+            result.kind = ir::Step::Break;
         } else if (eat("continue")) {
-            result.kind = Stmt::Continue;
+            result.kind = ir::Step::Continue;
         } else if (eat("discard")) {
-            result.kind = Stmt::Discard;
+            result.kind = ir::Step::Discard;
         } else {
             result.value = expression();
             for (auto op : {"=", "+=", "-=", "*=", "/="})
                 if (eat(op)) {
-                    result.kind = Stmt::Assign;
+                    result.kind = ir::Step::Assign;
                     result.text = op;
                     result.target = std::move(result.value);
                     result.value = expression();
@@ -353,17 +395,55 @@ class Parser {
         return result;
     }
 
+    Param member(const char* what) {
+        const auto loc = now().loc;
+        auto name = identifier(what);
+        expect(":");
+        return {std::move(name), type(), loc};
+    }
+    Struct structure() {
+        Struct result{{}, now().loc};
+        result.name = identifier("a struct name");
+        expect("{");
+        while (!at("}")) {
+            if (eat(",") || eat(";")) continue;
+            result.fields.push_back(member("a field name"));
+            if (!at(",")) endStatement();
+        }
+        ++next;
+        return result;
+    }
+    Import import() {
+        Import result{{}, {}, {}, now().loc};
+        if (now().kind == Token::Text) {
+            result.path = tokens[next++].text;
+            if (result.path.empty()) fail(file, result.loc, "the path is empty");
+        } else
+            result.name = identifier("a module name or a path in quotes");
+        if (eat("as")) result.alias = identifier("a name for the module");
+        endStatement();
+        return result;
+    }
+    Function test() {
+        Function result{Function::Test, {}, now().loc};
+        if (now().kind != Token::Text) error("a test needs a name in quotes");
+        result.name = tokens[next++].text;
+        result.body = block();
+        return result;
+    }
+    // Words that only have a meaning in this place, so older shaders can use them as names.
+    bool word(std::string_view text) {
+        if (!at(text) || tokens[next + 1].newline) return false;
+        ++next;
+        return true;
+    }
     Function function(Function::Stage stage) {
         expect("fn");
-        Function result{stage, {}, now().loc, {}, Type::Void, {}};
+        Function result{stage, {}, now().loc};
         result.name = identifier("a function name");
         expect("(");
         while (!at(")")) {
-            Param param{{}, Type::Void, now().loc};
-            param.name = identifier("a parameter name");
-            expect(":");
-            param.type = type();
-            result.params.push_back(std::move(param));
+            result.params.push_back(member("a parameter name"));
             if (!eat(",")) break;
         }
         expect(")");
@@ -373,14 +453,16 @@ class Parser {
     }
 
   public:
-    Parser(std::string_view source, const std::string& path)
-        : file(path), tokens(tokenize(source, path)) {}
+    Parser(std::string_view source, const std::string& path, int index)
+        : file(path), tokens(tokenize(source, path, index)) {}
     Module parse() {
         Module module;
-        module.file = file;
+        while (eat("import"))
+            module.imports.push_back(import());
         module.loc = now().loc;
-        expect("shader");
-        module.name = identifier("a shader name");
+        if (eat("module")) module.library = true;
+        else expect("shader");
+        module.name = identifier(module.library ? "a module name" : "a shader name");
         expect("{");
         while (!eat("}")) {
             if (eat(";")) continue;
@@ -395,32 +477,49 @@ class Parser {
                 module.functions.push_back(function(Function::Helper));
                 continue;
             }
+            if (word("struct")) {
+                module.structs.push_back(structure());
+                continue;
+            }
+            if (word("test")) {
+                module.functions.push_back(test());
+                continue;
+            }
             Global global{Global::Uniform, {}, {}};
             if (eat("const")) global.kind = Global::Constant;
             else if (eat("varying")) global.kind = Global::Varying;
+            else if (word("option")) global.kind = Global::Option;
+            else if (word("instance")) global.kind = Global::Instance;
             else if (!eat("uniform"))
-                error("expected uniform, varying, const, fn, vertex fn, or fragment fn");
+                error("expected uniform, varying, const, option, instance, struct, fn, vertex fn, "
+                      "fragment fn, or test");
             global.loc = now().loc;
             global.name = identifier("a name");
             if (global.kind != Global::Constant || at(":")) {
                 expect(":");
                 global.declared = type();
             }
-            if (global.kind == Global::Constant) expect("=");
+            if (global.kind == Global::Constant || global.kind == Global::Option) expect("=");
             else if (at("=") && global.kind == Global::Varying)
                 error("a varying gets its value in the vertex stage");
-            if (global.kind == Global::Constant || eat("=")) global.value = expression();
+            if (global.kind == Global::Constant || global.kind == Global::Option || eat("="))
+                global.value = expression();
+            if (global.kind == Global::Option && eat("in")) {
+                global.low = expression();
+                expect("..");
+                global.high = expression();
+            }
             endStatement();
             module.globals.push_back(std::move(global));
         }
-        if (now().kind != Token::End) error("a file holds one shader");
+        if (now().kind != Token::End) error(module.library ? "a file holds one module" : "a file holds one shader");
         return module;
     }
 };
 } // namespace
 
-Module parse(std::string_view source, const std::string& file) {
+Module parse(std::string_view source, const std::string& file, int index) {
     if (source.size() > 256 * 1024) fail(file, {}, "the source exceeds 256 KiB");
-    return Parser(source, file).parse();
+    return Parser(source, file, index).parse();
 }
 } // namespace castrel::rksl

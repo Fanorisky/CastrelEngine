@@ -1,5 +1,9 @@
 #pragma once
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -8,10 +12,11 @@
 // The compiler for the Rook Shading Language. It has no graphics dependencies.
 namespace castrel::rksl {
 // Changes whenever the same source can produce different output.
-constexpr int version = 1;
+constexpr int version = 2;
 
 enum class Kind { Sprite, Surface, Screen };
 enum class Profile { GLSL330, GLSLES300 };
+// Larger values stand for the structs and arrays of one program.
 enum class Type {
     Void,
     Bool,
@@ -24,6 +29,7 @@ enum class Type {
     Mat3,
     Mat4,
     Sampler2D,
+    SamplerCube,
     // Stage interfaces.
     SpriteVertex,
     SpriteInput,
@@ -36,6 +42,9 @@ const char* name(Type);
 const char* name(Kind);
 // Scalars in a value, or zero for samplers and interfaces.
 int components(Type);
+constexpr bool isSampler(Type type) {
+    return type == Type::Sampler2D || type == Type::SamplerCube;
+}
 
 struct Error : std::runtime_error {
     int line, column;
@@ -44,21 +53,48 @@ struct Error : std::runtime_error {
 
 struct Uniform {
     std::string name;
+    // The type of one element for arrays.
     Type type;
     // Column-major for matrices. Empty for samplers.
     std::vector<double> value;
     bool vertex = false, fragment = false;
     int line = 0;
+    // The number of array elements, or zero.
+    int count = 0;
+    // The shader of a stack that owns the value, and the name in the generated code.
+    int layer = 0;
+    std::string symbol{};
 };
 struct Varying {
     std::string name;
     Type type;
+    int layer = 0;
+};
+// A Bool or Int that is fixed when the GPU program is made.
+struct Option {
+    std::string name;
+    Type type;
+    int value = 0, low = 0, high = 1;
+    int line = 0;
+};
+// A value that every drawn object has for itself.
+struct Instance {
+    std::string name;
+    Type type;
+    std::vector<double> value;
+    // Where the value lives in the vectors of the program.
+    int slot = 0, offset = 0;
+    int layer = 0;
+    int line = 0;
 };
 struct Source {
     std::string vertex, fragment;
     // The fragment stage of the shadow pass. Only surface shaders have one.
     std::string depth;
 };
+namespace ir {
+struct Program;
+}
 struct Shader {
     std::string name;
     Kind kind = Kind::Sprite;
@@ -66,27 +102,72 @@ struct Shader {
     std::string key;
     std::vector<Uniform> uniforms;
     std::vector<Varying> varyings;
+    std::vector<Option> options;
+    std::vector<Instance> instances;
     // Whether a stage reads the image that the engine binds.
     bool texture = false;
     bool vertexStage = false;
     // Whether the fragment stage decides about visibility, which shadows must repeat.
     bool cutout = false;
     Source glsl330, gles300;
+    // The checked program before options are fixed.
+    std::shared_ptr<const ir::Program> program{};
     const Source& source(Profile profile) const {
         return profile == Profile::GLSL330 ? glsl330 : gles300;
     }
     const Uniform* find(std::string_view uniform) const;
+    const Option* option(std::string_view option) const;
+    const Instance* instance(std::string_view instance) const;
 };
 
-constexpr int maxSamplers = 8;
-// The name of a uniform in the generated code.
-std::string symbol(const std::string& uniform);
+constexpr int maxSamplers = 8, maxVaryings = 8, maxUniforms = 64, maxInstanceVectors = 4;
+constexpr int maxArrayVectors = 128, maxLayers = 8;
+// Returns the text of an imported file. The path is relative to where the shader's path starts.
+using Reader = std::function<std::string(const std::string& path)>;
+using Options = std::map<std::string, int, std::less<>>;
+
 std::string key(std::string_view source);
-Shader compile(std::string_view source, const std::string& file);
+Shader compile(std::string_view source, const std::string& file, const Reader& = {});
+// The files that a shader imports, for tools that watch them.
+std::vector<std::string> imports(const Shader&);
+// Checks a file that holds a module, not a shader.
+bool isModule(std::string_view source);
+void checkModule(std::string_view source, const std::string& file, const Reader& = {});
+
+// The source of a module that comes with RKSL. Empty for other names.
+std::string_view library(std::string_view name);
+
+struct Layer {
+    const Shader* shader;
+    Options options{};
+};
+// Joins shaders so that each one continues with the result of the one before. Screen shaders
+// that read other pixels of that result need a pass of their own, so there may be several.
+std::vector<Shader> stack(std::span<const Layer> layers);
+
+struct TestResult {
+    std::string name, file;
+    int line = 0, column = 0;
+    // Empty when the test passed.
+    std::string error;
+};
+// Runs the tests of a shader or module on the CPU.
+std::vector<TestResult> test(std::string_view source, const std::string& file, const Reader& = {});
+
+struct Cost {
+    int samples = 0, operations = 0;
+    // Whether a loop without a fixed limit makes the numbers a lower bound.
+    bool open = false;
+};
+struct StageCost {
+    Cost vertex, fragment;
+};
+StageCost cost(const Shader&, const Options& = {});
+
 // Artifacts are JSON text. The same source always gives the same bytes.
 std::string artifact(const Shader&);
 bool isArtifact(std::string_view text);
 Shader readArtifact(std::string_view text, const std::string& file);
 // Accepts source text or an artifact.
-Shader load(std::string_view text, const std::string& file);
+Shader load(std::string_view text, const std::string& file, const Reader& = {});
 } // namespace castrel::rksl
