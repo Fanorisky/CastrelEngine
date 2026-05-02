@@ -201,6 +201,15 @@ def compiler():
         error = stack(*names, status=1).stderr
         assert message in error, error
 
+    # The guide holds shaders that no game there loads.
+    guide = Path("guide")
+    for name, code in re.findall(r"^```rksl\n// (\S+)\n(.*?)^```$",
+                                 (repo / "website/guide/shaders.md").read_text(encoding="utf-8"), re.M | re.S):
+        path = guide / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code)
+        assert " 0 failed" in run(rkslc, "test", path).stdout
+
     # The reference compiler checks every stage of both profiles where it is installed.
     if validator := shutil.which("glslangValidator"):
         for path in shaders.glob("*.rksl"):
@@ -313,6 +322,11 @@ def stacks(assets):
         assert close(image, draw(mode, CASTREL_LOSE_CONTEXT="1"), 0), mode
         draw(mode, "software")
     assert close(features, draw("features", CASTREL_LOSE_CONTEXT="1"), 0)
+    gallery = repo / "examples/shaders"
+    result = run(rook, "run", gallery, "--headless", "--renderer", "gl", "--frames", 1, "--assets",
+                 gallery / "assets", "--render-stats")
+    assert " instances=400 " in result.stderr and " shadow_draws=1 " in result.stderr, result.stderr
+    assert run(rkslc, "test", *(gallery / "assets").glob("*.rksl")).stdout == "1 passed, 0 failed\n"
     result = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 1, "--assets", assets,
                  "--render-stats", "--screenshot", "frame.png", "--", "nodes")
     assert " draws=1 " in result.stderr and " instances=400 " in result.stderr, result.stderr

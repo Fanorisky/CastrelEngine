@@ -1,0 +1,8 @@
+shader Scanlines {
+    uniform strength: Float = 0.25
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let line = 0.5 + 0.5 * cos(input.position.y * 3.1415926)
+        return Vec4(input.pixel.rgb * (1 - line * strength), 1)
+    }
+}

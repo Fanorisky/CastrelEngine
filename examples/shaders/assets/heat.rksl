@@ -1,0 +1,17 @@
+import color
+
+// Rotates the hue of each block and lets its edges glow.
+shader Heat {
+    instance hue: Float
+    option glow: Bool = true
+
+    fragment fn main(input: SurfaceInput) -> Surface {
+        var surface = input.surface
+        surface.color = color.toLinear(color.fromHsv(Vec3(fract(hue + engine.time * 0.03), 0.7, 0.95)))
+        if glow {
+            let edge = max(abs(input.uv.x - 0.5), abs(input.uv.y - 0.5)) * 2
+            surface.emission += surface.color * smoothstep(0.82, 0.95, edge)
+        }
+        return surface
+    }
+}

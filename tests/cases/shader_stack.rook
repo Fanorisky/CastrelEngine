@@ -99,14 +99,14 @@ fn main() {
             box.setMaterial(look)
             world.begin()
             world.draw(floor, Vec3(0, -1, 0), Vec3(), Vec3(6, 1, 6), material.pbr(0xc0c0c0, 0.9, 0))
-            rim.setInstanceFloat("heat", 0.4)
+            if mode == "surfaces" { solid.setInstanceFloat("heat", 0.4) }
             world.draw(box.mesh, box.position, box.rotation, box.scale, look)
             rim.resetInstance()
             world.end()
         }
         if mode == "nodes" {
             world.sky.shadowSize = 0
-            look.shade(rim)
+            look.shade(shader.stack([rim, shader.load("same.rksl")]))
             box.setMaterial(look)
             world.begin()
             for i in 0..400 {

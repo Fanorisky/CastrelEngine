@@ -122,7 +122,7 @@ class Shading {
     // Six square images for +X, -X, +Y, -Y, +Z and -Z. None restores the white default.
     void setCube(int64_t instance, std::string_view name, std::span<const int64_t> images, int size,
                  bool smooth);
-    // Changes a value of whatever is drawn next. Without a name, all return to their defaults.
+    // Changes a value of whatever is drawn next, in every layer that has it. Without a name, all return to their defaults.
     void setOwn(int64_t instance, std::string_view name, std::vector<double>);
     Own own(int64_t instance);
     size_t passes(int64_t instance) { return resolve(get(instance)).size(); }

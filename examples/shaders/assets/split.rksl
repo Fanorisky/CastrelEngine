@@ -1,0 +1,11 @@
+// Moves the red and blue light apart near the edges, like an old lens.
+shader Split {
+    uniform texture: Sampler2D
+    uniform strength: Float = 0.012
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let shift = (input.uv - Vec2(0.5)) * strength
+        return Vec4(sample(texture, input.uv + shift).r, sample(texture, input.uv).g,
+            sample(texture, input.uv - shift).b, 1)
+    }
+}

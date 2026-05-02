@@ -101,6 +101,8 @@ using Fn_glUniform1fv = void(APIENTRY*)(GLint location, GLsizei count, const GLf
 Fn_glUniform1fv pfn_glUniform1fv = nullptr;
 using Fn_glUniform1i = void(APIENTRY*)(GLint location, GLint v0);
 Fn_glUniform1i pfn_glUniform1i = nullptr;
+using Fn_glUniform1iv = void(APIENTRY*)(GLint location, GLsizei count, const GLint* value);
+Fn_glUniform1iv pfn_glUniform1iv = nullptr;
 using Fn_glUniform2f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1);
 Fn_glUniform2f pfn_glUniform2f = nullptr;
 using Fn_glUniform2fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
@@ -176,6 +178,7 @@ void castrelLoadGL() {
     pfn_glUniform1f = reinterpret_cast<Fn_glUniform1f>(requireProc("glUniform1f"));
     pfn_glUniform1fv = reinterpret_cast<Fn_glUniform1fv>(requireProc("glUniform1fv"));
     pfn_glUniform1i = reinterpret_cast<Fn_glUniform1i>(requireProc("glUniform1i"));
+    pfn_glUniform1iv = reinterpret_cast<Fn_glUniform1iv>(requireProc("glUniform1iv"));
     pfn_glUniform2f = reinterpret_cast<Fn_glUniform2f>(requireProc("glUniform2f"));
     pfn_glUniform2fv = reinterpret_cast<Fn_glUniform2fv>(requireProc("glUniform2fv"));
     pfn_glUniform3f = reinterpret_cast<Fn_glUniform3f>(requireProc("glUniform3f"));
@@ -233,6 +236,7 @@ void APIENTRY castrel_glShaderSource(GLuint shader, GLsizei count, const GLchar*
 void APIENTRY castrel_glUniform1f(GLint location, GLfloat v0) { pfn_glUniform1f(location, v0); }
 void APIENTRY castrel_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform1fv(location, count, value); }
 void APIENTRY castrel_glUniform1i(GLint location, GLint v0) { pfn_glUniform1i(location, v0); }
+void APIENTRY castrel_glUniform1iv(GLint location, GLsizei count, const GLint* value) { pfn_glUniform1iv(location, count, value); }
 void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1) { pfn_glUniform2f(location, v0, v1); }
 void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform2fv(location, count, value); }
 void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) { pfn_glUniform3f(location, v0, v1, v2); }

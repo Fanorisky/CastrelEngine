@@ -2,6 +2,16 @@
 
 The `examples` folder of the repository has complete projects. Run them from the root of a source checkout, or play four of them [in the browser](/).
 
+## Shader Gallery
+
+A field of 400 dancing blocks with effects for the whole screen. Keys 1 to 3 switch the effects, and **G** the glow of the blocks.
+
+```sh
+rook run examples/shaders
+```
+
+It joins [shaders](/guide/shaders#join-shaders) for the blocks and for the screen. Each block has its own color and rhythm, and all of them are one draw. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/shaders).
+
 ## Pinfall
 
 Marbles fall through a board of pegs. Box2D moves them and SQLite counts the points.

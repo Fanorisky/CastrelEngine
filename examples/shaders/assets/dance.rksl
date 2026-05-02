@@ -1,0 +1,12 @@
+import easing
+
+// Every block jumps in its own rhythm.
+shader Dance {
+    instance phase: Float
+    uniform height: Float = 0.6
+
+    vertex fn main(input: SurfaceVertex) -> Vec3 {
+        return input.position + Vec3(0, easing.pulse(engine.time * 0.5 + phase) * height, 0)
+    }
+    fragment fn main(input: SurfaceInput) -> Surface { return input.surface }
+}

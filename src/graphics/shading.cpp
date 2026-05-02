@@ -386,20 +386,26 @@ void Shading::setCube(int64_t id, std::string_view name, std::span<const int64_t
     change(id, name, std::move(value));
 }
 void Shading::setOwn(int64_t id, std::string_view name, std::vector<double> numbers) {
-    auto& instance = single(id);
-    if (name.empty()) return instance.own.clear();
+    auto& instance = get(id);
+    if (name.empty()) return each(instance, [](Instance& layer) { layer.own.clear(); });
     for (double number : numbers)
         if (!std::isfinite(float(number)))
             throw std::runtime_error("instance value '" + std::string(name) + "' needs finite numbers");
-    const auto* wanted = instance.asset->info.instance(name);
-    if (!wanted && !instance.own.contains(name))
-        throw std::runtime_error(instance.asset->file + ": no instance value '" + std::string(name) + "'");
-    if (wanted && numbers.size() != wanted->value.size())
-        throw std::runtime_error(instance.asset->file + ": instance value '" + std::string(name) + "' is " +
-                                 rksl::name(wanted->type));
-    const auto it = instance.own.find(name);
-    if (it != instance.own.end()) it->second = std::move(numbers);
-    else instance.own.emplace(name, std::move(numbers));
+    bool found = false;
+    each(instance, [&](Instance& layer) {
+        const auto* wanted = layer.asset->info.instance(name);
+        const auto it = layer.own.find(name);
+        // An edited shader may no longer have a value that the running game sets.
+        if (!wanted && it == layer.own.end()) return;
+        found = true;
+        if (wanted && numbers.size() != wanted->value.size())
+            throw std::runtime_error(layer.asset->file + ": instance value '" + std::string(name) + "' is " +
+                                     rksl::name(wanted->type));
+        if (it != layer.own.end()) it->second = numbers;
+        else layer.own.emplace(name, numbers);
+    });
+    if (!found)
+        throw std::runtime_error(asset(instance).file + ": no instance value '" + std::string(name) + "'");
 }
 Shading::Own Shading::own(int64_t id) {
     auto& instance = get(id);
