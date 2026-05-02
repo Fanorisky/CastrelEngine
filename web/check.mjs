@@ -33,6 +33,9 @@ try {
   fs.writeFileSync(path.join(game, 'assets/pair.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSu' +
     'QmCC', 'base64'));
+  fs.writeFileSync(path.join(game, 'assets/green.png'), Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAA' +
+    'AADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC', 'base64'));
   execFileSync(rook, ['build', game, '--target', 'web', '-o', path.join(work, 'dist')],
     { stdio: 'inherit' });
   server = await startServer(path.join(work, 'dist'));
@@ -44,7 +47,8 @@ try {
     page.on('pageerror', (error) => log.push(String(error)));
     await page.addInitScript(() => {
       // The canvas is mirrored, so x counts from the right.
-      const points = { sprite: [100, 20], surface: [60, 32], main: [35, 20], loop: [15, 20] };
+      const points = { sprite: [100, 20], surface: [60, 32], main: [35, 20], loop: [15, 20],
+        stack: [105, 50] };
       globalThis.__onCastrelFrame = (info, canvas) => {
         const gl = canvas.getContext('webgl2');
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
@@ -59,7 +63,7 @@ try {
     });
     await page.goto(server.url + query);
     const green = '0,255,0';
-    const expected = { sprite: green, surface: '255,0,255', main: green, loop: green };
+    const expected = { sprite: green, surface: '255,0,255', main: green, loop: green, stack: green };
     try {
       await page.waitForFunction((wanted) => {
         const colors = globalThis.__colors;

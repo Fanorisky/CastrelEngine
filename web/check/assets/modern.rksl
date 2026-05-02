@@ -1,0 +1,23 @@
+import noise
+
+// Blue when the features of RKSL 2 work. The next layer turns it green.
+shader Modern {
+    struct Pair { a: Float, b: Vec2 }
+    option steps: Int = 1 in 1..5
+    uniform list: Float[3]
+    uniform sky: SamplerCube
+    instance mark: Vec2
+
+    fn passes() -> Bool {
+        let pair = Pair(2, mark)
+        var sum = 0.0
+        for i in 0..steps { sum += list[i] }
+        let value = noise.fbm(mark, 3)
+        return sum == 6 && pair.a * pair.b == Vec2(6, 8) && engine.canvas == Vec2(120, 64) &&
+            engine.time >= 0 && value >= 0 && value <= 1 && sample(sky, Vec3(1, 0.1, 0)).g > 0.99
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        if passes() { return Vec4(0, 0, 1, 1) }
+        return Vec4(1, 0, 0, 1)
+    }
+}
