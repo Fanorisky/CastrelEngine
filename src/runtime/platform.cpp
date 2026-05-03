@@ -287,6 +287,10 @@ struct Game final : Platform {
         if (a[2].i) drawing.image(a[2].i);
         shading.set(a[0].i, cv_chars(a[1]), a[2].i, a[3].i);
     }
+    void setShaderChannel(const CvValue* a) {
+        if (a[2].i) drawing.image(a[2].i);
+        shading.setChannel(a[0].i, cv_chars(a[1]), a[2].i, cv_chars(a[3]), a[4].i);
+    }
     void setShaderCube(const CvValue* a) {
         std::vector<int64_t> images;
         int size = 0;

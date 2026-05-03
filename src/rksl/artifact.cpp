@@ -13,7 +13,7 @@ struct TypeInfo {
 constexpr TypeInfo types[] = {
     {"Void", 0},         {"Bool", 1},        {"Int", 1},           {"Float", 1},        {"Vec2", 2},
     {"Vec3", 3},         {"Vec4", 4},        {"Mat2", 4},          {"Mat3", 9},         {"Mat4", 16},
-    {"Sampler2D", 0},    {"SamplerCube", 0}, {"SpriteVertex", 0},  {"SpriteInput", 0},
+    {"Sampler2D", 0},    {"SamplerCube", 0}, {"Channel", 0},    {"Channel2", 0},      {"Channel3", 0},     {"SpriteVertex", 0},  {"SpriteInput", 0},
     {"SurfaceVertex", 0}, {"SurfaceInput", 0}, {"ScreenInput", 0}, {"Surface", 0},
 };
 } // namespace

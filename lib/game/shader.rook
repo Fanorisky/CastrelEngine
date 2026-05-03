@@ -7,6 +7,7 @@ extern fn castrelShaderCopy(handle: Int) -> Int
 extern fn castrelShaderFree(handle: Int)
 extern fn castrelShaderSet(handle: Int, name: String, kind: Int, values: [Float])
 extern fn castrelShaderImage(handle: Int, name: String, image: Int, smooth: Bool)
+extern fn castrelShaderChannel(handle: Int, name: String, image: Int, channels: String, smooth: Bool)
 extern fn castrelShaderCube(handle: Int, name: String, images: [Int], smooth: Bool)
 extern fn castrelShaderOwn(handle: Int, name: String, values: [Float])
 extern fn castrelShaderStack(handles: [Int]) -> Int
@@ -53,6 +54,12 @@ class Shader {
     // Bind an image. Zero restores the plain white default.
     fn setTexture(name: String, image: Int, smooth: Bool = false) {
         castrelShaderImage(this.handle, name, image, smooth)
+    }
+
+    // Bind some components of an image, such as "a" for a Channel or "rg" for a Channel2.
+    // Channels that read the same image share it. Zero restores 1.
+    fn setChannel(name: String, image: Int, channels: String, smooth: Bool = false) {
+        castrelShaderChannel(this.handle, name, image, channels, smooth)
     }
 
     // Bind six square images for +X, -X, +Y, -Y, +Z and -Z. An empty list restores white.

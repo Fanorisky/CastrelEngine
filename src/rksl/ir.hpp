@@ -149,7 +149,7 @@ Values apply(const Program&, const Node&, const std::vector<Values>& args, std::
 // Replaces everything that is known by its value.
 NodePtr fold(const Program&, const NodePtr&);
 // Fixes the options, removes what they switch off, and finds out what each stage needs.
-Program specialize(const Program&, const Options&);
+Program specialize(const Program&, const Options&, const Selections* = nullptr);
 void analyze(Program&);
 void emit(const Program&, Shader&);
 std::vector<TestResult> runTests(const Program&);

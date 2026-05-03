@@ -30,6 +30,10 @@ enum class Type {
     Mat4,
     Sampler2D,
     SamplerCube,
+    // One to three components of an image, which the game chooses.
+    Channel,
+    Channel2,
+    Channel3,
     // Stage interfaces.
     SpriteVertex,
     SpriteInput,
@@ -43,7 +47,10 @@ const char* name(Kind);
 // Scalars in a value, or zero for samplers and interfaces.
 int components(Type);
 constexpr bool isSampler(Type type) {
-    return type == Type::Sampler2D || type == Type::SamplerCube;
+    return type >= Type::Sampler2D && type <= Type::Channel3;
+}
+constexpr bool isChannel(Type type) {
+    return type >= Type::Channel && type <= Type::Channel3;
 }
 
 struct Error : std::runtime_error {
@@ -64,6 +71,8 @@ struct Uniform {
     // The shader of a stack that owns the value, and the name in the generated code.
     int layer = 0;
     std::string symbol{};
+    // Channels with the same number read the same image.
+    int image = 0;
 };
 struct Varying {
     std::string name;
@@ -140,9 +149,17 @@ void checkModule(std::string_view source, const std::string& file, const Reader&
 // The source of a module that comes with RKSL. Empty for other names.
 std::string_view library(std::string_view name);
 
+// Which components a channel reads, such as "a" or "rg", and a number for its image.
+struct Selection {
+    std::string components;
+    int image = 0;
+};
+using Selections = std::map<std::string, Selection, std::less<>>;
 struct Layer {
     const Shader* shader;
     Options options{};
+    // Channels without an image are 1.
+    Selections channels{};
 };
 // Joins shaders so that each one continues with the result of the one before. Screen shaders
 // that read other pixels of that result need a pass of their own, so there may be several.
