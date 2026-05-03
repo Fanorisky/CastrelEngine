@@ -18,7 +18,7 @@ struct Local {
     bool mutates;
 };
 struct Symbol {
-    enum Kind { Constant, Uniform, Varying, Option, Instance, Function, Struct };
+    enum Kind { Constant, Uniform, Varying, Option, Instance, Shared, Function, Struct };
     Kind kind;
     int id;
 };
@@ -189,6 +189,9 @@ class Checker {
             if (symbol.kind == Symbol::Varying) {
                 node = make(Op::Varying, program.varyings[id].type, loc);
                 fragmentOnly(loc, "reading a varying");
+            } else if (symbol.kind == Symbol::Shared) {
+                node = make(Op::Shared, program.shared[id].type, loc);
+                fragmentOnly(loc, "a shared value that is not a varying");
             } else if (symbol.kind == Symbol::Option)
                 node = make(Op::Option, program.options[id].type, loc);
             else if (symbol.kind == Symbol::Instance)
@@ -613,7 +616,8 @@ class Checker {
                 error(n->loc, "stage input is read-only");
         }
         if (testing_() && ((global && (kind == Symbol::Uniform || kind == Symbol::Varying ||
-                                       kind == Symbol::Option || kind == Symbol::Instance)) ||
+                                       kind == Symbol::Option || kind == Symbol::Instance ||
+                                       kind == Symbol::Shared)) ||
                            (!found && !global && root->text == "engine")))
             return node;
         if (found) {
@@ -624,6 +628,11 @@ class Checker {
         if (global && kind == Symbol::Varying) {
             if (current->stage != Function::Vertex)
                 error(root->loc, "only the vertex stage function can write a varying");
+            return node;
+        }
+        if (global && kind == Symbol::Shared) {
+            if (current->stage != Function::Fragment)
+                error(root->loc, "only the fragment stage function can write a shared value");
             return node;
         }
         error(root->loc, "'" + root->text + "' cannot change");
@@ -780,10 +789,19 @@ class Checker {
         case Global::Varying:
             if (!isFloating(type)) error(g.loc, "a varying is a Float or a vector");
             add(Symbol::Varying, program.varyings.size());
-            program.varyings.push_back({g.name, type});
+            program.varyings.push_back({g.name, type, 0, g.shared, {}});
+            if (value) program.varyings.back().value = constant(value, "the default of a shared value");
             if (program.varyings.size() > size_t(maxVaryings))
                 error(g.loc, "a shader has up to 8 varyings");
-            varyings.push_back(g.loc);
+            (g.shared ? sharedVaryings : varyings).push_back(g.loc);
+            return;
+        case Global::Shared:
+            // Structs of two files are different types.
+            if (int(type) >= firstCompound) error(g.loc, "a shared value cannot hold " + name(type));
+            add(Symbol::Shared, program.shared.size());
+            program.shared.push_back({g.name, type, {}, g.loc});
+            if (value) program.shared.back().value = constant(value, "the default of a shared value");
+            if (program.shared.size() > 16) error(g.loc, "a shader has up to 16 shared values");
             return;
         case Global::Option: {
             if (type != Type::Bool && type != Type::Int) error(g.loc, "an option is a Bool or an Int");
@@ -842,7 +860,7 @@ class Checker {
         uniforms.push_back(g.loc);
         if (program.uniforms.size() > size_t(maxUniforms)) error(g.loc, "a shader has up to 64 uniforms");
     }
-    std::vector<Loc> varyings, uniforms;
+    std::vector<Loc> varyings, sharedVaryings, uniforms;
 
     void declareFunctions() {
         const auto& syntax = *space->syntax;
@@ -904,6 +922,8 @@ class Checker {
             if (vertex.result != result)
                 error(vertex.loc, "the vertex stage returns the position as " + name(result));
         }
+        if (kind == Kind::Screen && !sharedVaryings.empty())
+            error(sharedVaryings[0], "a screen shader has no varyings");
         if (kind == Kind::Screen && !program.instances.empty())
             error(fragment.loc, "a screen shader has no instance values");
         int samplers = 0, vectors = 0;

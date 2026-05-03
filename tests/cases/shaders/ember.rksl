@@ -1,0 +1,19 @@
+// Reads what Warm calculated.
+shader Ember {
+    shared varying wind: Vec2
+    shared heat: Float
+    shared count: Int = 2
+
+    fn glow() -> Vec3 { return Vec3(heat, wind) * 0.5 * float(count) }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        count += 1
+        return Vec4(mix(input.pixel.rgb, glow(), 0.4), input.pixel.a)
+    }
+    test "handed on" {
+        heat = 0.5
+        wind = Vec2(0.25, 0)
+        let result = fragment(SpriteInput(Vec2(0), Vec4(1), Vec2(0), Vec4(0, 0, 0, 1)))
+        assert(near(result, Vec4(0.3, 0.15, 0, 1)))
+        assert(count == 3)
+    }
+}

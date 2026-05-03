@@ -48,12 +48,13 @@ struct Function {
     Block body{};
 };
 struct Global {
-    enum Kind { Uniform, Constant, Varying, Option, Instance };
+    enum Kind { Uniform, Constant, Varying, Option, Instance, Shared };
     Kind kind;
     std::string name;
     Loc loc;
     std::optional<TypeRef> declared{};
     ExprPtr value{}, low{}, high{};
+    bool shared = false; // For varyings.
 };
 struct Struct {
     std::string name;

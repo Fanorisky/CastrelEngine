@@ -18,6 +18,7 @@ enum class Op {
     Varying,
     Option,
     Instance,
+    Shared,
     Engine,
     Field, // A member, or components of a vector.
     Index,
@@ -87,6 +88,14 @@ struct Constant {
     Type type;
     NodePtr value;
 };
+// A value that the layers of a stack hand on, matched by name.
+struct Shared {
+    std::string name;
+    Type type;
+    // Empty when an earlier layer has to set it.
+    std::vector<double> value{};
+    Loc loc{};
+};
 struct Compound {
     std::string name;
     // Zero for structs.
@@ -111,6 +120,7 @@ struct Program {
     std::vector<Constant> constants{};
     std::vector<rksl::Uniform> uniforms{};
     std::vector<rksl::Varying> varyings{};
+    std::vector<Shared> shared{};
     std::vector<rksl::Option> options{};
     std::vector<rksl::Instance> instances{};
     std::vector<Function> functions{};

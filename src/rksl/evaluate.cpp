@@ -321,7 +321,7 @@ class Machine {
         Values pixels{1, 1, 1, 1};
     };
     const Program& program;
-    std::vector<Values> uniforms, varyings, instances;
+    std::vector<Values> uniforms, varyings, instances, shared;
     Values options;
     std::vector<Values> engine{{0}, {0}, {320, 180}};
     Values texture{0};
@@ -344,6 +344,7 @@ class Machine {
         case Op::Uniform: return uniforms[id];
         case Op::Varying: return varyings[id];
         case Op::Instance: return instances[id];
+        case Op::Shared: return shared[id];
         case Op::Engine: return engine[id];
         default: return texture;
         }
@@ -427,7 +428,9 @@ class Machine {
         for (const auto& u : p.uniforms)
             uniforms.push_back(isSampler(u.type) ? Values{0} : u.value);
         for (const auto& v : p.varyings)
-            varyings.emplace_back(size_t(components(v.type)));
+            varyings.push_back(v.value.empty() ? Values(size_t(components(v.type))) : v.value);
+        for (const auto& s : p.shared)
+            shared.push_back(s.value.empty() ? Values(size_t(components(s.type))) : s.value);
         for (const auto& i : p.instances)
             instances.push_back(i.value);
         for (const auto& o : p.options)
@@ -452,6 +455,7 @@ class Machine {
         case Op::Texture:
         case Op::Varying:
         case Op::Instance:
+        case Op::Shared:
         case Op::Engine: return storage(node);
         case Op::Binary:
             if (node.text == "&&" || node.text == "||") {
