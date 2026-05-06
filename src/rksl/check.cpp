@@ -18,7 +18,7 @@ struct Local {
     bool mutates;
 };
 struct Symbol {
-    enum Kind { Constant, Uniform, Varying, Option, Instance, Shared, Function, Struct };
+    enum Kind { Constant, Uniform, Varying, Option, Instance, Shared, Buffer, Function, Struct };
     Kind kind;
     int id;
 };
@@ -55,7 +55,7 @@ constexpr BuiltinName builtins[] = {
 };
 constexpr BuiltinName testing[] = {
     {"assert", Fn::Assert}, {"near", Fn::Near}, {"image", Fn::Image}, {"vertex", Fn::Vertex},
-    {"fragment", Fn::Fragment}, {"discarded", Fn::Discarded},
+    {"fragment", Fn::Fragment}, {"discarded", Fn::Discarded}, {"run", Fn::Run},
 };
 bool stageInput(Type t) {
     return t >= Type::SpriteVertex && t <= Type::ScreenInput;
@@ -184,6 +184,8 @@ class Checker {
             break;
         case Symbol::Function:
             error(loc, "call the function '" + text + "' with ()");
+        case Symbol::Buffer:
+            error(loc, "read an element of '" + text + "' with [], or its length");
         case Symbol::Struct:
             error(loc, "create a '" + text + "' with ()");
         default:
@@ -211,18 +213,33 @@ class Checker {
     }
     NodePtr engine(const Expr& e) const {
         static constexpr std::pair<const char*, Type> values[] = {
-            {"time", Type::Float}, {"delta", Type::Float}, {"canvas", Type::Vec2}};
-        for (int i = 0; i < 3; ++i)
+            {"time", Type::Float}, {"delta", Type::Float}, {"canvas", Type::Vec2},
+            {"instance", Type::Int}};
+        for (int i = 0; i < 4; ++i)
             if (e.text == values[i].first) {
                 if (!current) error(e.loc, "a constant cannot read 'engine." + e.text + "'");
+                if (i == ir::Object && program.kind != Kind::Sprite && program.kind != Kind::Surface)
+                    error(e.loc, "engine.instance belongs to sprite and surface shaders");
                 auto node = make(Op::Engine, values[i].second, e.loc);
                 node->id = i;
                 return node;
             }
-        error(e.loc, "engine has time, delta and canvas, not '" + e.text + "'");
+        error(e.loc, "engine has time, delta, canvas and instance, not '" + e.text + "'");
+    }
+    // The buffer that a name stands for, or -1.
+    int buffer(const Expr& e) const {
+        if (e.kind != Expr::Name || local(e.text)) return -1;
+        const auto it = space->names.find(e.text);
+        return it != space->names.end() && it->second.kind == Symbol::Buffer ? it->second.id : -1;
     }
     NodePtr field(const Expr& e) {
         const auto& owner = *e.args[0];
+        if (const int id = buffer(owner); id >= 0) {
+            if (e.text != "length") error(e.loc, "a buffer has a length and elements");
+            auto node = make(Op::Count, Type::Int, e.loc);
+            node->id = id;
+            return node;
+        }
         if (owner.kind == Expr::Name && !local(owner.text) && !space->names.contains(owner.text)) {
             if (const auto it = space->modules.find(owner.text); it != space->modules.end()) {
                 const auto found = it->second->names.find(e.text);
@@ -369,6 +386,15 @@ class Checker {
             stage(Function::Vertex,
                   program.kind == Kind::Sprite ? Type::SpriteVertex : Type::SurfaceVertex);
             return built(e, fn, program.kind == Kind::Sprite ? Type::Vec2 : Type::Vec3, std::move(args));
+        case Fn::Run: {
+            if (program.kind != Kind::Kernel) error(e.loc, "run() needs a kernel");
+            count(e, 1);
+            const auto* list = program.compound(args[0]->type);
+            if (!list || !list->count) error(args[0]->loc, "run() needs an array of elements");
+            need(args[0], array(program.element, list->count, e.loc), "run()");
+            const auto type = args[0]->type;
+            return built(e, fn, type, std::move(args));
+        }
         case Fn::Fragment:
             stage(Function::Fragment, program.kind == Kind::Sprite    ? Type::SpriteInput
                                       : program.kind == Kind::Surface ? Type::SurfaceInput
@@ -562,6 +588,14 @@ class Checker {
         case Expr::List:
             return list(e);
         case Expr::Index: {
+            if (const int id = buffer(*e.args[0]); id >= 0) {
+                if (!current) error(e.loc, "a constant cannot read a buffer");
+                auto at = visit(*e.args[1]);
+                need(at, Type::Int, "an index");
+                auto node = make(Op::Fetch, program.buffers[size_t(id)].element, e.loc, {std::move(at)});
+                node->id = id;
+                return node;
+            }
             auto from = visit(*e.args[0]), index = visit(*e.args[1]);
             const auto owner = from->type;
             const auto* own = program.compound(owner);
@@ -624,6 +658,7 @@ class Checker {
                                        kind == Symbol::Shared)) ||
                            (!found && !global && root->text == "engine")))
             return node;
+        if (global && kind == Symbol::Buffer) error(root->loc, "a kernel returns the next value of its own element");
         if (found) {
             if (!found->mutates)
                 error(root->loc, "'" + root->text + "' cannot change. Declare it with var");
@@ -672,6 +707,17 @@ class Checker {
             return false;
         }
         case Step::Assign: {
+            if (const int id = buffer(*s.target); id >= 0 && testing_()) {
+                out.value = visit(*s.value);
+                const auto* list = program.compound(out.value->type);
+                if (!list || !list->count || s.text != "=") error(s.loc, "give the buffer an array");
+                const auto type = array(program.buffers[size_t(id)].element, list->count, s.loc);
+                need(out.value, type, "'" + s.target->text + "'");
+                auto whole = make(Op::Buffer, type, s.loc);
+                whole->id = id;
+                out.target = std::move(whole);
+                return false;
+            }
             out.target = target(*s.target);
             out.value = visit(*s.value);
             const auto type = out.target->type;
@@ -764,6 +810,11 @@ class Checker {
         space->names.emplace(
             s.name, Symbol{Symbol::Struct, firstCompound + int(program.types.size()) - 1});
     }
+    void requireElement(Type type, Loc at) const {
+        if (!components(type)) error(at, "a buffer cannot hold " + name(type));
+        if (components(type) > maxElementVectors * 4)
+            error(at, "an element holds up to " + std::to_string(maxElementVectors * 4) + " numbers");
+    }
     void declareGlobal(const Global& g) {
         const bool library = space->syntax->library;
         if (space->names.contains(g.name)) error(g.loc, "'" + g.name + "' already exists");
@@ -773,7 +824,11 @@ class Checker {
                          "to its functions");
         auto value = g.value ? visit(*g.value) : NodePtr();
         const auto type = g.declared ? resolve(*g.declared) : value->type;
+        if (space->syntax->kernel &&
+            (g.kind == Global::Varying || g.kind == Global::Shared || g.kind == Global::Instance))
+            error(g.loc, "a kernel has uniforms, buffers, constants and options");
         const auto* own = program.compound(type);
+        if (g.name == "texture" && space->syntax->kernel) error(g.loc, "the engine binds no 'texture' for a kernel");
         if (g.name == "texture" && (g.kind != Global::Uniform || type != Type::Sampler2D))
             error(g.loc, "'texture' is reserved for the Sampler2D that the engine binds");
         if (g.declared && value) {
@@ -806,6 +861,14 @@ class Checker {
             program.shared.push_back({g.name, type, {}, g.loc});
             if (value) program.shared.back().value = constant(value, "the default of a shared value");
             if (program.shared.size() > 16) error(g.loc, "a shader has up to 16 shared values");
+            return;
+        case Global::Buffer:
+            requireElement(type, g.loc);
+            add(Symbol::Buffer, program.buffers.size());
+            program.buffers.push_back({g.name, program.layout(type), type, 0, g.loc.line, false, false,
+                                       "b_" + g.name});
+            if (program.buffers.size() > size_t(maxBuffers))
+                error(g.loc, "a shader has up to " + std::to_string(maxBuffers) + " buffers");
             return;
         case Global::Option: {
             if (type != Type::Bool && type != Type::Int) error(g.loc, "an option is a Bool or an Int");
@@ -881,7 +944,12 @@ class Checker {
             if (f.result) out.result = resolve(*f.result);
             if (isSampler(out.result)) error(f.loc, "a function cannot return a sampler");
             if (f.stage != Function::Helper) {
-                const std::string stage = f.stage == Function::Vertex ? "vertex" : "fragment";
+                const std::string stage = f.stage == Function::Vertex     ? "vertex"
+                                          : f.stage == Function::Fragment ? "fragment"
+                                                                          : "compute";
+                if (!syntax.library && (f.stage == Function::Compute) != syntax.kernel)
+                    error(f.loc, syntax.kernel ? "a kernel only has a compute stage"
+                                               : "a compute stage belongs in a kernel instead of a shader");
                 if (syntax.library) error(f.loc, "a module has no " + stage + " stage");
                 auto& slot = f.stage == Function::Vertex ? program.layers[0].vertex
                                                          : program.layers[0].fragment;
@@ -889,7 +957,7 @@ class Checker {
                 if (f.name != "main") error(f.loc, "name the " + stage + " stage function main");
                 slot = id;
             } else {
-                if (f.name == "main") error(f.loc, "write vertex fn main or fragment fn main");
+                if (f.name == "main") error(f.loc, syntax.kernel ? "write compute fn main" : "write vertex fn main or fragment fn main");
                 if (typeNamed(f.name) || f.name == "float" || f.name == "int" ||
                     !space->names.emplace(f.name, Symbol{Symbol::Function, id}).second)
                     error(f.loc, "'" + f.name + "' already exists");
@@ -898,24 +966,35 @@ class Checker {
             infos.emplace_back();
         }
         if (!syntax.library && program.layers[0].fragment < 0)
-            error(syntax.loc, "the shader needs a fragment fn main");
+            error(syntax.loc, syntax.kernel ? "the kernel needs a compute fn main"
+                                            : "the shader needs a fragment fn main");
     }
     void stages() {
         const auto& layer = program.layers[0];
         const auto& fragment = program.functions[size_t(layer.fragment)];
         const auto input = fragment.params.size() == 1 ? fragment.params[0].type : Type::Void;
         auto& kind = program.kind;
-        if (input == Type::SpriteInput) kind = Kind::Sprite;
+        if (space->syntax->kernel) {
+            kind = Kind::Kernel;
+            const auto& p = fragment.params;
+            if (p.size() != 2 || p[1].type != Type::Int)
+                error(fragment.loc, "the compute stage takes an element and its index as Int");
+            requireElement(p[0].type, p[0].loc);
+            if (fragment.result != p[0].type)
+                error(fragment.loc, "the compute stage returns the next " + name(p[0].type));
+            program.element = p[0].type;
+        } else if (input == Type::SpriteInput) kind = Kind::Sprite;
         else if (input == Type::SurfaceInput) kind = Kind::Surface;
         else if (input == Type::ScreenInput) kind = Kind::Screen;
         else
             error(fragment.loc,
                   "the fragment stage takes one SpriteInput, SurfaceInput, or ScreenInput");
-        if (fragment.result != Type::Vec4 &&
+        if (kind != Kind::Kernel && fragment.result != Type::Vec4 &&
             !(kind == Kind::Surface && fragment.result == Type::Surface))
             error(fragment.loc, kind == Kind::Surface ? "the fragment stage returns Vec4 or Surface"
                                                       : "the fragment stage returns Vec4");
-        if (layer.vertex < 0) {
+        if (kind == Kind::Kernel) {
+        } else if (layer.vertex < 0) {
             if (!varyings.empty()) error(varyings[0], "a varying needs a vertex stage that sets it");
         } else {
             const auto& vertex = program.functions[size_t(layer.vertex)];
@@ -932,12 +1011,12 @@ class Checker {
             error(sharedVaryings[0], "a screen shader has no varyings");
         if (kind == Kind::Screen && !program.instances.empty())
             error(fragment.loc, "a screen shader has no instance values");
-        int samplers = 0, vectors = 0;
+        int samplers = int(program.buffers.size()), vectors = 0;
         for (size_t i = 0; i < program.uniforms.size(); ++i) {
             const auto& u = program.uniforms[i];
             // Channels often share an image, so they are counted when the game has chosen.
             if (isSampler(u.type) && !isChannel(u.type) && ++samplers > maxSamplers)
-                error(uniforms[i], "a shader has up to " + std::to_string(maxSamplers) + " samplers");
+                error(uniforms[i], "a shader has up to " + std::to_string(maxSamplers) + " samplers and buffers");
             vectors += u.count * (isMatrix(u.type) ? width(u.type) : 1);
             if (vectors > maxArrayVectors)
                 error(uniforms[i], "arrays of a shader hold up to " + std::to_string(maxArrayVectors) +
@@ -1030,6 +1109,7 @@ class Checker {
             reach(i, false, path, all);
         if (!own.syntax->library && program.layers[0].vertex >= 0)
             reach(program.layers[0].vertex, true, path, vertex);
+        if (own.syntax->kernel) reach(program.layers[0].fragment, true, path, vertex);
     }
 };
 

@@ -82,6 +82,8 @@ struct Draw {
     Instance instance;
     // The values of a shader for this object in the list of the view.
     int own = -1;
+    // How many copies the shader places, or zero for one object.
+    int many = 0;
 };
 struct View {
     Camera camera;
@@ -108,6 +110,7 @@ class Scene {
     bool active = false;
     std::vector<Matrix> transforms;
     std::optional<Mesh> particle;
+    int copies = 0;
 
     void preview();
     void requirePass() const;
@@ -135,6 +138,8 @@ class Scene {
     void illuminate(const Light&);
     float push(const Pose&);
     void pop();
+    // The next objects are copies that their shader places. Zero ends that.
+    void many(int count);
     const Matrix& current() const;
     void billboard(Vec3 position, float size, const Material&);
     void submit(int64_t handle, const Pose&, const Material&);

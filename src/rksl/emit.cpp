@@ -105,10 +105,14 @@ class Emitter {
         case Op::Texture: return image();
         case Op::Varying: return varying(program.varyings[size_t(e.id)]);
         case Op::Shared: return "common_" + program.shared[size_t(e.id)].name;
+        case Op::Fetch: return "read_" + program.buffers[size_t(e.id)].symbol + list(e);
+        case Op::Count: return program.buffers[size_t(e.id)].symbol + "Count";
+        case Op::Buffer:
         case Op::Option: return "0";
         case Op::Instance: return instance(e);
         case Op::Engine: {
-            static constexpr const char* names[] = {"castrelTime", "castrelDelta", "castrelCanvas"};
+            static constexpr const char* names[] = {"castrelTime", "castrelDelta", "castrelCanvas",
+                                                    "castrelInstance"};
             return names[e.id];
         }
         case Op::Field:
@@ -139,6 +143,48 @@ class Emitter {
         }
         }
         return {};
+    }
+    static std::string word(int at) { return "r" + std::to_string(at / 4) + "." + "xyzw"[at % 4]; }
+    // Builds a value from the integers r0, r1 and so on, which hold the bits of its numbers.
+    std::string decoded(Type type, int& at) const {
+        if (type == Type::Int) return word(at++);
+        if (type == Type::Bool) return "(" + word(at++) + " != 0)";
+        if (type == Type::Float) return "intBitsToFloat(" + word(at++) + ")";
+        const auto* own = program.compound(type);
+        const int count = !own ? components(type) : own->count ? own->count : int(own->fields.size());
+        std::string parts;
+        for (int i = 0; i < count; ++i)
+            parts += (i ? ", " : "") +
+                     decoded(!own ? Type::Float : own->count ? own->element : own->fields[size_t(i)].type, at);
+        return glsl(type) + "(" + parts + ")";
+    }
+    void encoded(Type type, const std::string& from, std::vector<std::string>& to) const {
+        if (type == Type::Int || type == Type::Bool || type == Type::Float) {
+            to.push_back((type == Type::Float ? "floatBitsToInt(" : "int(") + from + ")");
+        } else if (const auto* own = program.compound(type)) {
+            for (int i = 0; i < own->count; ++i)
+                encoded(own->element, from + "[" + std::to_string(i) + "]", to);
+            for (const auto& field : own->fields)
+                encoded(field.type, from + ".m_" + field.name, to);
+        } else
+            for (int i = 0, n = width(type); i < components(type); ++i)
+                encoded(Type::Float,
+                        from + (isMatrix(type) ? "[" + std::to_string(i / n) + "]" : "") + "." + "xyzw"[i % n], to);
+    }
+    void reader(const rksl::Buffer& b) {
+        const int vectors = int(b.layout.size() + 3) / 4;
+        line("uniform isampler2D " + b.symbol + ";");
+        line("uniform int " + b.symbol + "Count;");
+        line(glsl(b.element) + " read_" + b.symbol + "(int index) {");
+        line("    int at = clamp(index, 0, max(" + b.symbol + "Count - 1, 0)) * " + std::to_string(vectors) + ";");
+        for (int i = 0; i < vectors; ++i) {
+            const auto at = "(at + " + std::to_string(i) + ")", size = std::to_string(bufferWidth);
+            line("    ivec4 r" + std::to_string(i) + " = texelFetch(" + b.symbol + ", ivec2(" + at + " % " + size +
+                 ", " + at + " / " + size + "), 0);");
+        }
+        int at = 0;
+        line("    return " + decoded(b.element, at) + ";");
+        line("}");
     }
     void block(const Steps& body) {
         ++indent;
@@ -245,12 +291,13 @@ class Emitter {
         std::set<int> done;
         for (const auto& layer : program.layers)
             if (const int id = vertex ? layer.vertex : layer.fragment; id >= 0) function(id, done);
-        chain(vertex);
+        if (kind != Kind::Kernel) chain(vertex);
         functions = std::exchange(out, {});
         if (kind == Kind::Surface) structure(Type::Surface);
-        structure(kind == Kind::Screen   ? Type::ScreenInput
-                  : kind == Kind::Sprite ? (vertex ? Type::SpriteVertex : Type::SpriteInput)
-                  : vertex ? Type::SurfaceVertex : Type::SurfaceInput);
+        if (kind != Kind::Kernel)
+            structure(kind == Kind::Screen   ? Type::ScreenInput
+                      : kind == Kind::Sprite ? (vertex ? Type::SpriteVertex : Type::SpriteInput)
+                      : vertex ? Type::SurfaceVertex : Type::SurfaceInput);
         for (size_t i = 0; i < program.types.size(); ++i)
             if (!program.types[i].count) structure(Type(firstCompound + int(i)));
         line("uniform float castrelTime;");
@@ -260,6 +307,9 @@ class Emitter {
             if (vertex ? uniform.vertex : uniform.fragment)
                 line("uniform " + glsl(uniform.type) + " " + uniform.symbol +
                      (uniform.count ? "[" + std::to_string(uniform.count) + "]" : "") + ";");
+        for (const auto& b : program.buffers)
+            if (vertex ? b.vertex : b.fragment) reader(b);
+        if (!vertex && program.many) line("flat in int castrelInstance;");
         for (size_t i = 0; i < program.varyings.size(); ++i) {
             const auto& v = program.varyings[i];
             if (program.usedVaryings[i])
@@ -305,7 +355,33 @@ class Emitter {
                         "In;\nflat out vec4 own" + n + ";\n";
             set += "own" + n + " = own" + n + "In; ";
         }
+        if (program.many) {
+            declared += "uniform int castrelMany;\nuniform vec2 castrelOrigin;\nuniform vec4 castrelAxes;\n"
+                        "flat out int castrelInstance;\n";
+            set += "castrelInstance = castrelMany > 0 ? gl_InstanceID : 0; ";
+        }
         return {declared, set};
+    }
+    // Reads an element from attributes, and writes the next one into captured outputs.
+    std::string kernel() const {
+        const int vectors = int(program.layout(program.element).size() + 3) / 4;
+        std::string result, body;
+        for (int i = 0; i < vectors; ++i) {
+            const auto n = std::to_string(i);
+            result += "layout(location=" + n + ") in ivec4 in" + n + ";\nflat out ivec4 out" + n + ";\n";
+            body += "    ivec4 r" + n + " = in" + n + ";\n";
+        }
+        int at = 0;
+        const auto type = glsl(program.element);
+        body += "    " + type + " next = " + called(program.layers[0].fragment) + "(" +
+                decoded(program.element, at) + ", gl_VertexID);\n";
+        std::vector<std::string> parts;
+        encoded(program.element, "next", parts);
+        parts.resize(size_t(vectors) * 4, "0");
+        for (size_t i = 0; i < size_t(vectors); ++i)
+            body += "    out" + std::to_string(i) + " = ivec4(" + parts[i * 4] + ", " + parts[i * 4 + 1] + ", " +
+                    parts[i * 4 + 2] + ", " + parts[i * 4 + 3] + ");\n";
+        return result + "void main() {\n" + body + "    gl_Position = vec4(0.0);\n    gl_PointSize = 1.0;\n}\n";
     }
     std::string clearVaryings() const {
         std::string result;
@@ -339,6 +415,7 @@ void main() {
     CASTREL_VARYINGS
     place = fn_main(SpriteVertex(place, texcoord, color));
 #endif
+    CASTREL_PLACE
     vec2 p = place * scale - 1.0;
     gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }
@@ -385,6 +462,11 @@ void emit(const Program& program, Shader& shader) {
     const auto fragment = Emitter(program).stage(false);
     const auto [inputs, copies] = emitter.instances(sprite ? 3 : 11);
     std::string vertex, vertexDefines = "#define CASTREL_INSTANCE " + copies + "\n";
+    if (sprite)
+        vertexDefines += std::string("#define CASTREL_PLACE ") +
+                         (program.many ? "if (castrelMany > 0) place = castrelOrigin + castrelAxes.xy * place.x "
+                                         "+ castrelAxes.zw * place.y;"
+                                       : "") + "\n";
     if (shader.vertexStage) {
         vertex = Emitter(program).stage(true);
         vertexDefines += "#define CASTREL_VERTEX_STAGE\n#define CASTREL_VARYINGS " +
@@ -400,9 +482,13 @@ void emit(const Program& program, Shader& shader) {
                 ? "#version 330 core\n"
                 : "#version 300 es\nprecision highp float;\nprecision highp int;\n"
                   "precision highp sampler2D;\nprecision highp samplerCube;\n"
+                  "precision highp isampler2D;\n"
                   "precision highp sampler2DShadow;\n";
         auto& to = profile == Profile::GLSL330 ? shader.glsl330 : shader.gles300;
-        if (sprite) {
+        if (program.kind == Kind::Kernel) {
+            to.vertex = header + fragment + emitter.kernel();
+            to.fragment = header + "out vec4 result;\nvoid main() { result = vec4(0.0); }\n";
+        } else if (sprite) {
             to.vertex = header + vertexDefines + spriteVertexInputs + inputs + vertex + spriteVertexMain;
             to.fragment = header + defines + spriteFragmentInputs + fragment + spriteFragmentMain;
         } else if (surface) {

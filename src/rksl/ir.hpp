@@ -19,6 +19,9 @@ enum class Op {
     Option,
     Instance,
     Shared,
+    Fetch, // An element of a buffer.
+    Count, // The length of a buffer.
+    Buffer, // All of it, only in tests.
     Engine,
     Field, // A member, or components of a vector.
     Index,
@@ -36,9 +39,9 @@ enum class Fn {
     Length, Normalize, Dot, Distance, Reflect, Cross, Refract,
     Min, Max, Clamp, Mod, Pow, Atan2, Step, Mix, Smoothstep,
     // Only for tests.
-    Assert, Near, Image, Vertex, Fragment, Discarded,
+    Assert, Near, Image, Vertex, Fragment, Discarded, Run,
 };
-enum EngineValue { Time, Delta, Canvas };
+enum EngineValue { Time, Delta, Canvas, Object };
 
 struct Node;
 using NodePtr = std::shared_ptr<const Node>;
@@ -123,6 +126,10 @@ struct Program {
     std::vector<Shared> shared{};
     std::vector<rksl::Option> options{};
     std::vector<rksl::Instance> instances{};
+    std::vector<rksl::Buffer> buffers{};
+    // What a kernel changes.
+    Type element = Type::Void;
+    bool many = false;
     std::vector<Function> functions{};
     std::vector<LayerInfo> layers{};
     std::vector<Function> tests{};
@@ -137,6 +144,8 @@ struct Program {
     int size(Type) const;
     // The same, including stage interfaces and surfaces. A sampler counts as one.
     int extent(Type) const;
+    // One letter for every scalar, as in rksl::Buffer.
+    std::string layout(Type) const;
     const Compound* compound(Type) const;
     std::vector<Param> fields(Type) const;
     std::string where(Loc at) const;
@@ -153,6 +162,7 @@ Program specialize(const Program&, const Options&, const Selections* = nullptr);
 void analyze(Program&);
 void emit(const Program&, Shader&);
 std::vector<TestResult> runTests(const Program&);
+void runKernel(const Program&, const Workload&, std::span<int32_t> elements);
 } // namespace ir
 
 [[noreturn]] inline void fail(const std::string& file, Loc at, const std::string& message) {

@@ -14,7 +14,7 @@ namespace castrel::rksl {
 // Changes whenever the same source can produce different output.
 constexpr int version = 3;
 
-enum class Kind { Sprite, Surface, Screen };
+enum class Kind { Sprite, Surface, Screen, Kernel };
 enum class Profile { GLSL330, GLSLES300 };
 // Larger values stand for the structs and arrays of one program.
 enum class Type {
@@ -99,7 +99,19 @@ struct Instance {
     int layer = 0;
     int line = 0;
 };
+// Elements that kernels calculate. Each one starts at a new group of four numbers.
+struct Buffer {
+    std::string name;
+    // The numbers of an element: f for Float, i for Int and b for Bool.
+    std::string layout;
+    Type element = Type::Void;
+    int layer = 0;
+    int line = 0;
+    bool vertex = false, fragment = false;
+    std::string symbol{};
+};
 struct Source {
+    // Kernels only have a vertex stage, whose outputs are captured.
     std::string vertex, fragment;
     // The fragment stage of the shadow pass. Only surface shaders have one.
     std::string depth;
@@ -116,6 +128,11 @@ struct Shader {
     std::vector<Varying> varyings;
     std::vector<Option> options;
     std::vector<Instance> instances;
+    std::vector<Buffer> buffers;
+    // The numbers of the elements that a kernel changes.
+    std::string element;
+    // Whether a stage asks which one of many copies it draws.
+    bool many = false;
     // Whether a stage reads the image that the engine binds.
     bool texture = false;
     bool vertexStage = false;
@@ -130,10 +147,14 @@ struct Shader {
     const Uniform* find(std::string_view uniform) const;
     const Option* option(std::string_view option) const;
     const Instance* instance(std::string_view instance) const;
+    const Buffer* buffer(std::string_view buffer) const;
 };
 
 constexpr int maxSamplers = 8, maxVaryings = 8, maxUniforms = 64, maxInstanceVectors = 4;
 constexpr int maxArrayVectors = 128, maxLayers = 8;
+constexpr int maxBuffers = 2, maxElementVectors = 8;
+// Buffers reach the stages as images of this width.
+constexpr int bufferWidth = 2048;
 // Returns the text of an imported file. The path is relative to where the shader's path starts.
 using Reader = std::function<std::string(const std::string& path)>;
 using Options = std::map<std::string, int, std::less<>>;
@@ -173,6 +194,21 @@ struct TestResult {
 };
 // Runs the tests of a shader or module on the CPU.
 std::vector<TestResult> test(std::string_view source, const std::string& file, const Reader& = {});
+
+struct Picture {
+    int width = 1, height = 1;
+    const uint8_t* rgba = nullptr;
+    bool smooth = false;
+};
+// What a kernel reads, for running it without a GPU.
+struct Workload {
+    std::map<std::string, std::vector<double>, std::less<>> uniforms{};
+    std::map<std::string, Picture, std::less<>> images{};
+    std::map<std::string, std::span<const int32_t>, std::less<>> buffers{};
+    double time = 0, delta = 0, width = 0, height = 0;
+};
+// Changes every element on the CPU. Throws where a GPU would leave the result undefined.
+void run(const Layer& kernel, const Workload&, std::span<int32_t> elements);
 
 struct Cost {
     int samples = 0, operations = 0;

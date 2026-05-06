@@ -1,0 +1,8 @@
+// What FlockDots draws, for one object.
+shader FlockDot {
+    uniform light: Float
+    uniform stripes: Float
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(input.pixel.rgb * light * Vec3(1, stripes, 1 - stripes), input.pixel.a)
+    }
+}

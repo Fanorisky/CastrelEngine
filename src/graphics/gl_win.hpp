@@ -116,6 +116,24 @@ void APIENTRY castrel_glVertexAttribDivisor(GLuint index, GLuint divisor);
 #define glVertexAttribDivisor castrel_glVertexAttribDivisor
 void APIENTRY castrel_glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer);
 #define glVertexAttribPointer castrel_glVertexAttribPointer
+void APIENTRY castrel_glBeginTransformFeedback(GLenum mode);
+#define glBeginTransformFeedback castrel_glBeginTransformFeedback
+void APIENTRY castrel_glEndTransformFeedback(void);
+#define glEndTransformFeedback castrel_glEndTransformFeedback
+void APIENTRY castrel_glTransformFeedbackVaryings(GLuint program, GLsizei count, const GLchar* const* varyings, GLenum mode);
+#define glTransformFeedbackVaryings castrel_glTransformFeedbackVaryings
+void APIENTRY castrel_glBindBufferBase(GLenum target, GLuint index, GLuint buffer);
+#define glBindBufferBase castrel_glBindBufferBase
+void APIENTRY castrel_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
+#define glBufferSubData castrel_glBufferSubData
+void APIENTRY castrel_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount);
+#define glDrawArraysInstanced castrel_glDrawArraysInstanced
+void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+#define glMapBufferRange castrel_glMapBufferRange
+GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target);
+#define glUnmapBuffer castrel_glUnmapBuffer
+void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
+#define glVertexAttribIPointer castrel_glVertexAttribIPointer
 
 void castrelLoadGL();
 #endif

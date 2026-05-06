@@ -9,6 +9,14 @@ extern fn castrelShaderSet(handle: Int, name: String, kind: Int, values: [Float]
 extern fn castrelShaderImage(handle: Int, name: String, image: Int, smooth: Bool)
 extern fn castrelShaderChannel(handle: Int, name: String, image: Int, channels: String, smooth: Bool)
 extern fn castrelShaderCube(handle: Int, name: String, images: [Int], smooth: Bool)
+extern fn castrelShaderBuffer(handle: Int, name: String, buffer: Int)
+extern fn castrelShaderRun(handle: Int, buffer: Int)
+extern fn castrelShaderMany(handle: Int, image: Int, count: Int, width: Float, height: Float, rgb: Int,
+                            alpha: Float)
+extern fn castrelBuffer(handle: Int, name: String, count: Int) -> Int
+extern fn castrelBufferWrite(buffer: Int, first: Int, values: [Float])
+extern fn castrelBufferRead(buffer: Int) -> [Float]
+extern fn castrelBufferFree(buffer: Int)
 extern fn castrelShaderOwn(handle: Int, name: String, values: [Float])
 extern fn castrelShaderStack(handles: [Int]) -> Int
 extern fn castrelShaderPrepare(handle: Int)
@@ -17,6 +25,21 @@ extern fn castrelShaderApply(handle: Int) -> Bool
 
 // The software renderer checks shaders but draws with the default look.
 fn supported() -> Bool { return hasGPU() }
+
+// Elements that kernels calculate and shaders draw, such as particles. They live on the GPU.
+class Buffer {
+    var handle: Int
+    var count: Int
+
+    // Replace elements from a list with the numbers of each one, one after another.
+    fn write(values: [Float], first: Int = 0) { castrelBufferWrite(this.handle, first, values) }
+    // Copy every element back. The game waits for the GPU, so do not use this in every frame.
+    fn read() -> [Float] { return castrelBufferRead(this.handle) }
+    // Shaders that still read the buffer keep its elements.
+    fn dispose() {
+        if this.handle != 0 { castrelBufferFree(this.handle); this.handle = 0 }
+    }
+}
 
 // A compiled RKSL file with its own uniform values, or a stack of them.
 class Shader {
@@ -66,6 +89,20 @@ class Shader {
     // The shader keeps a copy of the images.
     fn setCube(name: String, images: [Int], smooth: Bool = true) {
         castrelShaderCube(this.handle, name, images, smooth)
+    }
+
+    // Create elements for a buffer of this shader, or for a kernel to change. All start at zero.
+    fn createBuffer(count: Int, name: String = "") -> Buffer {
+        return Buffer(castrelBuffer(this.handle, name, count), count)
+    }
+    // Let the shader read a buffer.
+    fn setBuffer(name: String, buffer: Buffer) { castrelShaderBuffer(this.handle, name, buffer.handle) }
+    // Run this kernel for every element, and replace the element by the result.
+    fn run(buffer: Buffer) { castrelShaderRun(this.handle, buffer.handle) }
+    // Draw copies of an image in one call. The vertex stage moves each one with engine.instance.
+    // Without an image, zero draws plain rectangles. The software renderer draws nothing.
+    fn drawMany(image: Int, count: Int, width: Float, height: Float, rgb: Int = 0xffffff, alpha: Float = 1) {
+        castrelShaderMany(this.handle, image, count, width, height, rgb, alpha)
     }
 
     // Set an instance value for whatever is drawn next. This does not split the batch.

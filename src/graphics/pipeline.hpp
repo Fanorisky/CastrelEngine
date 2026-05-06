@@ -14,7 +14,7 @@ class Pipeline {
     int resolution = 0;
     Program lit, depth, sky;
     struct Pass {
-        GLint matrix, textured, alphaMode;
+        GLint matrix, textured, alphaMode, many;
         Pass(const Program&, bool complete);
     };
     struct Atmosphere {

@@ -72,6 +72,8 @@ class Canvas {
     void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
     // One local unit is one tile pixel, starting at the given position.
     void tiles(const TileGrid& grid, double x, double y);
+    // Copies of an image around the origin, which the shader moves to their places.
+    void many(int64_t shader, int64_t handle, int count, double w, double h, uint32_t rgb, double alpha);
     void polygon(std::span<const Point2> points, uint32_t rgb, double alpha);
     void sprite(int64_t handle, SDL_Rect source, double x, double y, double w, double h,
                 double rotation, double pivotX, double pivotY, bool flipX, bool flipY, uint32_t rgb,

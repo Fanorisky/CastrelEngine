@@ -122,6 +122,7 @@ extern fn castrelScene(ex: Float, ey: Float, ez: Float, tx: Float, ty: Float, tz
 extern fn castrelNode(x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float,
                       sx: Float, sy: Float, sz: Float) -> Float
 extern fn castrelNodeEnd()
+extern fn castrelMany(count: Int)
 extern fn castrelImported(handle: Int, wireframe: Bool)
 extern fn castrelSurface(handle: Int, color: Int, emission: Float, roughness: Float, metallic: Float,
                          repeat: Float, texture: Int, castsShadow: Bool, surfaceMap: Int,
@@ -281,6 +282,14 @@ class GpuScene3D {
                     scale.x, scale.y, scale.z)
         material.submit(mesh.handle, false)
         castrelNodeEnd()
+    }
+
+    // Draw copies in one call. The shader of the material moves each one with engine.instance.
+    fn drawMany(mesh: Mesh3DModel, count: Int, position: Vec3, rotation: Vec3, scale: Vec3,
+                material: Material3D) {
+        castrelMany(count)
+        if count > 0 { this.draw(mesh, position, rotation, scale, material) }
+        castrelMany(0)
     }
 
     fn end() { sceneEnd3D() }

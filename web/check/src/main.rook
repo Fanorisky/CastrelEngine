@@ -100,6 +100,11 @@ async fn main() {
     world.sky.shadowRadius = 4
     let cube = mesh.cube().mesh
     let look = material.pbr(0xffffff, 0.5, 0).shade(shader.load("flat.rksl"))
+    let flock = shader.load("flock.rksl")
+    let swarm = flock.createBuffer(3)
+    flock.setBuffer("others", swarm)
+    let dots = shader.load("flockdots.rksl")
+    dots.setBuffer("particles", swarm)
     while running() {
         frames[0] += 1
         if !task.done() { task.resume() }
@@ -117,6 +122,18 @@ async fn main() {
         modern.setInstanceVec2("mark", 3, 4)
         gfx.rectangle(10, 45, 10, 10, gfx.Color())
         gfx.pop()
+        swarm.write([5.0, 60.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+                     5.0, 60.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0,
+                     40.0, 48.0, 0.0, 2.0, -7.0, 0.0, 0.25, 0.0])
+        flock.run(swarm)
+        let moved = swarm.read()
+        let wanted = [6.0, 60.0, 1.0, 0.0, 2.0, 1.0, 1.5, 0.0,
+                      6.0, 60.0, 1.0, 0.0, 10.0, 1.0, 0.0, 1.5,
+                      40.0, 50.0, 0.0, 2.0, -52.0, 1.0, 1.75, 0.0]
+        var right = moved.length == wanted.length
+        for i in 0..wanted.length { right = right && moved[i] == wanted[i] }
+        if right { rect(60, 45, 10, 10, 0x00ff00) } else { rect(60, 45, 10, 10, 0xff0000) }
+        dots.drawMany(green, 3, 6, 6)
         rect(80, 10, 10, 20, status(early))
         rect(100, 10, 10, 20, status(late))
         mirror.apply()

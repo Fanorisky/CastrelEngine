@@ -1,0 +1,9 @@
+module Particles {
+    struct Particle {
+        position: Vec2
+        velocity: Vec2
+        kind: Int
+        bright: Bool
+        turns: Float[2]
+    }
+}

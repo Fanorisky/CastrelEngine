@@ -1,0 +1,97 @@
+import env
+import game
+import game.graphics as gfx
+import game.shader as shader
+import three
+import three.material as material
+
+fn main() {
+    window(160, 100, "kernels", 1)
+    let mode = env.args()[0]
+    let pair = texture("pair.png")
+    let count = 3000
+    let shown = 40
+    let start: [Float] = []
+    let weights: [Float] = []
+    let head: [Float] = []
+    for i in 0..count {
+        for value in [float(i * 37 % 160), float(i * 23 % 100), float(i % 7) - 3, float(i % 5) - 2.5,
+                      float(i - 1000), float(i % 2), 0.25, float(i)] { start.push(value) }
+        weights.push(float(i % 3) * 0.5)
+    }
+    for i in 16..24 { head.push(start[i]) }
+    let flock = shader.load("flock.rksl")
+    let swarm = flock.createBuffer(count)
+    let pulls = flock.createBuffer(count, "weights")
+    pulls.write(weights)
+    flock.setBuffer("others", swarm)
+    flock.setBuffer("weights", pulls)
+    pulls.dispose()
+    flock.setTexture("ground", pair, false)
+    flock.setChannel("mask", pair, "g")
+
+    let dots = shader.load("flockdots.rksl")
+    let dot = shader.load("flockdot.rksl")
+    let cubes = shader.load("flockcubes.rksl")
+    let cube = shader.load("flockcube.rksl")
+    let tint = shader.load("flash.rksl")
+    dots.setBuffer("particles", swarm)
+    cubes.setBuffer("particles", swarm)
+    let both = shader.stack([dots, tint])
+    let one = shader.stack([dot, tint])
+    let box = Mesh3DModel()
+    box.loadPrimitive(0, 1, 1, 1)
+    let world = GpuScene3D()
+    world.camera.eye = Vec3(0, 0, -9)
+    let look = Material3D()
+
+    while running() {
+        swarm.write(start)
+        for i in 0..3 { flock.run(swarm) }
+        // Writing in the middle keeps what the kernel changed around it.
+        swarm.write(head, 1)
+        flock.run(swarm)
+        let now = swarm.read()
+        clear(0x203040)
+        if mode == "values" {
+            for value in now { print(value) }
+            break
+        }
+        gfx.transform(20, 10, 0.3, 0.7, 0.8)
+        gfx.opacity(0.8)
+        if mode == "dots" { dots.drawMany(pair, shown, 9, 7, 0xffe0c0, 0.9) }
+        if mode == "both" { both.drawMany(pair, shown, 9, 7) }
+        if mode == "dot" || mode == "one" {
+            for i in 0..shown {
+                if now[i * 8 + 5] != 0 { dot.setFloat("light", 1) } else { dot.setFloat("light", 0.5) }
+                dot.setFloat("stripes", float(i % 3) / 2)
+                if mode == "dot" { dot.use() } else { one.use() }
+                var rgb = 0xffffff
+                var alpha = 1.0
+                if mode == "dot" { rgb = 0xffe0c0; alpha = 0.9 }
+                castrelSprite(pair, 0, 0, 2, 1, now[i * 8] - 4.5, now[i * 8 + 1] - 3.5, 9, 7, 0, 0, 0, false, false, rgb, alpha)
+            }
+            shader.reset()
+        }
+        gfx.pop()
+        if mode == "cubes" || mode == "cube" {
+            world.begin()
+            if mode == "cubes" {
+                look.shader = cubes.handle
+                world.drawMany(box, shown, Vec3(0.5, 0, 0), Vec3(0.2, 0.3, 0), Vec3(0.4, 0.4, 0.4), look)
+            } else {
+                look.shader = cube.handle
+                for i in 0..shown {
+                    cube.setVec3("place", (now[i * 8] - 80) / 20, (now[i * 8 + 1] - 50) / 20, float(i % 4))
+                    let own = cube.copy()
+                    own.setFloat("light", 0.5 + 0.5 * float(i % 2))
+                    look.shader = own.handle
+                    world.draw(box, Vec3(0.5, 0, 0), Vec3(0.2, 0.3, 0), Vec3(0.4, 0.4, 0.4), look)
+                }
+            }
+            world.end()
+        }
+        present()
+    }
+    if mode != "values" { print("ok") }
+}

@@ -123,12 +123,16 @@ void checkTarget(const char* name) {
         throw std::runtime_error(std::string("incomplete OpenGL framebuffer: ") + name);
 }
 
-Program::Program(const char* vertex, const char* fragment) {
+Program::Program(const char* vertex, const char* fragment, int captured) {
     Shader vs(GL_VERTEX_SHADER, vertex), fs(GL_FRAGMENT_SHADER, fragment);
     id = glCreateProgram();
     if (!id) throw std::runtime_error("OpenGL could not create a program");
     glAttachShader(id, vs.id);
     glAttachShader(id, fs.id);
+    if (captured) {
+        static constexpr const char* names[] = {"out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7"};
+        glTransformFeedbackVaryings(id, captured, names, GL_INTERLEAVED_ATTRIBS);
+    }
     glLinkProgram(id);
     glDetachShader(id, vs.id);
     glDetachShader(id, fs.id);
@@ -664,6 +668,53 @@ void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int
     state.toggle(GL_SCISSOR_TEST, false);
     ++stats.draws;
     stats.triangles += 2;
+}
+
+void Device::many(int64_t shader, int64_t handle, int count, float w, float h, std::array<uint8_t, 4> color,
+                  const Placement& at, int mode, SDL_Rect clip) {
+    const auto image = handle ? texture(handle) : GLuint(blank);
+    flush();
+    const float x = w / 2, y = h / 2;
+    const Vertex a{-x, -y, 0, 0, 0, color}, b{x, -y, 0, 1, 0, color}, c{-x, y, 0, 0, 1, color},
+        d{x, y, 0, 1, 1, color};
+    const std::array corners{a, b, d, a, d, c};
+    glBindBuffer(GL_ARRAY_BUFFER, stream);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STREAM_DRAW);
+    const auto extra = shading->own(shader);
+    if (extra.vectors) {
+        if (!own) {
+            own.emplace(stream);
+            state.forget();
+        }
+        for (int i = 0; i < extra.vectors; ++i) {
+            std::array<std::array<float, 4>, 6> values;
+            std::array<float, 4> value;
+            std::copy_n(extra.values.begin() + i * 4, 4, value.begin());
+            values.fill(value);
+            glBindBuffer(GL_ARRAY_BUFFER, own->buffers[size_t(i)]);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(values), values.data(), GL_STREAM_DRAW);
+        }
+    }
+    auto& program = shading->bind(shader).main;
+    state.bind(extra.vectors ? own->layout : layout);
+    glUniform2f(program.area, 2.f / width, 2.f / height);
+    glUniform1i(program.many, count);
+    glUniform2f(program.origin, at.x, at.y);
+    const GLfloat axes[]{at.ax, at.ay, at.bx, at.by};
+    glUniform4fv(program.axes, 1, axes);
+    state.sampler(0, 0);
+    state.texture(0, image);
+    state.toggle(GL_CULL_FACE, false);
+    state.toggle(GL_DEPTH_TEST, false);
+    state.depthMask(true);
+    state.blend(mode);
+    scissor(clip);
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
+    glUniform1i(program.many, 0);
+    state.toggle(GL_SCISSOR_TEST, false);
+    checkFrame("drawing many copies");
+    ++stats.draws;
+    stats.triangles += uint64_t(count) * 2;
 }
 
 GLuint Device::texture(int64_t handle) const {

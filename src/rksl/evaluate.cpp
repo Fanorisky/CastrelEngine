@@ -1,5 +1,6 @@
 #include "ir.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 
@@ -316,19 +317,22 @@ struct Discarded {
 // Runs functions on the CPU with the numbers of a GPU: 32 bits, and errors for what GPUs
 // leave undefined.
 class Machine {
-    struct Picture {
+    struct Image {
         int width = 1, height = 1;
         Values pixels{1, 1, 1, 1};
+        rksl::Picture outside{};
     };
     const Program& program;
     std::vector<Values> uniforms, varyings, instances, shared;
     Values options;
-    std::vector<Values> engine{{0}, {0}, {320, 180}};
+    std::vector<Values> engine{{0}, {0}, {320, 180}, {0}};
+    std::vector<Values> buffers;
     Values texture{0};
-    std::vector<Picture> pictures{{}};
+    std::vector<Image> pictures{{}};
     std::vector<Values> locals;
     Values returned;
     int64_t budget = 50'000'000;
+    int64_t allowance = budget;
     int depth = 0;
     bool discarded = false;
     enum Flow { Next, Break, Continue, Return };
@@ -349,6 +353,45 @@ class Machine {
         default: return texture;
         }
     }
+    // An image of the game, which can be smooth.
+    static Values outside(const Node& node, const rksl::Picture& p, const Values& uv) {
+        Values result(size_t(components(node.type)));
+        const auto place = [](double x, int size) {
+            const double wrapped = x - std::floor(x);
+            return wrapped * size;
+        };
+        const double x = place(uv[0], p.width), y = place(uv[1], p.height);
+        const auto add = [&](double px, double py, double weight) {
+            const auto wrapInto = [](double v, int size) {
+                const auto whole = int(std::floor(v));
+                return (whole % size + size) % size;
+            };
+            const auto* pixel = p.rgba + (size_t(wrapInto(py, p.height)) * size_t(p.width) +
+                                          size_t(wrapInto(px, p.width))) * 4;
+            for (size_t i = 0; i < result.size(); ++i)
+                result[i] += pixel[i] / 255.0 * weight;
+        };
+        if (!p.smooth) add(x, y, 1);
+        else {
+            const double left = std::floor(x - 0.5), top = std::floor(y - 0.5);
+            const double fx = x - 0.5 - left, fy = y - 0.5 - top;
+            add(left, top, (1 - fx) * (1 - fy));
+            add(left + 1, top, fx * (1 - fy));
+            add(left, top + 1, (1 - fx) * fy);
+            add(left + 1, top + 1, fx * fy);
+        }
+        for (double& v : result)
+            v = round32(v);
+        return result;
+    }
+    Values fetch(const Node& node, double index) const {
+        const auto& all = buffers[size_t(node.id)];
+        const auto each = std::ptrdiff_t(program.extent(node.type));
+        if (all.empty()) return Values(size_t(each));
+        const auto last = std::ptrdiff_t(all.size()) / each - 1;
+        const auto at = all.begin() + std::clamp(std::ptrdiff_t(index), std::ptrdiff_t(0), last) * each;
+        return {at, at + each};
+    }
     Values sample(const Node& node, const Values& image, const Values& uv) {
         if (node.args[0]->type == Type::SamplerCube) return {1, 1, 1, 1};
         const auto& picture = pictures[size_t(image[0])];
@@ -356,6 +399,7 @@ class Machine {
             return std::min(int(std::floor((x - std::floor(x)) * size)), size - 1);
         };
         const auto at = pixel(uv[1], picture.height) * picture.width + pixel(uv[0], picture.width);
+        if (picture.outside.rgba) return outside(node, picture.outside, uv);
         const auto from = picture.pixels.begin() + at * 4;
         return {from, from + components(node.type)};
     }
@@ -397,10 +441,20 @@ class Machine {
             const auto w = int(args[0][0]), h = int(args[1][0]);
             if (w < 1 || h < 1 || size_t(w) * size_t(h) * 4 != args[2].size())
                 fail(node.loc, "the image needs width * height pixels");
-            pictures.push_back({w, h, args[2]});
+            pictures.push_back({w, h, args[2], {}});
             return {double(pictures.size() - 1)};
         }
         case Fn::Vertex: return call(node, layer.vertex, args);
+        case Fn::Run: {
+            const auto each = std::ptrdiff_t(program.extent(program.element));
+            Values result;
+            for (std::ptrdiff_t i = 0; i * each < std::ptrdiff_t(args[0].size()); ++i) {
+                const auto at = args[0].begin() + i * each;
+                const auto next = call(node, layer.fragment, {Values(at, at + each), {double(i)}});
+                result.insert(result.end(), next.begin(), next.end());
+            }
+            return result;
+        }
         case Fn::Fragment:
             return fragment(node, layer.fragment, args);
         default: return {double(discarded)};
@@ -435,6 +489,48 @@ class Machine {
             instances.push_back(i.value);
         for (const auto& o : p.options)
             options.push_back(o.value);
+        buffers.resize(p.buffers.size());
+    }
+    static double decode(char kind, int32_t bits) {
+        return kind == 'f' ? double(std::bit_cast<float>(bits)) : kind == 'b' ? double(bits != 0) : double(bits);
+    }
+    static size_t stride(const std::string& layout) { return (layout.size() + 3) / 4 * 4; }
+    static Values decode(const std::string& layout, std::span<const int32_t> data) {
+        Values result;
+        for (size_t at = 0; at < data.size(); at += stride(layout))
+            for (size_t i = 0; i < layout.size(); ++i)
+                result.push_back(decode(layout[i], data[at + i]));
+        return result;
+    }
+    void kernel(const Workload& work, std::span<int32_t> elements) {
+        engine = {{round32(work.time)}, {round32(work.delta)}, {work.width, work.height}, {0}};
+        for (size_t i = 0; i < program.uniforms.size(); ++i) {
+            const auto& u = program.uniforms[i];
+            if (isSampler(u.type)) {
+                const auto it = work.images.find(u.name);
+                if (it == work.images.end() || !it->second.rgba) continue;
+                uniforms[i] = {double(pictures.size())};
+                pictures.push_back({it->second.width, it->second.height, {}, it->second});
+            } else if (const auto it = work.uniforms.find(u.name);
+                       it != work.uniforms.end() && it->second.size() == u.value.size()) {
+                uniforms[i] = it->second;
+                for (double& x : uniforms[i])
+                    x = round32(x);
+            }
+        }
+        for (size_t i = 0; i < program.buffers.size(); ++i)
+            if (const auto it = work.buffers.find(program.buffers[i].name); it != work.buffers.end())
+                buffers[i] = decode(program.buffers[i].layout, it->second);
+        const auto layout = program.layout(program.element);
+        const auto step = stride(layout);
+        Node at{Op::Call, program.element};
+        for (size_t i = 0; i * step < elements.size(); ++i) {
+            const auto own = elements.subspan(i * step, step);
+            budget = allowance;
+            const auto next = call(at, program.layers[0].fragment, {decode(layout, own), {double(i)}});
+            for (size_t k = 0; k < layout.size(); ++k)
+                own[k] = layout[k] == 'f' ? std::bit_cast<int32_t>(float(next[k])) : int32_t(next[k]);
+        }
     }
     void test(const Function& f) {
         locals.clear();
@@ -457,6 +553,10 @@ class Machine {
         case Op::Instance:
         case Op::Shared:
         case Op::Engine: return storage(node);
+        case Op::Count:
+            return {double(buffers[size_t(node.id)].size()) /
+                    program.extent(program.buffers[size_t(node.id)].element)};
+        case Op::Fetch: return fetch(node, value(*node.args[0])[0]);
         case Op::Binary:
             if (node.text == "&&" || node.text == "||") {
                 const bool left = value(*node.args[0])[0] != 0;
@@ -522,6 +622,10 @@ class Machine {
             next = apply(program, combined, {value(*s.target), next}, problem);
             if (!problem.empty()) fail(s.loc, problem);
         }
+        if (s.target->op == Op::Buffer) {
+            buffers[size_t(s.target->id)] = std::move(next);
+            return;
+        }
         if (s.target->op == Op::Option) {
             const auto& option = program.options[size_t(s.target->id)];
             if (next[0] < option.low || next[0] > option.high)
@@ -580,6 +684,13 @@ class Machine {
 };
 } // namespace
 
+void runKernel(const Program& program, const Workload& work, std::span<int32_t> elements) {
+    try {
+        Machine(program).kernel(work, elements);
+    } catch (const Failure& failure) {
+        throw std::runtime_error(program.where(failure.loc) + ": " + failure.message);
+    }
+}
 std::vector<TestResult> runTests(const Program& program) {
     std::vector<TestResult> results;
     for (const auto& f : program.tests) {
