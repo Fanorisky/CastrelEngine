@@ -11,20 +11,25 @@ struct TypeInfo {
     int size;
 };
 constexpr TypeInfo types[] = {
-    {"Void", 0},         {"Bool", 1},        {"Int", 1},           {"Float", 1},        {"Vec2", 2},
-    {"Vec3", 3},         {"Vec4", 4},        {"Mat2", 4},          {"Mat3", 9},         {"Mat4", 16},
-    {"Sampler2D", 0},    {"SamplerCube", 0}, {"Channel", 0},    {"Channel2", 0},      {"Channel3", 0},     {"SpriteVertex", 0},  {"SpriteInput", 0},
-    {"SurfaceVertex", 0}, {"SurfaceInput", 0}, {"ScreenInput", 0}, {"Surface", 0},
+    {"Void", 0},         {"Bool", 1},        {"Int", 1},           {"Float", 1},
+    {"Vec2", 2},         {"Vec3", 3},        {"Vec4", 4},          {"Mat2", 4},
+    {"Mat3", 9},         {"Mat4", 16},       {"Sampler2D", 0},     {"SamplerCube", 0},
+    {"Channel", 0},      {"Channel2", 0},    {"Channel3", 0},      {"image mut", 0},
+    {"SpriteVertex", 0}, {"SpriteInput", 0}, {"SurfaceVertex", 0}, {"SurfaceInput", 0},
+    {"ScreenInput", 0},  {"Surface", 0},     {"ComputeInput", 0},
 };
 } // namespace
 const char* name(Type type) {
     return types[size_t(type)].name;
 }
 const char* name(Kind kind) {
-    return kind == Kind::Sprite ? "sprite" : kind == Kind::Surface ? "surface" : kind == Kind::Screen ? "screen" : "kernel";
+    return kind == Kind::Sprite    ? "sprite"
+           : kind == Kind::Surface ? "surface"
+           : kind == Kind::Screen  ? "screen"
+                                   : "kernel";
 }
 int components(Type type) {
-    return type <= Type::Surface ? types[size_t(type)].size : 0;
+    return size_t(type) < std::size(types) ? types[size_t(type)].size : 0;
 }
 int width(Type t) {
     return isMatrix(t) ? (t == Type::Mat2 ? 2 : t == Type::Mat3 ? 3 : 4) : components(t);
@@ -65,6 +70,20 @@ const Buffer* Shader::buffer(std::string_view buffer) const {
     return it == buffers.end() ? nullptr : &*it;
 }
 
+std::string misfit(std::array<int, 3> group, std::array<int, 3> size, bool barriers) {
+    static constexpr const char* names[] = {"width", "height", "depth"};
+    for (size_t i = 0; i < 3; ++i) {
+        const std::string name = names[i];
+        if (size[i] < 1) return "the " + name + " has to be above zero";
+        // Every ES 3.1 driver starts this many groups.
+        if ((size[i] - 1) / group[i] >= 65535)
+            return "the " + name + " needs more than 65535 workgroups";
+        if (barriers && size[i] % group[i])
+            return "a kernel with barrier() needs whole workgroups, so the " + name +
+                   " is a multiple of " + std::to_string(group[i]);
+    }
+    return {};
+}
 std::string key(std::string_view source) {
     // Two FNV-1a passes with different seeds.
     std::string result;
@@ -107,7 +126,7 @@ std::string artifact(const Shader& shader) {
     for (const auto& i : shader.instances)
         instances.push_back({{"name", i.name}, {"type", name(i.type)}, {"default", i.value}});
     for (const auto& b : shader.buffers)
-        buffers.push_back({{"name", b.name}, {"layout", b.layout}});
+        buffers.push_back({{"name", b.name}, {"layout", b.layout}, {"mutable", b.mutates}});
     // Options and stacks are compiled where the game runs, so the sources travel along.
     const auto& program = *shader.program;
     for (const auto& [path, text] : program.sources)
@@ -125,6 +144,7 @@ std::string artifact(const Shader& shader) {
                 {"instances", instances},
                 {"buffers", buffers},
                 {"element", shader.element},
+                {"workgroup", shader.group},
                 {"file", program.files[0]},
                 {"source", program.sources.at(program.files[0])},
                 {"modules", sources},

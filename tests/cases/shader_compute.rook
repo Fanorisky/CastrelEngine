@@ -1,0 +1,63 @@
+import env
+import game
+import game.graphics
+import game.shader as shader
+
+fn main() {
+    if env.args()[0] == "off" {
+        window(64, 48, "compute", 1)
+        print(shader.supports("compute"))
+        shader.load("histogram.rksl").dispatch(1)
+        return
+    }
+    shader.enableCompute()
+    window(64, 48, "compute", 1)
+    print(shader.supports("compute"))
+    if !shader.supports("compute") { return }
+    let picture = texture("one.png")
+
+    let histogram = shader.load("histogram.rksl")
+    let bins = histogram.createBuffer(8)
+    histogram.setTexture("source", picture)
+    histogram.setBuffer("bins", bins)
+
+    let prefix = shader.load("prefix.rksl")
+    let start = prefix.createBuffer(4096, "start")
+    let items = prefix.createBuffer(4096, "items")
+    let numbers: [Float] = []
+    for i in 0..4096 { numbers.push(float(i * 7 % 101 - 30)) }
+    start.write(numbers)
+    let empty: [Float] = []
+    for i in 0..4096 * 4 { empty.push(0) }
+    prefix.setBuffer("start", start)
+    prefix.setBuffer("items", items)
+    prefix.setInt("extra", 3)
+
+    let smear = shader.load("smear.rksl")
+    let result = shader.createImage(29, 13)
+    smear.setTexture("source", picture)
+    smear.setImage("result", result)
+    let again = shader.load("histogram.rksl")
+    let later = again.createBuffer(8)
+    again.setTexture("source", result)
+    again.setBuffer("bins", later)
+
+    while running() {
+        bins.write([5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        histogram.dispatch(61, 47)
+        histogram.dispatch(3)
+        items.write(empty)
+        prefix.dispatch(64, 64)
+        items.write([1.0, 2.0, 3.0, 1.0], 4095)
+        prefix.dispatch(64, 64)
+        smear.setVec4("tint", 1, 0.5, 1, 1)
+        smear.dispatch(29, 13)
+        later.write([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        // The next kernel reads what the last one wrote.
+        again.dispatch(29, 13)
+        clear(0x203040)
+        castrelSprite(result, 0, 0, 29, 13, 0, 0, 29, 13, 0, 0, 0, false, false, 0xffffff, 1)
+        present()
+    }
+    for buffer in [bins, later, items] { for value in buffer.read() { print(value) } }
+}

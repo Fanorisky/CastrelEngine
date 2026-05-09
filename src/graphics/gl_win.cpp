@@ -143,6 +143,8 @@ using Fn_glUnmapBuffer = GLboolean(APIENTRY*)(GLenum target);
 Fn_glUnmapBuffer pfn_glUnmapBuffer = nullptr;
 using Fn_glVertexAttribIPointer = void(APIENTRY*)(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
 Fn_glVertexAttribIPointer pfn_glVertexAttribIPointer = nullptr;
+using Fn_glUniform3i = void(APIENTRY*)(GLint location, GLint v0, GLint v1, GLint v2);
+Fn_glUniform3i pfn_glUniform3i = nullptr;
 
 void* requireProc(const char* name) {
     void* proc = reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
@@ -217,6 +219,7 @@ void castrelLoadGL() {
     pfn_glMapBufferRange = reinterpret_cast<Fn_glMapBufferRange>(requireProc("glMapBufferRange"));
     pfn_glUnmapBuffer = reinterpret_cast<Fn_glUnmapBuffer>(requireProc("glUnmapBuffer"));
     pfn_glVertexAttribIPointer = reinterpret_cast<Fn_glVertexAttribIPointer>(requireProc("glVertexAttribIPointer"));
+    pfn_glUniform3i = reinterpret_cast<Fn_glUniform3i>(requireProc("glUniform3i"));
 }
 
 void APIENTRY castrel_glActiveTexture(GLenum texture) { pfn_glActiveTexture(texture); }
@@ -284,4 +287,5 @@ void APIENTRY castrel_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei co
 void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) { return pfn_glMapBufferRange(target, offset, length, access); }
 GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target) { return pfn_glUnmapBuffer(target); }
 void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer) { pfn_glVertexAttribIPointer(index, size, type, stride, pointer); }
+void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2) { pfn_glUniform3i(location, v0, v1, v2); }
 #endif

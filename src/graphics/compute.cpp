@@ -17,7 +17,8 @@ Storage::Storage(Device* gpu, std::string layoutKinds, int64_t elements)
     : device(gpu), kinds(std::move(layoutKinds)),
       count(int(std::clamp<int64_t>(elements, 0, limit))), stride(int(kinds.size() + 3) / 4) {
     if (elements < 1 || elements * stride > limit)
-        throw std::runtime_error("a buffer of these elements holds 1 to " + std::to_string(limit / stride));
+        throw std::runtime_error("a buffer of these elements holds 1 to " +
+                                 std::to_string(limit / stride));
     if (!device || device->recoverable) memory.resize(size_t(count) * size_t(stride) * 4);
     if (device) {
         create(nullptr);
@@ -42,10 +43,12 @@ void Storage::create(const int32_t* data) {
 void Storage::write(int64_t first, std::span<const double> numbers) {
     const auto size = kinds.size();
     if (numbers.size() % size)
-        throw std::runtime_error("each element of this buffer has " + std::to_string(size) + " numbers");
+        throw std::runtime_error("each element of this buffer has " + std::to_string(size) +
+                                 " numbers");
     const auto elements = int64_t(numbers.size() / size);
     if (first < 0 || first > count - elements)
-        throw std::runtime_error("the elements go past the " + std::to_string(count) + " of the buffer");
+        throw std::runtime_error("the elements go past the " + std::to_string(count) +
+                                 " of the buffer");
     if (!elements) return;
     std::vector<int32_t> data(size_t(elements) * size_t(stride) * 4);
     for (size_t i = 0; i < numbers.size(); ++i) {
@@ -55,9 +58,12 @@ void Storage::write(int64_t first, std::span<const double> numbers) {
                                       : n == std::trunc(n) && n >= INT32_MIN && n <= INT32_MAX;
         if (!fits)
             throw std::runtime_error(kind == 'f' ? "a buffer needs finite numbers"
-                                                 : "this number of the element is an Int, not " + std::to_string(n));
-        data[i / size * size_t(stride) * 4 + i % size] =
-            kind == 'f' ? std::bit_cast<int32_t>(float(n)) : kind == 'b' ? int32_t(n != 0) : int32_t(n);
+                                                 : "this number of the element is an Int, not " +
+                                                       std::to_string(n));
+        data[i / size * size_t(stride) * 4 + i % size] = kind == 'f'
+                                                             ? std::bit_cast<int32_t>(float(n))
+                                                         : kind == 'b' ? int32_t(n != 0)
+                                                                       : int32_t(n);
     }
     const auto at = size_t(first) * size_t(stride) * 4;
     if (!memory.empty()) std::ranges::copy(data, memory.begin() + std::ptrdiff_t(at));
@@ -81,7 +87,8 @@ std::vector<double> Storage::read() {
 #ifdef __EMSCRIPTEN__
         glGetBufferSubData(GL_COPY_READ_BUFFER, 0, GLsizeiptr(size * 4), data.data());
 #else
-        const auto* mapped = glMapBufferRange(GL_COPY_READ_BUFFER, 0, GLsizeiptr(size * 4), GL_MAP_READ_BIT);
+        const auto* mapped =
+            glMapBufferRange(GL_COPY_READ_BUFFER, 0, GLsizeiptr(size * 4), GL_MAP_READ_BIT);
         if (mapped) {
             std::copy_n(static_cast<const int32_t*>(mapped), size, data.begin());
             glUnmapBuffer(GL_COPY_READ_BUFFER);
@@ -104,18 +111,24 @@ std::vector<double> Storage::read() {
 GLuint Storage::view() {
     if (current) return *image;
     const bool fresh = !image;
-    if (fresh) image.emplace();
+    if (fresh) {
+        image.emplace();
+        // The name may be one that a deleted texture had.
+        device->state.forget();
+    }
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, *front);
     device->state.edit(*image);
     const auto height = GLsizei(rows());
     if (fresh) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32I, GLsizei(width), height, 0, GL_RGBA_INTEGER, GL_INT, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32I, GLsizei(width), height, 0, GL_RGBA_INTEGER,
+                     GL_INT, nullptr);
         for (auto name : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER})
             glTexParameteri(GL_TEXTURE_2D, name, GL_NEAREST);
         for (auto name : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T})
             glTexParameteri(GL_TEXTURE_2D, name, GL_CLAMP_TO_EDGE);
     } else
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLsizei(width), height, GL_RGBA_INTEGER, GL_INT, nullptr);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLsizei(width), height, GL_RGBA_INTEGER, GL_INT,
+                        nullptr);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     current = true;
     return *image;
@@ -125,7 +138,8 @@ void Storage::run() {
     device->state.bind(*layout);
     glBindBuffer(GL_ARRAY_BUFFER, *front);
     for (int i = 0; i < stride; ++i) {
-        glVertexAttribIPointer(GLuint(i), 4, GL_INT, stride * 16, reinterpret_cast<void*>(intptr_t(i) * 16));
+        glVertexAttribIPointer(GLuint(i), 4, GL_INT, stride * 16,
+                               reinterpret_cast<void*>(intptr_t(i) * 16));
         glEnableVertexAttribArray(GLuint(i));
     }
     glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, *back);

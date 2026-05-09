@@ -27,6 +27,11 @@ class Storage {
     std::vector<double> read();
     // The elements as an image that shaders read, one group of four in a pixel.
     GLuint view();
+    // For kernels that write the elements where they are.
+    GLuint shared() {
+        current = false;
+        return *front;
+    }
     std::span<int32_t> values() { return memory; }
     // Runs the program in use once for every element, and captures its outputs.
     void run();

@@ -46,15 +46,17 @@ struct Function {
     std::vector<Param> params{};
     std::optional<TypeRef> result{};
     Block body{};
+    std::vector<ExprPtr> group{}; // The size of a workgroup.
 };
 struct Global {
-    enum Kind { Uniform, Constant, Varying, Option, Instance, Shared, Buffer };
+    enum Kind { Uniform, Constant, Varying, Option, Instance, Shared, Buffer, Image, Group };
     Kind kind;
     std::string name;
     Loc loc;
     std::optional<TypeRef> declared{};
     ExprPtr value{}, low{}, high{};
-    bool shared = false; // For varyings.
+    bool shared = false;  // For varyings.
+    bool mutates = false; // For buffers.
 };
 struct Struct {
     std::string name;

@@ -134,6 +134,8 @@ GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target);
 #define glUnmapBuffer castrel_glUnmapBuffer
 void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
 #define glVertexAttribIPointer castrel_glVertexAttribIPointer
+void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2);
+#define glUniform3i castrel_glUniform3i
 
 void castrelLoadGL();
 #endif

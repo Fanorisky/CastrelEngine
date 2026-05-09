@@ -17,7 +17,7 @@ class Shading {
         std::vector<GLint> locations{};
         GLint area = -1; // The canvas scale of sprites or the canvas size of screens.
         GLint time = -1, delta = -1, canvas = -1;
-        GLint many = -1, origin = -1, axes = -1;
+        GLint many = -1, origin = -1, axes = -1, size = -1;
         // The image and the length of every buffer.
         std::vector<std::pair<GLint, GLint>> buffers{};
         // Whose values the GL program holds.
@@ -58,6 +58,7 @@ class Shading {
         std::string channels{};
     };
     using Pixels = std::function<rksl::Picture(int64_t image)>;
+    using Store = std::function<void(int64_t image, const std::vector<uint8_t>& rgba)>;
     using Passes = std::vector<Program>;
     struct Instance;
     using Layers = std::vector<std::shared_ptr<Instance>>;
@@ -82,6 +83,7 @@ class Shading {
     std::map<int64_t, std::shared_ptr<Instance>> instances;
     std::map<std::string, Cached> cache;
     Pixels pixels;
+    Store keep;
     int64_t nextAsset = 1, nextInstance = 1;
     uint64_t revisions = 0, uses = 0, tick = 1;
     float time = 0, delta = 0;
@@ -90,7 +92,8 @@ class Shading {
         Samplers();
     };
     std::optional<Samplers> samplers;
-    std::optional<Texture> whiteCube, noElements;
+    std::optional<Texture> whiteCube;
+    std::optional<Storage> noElements;
     std::map<int64_t, std::shared_ptr<Storage>> storages;
     int64_t nextStorage = 1;
 
@@ -99,6 +102,7 @@ class Shading {
     Passes& resolve(Instance&);
     Instance& get(int64_t id) const;
     // One shader, whose values can change.
+    std::pair<rksl::Layer, rksl::Workload> workload(const Instance&) const;
     Instance& single(int64_t id) const;
     static const Asset& asset(const Instance&);
     template <class F> static void each(Instance&, F&&);
@@ -111,8 +115,8 @@ class Shading {
   public:
     static constexpr GLuint firstUnit = 6;
     ~Shading();
-    // Kernels read images through the callback where there is no device.
-    void open(Device*, Pixels);
+    // Kernels read and write images through the callbacks where there is no device.
+    void open(Device*, Pixels, Store);
     // The time that shaders read as engine.time and engine.delta.
     void clock(double time, double delta);
     // The canvas for kernels that run without a device.
@@ -132,8 +136,8 @@ class Shading {
     void set(int64_t instance, std::string_view name, rksl::Type, std::vector<double>);
     void set(int64_t instance, std::string_view name, int64_t image, bool smooth);
     // Reads some components of an image, such as "a" or "rg".
-    void setChannel(int64_t instance, std::string_view name, int64_t image, std::string_view components,
-                    bool smooth);
+    void setChannel(int64_t instance, std::string_view name, int64_t image,
+                    std::string_view components, bool smooth);
     void setArray(int64_t instance, std::string_view name, std::vector<double>);
     // Six square images for +X, -X, +Y, -Y, +Z and -Z. None restores the white default.
     void setCube(int64_t instance, std::string_view name, std::span<const int64_t> images, int size,
@@ -149,6 +153,11 @@ class Shading {
     // Replaces every element of a buffer by what the kernel returns for it.
     void run(int64_t kernel, int64_t buffer);
     void requireMany(int64_t instance);
+    // Runs a kernel with workgroups for every cell of a grid.
+    void dispatch(int64_t kernel, std::array<int, 3> size);
+    void setTarget(int64_t instance, std::string_view name, int64_t image);
+    // Whether kernels with workgroups run.
+    bool computes() const { return !device || device->compute; }
     size_t passes(int64_t instance) { return resolve(get(instance)).size(); }
     // Selects the GL program with the values and textures of an instance.
     Program& bind(int64_t instance, bool depth = false, size_t pass = 0);

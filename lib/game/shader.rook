@@ -11,6 +11,11 @@ extern fn castrelShaderChannel(handle: Int, name: String, image: Int, channels: 
 extern fn castrelShaderCube(handle: Int, name: String, images: [Int], smooth: Bool)
 extern fn castrelShaderBuffer(handle: Int, name: String, buffer: Int)
 extern fn castrelShaderRun(handle: Int, buffer: Int)
+extern fn castrelShaderDispatch(handle: Int, width: Int, height: Int, depth: Int)
+extern fn castrelShaderTarget(handle: Int, name: String, image: Int)
+extern fn castrelShaderCompute()
+extern fn castrelShaderSupports(feature: String) -> Bool
+extern fn castrelShaderImageNew(width: Int, height: Int) -> Int
 extern fn castrelShaderMany(handle: Int, image: Int, count: Int, width: Float, height: Float, rgb: Int,
                             alpha: Float)
 extern fn castrelBuffer(handle: Int, name: String, count: Int) -> Int
@@ -25,6 +30,16 @@ extern fn castrelShaderApply(handle: Int) -> Bool
 
 // The software renderer checks shaders but draws with the default look.
 fn supported() -> Bool { return hasGPU() }
+// Ask for OpenGL 4.3 or ES 3.1, before window(). The game gets the usual version where they are missing.
+fn enableCompute() {
+    // The engine starts with its first builtin function, and this one needs no window.
+    delta()
+    castrelShaderCompute()
+}
+// Whether a feature works: "kernels" always do, and "compute" stands for kernels with workgroups.
+fn supports(feature: String) -> Bool { return castrelShaderSupports(feature) }
+// Create an empty image for a kernel to write. It works like a texture.
+fn createImage(width: Int, height: Int) -> Int { return castrelShaderImageNew(width, height) }
 
 // Elements that kernels calculate and shaders draw, such as particles. They live on the GPU.
 class Buffer {
@@ -99,6 +114,12 @@ class Shader {
     fn setBuffer(name: String, buffer: Buffer) { castrelShaderBuffer(this.handle, name, buffer.handle) }
     // Run this kernel for every element, and replace the element by the result.
     fn run(buffer: Buffer) { castrelShaderRun(this.handle, buffer.handle) }
+    // Run this kernel with workgroups for every cell of a grid.
+    fn dispatch(width: Int, height: Int = 1, depth: Int = 1) {
+        castrelShaderDispatch(this.handle, width, height, depth)
+    }
+    // Let the kernel write an image.
+    fn setImage(name: String, image: Int) { castrelShaderTarget(this.handle, name, image) }
     // Draw copies of an image in one call. The vertex stage moves each one with engine.instance.
     // Without an image, zero draws plain rectangles. The software renderer draws nothing.
     fn drawMany(image: Int, count: Int, width: Float, height: Float, rgb: Int = 0xffffff, alpha: Float = 1) {
