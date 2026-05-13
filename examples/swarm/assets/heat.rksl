@@ -1,0 +1,26 @@
+// Counts the sparks above each cell.
+import "fly.rksl"
+
+kernel Heat {
+    buffer sparks: [Fly.Spark]
+    buffer mut cells: [Int]
+    uniform columns: Int = 160
+    uniform size: Float = 4
+
+    compute(64) fn main(input: ComputeInput) {
+        let place = floor(sparks[input.index].position / size)
+        let row = cells.length / columns
+        if place.x >= 0 && place.y >= 0 && int(place.x) < columns && int(place.y) < row {
+            atomicAdd(cells[int(place.y) * columns + int(place.x)], 16)
+        }
+    }
+
+    test "counts" {
+        columns = 2
+        cells = [0, 0, 0, 0]
+        let spark = Fly.Spark(Vec2(5, 1), Vec2(0))
+        sparks = [spark, spark, Fly.Spark(Vec2(-1, 0), Vec2(0))]
+        dispatch(3)
+        assert(cells[1] == 32 && cells[0] == 0)
+    }
+}

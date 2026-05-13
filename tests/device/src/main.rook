@@ -1,10 +1,39 @@
 import game
 import game.display as display
 import game.save as save
+import game.shader as shader
 import game.system as system
+
+// Kernels run on every device with OpenGL ES 3.0, and those with workgroups on ES 3.1.
+fn kernels() {
+    let step = shader.load("step.rksl")
+    step.setFloat("add", 0.5)
+    let places = step.createBuffer(3)
+    places.write([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    step.run(places)
+    step.run(places)
+    let after = places.read()
+    let wanted = [5.5, 8.0, 13.5, 19.0, 21.5, 30.0]
+    for i in 0..6 { assert(after[i] == wanted[i], "kernel value ${i} is ${after[i]}") }
+    let dots = shader.load("dots.rksl")
+    dots.setBuffer("places", places)
+    dots.drawMany(0, 3, 4, 4)
+    var total = 0
+    if shader.supports("compute") {
+        let count = shader.load("count.rksl")
+        let totals = count.createBuffer(1)
+        count.setBuffer("totals", totals)
+        count.setImage("spots", shader.createImage(8, 8))
+        count.dispatch(8, 8)
+        total = int(totals.read()[0])
+        assert(total == 224, "the workgroups counted ${total}")
+    }
+    print("device kernels: gpu=${shader.supported()} compute=${shader.supports("compute")} total=${total}")
+}
 
 // CI runs this on an Android emulator with and without the VIBRATE permission.
 fn main() {
+    shader.enableCompute()
     window(320, 180, "Device", 1)
     var reported = false
     var away = false
@@ -19,6 +48,7 @@ fn main() {
         // Android only shares the clipboard once the window has focus.
         if frame() >= 60 && !reported {
             reported = true
+            kernels()
             assert(system.setClipboard("São 🎮") && system.clipboard() == "São 🎮", "clipboard")
             assert(display.screenshot(save.directory("device") + "shot.png"), "screenshot")
             assert(!display.setWindowSize(200, 100), "the window size is fixed")

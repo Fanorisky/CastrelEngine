@@ -1,0 +1,59 @@
+// A hundred thousand sparks that only the GPU touches. They follow the pointer.
+import game
+import game.graphics
+import game.shader as shader
+
+const COUNT = 100000
+const COLUMNS = 160
+const ROWS = 90
+
+// The glow needs OpenGL 4.3 or ES 3.1. The sparks fly without it, also in browsers.
+class Glow {
+    var heat: shader.Shader
+    var paint: shader.Shader
+    var image: Int
+
+    fn draw() {
+        this.heat.dispatch(COUNT)
+        this.paint.dispatch(COLUMNS, ROWS)
+        castrelSprite(this.image, 0, 0, COLUMNS, ROWS, 0, 0, 640, 360, 0, 0, 0, false, false, 0xffffff, 1)
+    }
+}
+
+fn createGlow(sparks: shader.Buffer) -> Glow {
+    let glow = Glow(shader.load("heat.rksl"), shader.load("glow.rksl"), shader.createImage(COLUMNS, ROWS))
+    let cells = glow.heat.createBuffer(COLUMNS * ROWS, "cells")
+    glow.heat.setBuffer("sparks", sparks)
+    glow.heat.setBuffer("cells", cells)
+    glow.paint.setBuffer("cells", cells)
+    glow.paint.setImage("glow", glow.image)
+    return glow
+}
+
+fn main() {
+    shader.enableCompute()
+    window(640, 360, "Swarm", 2)
+    let move = shader.load("move.rksl")
+    let look = shader.load("sparks.rksl")
+    let sparks = move.createBuffer(COUNT)
+    let start: [Float] = []
+    for i in 0..COUNT {
+        for value in [random() * 640, random() * 360, 0.0, 0.0] { start.push(value) }
+    }
+    sparks.write(start)
+    look.setBuffer("sparks", sparks)
+    let glow: [Glow] = []
+    if shader.supports("compute") && shader.supported() { glow.push(createGlow(sparks)) }
+
+    while running() {
+        let time = float(frame()) / 60
+        if down("mouse1") { move.setVec2("target", float(mouseX()), float(mouseY())) }
+        else { move.setVec2("target", 320 + sin(time * 0.7) * 200, 180 + sin(time * 1.1) * 110) }
+        clear(0)
+        if shader.supported() { move.run(sparks) }
+        else { text("The sparks need a graphics card", 8, 8, 0xffffff, 1) }
+        for part in glow { part.draw() }
+        look.drawMany(0, COUNT, 1, 1)
+        present()
+    }
+}

@@ -92,6 +92,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | Project | Run from the repository root | Focus |
 | --- | --- | --- |
 | [Shader gallery](examples/shaders) | `rook run examples/shaders` | Shaders that build on each other, values for each block, and screen effects that switch |
+| [Swarm](examples/swarm) | `rook run examples/swarm` | A hundred thousand sparks that kernels move and draw on the GPU |
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 | [glTF fixtures](tests/gltf.py) | `ctest --test-dir build -R gltf_api` | Static glTF 2.0 and GLB import on both renderers and all language targets |

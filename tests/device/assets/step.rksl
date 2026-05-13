@@ -1,0 +1,4 @@
+kernel Step {
+    uniform add: Float
+    compute fn main(value: Vec2, index: Int) -> Vec2 { return value * 2 + Vec2(add, float(index)) }
+}

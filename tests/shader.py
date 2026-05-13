@@ -468,6 +468,13 @@ def stacks(assets):
                  gallery / "assets", "--render-stats")
     assert " instances=400 " in result.stderr and " shadow_draws=1 " in result.stderr, result.stderr
     assert run(rkslc, "test", *(gallery / "assets").glob("*.rksl")).stdout == "1 passed, 0 failed\n"
+    swarm = repo / "examples/swarm"
+    result = run(rook, "run", swarm, "--headless", "--renderer", "gl", "--frames", 2, "--assets",
+                 swarm / "assets", "--render-stats", "--screenshot", "frame.png")
+    # Two triangles for each spark, drawn in one call.
+    assert int(re.search(r" triangles=(\d+)", result.stderr)[1]) >= 400000, result.stderr
+    assert len(Image.open("frame.png").convert("RGB").getcolors(999999)) > 20
+    assert run(rkslc, "test", *(swarm / "assets").glob("*.rksl")).stdout == "3 passed, 0 failed\n"
     result = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 1, "--assets", assets,
                  "--render-stats", "--screenshot", "frame.png", "--", "nodes")
     assert " draws=1 " in result.stderr and " instances=400 " in result.stderr, result.stderr
