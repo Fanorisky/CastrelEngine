@@ -36,6 +36,18 @@ ROOK_BIN=/path/to/castrel/bin/rook website/scripts/build-play.sh
 
 `public/play/engine-revision.txt` records the engine commit used. `node scripts/check-play.mjs` checks that every demo has its pack and images, and that each pack matches its sample source.
 
+## Playground
+
+`playground.md` compiles and runs programs inside the page. `playground/main.cpp` is the Rook and RKSL compiler, which `build-play.sh` builds as `public/play/compiler.wasm` together with the runtime. `public/play/worker.js` runs it, and `public/play/index.html?live` plays the result. Programs can use every asset of the demo packs by name.
+
+The samples are its examples too. Add a program with its own shaders as a folder in `playground/programs`, and list it in `Playground.vue`.
+
+After `npm run build`, this runs all of them in Chromium with Playwright.
+
+```sh
+PLAYWRIGHT_PATH=/path/to/node_modules/playwright node scripts/check-playground.mjs
+```
+
 ## Publish
 
 In the repository settings, open **Pages**, then set **Build and deployment / Source** to **GitHub Actions**. Merge the documentation workflow into `main` or run it manually on `main`. The workflow builds the site and deploys the Pages artifact. Pull requests only build the site.

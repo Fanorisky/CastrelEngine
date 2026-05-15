@@ -14,6 +14,14 @@ for file in js wasm compat.js compat.wasm; do
     install -m 644 "$work/web/dist/index.$file" "$out/runtime.$file"
 done
 
+# The playground compiles with the same engine that runs the result.
+emcmake cmake -S "$site/playground" -B "$work/compiler" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    "-DCASTREL_ROOT=$engine"
+cmake --build "$work/compiler" --target compiler -j "$(nproc)"
+for file in js wasm; do
+    install -m 644 "$work/compiler/compiler.$file" "$out/compiler.$file"
+done
+
 pack() {
     local id=$1 title=$2 source=$3 assets=${4:-}
     local dir="$work/packs/$id"

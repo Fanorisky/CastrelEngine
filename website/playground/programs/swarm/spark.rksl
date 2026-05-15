@@ -1,0 +1,3 @@
+module Spark {
+    struct Spark { position: Vec2, velocity: Vec2 }
+}

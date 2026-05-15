@@ -1,5 +1,7 @@
 // Unpacks game.data into /game before main() starts. The file holds "CSTL", the length of a JSON
 // index as a little-endian uint32, the index [[name, size], ...] and then the files in that order.
+// A page can set Module.castrelData to the bytes of such a file, or a promise of them. It can change
+// an asset of the running game with Module.castrelWrite(name, text).
 const castrelFail = (message) => {
   globalThis.__castrelError = message;
   Module['onCastrelError']?.(message);
@@ -11,7 +13,8 @@ if (location.protocol === 'file:') {
 }
 Module['preRun'] = [].concat(Module['preRun'] || [], () => {
   addRunDependency('castrel-game');
-  const load = async () => {
+  Module['castrelWrite'] = (name, text) => FS.writeFile('/game/assets/' + name, text);
+  const download = async () => {
     const name = 'game.data';
     const response = await fetch(Module['locateFile']?.(name, '') ?? name);
     if (!response.ok) throw new Error('Cannot load game.data (HTTP ' + response.status + ')');
@@ -27,7 +30,10 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
       received += value.length;
       if (total) Module['setStatus']?.(`Downloading data... (${received}/${total})`);
     }
-    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
+  };
+  const load = async () => {
+    const bytes = await (Module['castrelData'] ?? download());
     const decode = (from, to) => new TextDecoder().decode(bytes.subarray(from, to));
     if (decode(0, 4) !== 'CSTL') throw new Error('game.data is damaged');
     const indexSize = new DataView(bytes.buffer).getUint32(4, true);

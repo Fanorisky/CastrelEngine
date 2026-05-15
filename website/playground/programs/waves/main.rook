@@ -1,0 +1,13 @@
+import game
+import game.shader as shader
+
+fn main() {
+    window(480, 270, "Color waves", 2)
+    let waves = shader.load("waves.rksl")
+    while running() {
+        clear(0)
+        // Draws the whole screen again through the shader.
+        waves.apply()
+        present()
+    }
+}

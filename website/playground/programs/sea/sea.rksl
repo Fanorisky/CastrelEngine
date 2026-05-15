@@ -1,0 +1,24 @@
+// Lifts each block of the sea. engine.instance is the number of the block.
+shader Sea {
+    const SIDE = 70
+    uniform height: Float = 0.9
+    uniform speed: Float = 1.4
+    uniform deep: Vec3 = Vec3(0.02, 0.12, 0.32)
+    uniform foam: Vec3 = Vec3(0.55, 0.95, 0.9)
+    varying crest: Float
+
+    vertex fn main(input: SurfaceVertex) -> Vec3 {
+        let place = Vec2(float(engine.instance % SIDE), float(engine.instance / SIDE)) - float(SIDE) / 2
+        let time = engine.time * speed
+        let wave = sin(place.x * 0.35 + time) * 0.5 + sin(place.y * 0.28 - time * 0.8 + place.x * 0.12) * 0.5
+        crest = wave
+        return input.position + Vec3(place.x, wave * height, place.y) * 0.5
+    }
+
+    fragment fn main(input: SurfaceInput) -> Surface {
+        var surface = input.surface
+        surface.color = mix(deep, foam, smoothstep(-0.2, 1, crest))
+        surface.roughness = 0.25
+        return surface
+    }
+}

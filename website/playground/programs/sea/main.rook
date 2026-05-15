@@ -1,0 +1,26 @@
+import game
+import game.shader as shader
+import three
+
+const SIDE = 70
+
+fn main() {
+    window(480, 270, "Rolling sea", 2)
+    let sea = shader.load("sea.rksl")
+    let world = GpuScene3D()
+    world.sky.shadowRadius = 20
+    let block = Mesh3DModel()
+    block.loadPrimitive(0, 1, 1, 1)
+    let look = Material3D()
+    look.shader = sea.handle
+    var time: Float = 0
+    while running() {
+        time += 1.0 / 60
+        world.camera.eye = Vec3(sin(time * 0.1) * 16, 9, cos(time * 0.1) * -16)
+        clear(0)
+        world.begin()
+        world.drawMany(block, SIDE * SIDE, Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0.5, 0.5, 0.5), look)
+        world.end()
+        present()
+    }
+}
