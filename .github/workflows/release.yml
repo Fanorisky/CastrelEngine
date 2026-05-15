@@ -9,7 +9,8 @@ permissions:
   contents: write
 jobs:
   linux-sdk:
-    runs-on: ubuntu-26.04
+    # The oldest supported system, because binaries need at least its glibc.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,10 +23,16 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev \
+          sudo apt-get install -y ninja-build libpng-dev libjpeg-dev \
             libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri \
             libegl-mesa0 python3-pil pkg-config libsndfile1-dev vorbis-tools \
-            nlohmann-json3-dev
+            nlohmann-json3-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev \
+            libgbm-dev libgles-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - name: Build SDL3
+        run: tools/linux-sdl.sh "$RUNNER_TEMP/sdl"
       - name: Build the web runtime
         run: |
           source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
@@ -33,7 +40,8 @@ jobs:
       - name: Configure Release
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DCASTREL_TEST_VIDEO_DRIVER=offscreen "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
+          -DCASTREL_TEST_VIDEO_DRIVER=offscreen -DCASTREL_PORTABLE=ON
+          "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/sdl" "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
       - name: Check tag version
         run: |
           tag="v$(<build/castrel-version.txt)"
@@ -55,20 +63,63 @@ jobs:
           awk -v version="${TAG#v}" '
             /^## / { on = $2 == version || index($0, "(part of " version ")") } on' CHANGELOG.md > notes.md
           test -s notes.md
-      - name: Create or resume draft release
+      - name: Keep the archives for the next jobs
+        run: |
+          cp notes.md tools/check-linux-sdk.sh dist/
+          echo "$TAG" > dist/tag
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+          retention-days: 7
+          if-no-files-found: error
+  clean-system:
+    needs: linux-sdk
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:13']
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Check with only the runtime libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends binutils libgl1 libegl1 libegl-mesa0 \
+            libgl1-mesa-dri libpng16-16t64 libfreetype6 libsndfile1
+          bash dist/check-linux-sdk.sh dist
+      - name: Check native builds
+        run: |
+          apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            nlohmann-json3-dev libgl-dev libpng-dev libfreetype-dev libsndfile1-dev
+          bash dist/check-linux-sdk.sh dist --native
+  draft:
+    needs: clean-system
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Create or update the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$TAG" --json isDraft --jq .isDraft > draft-state.txt 2>/dev/null; then
-            test "$(<draft-state.txt)" = true
-            gh release upload "$TAG" --clobber \
-              dist/castrel-*-linux-*.tar.gz \
-              dist/castrel-*-source.tar.gz \
-              dist/castrel-*-SHA256SUMS.txt
+          tag=$(<dist/tag)
+          files=(dist/castrel-*-linux-*.tar.gz dist/castrel-*-source.tar.gz dist/castrel-*-SHA256SUMS.txt)
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            test "$draft" = true
+            # The tag must name the revision that these archives come from.
+            gh release edit "$tag" --draft --target "$GITHUB_SHA" --notes-file dist/notes.md
+            gh release upload "$tag" --clobber "${files[@]}"
           else
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "Castrel Engine ${TAG#v}" --notes-file notes.md \
-              dist/castrel-*-linux-*.tar.gz \
-              dist/castrel-*-source.tar.gz \
-              dist/castrel-*-SHA256SUMS.txt
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "Castrel Engine ${tag#v}" --notes-file dist/notes.md "${files[@]}"
           fi

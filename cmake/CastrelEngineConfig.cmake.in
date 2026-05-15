@@ -1,8 +1,10 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
-find_dependency(SDL3 CONFIG)
+if(NOT @CASTREL_PORTABLE@)
+    find_dependency(SDL3 CONFIG)
+    find_dependency(JPEG)
+endif()
 find_dependency(PNG)
-find_dependency(JPEG)
 find_dependency(Freetype)
 find_dependency(nlohmann_json 3.9)
 find_dependency(OpenGL)

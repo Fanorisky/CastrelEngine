@@ -11,6 +11,8 @@ packages include both trees with a `.revision` file at each dependency root.
 | --- | --- |
 | Desktop | Run the Release and sanitizer test suites. Compare source, RBC and native replays on software and OpenGL. |
 | Linux SDK | Run `sdk_distribution` to relocate the archives, check the registry on a cold cache, build a C++ host and exercise all five demo bundles. |
+| Browser | Build `tools/web-runtime.sh`, then Chess with `rook build --target web`, and run `web/verify.mjs` on the result. Check WebGL2 output, frame progression, input response and browser errors. |
+| Android | Run `android/build.sh` with the matching desktop compiler. Follow the [emulator steps](https://github.com/Fanorisky/CastrelEngine/tree/main/android#verifying-on-the-android-emulator) to test touch, backgrounding, scene recovery and continued animation. |
 
 ## Before tagging
 
@@ -20,8 +22,10 @@ packages include both trees with a `.revision` file at each dependency root.
   [Rook](https://github.com/Fanorisky/RookLang/security/advisories/new) and
   [CastleVM](https://github.com/Fanorisky/CastleVM/security/advisories/new). An API failure or disabled reporting
   blocks the release. The tag workflow repeats this check.
-- The Linux SDK and source release jobs run on Ubuntu 26.04. They use the SDL3
-  offscreen driver with Mesa EGL for OpenGL tests. Check the
+- The release workflow builds the Linux SDK on Ubuntu 24.04, the oldest
+  supported system, with a static SDL3 and libjpeg (`CASTREL_PORTABLE`).
+  `tools/check-linux-sdk.sh` then checks the archives in clean Ubuntu 24.04 and
+  Debian 13 containers, and only archives that pass reach the draft. Check the
   [current workflow results](https://github.com/Fanorisky/CastrelEngine/actions/workflows/ci.yml)
   for the commit being tagged.
 - Android debug APKs are for testing. Before publishing an APK, include

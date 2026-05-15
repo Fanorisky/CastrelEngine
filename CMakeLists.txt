@@ -5,7 +5,14 @@ include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")
 include(CMakePackageConfigHelpers)
 include(CTest)
-find_package(SDL3 CONFIG REQUIRED)
+# Distributions differ in their libjpeg ABI, and some have no SDL3. A portable SDK contains both.
+option(CASTREL_PORTABLE "Put a static SDL3 and libjpeg into libcastrel.a" OFF)
+if(CASTREL_PORTABLE)
+    find_library(JPEG_LIBRARY NAMES libjpeg.a REQUIRED)
+    find_package(SDL3 CONFIG REQUIRED COMPONENTS SDL3-static)
+else()
+    find_package(SDL3 CONFIG REQUIRED)
+endif()
 find_package(PNG REQUIRED)
 find_package(JPEG REQUIRED)
 find_package(Freetype REQUIRED)
@@ -42,9 +49,32 @@ if(WIN32)
 endif()
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
-target_link_libraries(castrel_platform PRIVATE SDL3::SDL3 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
+target_link_libraries(castrel_platform PRIVATE PNG::PNG OpenGL::GL Freetype::Freetype
     PkgConfig::CASTREL_AUDIO nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
+set(shared_flags -lSDL3 -ljpeg)
+if(CASTREL_PORTABLE)
+    target_link_libraries(castrel_platform PRIVATE
+        $<BUILD_INTERFACE:SDL3::SDL3-static> $<BUILD_INTERFACE:JPEG::JPEG> ${CMAKE_DL_LIBS} m)
+    file(GENERATE OUTPUT merge.mri CONTENT "OPEN $<TARGET_FILE_NAME:castrel_platform>
+ADDLIB $<TARGET_FILE:SDL3::SDL3-static>
+ADDLIB ${JPEG_LIBRARY}
+SAVE
+END
+")
+    add_custom_command(TARGET castrel_platform POST_BUILD VERBATIM
+        COMMAND sh -c "exec \"$1\" -M < \"$2\"" merge "${CMAKE_AR}" "${PROJECT_BINARY_DIR}/merge.mri"
+        WORKING_DIRECTORY $<TARGET_FILE_DIR:castrel_platform>)
+    set(shared_flags "")
+    find_file(CASTREL_SDL_LICENSE share/licenses/SDL3/LICENSE.txt HINTS "${SDL3_DIR}/../../.." REQUIRED)
+    find_file(CASTREL_JPEG_LICENSE NAMES copyright LICENSE.md REQUIRED
+        PATHS /usr/share/doc/libjpeg-turbo8-dev /usr/share/doc/libjpeg62-turbo-dev NO_DEFAULT_PATH)
+    install(FILES "${CASTREL_SDL_LICENSE}" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/SDL3")
+    install(FILES "${CASTREL_JPEG_LICENSE}" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libjpeg-turbo"
+        RENAME LICENSE)
+else()
+    target_link_libraries(castrel_platform PRIVATE SDL3::SDL3 JPEG::JPEG)
+endif()
 set(audio_libraries -lsndfile)
 if(CASTREL_AUDIO_DECODER STREQUAL "vorbisfile")
     target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
@@ -65,7 +95,7 @@ if(WIN32)
         -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
         -ldinput8 -lgdi32 -luser32)
 else()
-    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL ${audio_libraries} -ljpeg -lfreetype)
+    set(ROOK_EXTRA_NATIVE_FLAGS ${shared_flags} -lpng -lGL ${audio_libraries} -lfreetype -lm)
 endif()
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)
