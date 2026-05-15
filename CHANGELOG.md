@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1
 
 - Add custom shaders in RKSL, the Rook Shading Language. One `.rksl` file draws
   sprites, changes 3D materials or filters the whole screen on OpenGL, OpenGL ES
@@ -35,7 +35,7 @@
 - Use Rook 0.2.3 with hash maps, sets, sorting, and modules for text, math, dates,
   encoding and digests.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (part of 0.2.1)
 
 - Draw Android games on the GPU with OpenGL ES 3, including shadows, material maps
   and post effects. They used the software renderer before. Images and meshes come
