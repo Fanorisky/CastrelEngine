@@ -19,7 +19,7 @@ for required in \
     deps/cgltf/LICENSE \
     deps/RookLang/cmake/licenses/nlohmann-json.txt \
     examples/shared/DejaVu-LICENSE.txt \
-    examples/shared/DejaVu-LICENSE.txt; do
+    examples/chess/assets/DejaVu-LICENSE.txt; do
     if [[ ! -s "$required" ]]; then
         fail "Missing or empty required license/notice file: $required"
     fi
@@ -45,7 +45,10 @@ if grep -qE 'Redistribution terms are unresolved|public (source and )?SDK distri
     fail "THIRD_PARTY_NOTICES.md, README.md, or SDK.md still records unresolved redistribution terms."
 fi
 
-# These public endpoints require no token. API failures must block publication.
+# These public endpoints require no token, but shared CI addresses run out of
+# anonymous requests. API failures must block publication.
+auth=()
+if [[ -n ${GH_TOKEN:-} ]]; then auth=(--header "Authorization: Bearer $GH_TOKEN"); fi
 check_reporting() {
     local repository="Fanorisky/$1" policy="$2/SECURITY.md" status
     local report_url="https://github.com/$repository/security/advisories/new"
@@ -53,7 +56,7 @@ check_reporting() {
         fail "$policy must link to $report_url"
     fi
     if ! status=$(curl --fail --silent --show-error --retry 2 --max-time 20 \
-        --header 'Accept: application/vnd.github+json' \
+        --header 'Accept: application/vnd.github+json' "${auth[@]}" \
         "https://api.github.com/repos/$repository/private-vulnerability-reporting"); then
         fail "Could not verify private vulnerability reporting on $repository."
     elif ! jq -e '.enabled == true' >/dev/null <<< "$status"; then
