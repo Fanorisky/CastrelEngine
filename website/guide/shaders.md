@@ -105,6 +105,7 @@ A `varying` carries a value from the vertex stage to the fragment stage. Moved c
 ```rook
 import game
 import game.shader as shader
+import three
 import three.material as material
 import three.mesh as mesh
 import three.scene as scene

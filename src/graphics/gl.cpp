@@ -64,6 +64,7 @@ constexpr auto tileFragment = CASTREL_GLSL_HEADER R"glsl(
 in vec2 place;
 uniform sampler2D atlas;
 uniform usampler2D cells;
+uniform vec2 first;
 uniform vec2 size;
 uniform vec2 tile;
 uniform int columns;
@@ -72,7 +73,7 @@ out vec4 result;
 void main() {
     ivec2 step = ivec2(tile);
     ivec2 at = clamp(ivec2(floor(place)), ivec2(0), ivec2(size) - 1);
-    int id = int(texelFetch(cells, at / step, 0).r) - 1;
+    int id = int(texelFetch(cells, ivec2(first) + at / step, 0).r) - 1;
     if (id < 0) discard;
     result = texelFetch(atlas, ivec2(id % columns, id / columns) * step + at % step, 0);
     result.a *= opacity;
@@ -228,7 +229,7 @@ void State::depthMask(bool on) {
 Device::TileProgram::TileProgram()
     : program(tileVertex, tileFragment), scale(program.uniform("scale")),
       origin(program.uniform("origin")), axes(program.uniform("axes")),
-      size(program.uniform("size")), tile(program.uniform("tile")),
+      first(program.uniform("first")), size(program.uniform("size")), tile(program.uniform("tile")),
       columns(program.uniform("columns")), opacity(program.uniform("opacity")) {
     program.use();
     glUniform1i(program.uniform("atlas"), 0);
@@ -408,7 +409,6 @@ void Device::initialize() {
     // OpenGL ES always filters across the edges of a cube.
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 #endif
-    batch.reserve(1024);
     state.forget();
     clear(0);
     checkGL("initializing the canvas");
@@ -585,7 +585,7 @@ void Device::quad(int x, int y, int w, int h, uint32_t rgb, GLuint textureId, fl
     auto c = rgba(rgb);
     Vertex a{float(x), float(y), 0, u0, v0, c}, b{float(x + w), float(y), 0, u1, v0, c};
     Vertex d{float(x), float(y + h), 0, u0, v1, c}, e{float(x + w), float(y + h), 0, u1, v1, c};
-    batch.insert(batch.end(), {a, b, e, a, e, d});
+    std::ranges::copy(std::array{a, b, e, a, e, d}, batch.add(6));
 }
 
 void Device::rectangle(int x, int y, int w, int h, uint32_t rgb) {
@@ -619,6 +619,25 @@ void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
     }
 }
 
+std::span<Device::Vertex> Device::quads(size_t count, int64_t handle, int mode,
+                                        const SDL_Rect& clip) {
+    if (batch.size() >= capacity) activate();
+    prepare(false, texture(handle), mode, clip);
+    return {batch.add(6 * count), 6 * count};
+}
+
+void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip) {
+    if (batch.size() >= capacity) activate();
+    prepare(false, handle ? texture(handle) : 0, mode, clip);
+    const float u0 = handle ? q.u0 : solid, u1 = handle ? q.u1 : solid;
+    const auto [a, b, c, d] = q.corners;
+    auto* out = batch.add(6);
+    out[0] = out[3] = {a.x, a.y, 0, u0, q.v0, q.color};
+    out[1] = {b.x, b.y, 0, u1, q.v0, q.color};
+    out[2] = out[4] = {c.x, c.y, 0, u1, q.v1, q.color};
+    out[5] = {d.x, d.y, 0, u0, q.v1, q.color};
+}
+
 void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
                       SDL_Rect bounds, int64_t shader) {
     const auto extra = shader ? shading->own(shader) : Shading::Own{};
@@ -637,6 +656,7 @@ void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int 
     // The vertices of a shape nearly always share one color.
     SDL_FColor previous{};
     std::array<uint8_t, 4> color{};
+    auto* next = batch.add(vertices.size());
     for (const auto& v : vertices) {
         const auto& c = v.color;
         if (c.r != previous.r || c.g != previous.g || c.b != previous.b || c.a != previous.a) {
@@ -644,8 +664,8 @@ void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int 
                      uint8_t(std::lround(c.b * 255)), uint8_t(std::lround(c.a * 255))};
             previous = c;
         }
-        batch.push_back({v.position.x, v.position.y, 0, handle ? v.tex_coord.x : solid,
-                         v.tex_coord.y, color});
+        *next++ = {v.position.x, v.position.y, 0, handle ? v.tex_coord.x : solid,
+                   v.tex_coord.y, color};
     }
 }
 
@@ -690,8 +710,15 @@ void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowL
     stats.uploadBytes += uint64_t(area.w) * area.h * 4;
 }
 
-void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int mode,
-                   SDL_Rect clip) {
+TileWindow& Device::tileWindow(const void* map) {
+    activate();
+    const auto [found, added] = tileWindows.try_emplace(map);
+    if (added) state.forget();
+    found->second.used = presents;
+    return found->second;
+}
+void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity,
+                   int mode, SDL_Rect clip) {
     const auto atlas = texture(grid.image);
     flush();
     if (!tileProgram) {
@@ -699,22 +726,15 @@ void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int
         corners.emplace();
         state.forget();
     }
-    const auto [found, added] = tileWindows.try_emplace(grid.map);
-    auto& window = found->second;
-    if (added) state.forget();
-    window.used = presents;
-    if (window.columns != grid.columns || window.rows != grid.rows ||
-        !std::ranges::equal(window.cells, grid.cells)) {
+    if (window.changed) {
         state.texture(1, window.texture);
         state.select(1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, grid.columns, grid.rows, 0, GL_RED_INTEGER,
-                     GL_UNSIGNED_INT, grid.cells.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, window.columns, window.rows, 0, GL_RED_INTEGER,
+                     GL_UNSIGNED_INT, window.cells.data());
         sampling(GL_NEAREST);
-        window.columns = grid.columns;
-        window.rows = grid.rows;
-        window.cells.assign(grid.cells.begin(), grid.cells.end());
+        window.changed = false;
         ++stats.uploads;
-        stats.uploadBytes += grid.cells.size_bytes();
+        stats.uploadBytes += window.cells.size() * sizeof(window.cells[0]);
     }
     auto& pass = *tileProgram;
     state.use(pass.program);
@@ -730,6 +750,7 @@ void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int
     glUniform2f(pass.origin, at.x, at.y);
     const GLfloat axes[]{at.ax, at.ay, at.bx, at.by};
     glUniform4fv(pass.axes, 1, axes);
+    glUniform2f(pass.first, float(grid.left - window.left), float(grid.top - window.top));
     glUniform2f(pass.size, float(grid.columns * grid.tileWidth),
                 float(grid.rows * grid.tileHeight));
     glUniform2f(pass.tile, float(grid.tileWidth), float(grid.tileHeight));
@@ -811,7 +832,7 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
     prepare(true, 0);
     auto c = rgba(rgb);
     for (int i = 0; i < 9; i += 3)
-        batch.push_back({p[i] * focal, p[i + 1] * focal, p[i + 2], solid, 0, c});
+        *batch.add(1) = {p[i] * focal, p[i + 1] * focal, p[i + 2], solid, 0, c};
 }
 
 void Device::present(bool visible, rook::ScaleMode mode) {

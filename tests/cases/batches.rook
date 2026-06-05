@@ -1,0 +1,66 @@
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+import three
+
+const BATCHED = true
+
+fn main() {
+    window(144, 100, "Batches", 1)
+    let image = texture("sprites.png")
+    let batch = sprites.SpriteBatch(image)
+    let first = batch.region(0, 24, 24, 24)
+    let second = batch.region(24, 0, 24, 24)
+    let model = Mesh3DModel()
+    model.loadPrimitive(0, 0, 0, 0)
+    let copies = MeshBatch3D(model)
+    copies.material.color = 0xffcc88
+    let scene = GpuScene3D()
+    scene.camera.eye = Vec3(0, 4, -9)
+    scene.camera.target = Vec3()
+    clear(0x203040)
+    scene.begin()
+    for i in 0..12 {
+        let place = Vec3(i % 4 * 2 - 3, i / 4 - 1, i / 4 * 2)
+        let turn = Vec3(i * 0.3, i * 0.2, 0)
+        let size = Vec3(0.5 + i % 3 * 0.2, 0.6, 0.6)
+        let index = copies.add(place.x, place.y, place.z)
+        copies.rotate(index, turn.x, turn.y, turn.z)
+        copies.scale(index, size.x, size.y, size.z)
+        if !BATCHED { scene.draw(model, place, turn, size, copies.material) }
+    }
+    copies.remove(copies.add(0, 0, 0))
+    if BATCHED { copies.draw() }
+    scene.end()
+
+    gfx.push()
+    gfx.opacity(0.8)
+    for i in 0..20 {
+        let x = 12.0 + i % 8 * 16
+        let y = 20.0 + i / 8 * 28
+        let angle = i * 0.4
+        var shape = first
+        if i % 2 == 1 { shape = second }
+        let color = gfx.Color(0xffffff - i * 9000, 1 - i * 0.03)
+        let mirror = i % 3 == 0
+        if BATCHED {
+            let index = batch.add(x, y, shape)
+            batch.rotate(index, angle)
+            batch.scale(index, 1, 0.5)
+            if mirror { batch.scale(index, -1, 0.5) }
+            batch.tint(index, color)
+            continue
+        }
+        gfx.castrelSprite(image, shape * 24, 24 - shape * 24, 24, 24, x, y, 24, 12, angle, 0.5, 0.5,
+                          mirror, false, color.rgb, color.alpha)
+    }
+    if BATCHED {
+        batch.remove(batch.add(5, 5, first))
+        assert(batch.count() == 20 && batch.x(1) == 28 && batch.y(8) == 48, "sprites of a batch")
+        assert(copies.count() == 12 && copies.position(1).x == -1, "copies of a batch")
+        batch.draw()
+    }
+    gfx.pop()
+    present()
+    print("ok")
+}

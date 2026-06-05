@@ -12,6 +12,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -135,15 +136,25 @@ struct RenderStats {
 
 // A window of tile numbers from a map, where zero is an empty cell.
 struct TileGrid {
-    const void* map; // Identifies the map, so an unchanged window is not uploaded again.
-    int columns, rows;
-    std::span<const uint32_t> cells;
+    int left, top, columns, rows; // The cells to draw.
     int64_t image;
     int tileWidth, tileHeight, imageColumns;
 };
 // Where local pixels land on the canvas.
 struct Placement {
     float x, y, ax, ay, bx, by;
+};
+
+// The part of a tile map in a texture.
+struct TileWindow {
+    Texture texture;
+    int left = 0, top = 0, columns = 0, rows = 0;
+    int64_t version = 0; // Of the map, or zero when only the cells tell.
+    int64_t largest = 0;
+    std::vector<uint32_t> cells;
+    std::vector<uint32_t> before; // How many tiles are above and to the left of a corner.
+    bool changed = true;
+    uint64_t used = 0;
 };
 
 class Context {
@@ -167,13 +178,22 @@ class Context {
     void adopt() { SDL_GL_DestroyContext(std::exchange(handle, SDL_GL_GetCurrentContext())); }
 };
 
+// Two triangles with corners in order around the shape.
+struct Quad {
+    std::array<SDL_FPoint, 4> corners;
+    float u0, v0, u1, v1;
+    std::array<uint8_t, 4> color;
+};
 class Shading;
 class Device {
+  public:
     struct Vertex {
         float x, y, z;
         float u, v;
         std::array<uint8_t, 4> color;
     };
+
+  private:
     struct Command {
         size_t first;
         GLuint image;
@@ -187,14 +207,8 @@ class Device {
 
     struct TileProgram {
         Program program;
-        GLint scale, origin, axes, size, tile, columns, opacity;
+        GLint scale, origin, axes, first, size, tile, columns, opacity;
         TileProgram();
-    };
-    struct TileWindow {
-        Texture texture;
-        int columns = 0, rows = 0;
-        std::vector<uint32_t> cells;
-        uint64_t used = 0;
     };
 
     Context context;
@@ -209,7 +223,25 @@ class Device {
     std::set<int64_t> writable;
     Texture blank;
     GLint modeUniform, scaleUniform;
-    std::vector<Vertex> batch;
+    // Keeps its memory, and hands out room without filling it first.
+    class Batch {
+        std::unique_ptr<Vertex[]> vertices;
+        size_t used = 0, room = 0;
+
+      public:
+        size_t size() const { return used; }
+        const Vertex* data() const { return vertices.get(); }
+        void clear() { used = 0; }
+        Vertex* add(size_t count) {
+            if (used + count > room) {
+                room = std::max(used + count, std::max<size_t>(room * 2, 1024));
+                std::unique_ptr<Vertex[]> next(new Vertex[room]);
+                std::copy_n(vertices.get(), used, next.get());
+                vertices = std::move(next);
+            }
+            return vertices.get() + std::exchange(used, used + count);
+        }
+    } batch;
     // One vector per vertex for the instance values of shaders. Allocated at the first use.
     struct Own {
         Layout layout;
@@ -276,10 +308,14 @@ class Device {
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
+    // Needs no active context. The caller fills six vertices for each shape.
+    std::span<Vertex> quads(size_t count, int64_t handle, int mode, const SDL_Rect& clip);
+    void quad(const Quad&, int64_t handle, int mode, const SDL_Rect& clip);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip,
                   int64_t shader = 0);
+    TileWindow& tileWindow(const void* map);
     // Draws a whole grid as one quad. The fragment shader looks up the tiles.
-    void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
+    void tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
     // Draws a quad many times with a shader that places the copies. The corners start at the
     // origin of the placement.
     void many(int64_t shader, int64_t handle, int count, float w, float h,

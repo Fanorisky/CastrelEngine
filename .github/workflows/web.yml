@@ -46,6 +46,18 @@ jobs:
         run: |
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
             node web/check.mjs --rook "$RUNNER_TEMP/sdk/bin/rook" --screenshot check/shaders.png
+      - name: Compare WebAssembly with the interpreter
+        run: |
+          source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
+          for pause in JSPI ASYNCIFY; do
+            emcmake cmake -S deps/RookLang/deps/CastleVM -B "$RUNNER_TEMP/vm-$pause" \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+              -DCMAKE_C_FLAGS=-fwasm-exceptions -DCMAKE_CXX_FLAGS=-fwasm-exceptions \
+              "-DCMAKE_EXE_LINKER_FLAGS=-fwasm-exceptions -sNODERAWFS -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=2097152 -s$pause"
+            cmake --build "$RUNNER_TEMP/vm-$pause" --target castlevm -j 4
+            python3 deps/RookLang/tests/random_programs.py "$RUNNER_TEMP/sdk/bin/rook" 90000 100 0 \
+              "$EMSDK_NODE" --experimental-wasm-jspi "$RUNNER_TEMP/vm-$pause/castlevm.js"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

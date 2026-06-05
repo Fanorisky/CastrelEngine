@@ -39,8 +39,8 @@ EM_ASYNC_JS(void, castrelWebMountSaves, (), {
     }));
 });
 
-// A page that runs code in progress sets how many instructions a frame may take. A loop that
-// never ends would block the whole tab. Changed assets are then loaded again as well.
+// A page that runs code in progress sets how many loop iterations and calls a frame may take. A
+// loop that never ends would block the whole tab. Changed assets are then loaded again as well.
 EM_JS(double, castrelWebFrameLimit, (), { return Module.castrelFrameLimit || 0; });
 } // namespace
 
@@ -62,7 +62,9 @@ const rook::VM* running = nullptr;
 }
 // The page calls this after every frame when it has set a limit.
 extern "C" EMSCRIPTEN_KEEPALIVE void castrelWebFrameDone() {
-    if (running) const_cast<CvContext&>(running->context()).ticks = 0;
+    if (!running) return;
+    auto& context = const_cast<CvContext&>(running->context());
+    context.turns = int64_t(context.options.turns);
 }
 
 int main() {
@@ -80,8 +82,9 @@ int main() {
         rook_register_vm_plugins(options);
 #endif
 
-        options.limit = uint64_t(castrelWebFrameLimit());
-        if (options.limit) setenv("ROOK_WATCH", "1", 1);
+        options.pausing = {"castrelClipboard"};
+        options.turns = uint64_t(castrelWebFrameLimit());
+        if (options.turns) setenv("ROOK_WATCH", "1", 1);
 
         rook::VM vm(rook::load(source), options);
         running = &vm;

@@ -153,6 +153,41 @@ fn main() {
     assert stats["draws"] == 16 and stats["uploads"] <= 13, stats
     assert screen == capture((rook, "run", source), 4, "software", assets)[0]
 
+    # Every way to change a layer shows, also when the view stands still.
+    source.write_text("""import game
+import game.tiles as tiles
+fn main() {
+    window(320, 180, "changes", 1)
+    let set = tiles.TileSet(texture("tiles.png"), 16, 16)
+    let layers: [tiles.TileLayer] = []
+    for i in 0..4 {
+        let layer = tiles.TileLayer(set, 40, 40)
+        layer.fill(2)
+        layer.offset = Vec2(i * 80, 0)
+        layers.push(layer)
+    }
+    let ids: [Int] = []
+    for i in 0..1600 { ids.push(i % 5) }
+    while running() {
+        if frame() == 3 {
+            layers[0].set(1, 1, 0)
+            layers[1].fill(5)
+            layers[2].load(ids)
+            layers[3].autotile(2, 2, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 7])
+        }
+        clear(0x102030)
+        for i in 0..4 { layers[i].draw(Box(i * 80, 0, 64, 100)) }
+        if frame() >= 3 {
+            assert(layers[0].drawn == 27 && layers[1].drawn == 28, "count changed tiles")
+        }
+        present()
+    }
+}
+""")
+    screen, stats = capture((rook, "run", source), frames=5, extra=assets)
+    assert stats["draws"] == 20 and stats["uploads"] <= 9, stats
+    assert screen == capture((rook, "run", source), 5, "software", assets)[0]
+
 
 with tempfile.TemporaryDirectory(prefix="castrel GL ") as work:
     os.chdir(work)

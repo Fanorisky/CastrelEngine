@@ -109,6 +109,9 @@
 
 .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px 44px; margin-top: 34px; }
 .features dt { font: 660 21px/1.25 var(--castrel-head); }
+.claims dt { font-size: clamp(24px, 2.4vw, 31px); line-height: 1.15; text-wrap: balance; }
+.claims dd { margin-top: 10px; }
+.claims + .note { margin-top: 34px; }
 .features dd { margin: 6px 0 0; color: var(--castrel-soft); }
 
 .toolkits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 64px; margin-top: 30px; }

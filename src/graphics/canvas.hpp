@@ -20,7 +20,7 @@ struct Point2 {
 
 struct Affine {
     double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
-    Point2 apply(Point2 point) const;
+    Point2 apply(Point2 p) const { return {a * p.x + c * p.y + x, b * p.x + d * p.y + y}; }
     Affine compose(Affine local) const;
 };
 
@@ -43,7 +43,6 @@ class Canvas {
     SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
     SDL_FColor tint(uint32_t rgb, double alpha) const;
     void triangles(std::span<const SDL_Vertex> vertices, int64_t handle = 0);
-    void solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_FColor ink);
 
   public:
     uint64_t calls = 0, triangleCount = 0, uploads = 0, uploadBytes = 0;
@@ -68,14 +67,20 @@ class Canvas {
     void opacity(double alpha);
     void shader(int64_t instance) { state.shader = instance; }
     int64_t shader() const { return state.shader; }
+    void quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle = 0,
+              float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0);
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
     void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
     // One local unit is one tile pixel, starting at the given position.
-    void tiles(const TileGrid& grid, double x, double y);
+    void tiles(TileWindow& window, const TileGrid& grid, double x, double y);
     // Copies of an image around the origin, which the shader moves to their places.
     void many(int64_t shader, int64_t handle, int count, double w, double h, uint32_t rgb,
               double alpha);
     void polygon(std::span<const Point2> points, uint32_t rgb, double alpha);
+    // Each sprite takes x, y, rotation, two scales, the index of its region, its tint and alpha.
+    static constexpr size_t spriteStride = 8;
+    void sprites(int64_t handle, std::span<const double> items, std::span<const int64_t> regions,
+                 double pivotX, double pivotY);
     void sprite(int64_t handle, SDL_Rect source, double x, double y, double w, double h,
                 double rotation, double pivotX, double pivotY, bool flipX, bool flipY, uint32_t rgb,
                 double alpha);

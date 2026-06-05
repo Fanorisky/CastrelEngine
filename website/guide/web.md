@@ -67,7 +67,7 @@ The page contains two versions of the runtime and picks the right one. Older bro
 
 ## Faster logic
 
-Games with heavy calculations can be compiled to WebAssembly instead of bytecode. This needs Emscripten and a source checkout of Castrel.
+The page compiles the game to WebAssembly when it opens. You can also do that while building, for example to check the code with other WebAssembly tools. This needs Emscripten and a source checkout of Castrel.
 
 ```sh
 CASTREL_WEB_MODE=native ./web/build.sh path/to/demo

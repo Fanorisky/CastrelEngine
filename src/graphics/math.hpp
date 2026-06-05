@@ -7,6 +7,19 @@
 #include <stdexcept>
 
 namespace castrel {
+#ifdef __EMSCRIPTEN__
+inline void turn(float angle, float& s, float& c) {
+    sincosf(angle, &s, &c);
+}
+inline void turn(double angle, double& s, double& c) {
+    sincos(angle, &s, &c);
+}
+#else
+inline void turn(auto angle, auto& s, auto& c) {
+    s = std::sin(angle);
+    c = std::cos(angle);
+}
+#endif
 struct Vec3 {
     float x = 0, y = 0, z = 0;
     Vec3 operator+(Vec3 v) const { return {x + v.x, y + v.y, z + v.z}; }
@@ -32,10 +45,11 @@ struct Matrix {
     std::array<float, 16> v{};
     Matrix operator*(const Matrix& b) const {
         Matrix m;
-        for (int c = 0; c < 4; ++c)
+        for (int c = 0; c < 16; c += 4) {
+            const float x = b.v[c], y = b.v[c + 1], z = b.v[c + 2], w = b.v[c + 3];
             for (int r = 0; r < 4; ++r)
-                for (int i = 0; i < 4; ++i)
-                    m.v[c * 4 + r] += v[i * 4 + r] * b.v[c * 4 + i];
+                m.v[c + r] = 0 + v[r] * x + v[4 + r] * y + v[8 + r] * z + v[12 + r] * w;
+        }
         return m;
     }
     Vec3 point(Vec3 p) const {
@@ -64,9 +78,10 @@ struct Matrix {
             throw std::runtime_error("expected a non-singular affine transform");
     }
     static Matrix transform(Vec3 p, Vec3 angles, Vec3 scale) {
-        const float cx = std::cos(angles.x), sx = std::sin(angles.x);
-        const float cy = std::cos(angles.y), sy = std::sin(angles.y);
-        const float cz = std::cos(angles.z), sz = std::sin(angles.z);
+        float cx = 1, sx = 0, cy = 1, sy = 0, cz = 1, sz = 0;
+        if (angles.x != 0) turn(angles.x, sx, cx);
+        if (angles.y != 0) turn(angles.y, sy, cy);
+        if (angles.z != 0) turn(angles.z, sz, cz);
         // Scale in local space, rotate about X, Y and Z, then translate.
         return {{cz * cy * scale.x, sz * cy * scale.x, -sy * scale.x, 0,
                  (cz * sy * sx - sz * cx) * scale.y, (sz * sy * sx + cz * cx) * scale.y,

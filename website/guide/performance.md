@@ -21,6 +21,7 @@ The renderer combines draws that follow each other and use the same image. Each 
 - Draw everything from one image before moving on to the next.
 - Use [tile layers](/guide/tiles). They skip what is off screen, and the GPU draws a whole layer at once.
 - Use [emitters](/guide/particles) instead of your own particle objects. The engine moves and draws them outside your Rook code.
+- Keep thousands of moving things in a [sprite batch](/guide/sprites#thousands-of-sprites) instead of one node each.
 - Skip your own objects outside the [camera's view](/guide/camera).
 
 ```rook
@@ -48,6 +49,7 @@ fn main() {
 ## 3D
 
 - Share meshes and image maps between copies with [`mesh.instance`](/guide/models#many-copies).
+- Move thousands of copies with a [mesh batch](/guide/3d-low-level#thousands-of-copies).
 - Use `addLOD` and `maxDistance` for things far away.
 - Lower the shadow size, or shrink the shadow radius, in [`sky.shadows`](/guide/sky#shadows).
 - Bloom and FXAA cost time for every pixel. A smaller canvas helps on weak devices.
@@ -66,6 +68,6 @@ fn main() {
 
 ## Native builds
 
-`rook run` executes bytecode. [`rook bundle`](/guide/desktop) compiles to machine code, which makes game logic much faster. If the time goes into drawing, the difference is small. Measure the build you plan to ship.
+`rook run` compiles each function when it is first called, which takes a moment, and the web does the same for the whole game. [`rook bundle`](/guide/desktop) compiles with a C compiler, which takes longer and makes heavy game logic faster still. `--debug`, `--profile` and `--limit` interpret the code and are much slower. If the time goes into drawing, the difference is small. Measure the build you plan to ship.
 
 Measurements of the example games are in the [performance reports](/reference/performance).
