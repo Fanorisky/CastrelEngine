@@ -28,13 +28,13 @@ fi
 while read -r library; do
     cp "$library" "$prefix/bin/"
     package=$(pacman -Qqo "$library")
-    package=${package#mingw-w64-x86_64-}
-    [[ $package != libwinpthread* ]] || package=winpthreads
-    if [[ ! -d "/mingw64/share/licenses/$package" ]]; then
-        echo "No license files for $package" >&2
-        exit 1
-    fi
-    cp -R "/mingw64/share/licenses/$package" "$licenses/"
+    folder=$(pacman -Qlq "$package" | grep '/share/licenses/[^/]*/$' || true)
+    case $package:$folder in
+        *-lame:) mkdir -p "$licenses/lame" && cp /mingw64/share/licenses/libsndfile/COPYING "$licenses/lame/" ;;
+        *-libvorbis:) mkdir -p "$licenses/libvorbis" && cp tools/licenses/libvorbis.txt "$licenses/libvorbis/COPYING" ;;
+        *:) echo "No license files for $package" >&2; exit 1 ;;
+        *) cp -R "$folder" "$licenses/" ;;
+    esac
 done < <(ldd "$prefix"/bin/*.exe | sed -n 's/.* => \(\/mingw64\/bin\/[^ ]*\) .*/\1/p' | sort -u)
 cd "$temp"
 zip -qr9 "$name.zip" "$name"
