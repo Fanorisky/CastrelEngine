@@ -1,0 +1,73 @@
+import controller
+import core
+import entity
+import game
+import game.graphics as gfx
+import math
+import session
+import settings
+
+const FRICT = 0.86
+
+class DebugDrone extends Entity {
+    private var ca: Access
+    private var prevTarget: core.Option<Entity>
+    private var prevZoom: Float
+    private var droneDx: Float = 0
+    private var droneDy: Float = 0
+
+    constructor(game: Game) {
+        super(game, 0, 0)
+        this.ca = game.access()
+        this.prevTarget = game.camera.target
+        this.prevZoom = game.camera.zoom()
+        this.setPosPixel(game.camera.rawX, game.camera.rawY)
+        this.ca.takeExclusivity()
+        this.setPivots(0.5, 0.5)
+        game.camera.trackEntity(this, false)
+    }
+
+    override fn dispose() {
+        this.game.camera.target = this.prevTarget
+        this.game.camera.forceZoom(this.prevZoom)
+        this.ca.releaseExclusivity()
+    }
+
+    override fn frameUpdate() {
+        let tmod = this.game.tmod()
+        let camera = this.game.camera
+        this.cancelVelocities()
+        var speed = 0.02
+        if gamepadDown(0, "x") { speed *= 3 }
+        let dx = this.ca.axis("x")
+        let dy = this.ca.axis("y")
+        let dist = min(1, math.hypot(dx, dy))
+        if dist > 0 {
+            let angle = atan2(dy, dx)
+            this.droneDx += cos(angle) * dist * speed * tmod
+            this.droneDy += sin(angle) * dist * speed * tmod
+        }
+        if this.ca.down("zoomOut") { camera.forceZoom(camera.baseZoom * 0.96) }
+        if this.ca.down("zoomIn") { camera.forceZoom(camera.baseZoom * 1.02) }
+        if this.ca.pressed("cancel") || this.ca.pressed("drone") { this.destroy(); return }
+
+        this.setPosPixel(this.attachX() + this.droneDx * tmod * GRID,
+            this.attachY() + this.droneDy * tmod * GRID)
+        this.droneDx *= pow(FRICT, tmod)
+        this.droneDy *= pow(FRICT, tmod)
+        this.debug("${this.game.app.fps()} FPS")
+    }
+
+    override fn drawSprite() {
+        var color = 0x00ff00
+        if this.game.level.hasCollision(this.cx, this.cy) { color = 0xff0000 }
+        gfx.disk(0, 0, 6, gfx.Color(color))
+    }
+
+    fn drawHelp() {
+        gfx.transform(0, 0, 0, this.game.app.uiScale(), this.game.app.uiScale())
+        this.game.app.fontPixel.outlined("CANCEL -- Escape\nMOVE -- ARROWS/pad\n" +
+            "ZOOM IN -- Page up, right stick\nZOOM OUT -- Page down, right stick", 4, 0, 0x00ff00)
+        gfx.pop()
+    }
+}

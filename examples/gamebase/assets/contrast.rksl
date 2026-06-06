@@ -1,0 +1,7 @@
+shader Contrast {
+    uniform amount: Float = 0.2
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        return Vec4((input.pixel.rgb - 0.5) * (1 + amount) + 0.5, 1)
+    }
+}

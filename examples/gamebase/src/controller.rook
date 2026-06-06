@@ -1,0 +1,134 @@
+import collections
+import core
+import game
+import game.input as input
+import game.system as system
+import settings
+
+private class Repeat {
+    var next: Float = 0
+    var started: Bool = false
+}
+
+private class StickButton extends input.Source {
+    var axisName: String
+    var side: Float
+    override fn down() -> Bool { return gamepadAxis(0, this.axisName) * this.side > 0.5 }
+}
+
+private class Combo extends input.Source {
+    var held: [String]
+    var last: String
+    private fn holds() -> Bool {
+        for key in this.held { if !down("left " + key) && !down("right " + key) { return false } }
+        return true
+    }
+    override fn down() -> Bool { return this.holds() && down(this.last) }
+    override fn pressed() -> Bool { return this.holds() && pressed(this.last) }
+}
+
+private class PadCombo extends input.Source {
+    override fn down() -> Bool {
+        return gamepadDown(0, "leftstick") && gamepadDown(0, "rightstick")
+    }
+    override fn pressed() -> Bool {
+        return this.down() &&
+            (gamepadPressed(0, "leftstick") || gamepadPressed(0, "rightstick"))
+    }
+}
+
+class Controller {
+    var map: input.InputMap = input.InputMap()
+    var time: Float = 0
+    var exclusive: [Access] = []
+
+    constructor() {
+        let map = this.map
+        for (action, keys) in [
+            ("left", ["left", "q", "a", "gamepad.dpad_left"]),
+            ("right", ["right", "d", "gamepad.dpad_right"]),
+            ("up", ["up", "z", "w", "gamepad.dpad_up"]),
+            ("down", ["down", "s", "gamepad.dpad_down"]),
+            ("jump", ["space", "up", "gamepad.a"]),
+            ("restart", ["r", "gamepad.back"]),
+            ("pause", ["p", "pause", "gamepad.start"]),
+            ("screenshot", ["f9"]),
+            ("menuLeft", ["left", "q", "a", "gamepad.dpad_left"]),
+            ("menuRight", ["right", "d", "gamepad.dpad_right"]),
+            ("menuUp", ["up", "z", "w", "gamepad.dpad_up"]),
+            ("menuDown", ["down", "s", "gamepad.dpad_down"]),
+            ("menuOk", ["space", "enter", "f", "gamepad.a", "gamepad.x"]),
+            ("menuCancel", ["escape", "back", "gamepad.b"]),
+            ("zoomIn", ["pageup"]),
+            ("zoomOut", ["pagedown"]),
+            ("turbo", ["end", "keypad +"]),
+            ("slowMo", ["home", "keypad -", "gamepad.leftshoulder"]),
+            ("flags", ["`", "'", "²"]),
+            ("cancel", ["escape", "back"])
+        ] { for key in keys { map.bind(action, key) } }
+        map.bindAxisSource("x", fn() -> Float { return this.held("right") - this.held("left") })
+        map.bindAxisSource("y", fn() -> Float { return this.held("down") - this.held("up") })
+        map.bindGamepadAxis("x", 0, "leftx", 1)
+        map.bindGamepadAxis("y", 0, "lefty", 1)
+        for (action, axis, side) in [("menuLeft", "leftx", -1.0), ("menuRight", "leftx", 1.0),
+            ("menuUp", "lefty", -1.0), ("menuDown", "lefty", 1.0),
+            ("zoomIn", "righty", -1.0), ("zoomOut", "righty", 1.0),
+            ("turbo", "lefttrigger", 1.0)] {
+            map.bindSource(action, StickButton(axis, side))
+        }
+        map.bindSource("drone", Combo(["ctrl", "shift"], "d"))
+        map.bindSource("drone", PadCombo())
+        map.bindSource("flags", Combo(["ctrl", "shift"], "f"))
+    }
+
+    private fn held(action: String) -> Float {
+        if this.map.down(action) { return 1 }
+        return 0
+    }
+}
+
+class Access {
+    var controller: Controller
+    var isLocked: fn() -> Bool
+    private var lockedUntil: Float = 0
+    private var repeats = collections.Map<String, Repeat>()
+
+    fn lock(seconds: Float) { this.lockedUntil = this.controller.time + seconds }
+    fn takeExclusivity() { this.controller.exclusive = [this] }
+    fn releaseExclusivity() {
+        if this.controller.exclusive.length > 0 && this.controller.exclusive[0] == this {
+            this.controller.exclusive = []
+        }
+    }
+    fn locked() -> Bool {
+        let exclusive = this.controller.exclusive
+        let condition = this.isLocked
+        return this.controller.time < this.lockedUntil || condition() ||
+            exclusive.length > 0 && exclusive[0] != this
+    }
+
+    fn down(action: String) -> Bool { return !this.locked() && this.controller.map.down(action) }
+    fn pressed(action: String) -> Bool { return !this.locked() && this.controller.map.pressed(action) }
+    fn axis(action: String) -> Float {
+        if this.locked() { return 0 }
+        return this.controller.map.axis(action)
+    }
+
+    fn autoFire(action: String) -> Bool {
+        let state = this.repeats.get(action) ?? Repeat()
+        this.repeats.set(action, state)
+        if !this.down(action) {
+            state.next = 0
+            state.started = false
+            return false
+        }
+        if this.controller.time < state.next { return false }
+        var wait = 0.28
+        if state.started { wait = 0.07 }
+        state.next = this.controller.time + wait
+        state.started = true
+        return true
+    }
+
+    fn rumble(strength: Float, seconds: Float) { system.vibrate(seconds, strength) }
+}

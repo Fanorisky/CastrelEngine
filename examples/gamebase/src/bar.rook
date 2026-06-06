@@ -1,0 +1,128 @@
+import cooldown
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+import settings
+import tileatlas
+
+private class Graduation {
+    var ratio: Float
+    var color: gfx.Color
+}
+
+class Bar {
+    var width: Int
+    var height: Int
+    var color: Int
+    var padding: Int = 1
+    private var background: sprites.NineSlice
+    private var fill: sprites.NineSlice
+    private var value: Float = 0
+    private var maximum: Float = 1
+    private var oldColor: Int = -1
+    private var oldWidth: Float = 0
+    private var oldSpeed: Float = 1
+    private var glow: Float = 0
+    private var glowColor: Int = 0
+    private var graduations: [Graduation] = []
+    private var cd: Cooldown = Cooldown()
+
+    constructor(tiles: TileAtlas, width: Int, height: Int, color: Int) {
+        this.width = width
+        this.height = height
+        this.color = color
+        this.background = sprites.NineSlice(tiles.get("uiBarBg"), 2, 2, 2, 2)
+        this.fill = sprites.NineSlice(tiles.get("uiBar"), 1, 1, 1, 1)
+    }
+
+    fn enableOldValue(color: Int, speed: Float = 1) { this.oldColor = color; this.oldSpeed = speed }
+    fn skipOldValue() { this.oldWidth = 0 }
+    fn addGraduation(ratio: Float, color: Int = 0, alpha: Float = 0.5) {
+        this.graduations.push(Graduation(ratio, gfx.Color(color, alpha)))
+    }
+    fn setGraduationPx(step: Int, alpha: Float = 0.5) {
+        assert(step > 1, "invalid bar graduation ${step}")
+        this.graduations.clear()
+        var x = step - 1
+        while x < this.width { this.addGraduation(float(x) / this.width, 0, alpha); x += step }
+    }
+    fn innerWidth() -> Float { return this.width * clamp(this.value / this.maximum, 0, 1) }
+    fn set(value: Float, maximum: Float) {
+        let before = this.innerWidth()
+        this.value = value
+        this.maximum = maximum
+        if this.oldColor >= 0 && before > this.innerWidth() {
+            this.cd.setS("oldMaintain", 0.06)
+            this.oldWidth = before
+        }
+    }
+    fn blink(color: Int = -1) {
+        this.glow = 1
+        this.glowColor = color
+        if color < 0 { this.glowColor = this.color }
+        this.cd.setS("blinkMaintain", 0.15 / this.oldSpeed)
+    }
+
+    fn update(tmod: Float) {
+        this.cd.update(tmod)
+        if !this.cd.has("oldMaintain") {
+            this.oldWidth = max(0, this.oldWidth - this.oldSpeed * 2 * tmod)
+        }
+        if !this.cd.has("blinkMaintain") { this.glow *= pow(0.55, tmod) }
+    }
+
+    fn draw(x: Float, y: Float) {
+        let left = x + this.padding
+        let top = y + this.padding
+        let high = float(this.height)
+        this.background.tint = gfx.Color(this.color).mix(gfx.Color(0), 0.8)
+        this.background.draw(x, y, this.width + this.padding * 2, high + this.padding * 2)
+        if this.oldWidth > 0 {
+            gfx.rectangle(left, top, this.oldWidth, high, gfx.Color(this.oldColor))
+        }
+        if this.innerWidth() >= 1 {
+            this.fill.tint = gfx.Color(this.color)
+            this.fill.draw(left, top, this.innerWidth(), high)
+        }
+        for item in this.graduations {
+            gfx.rectangle(left + floor(this.width * item.ratio), top, 1, high, item.color)
+        }
+        if this.glow < 0.01 { return }
+        gfx.push()
+        gfx.blend(gfx.ADD)
+        gfx.rectangle(x, y, this.width + this.padding * 2, high + this.padding * 2,
+            gfx.Color(this.glowColor, this.glow))
+        gfx.pop()
+    }
+}
+
+class IconBar {
+    var overlap: Int = 2
+    var tiles: TileAtlas
+    private var icons: [sprites.Region] = []
+
+    fn clear() { this.icons.clear() }
+    fn addIcons(id: String, count: Int = 1) {
+        for i in 0..count { this.icons.push(this.tiles.get(id)) }
+    }
+    fn draw(x: Float, y: Float) {
+        var left = x
+        for icon in this.icons {
+            icon.draw(left, y)
+            left += icon.width - this.overlap
+        }
+    }
+}
+
+test "the old value of a bar follows the new one" {
+    window(64, 64, "Bars", 1)
+    let bar = Bar(TileAtlas(), 40, 4, 0xff0000)
+    bar.enableOldValue(0xffffff)
+    bar.set(10, 10)
+    bar.set(5, 10)
+    assert(bar.innerWidth() == 20, "half")
+    for i in 0..30 { bar.update(1) }
+    bar.setGraduationPx(10)
+    bar.blink()
+    bar.draw(0, 0)
+}

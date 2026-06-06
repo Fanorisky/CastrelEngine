@@ -1,0 +1,33 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "locale": {
+      "id": "github:fanorisky/rook-locale",
+      "spec": "github:Fanorisky/rook-locale@a0a61409ea0231d29a85d48d3af3db79fba60046"
+    },
+    "tilemaps": {
+      "id": "github:fanorisky/rook-tilemaps",
+      "spec": "github:Fanorisky/rook-tilemaps@8edf3b4034ded51e96bade3499d9ed2827eab670"
+    }
+  },
+  "packages": [
+    {
+      "id": "github:fanorisky/rook-locale",
+      "source": "github:Fanorisky/rook-locale",
+      "version": "1.0.0",
+      "rev": "a0a61409ea0231d29a85d48d3af3db79fba60046",
+      "commit": "a0a61409ea0231d29a85d48d3af3db79fba60046",
+      "integrity": "sha256:db53c2a3439999a0b0275005ca718158318b34719b579a843410773772ceb9a8",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-tilemaps",
+      "source": "github:Fanorisky/rook-tilemaps",
+      "version": "1.0.0",
+      "rev": "8edf3b4034ded51e96bade3499d9ed2827eab670",
+      "commit": "8edf3b4034ded51e96bade3499d9ed2827eab670",
+      "integrity": "sha256:1071c0dfdef394313665c327c7e6d232c1c9dc13a0815f168e8e9ebaa064511d",
+      "dependencies": {}
+    }
+  ]
+}

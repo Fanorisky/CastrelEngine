@@ -1,0 +1,23 @@
+import app
+import game
+import game.graphics as gfx
+import settings
+
+class Boot extends App {
+    var apps: [GameApp] = []
+    override fn init() {
+        gfx.scaleMode("expand")
+        this.apps = [GameApp()]
+    }
+    override fn update(dt: Float) { this.apps[0].update() }
+    override fn draw() { this.apps[0].draw() }
+}
+
+fn main() {
+    let config = GameConfig(WIDTH, HEIGHT, "gameBase", 1)
+    config.resizable = true
+    config.vsync = true
+    config.pauseOnBlur = false
+    config.quitOnEscape = false
+    runWithConfig(Boot(), config)
+}

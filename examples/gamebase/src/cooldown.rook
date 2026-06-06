@@ -1,0 +1,82 @@
+import settings
+
+private class Timer {
+    var name: String
+    var frames: Float
+    var initial: Float
+    var onComplete: [fn()] = []
+}
+
+class Cooldown {
+    private var timers: [Timer] = []
+
+    private fn index(name: String) -> Int {
+        for i in 0..this.timers.length { if this.timers[i].name == name { return i } }
+        return -1
+    }
+
+    fn setF(name: String, frames: Float, allowLower: Bool = true) {
+        let i = this.index(name)
+        if i >= 0 && frames < this.timers[i].frames && !allowLower { return }
+        if frames <= 0 { this.unset(name) }
+        else if i >= 0 {
+            this.timers[i].frames = frames
+            this.timers[i].initial = frames
+        } else { this.timers.push(Timer(name, frames, frames)) }
+    }
+    fn setS(name: String, seconds: Float, allowLower: Bool = true) {
+        this.setF(name, seconds * FPS, allowLower)
+    }
+    fn onComplete(name: String, action: fn()) {
+        let i = this.index(name)
+        if i < 0 { action() } else { this.timers[i].onComplete = [action] }
+    }
+    fn unset(name: String) {
+        let i = this.index(name)
+        if i >= 0 { this.timers.remove(i) }
+    }
+    fn has(name: String) -> Bool { return this.index(name) >= 0 }
+    fn hasSetS(name: String, seconds: Float) -> Bool {
+        if this.has(name) { return true }
+        this.setS(name, seconds)
+        return false
+    }
+    fn getS(name: String) -> Float {
+        let i = this.index(name)
+        if i < 0 { return 0 }
+        return this.timers[i].frames / FPS
+    }
+    fn ratio(name: String) -> Float {
+        let i = this.index(name)
+        if i < 0 { return 0 }
+        return this.timers[i].frames / this.timers[i].initial
+    }
+
+    fn update(tmod: Float) {
+        let done: [fn()] = []
+        var i = 0
+        while i < this.timers.length {
+            let timer = this.timers[i]
+            timer.frames -= tmod
+            if timer.frames <= 0 {
+                for action in timer.onComplete { done.push(action) }
+                this.timers.remove(i)
+            } else { i += 1 }
+        }
+        for action in done { action() }
+    }
+}
+
+test "cooldowns count down in frames" {
+    let cd = Cooldown()
+    var fired = 0
+    cd.setS("a", 0.5)
+    cd.onComplete("a", fn() { fired += 1 })
+    cd.setS("b", 1)
+    cd.setS("b", 0.1, false)
+    for i in 0..15 { cd.update(1) }
+    assert(cd.has("a") && cd.ratio("a") == 0.5, "half way")
+    for i in 0..15 { cd.update(1) }
+    assert(!cd.has("a") && fired == 1 && cd.has("b"), "one completed")
+    assert(cd.hasSetS("b", 1) && !cd.hasSetS("c", 1) && cd.has("c"), "set once")
+}

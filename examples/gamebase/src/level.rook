@@ -1,0 +1,77 @@
+import core
+import game
+import game.assets as assets
+import game.tiles as tiles
+import json
+import settings
+import tilemaps as maps
+
+class World {
+    var project: maps.Project
+    private var source: String = ""
+
+    fn reload() -> Bool {
+        let text = assets.readText("world.ldtk")
+        if text == this.source { return false }
+        this.source = text
+        match maps.parseLdtk(text) {
+            Ok(project) => { this.project = project; return true }
+            Err(error) => { print("world.ldtk not loaded: ${error}"); return false }
+        }
+    }
+}
+
+class Level {
+    var name: String = ""
+    var cWid: Int = 0
+    var cHei: Int = 0
+    var pxWid: Int = 0
+    var pxHei: Int = 0
+    var data: maps.Map
+    private var marks: [Int] = []
+    private var layers: [tiles.TileLayer] = []
+
+    constructor(data: maps.Map) {
+        this.data = data
+        this.name = data.name
+        this.cWid = data.width
+        this.cHei = data.height
+        this.pxWid = this.cWid * GRID
+        this.pxHei = this.cHei * GRID
+        for i in 0..this.cWid * this.cHei { this.marks.push(0) }
+        match data.layer("Collisions.values") {
+            Some(values) => {
+                for cy in 0..this.cHei {
+                    for cx in 0..this.cWid { if values.at(cx, cy) == 1 { this.mark(WALL, cx, cy) } }
+                }
+            }
+            None => assert(false, "the level has no Collisions layer")
+        }
+        for layer in data.layers {
+            if !layer.visible { continue }
+            let tileset = data.tilesets[0]
+            let view = tiles.TileLayer(tiles.TileSet(texture("world.png"), GRID, GRID),
+                layer.width, layer.height)
+            view.load(layer.using(tileset))
+            this.layers.push(view)
+        }
+    }
+
+    fn isValid(cx: Int, cy: Int) -> Bool {
+        return cx >= 0 && cx < this.cWid && cy >= 0 && cy < this.cHei
+    }
+    fn mark(mark: Int, cx: Int, cy: Int) {
+        if this.isValid(cx, cy) { this.marks[cy * this.cWid + cx] |= 1 << mark }
+    }
+    fn unmark(mark: Int, cx: Int, cy: Int) {
+        if this.isValid(cx, cy) { this.marks[cy * this.cWid + cx] &= ~(1 << mark) }
+    }
+    fn hasMark(mark: Int, cx: Int, cy: Int) -> Bool {
+        return this.isValid(cx, cy) && this.marks[cy * this.cWid + cx] & 1 << mark != 0
+    }
+    fn hasCollision(cx: Int, cy: Int) -> Bool {
+        return !this.isValid(cx, cy) || this.hasMark(WALL, cx, cy)
+    }
+
+    fn draw(view: Box) { for layer in this.layers { layer.draw(view) } }
+}

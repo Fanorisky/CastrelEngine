@@ -1,0 +1,7 @@
+shader Blink {
+    uniform add: Vec3
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(input.pixel.rgb + add * input.pixel.a, input.pixel.a)
+    }
+}

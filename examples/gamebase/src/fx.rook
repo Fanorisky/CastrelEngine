@@ -1,0 +1,217 @@
+import collections
+import entity
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+import settings
+import tileatlas
+
+const POOL = 2048
+const PINK = 0xff00ff
+const BG_ADD = 0
+const BG_NORMAL = 1
+const MAIN_NORMAL = 2
+const MAIN_ADD = 3
+
+class Particle {
+    var layer: Int
+    var region: Int
+    var width: Int
+    var x: Float
+    var y: Float
+    var dx: Float = 0
+    var dy: Float = 0
+    var gx: Float = 0
+    var gy: Float = 0
+    var frict: Float = 1
+    var scaleX: Float = 1
+    var scaleY: Float = 1
+    var rotation: Float = 0
+    var dr: Float = 0
+    var ds: Float = 0
+    var scaleMul: Float = 1
+    var color: gfx.Color = gfx.Color()
+    var alpha: Float = 1
+    var maxAlpha: Float = 1
+    var fadeOutSpeed: Float = 0.1
+    var life: Float = FPS
+    var delay: Float = 0
+    private var fadeIn: Float = 0
+    private var from: gfx.Color = gfx.Color()
+    private var to: gfx.Color = gfx.Color()
+    private var colorRatio: Float = 1
+    private var colorSpeed: Float = 0
+
+    fn setLifeS(seconds: Float) { this.life = max(0, seconds * FPS) }
+    fn colorize(rgb: Int) { this.color = gfx.Color(rgb) }
+    fn setScale(scale: Float) { this.scaleX = scale; this.scaleY = scale }
+    fn setFadeS(target: Float, fadeIn: Float, fadeOut: Float) {
+        this.alpha = 0
+        this.maxAlpha = target
+        if fadeIn <= 0 { this.alpha = target } else { this.fadeIn = target / (fadeIn * FPS) }
+        if fadeOut <= 0 { this.fadeOutSpeed = 99 } else { this.fadeOutSpeed = target / (fadeOut * FPS) }
+    }
+    fn colorAnimS(from: Int, to: Int, seconds: Float) {
+        this.from = gfx.Color(from)
+        this.to = gfx.Color(to)
+        this.color = this.from
+        this.colorRatio = 0
+        this.colorSpeed = 1 / (seconds * FPS)
+    }
+    fn moveAwayFrom(x: Float, y: Float, speed: Float) {
+        let angle = atan2(y - this.y, x - this.x)
+        this.dx = -cos(angle) * speed
+        this.dy = -sin(angle) * speed
+    }
+
+    fn update(tmod: Float) -> Bool {
+        this.delay -= tmod
+        if this.delay > 0 { return true }
+        this.dx += this.gx * tmod
+        this.dy += this.gy * tmod
+        this.x += this.dx * tmod
+        this.y += this.dy * tmod
+        let slow = pow(this.frict, tmod)
+        this.dx *= slow
+        this.dy *= slow
+        this.rotation += this.dr * tmod
+        let grow = pow(this.scaleMul, tmod)
+        this.scaleX = (this.scaleX + this.ds * tmod) * grow
+        this.scaleY = (this.scaleY + this.ds * tmod) * grow
+        if this.colorSpeed > 0 && this.colorRatio < 1 {
+            this.colorRatio = min(1, this.colorRatio + this.colorSpeed * tmod)
+            this.color = this.from.mix(this.to, this.colorRatio)
+        }
+        if this.life > 0 && this.fadeIn > 0 {
+            this.alpha += this.fadeIn * tmod
+            if this.alpha > this.maxAlpha { this.fadeIn = 0; this.alpha = this.maxAlpha }
+        }
+        this.life -= tmod
+        if this.life <= 0 { this.alpha -= this.fadeOutSpeed * tmod }
+        return this.life > 0 || this.alpha > 0
+    }
+}
+
+private class Flash {
+    var color: Int
+    var alpha: Float
+    var duration: Float
+    var elapsed: Float = 0
+}
+
+class Fx {
+    private var atlas: TileAtlas
+    private var batch: sprites.SpriteBatch
+    private var regions = collections.Map<String, Int>()
+    private var pool: [Particle] = []
+    private var flashes: [Flash] = []
+
+    constructor(atlas: TileAtlas) {
+        this.atlas = atlas
+        this.batch = sprites.SpriteBatch(atlas.image)
+        for name in atlas.names() {
+            let r = atlas.get(name)
+            this.regions.set(name, this.batch.region(r.x, r.y, r.width, r.height))
+        }
+    }
+
+    fn count() -> Int { return this.pool.length }
+    fn clear() { this.pool.clear(); this.flashes.clear() }
+
+    fn alloc(layer: Int, id: String, x: Float, y: Float) -> Particle {
+        if this.pool.length == POOL { this.pool.remove(0) }
+        let name = this.atlas.pick(id)
+        let particle = Particle(layer, this.regions.get(name) ?? 0, this.atlas.get(name).width, x, y)
+        this.pool.push(particle)
+        return particle
+    }
+
+    private fn marker(id: String, x: Float, y: Float, scale: Float, color: Int,
+        seconds: Float) -> Particle {
+        let p = this.alloc(MAIN_ADD, id, x, y)
+        p.setFadeS(1, 0, 0.06)
+        p.colorize(color)
+        p.setScale(scale)
+        p.setLifeS(seconds)
+        return p
+    }
+    fn markerEntity(e: Entity, color: Int = PINK, seconds: Float = 3) {
+        if !DEBUG || !e.isAlive() { return }
+        let p = this.marker("fxCircle15", e.centerX(), e.centerY(), 1, color, seconds)
+        p.scaleX = e.wid / 15
+        p.scaleY = e.hei / 15
+        this.marker("pixel", e.attachX(), e.attachY(), 2, color, seconds)
+    }
+    fn markerCase(cx: Int, cy: Int, seconds: Float = 3, color: Int = PINK) {
+        if !DEBUG { return }
+        this.marker("fxCircle15", (cx + 0.5) * GRID, (cy + 0.5) * GRID, 1, color, seconds)
+        this.marker("pixel", (cx + 0.5) * GRID, (cy + 0.5) * GRID, 2, color, seconds)
+    }
+    fn markerFree(x: Float, y: Float, seconds: Float = 3, color: Int = PINK) {
+        if DEBUG { this.marker("fxDot", x, y, 3, color, seconds) }
+    }
+    fn markerLine(x: Float, y: Float, x2: Float, y2: Float, color: Int, seconds: Float = 3) {
+        if !DEBUG { return }
+        let p = this.alloc(MAIN_ADD, "fxLine", (x + x2) / 2, (y + y2) / 2)
+        p.setFadeS(1, 0, 0)
+        p.colorize(color)
+        p.scaleX = distance(x, y, x2, y2) / p.width
+        p.rotation = atan2(y2 - y, x2 - x)
+        p.setLifeS(seconds)
+    }
+
+    fn flashBangS(color: Int, alpha: Float, seconds: Float = 0.1) {
+        this.flashes.push(Flash(color, alpha, seconds * FPS))
+    }
+
+    fn dotsExplosionExample(x: Float, y: Float, color: Int) {
+        for i in 0..80 {
+            let p = this.alloc(MAIN_ADD, "fxDot", x + eitherSide(0, 3), y + eitherSide(0, 3))
+            p.alpha = between(0.4, 1)
+            p.colorAnimS(color, 0x762087, between(0.6, 3))
+            p.moveAwayFrom(x, y, between(1, 3))
+            p.frict = between(0.8, 0.9)
+            p.gy = between(0, 0.02)
+            p.setLifeS(between(2, 3))
+        }
+    }
+
+    fn update(tmod: Float) {
+        var i = 0
+        while i < this.pool.length {
+            if this.pool[i].update(tmod) { i += 1 }
+            else {
+                let last = this.pool.pop()
+                if i < this.pool.length { this.pool[i] = last }
+            }
+        }
+        for flash in this.flashes { flash.elapsed += tmod }
+        this.flashes = collections.filter(this.flashes,
+            fn(f: Flash) -> Bool { return f.elapsed < f.duration })
+    }
+
+    fn draw(layer: Int) {
+        this.batch.clear()
+        for p in this.pool {
+            if p.layer != layer || p.delay > 0 { continue }
+            let i = this.batch.add(p.x, p.y, p.region)
+            this.batch.scale(i, p.scaleX, p.scaleY)
+            this.batch.rotate(i, p.rotation)
+            this.batch.tint(i, gfx.Color(p.color.rgb, clamp(p.alpha, 0, 1)))
+        }
+        if this.batch.count() == 0 { return }
+        gfx.push()
+        if layer == BG_ADD || layer == MAIN_ADD { gfx.blend(gfx.ADD) }
+        this.batch.draw()
+        gfx.pop()
+    }
+    fn drawFlashes() {
+        for flash in this.flashes {
+            gfx.push()
+            gfx.blend(gfx.ADD)
+            gfx.rectangle(0, 0, canvasWidth(), canvasHeight(),
+                gfx.Color(flash.color, flash.alpha * (1 - flash.elapsed / flash.duration)))
+            gfx.pop()
+        }
+    }
+}

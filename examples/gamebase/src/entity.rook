@@ -1,0 +1,385 @@
+import collections
+import cooldown
+import core
+import game
+import game.graphics as gfx
+import math
+import session
+import settings
+import three
+import velocity
+
+class ChargedAction {
+    var id: String
+    var durationS: Float
+    var onComplete: fn(ChargedAction)
+    var onProgress: fn(ChargedAction)
+    var elapsedS: Float = 0
+
+    fn elapsedRatio() -> Float {
+        if this.durationS <= 0 { return 1 }
+        return clamp(this.elapsedS / this.durationS, 0, 1)
+    }
+    fn reduceProgressS(loss: Float) { this.elapsedS = max(0, this.elapsedS - loss) }
+    fn isComplete() -> Bool { return this.elapsedS >= this.durationS }
+    fn update(tmod: Float) -> Bool {
+        this.elapsedS = min(this.elapsedS + tmod / FPS, this.durationS)
+        let progress = this.onProgress
+        progress(this)
+        if !this.isComplete() { return false }
+        let complete = this.onComplete
+        complete(this)
+        return true
+    }
+}
+
+class Entity {
+    var game: Game
+    var uid: Int
+    var destroyed: Bool = false
+    var state: State = State.Normal
+
+    var cx: Int = 0
+    var cy: Int = 0
+    var xr: Float = 0.5
+    var yr: Float = 1
+    var wid: Float = GRID
+    var hei: Float = GRID
+    var pivotX: Float = 0.5
+    var pivotY: Float = 1
+    var dir: Int = 1
+
+    var velocities: [Velocity] = []
+    var vBase: Velocity = Velocity(0, 0, 0.82, 0.82)
+    var vBump: Velocity = Velocity(0, 0, 0.93, 0.93)
+
+    var cd: Cooldown = Cooldown()
+    var ucd: Cooldown = Cooldown()
+    var life: Int = 1
+    var maxLife: Int = 1
+    var lastDmgSource: core.Option<Entity>
+
+    var visible: Bool = true
+    var interpolate: Bool = true
+    var sprScaleX: Float = 1
+    var sprScaleY: Float = 1
+    var baseColor: Vec3 = Vec3()
+    var prevFrameAttachX: Float = -FOREVER
+    var prevFrameAttachY: Float = -FOREVER
+
+    protected var squashX: Float = 1
+    protected var squashY: Float = 1
+    private var blinkColor: Vec3 = Vec3()
+    private var shakePowX: Float = 0
+    private var shakePowY: Float = 0
+    private var lastFixedX: Float = 0
+    private var lastFixedY: Float = 0
+    private var affects = collections.Map<String, Float>()
+    private var actions: [ChargedAction] = []
+    private var label: String = ""
+    private var labelColor: Int = 0xffffff
+
+    constructor(game: Game, x: Int, y: Int) {
+        this.game = game
+        this.uid = game.app.makeUniqueId()
+        this.lastDmgSource = None
+        this.velocities.push(this.vBase)
+        this.velocities.push(this.vBump)
+        game.entities.push(this)
+        this.setPosCase(x, y)
+    }
+
+    fn attachX() -> Float { return (this.cx + this.xr) * GRID }
+    fn attachY() -> Float { return (this.cy + this.yr) * GRID }
+    fn left() -> Float { return this.attachX() - this.pivotX * this.wid }
+    fn right() -> Float { return this.left() + this.wid }
+    fn top() -> Float { return this.attachY() - this.pivotY * this.hei }
+    fn bottom() -> Float { return this.top() + this.hei }
+    fn centerX() -> Float { return this.attachX() + (0.5 - this.pivotX) * this.wid }
+    fn centerY() -> Float { return this.attachY() + (0.5 - this.pivotY) * this.hei }
+    fn innerRadius() -> Float { return min(this.wid, this.hei) * 0.5 }
+    fn largeRadius() -> Float { return max(this.wid, this.hei) * 0.5 }
+    fn sprX() -> Float {
+        if !this.interpolate { return this.attachX() }
+        return lerp(this.lastFixedX, this.attachX(), this.game.fixedRatio())
+    }
+    fn sprY() -> Float {
+        if !this.interpolate { return this.attachY() }
+        return lerp(this.lastFixedY, this.attachY(), this.game.fixedRatio())
+    }
+    fn dxTotal() -> Float {
+        var sum = 0.0
+        for v in this.velocities { sum += v.x }
+        return sum
+    }
+    fn dyTotal() -> Float {
+        var sum = 0.0
+        for v in this.velocities { sum += v.y }
+        return sum
+    }
+
+    fn addVelocity(frict: Float) -> Velocity {
+        let v = Velocity(0, 0, frict, frict)
+        this.velocities.push(v)
+        return v
+    }
+    fn bump(x: Float, y: Float) { this.vBump.addXY(x, y) }
+    fn cancelVelocities() { for v in this.velocities { v.clear() } }
+
+    fn setPivots(x: Float, y: Float) {
+        this.pivotX = clamp(x, 0, 1)
+        this.pivotY = clamp(y, 0, 1)
+    }
+    fn setDir(dir: Int) { if dir != 0 { this.dir = math.sign(dir) } }
+
+    fn setPosCase(x: Int, y: Int) {
+        this.cx = x
+        this.cy = y
+        this.xr = 0.5
+        this.yr = 1
+        this.onPosManuallyChanged()
+    }
+    fn setPosPixel(x: Float, y: Float) {
+        this.cx = int(floor(x / GRID))
+        this.cy = int(floor(y / GRID))
+        this.xr = x / GRID - this.cx
+        this.yr = y / GRID - this.cy
+        this.onPosManuallyChanged()
+    }
+    fn onPosManuallyChanged() {
+        if distance(this.attachX(), this.attachY(), this.prevFrameAttachX, this.prevFrameAttachY) >
+            GRID * 2 { this.finalUpdate() }
+        this.keepFixedPosition()
+    }
+    fn onPosManuallyChangedX() {
+        if abs(this.attachX() - this.prevFrameAttachX) > GRID * 2 {
+            this.prevFrameAttachX = this.attachX()
+        }
+        this.lastFixedX = this.attachX()
+    }
+    fn onPosManuallyChangedY() {
+        if abs(this.attachY() - this.prevFrameAttachY) > GRID * 2 {
+            this.prevFrameAttachY = this.attachY()
+        }
+        this.lastFixedY = this.attachY()
+    }
+    private fn keepFixedPosition() {
+        this.lastFixedX = this.attachX()
+        this.lastFixedY = this.attachY()
+    }
+
+    fn initLife(life: Int) { this.life = life; this.maxLife = life }
+    fn isAlive() -> Bool { return !this.destroyed && this.life > 0 }
+    fn hit(damage: Int, from: core.Option<Entity>) {
+        if !this.isAlive() || damage <= 0 { return }
+        this.life = math.maxInt(0, this.life - damage)
+        this.lastDmgSource = from
+        this.onDamage(damage, from)
+        if this.life <= 0 { this.onDie() }
+    }
+    fn kill(by: core.Option<Entity>) { this.hit(this.life, by) }
+    fn onDamage(damage: Int, from: core.Option<Entity>) {}
+    fn onDie() { this.destroy() }
+    fn destroy() { this.destroyed = true }
+    fn dispose() {}
+
+    fn startState(next: State) -> Bool {
+        if next == this.state { return true }
+        if !this.canChangeState(this.state, next) { return false }
+        let old = this.state
+        this.state = next
+        this.onStateChange(old, next)
+        return true
+    }
+    fn canChangeState(from: State, to: State) -> Bool { return true }
+    fn onStateChange(from: State, to: State) {}
+
+    fn dirTo(other: Entity) -> Int {
+        if other.centerX() < this.centerX() { return -1 }
+        return 1
+    }
+    fn distCase(other: Entity) -> Float { return this.distPx(other) / GRID }
+    fn distPx(other: Entity) -> Float {
+        return distance(this.attachX(), this.attachY(), other.attachX(), other.attachY())
+    }
+    fn canSeeThrough(cx: Int, cy: Int) -> Bool {
+        return !this.game.level.hasCollision(cx, cy) || this.cx == cx && this.cy == cy
+    }
+    fn sightCheck(cx: Int, cy: Int) -> Bool {
+        let dx = math.absInt(cx - this.cx)
+        let dy = -math.absInt(cy - this.cy)
+        let stepX = math.sign(cx - this.cx)
+        let stepY = math.sign(cy - this.cy)
+        var x = this.cx
+        var y = this.cy
+        var error = dx + dy
+        while true {
+            if !this.canSeeThrough(x, y) { return false }
+            if x == cx && y == cy { return true }
+            let doubled = error * 2
+            if doubled >= dy { error += dy; x += stepX }
+            if doubled <= dx { error += dx; y += stepY }
+        }
+        return false
+    }
+
+    fn chargeAction(id: String, seconds: Float, onComplete: fn(ChargedAction),
+        onProgress: fn(ChargedAction) = fn(action: ChargedAction) {}) {
+        if !this.isAlive() { return }
+        this.cancelAction(id)
+        this.actions.push(ChargedAction(id, seconds, onComplete, onProgress))
+    }
+    fn isChargingAction(id: String = "") -> Bool {
+        return this.isAlive() &&
+            collections.any(this.actions, fn(a: ChargedAction) -> Bool { return id == "" || a.id == id })
+    }
+    fn cancelAction(id: String = "") {
+        this.actions = collections.filter(this.actions, fn(a: ChargedAction) -> Bool {
+            return id != "" && a.id != id
+        })
+    }
+
+    fn affectS(name: String) -> Float {
+        if !this.isAlive() { return 0 }
+        return this.affects.get(name) ?? 0
+    }
+    fn hasAffect(name: String) -> Bool { return this.affectS(name) > 0 }
+    fn setAffectS(name: String, seconds: Float, allowLower: Bool = false) {
+        if !this.isAlive() || this.affectS(name) > seconds && !allowLower { return }
+        if seconds <= 0 { this.clearAffect(name); return }
+        let isNew = !this.hasAffect(name)
+        this.affects.set(name, seconds)
+        if isNew { this.onAffectStart(name) }
+    }
+    fn clearAffect(name: String) {
+        if this.affects.remove(name) { this.onAffectEnd(name) }
+    }
+    fn onAffectStart(name: String) {}
+    fn onAffectEnd(name: String) {}
+    fn isConscious() -> Bool { return !this.hasAffect(STUN) && this.isAlive() }
+
+    fn blink(rgb: Int) {
+        let color = gfx.Color(rgb)
+        this.blinkColor = Vec3(color.red() / 255.0, color.green() / 255.0, color.blue() / 255.0)
+        this.cd.setS("keepBlink", 0.06)
+    }
+    fn shakeS(powerX: Float, powerY: Float, seconds: Float) {
+        this.cd.setS("shaking", seconds)
+        this.shakePowX = powerX
+        this.shakePowY = powerY
+    }
+    fn setSquashX(scale: Float) { this.squashX = scale; this.squashY = 2 - scale }
+    fn setSquashY(scale: Float) { this.squashX = 2 - scale; this.squashY = scale }
+
+    fn debug(text: String, rgb: Int = 0xffffff) { this.label = text; this.labelColor = rgb }
+
+    fn preUpdate() {
+        let tmod = this.game.tmod()
+        this.ucd.update(this.game.utmod())
+        this.cd.update(tmod)
+        for name in this.affects.keys() {
+            let left = this.affectS(name) - tmod / FPS
+            if left <= 0 { this.clearAffect(name) } else { this.affects.set(name, left) }
+        }
+        for action in this.actions {
+            if this.isAlive() && action.update(tmod) {
+                this.actions = collections.filter(this.actions,
+                    fn(a: ChargedAction) -> Bool { return a != action })
+            }
+        }
+        if this.game.app.console.hasFlag("Affects") {
+            var all = ""
+            for (name, left) in this.affects.items() { all += "${name}=>${floor(left * 10) / 10} " }
+            this.debug(all)
+        }
+    }
+
+    fn frameUpdate() {}
+
+    fn onPreStepX() {}
+    fn onPreStepY() {}
+    fn fixedUpdate() {
+        this.keepFixedPosition()
+        let steps = int(ceil((abs(this.dxTotal()) + abs(this.dyTotal())) / 0.33))
+        for i in 0..steps {
+            this.xr += this.dxTotal() / steps
+            if this.dxTotal() != 0 { this.onPreStepX() }
+            while this.xr > 1 { this.xr -= 1; this.cx += 1 }
+            while this.xr < 0 { this.xr += 1; this.cx -= 1 }
+            this.yr += this.dyTotal() / steps
+            if this.dyTotal() != 0 { this.onPreStepY() }
+            while this.yr > 1 { this.yr -= 1; this.cy += 1 }
+            while this.yr < 0 { this.yr += 1; this.cy -= 1 }
+        }
+        for v in this.velocities { v.fixedUpdate() }
+    }
+
+    fn postUpdate() {
+        let tmod = this.game.tmod()
+        this.squashX += (1 - this.squashX) * min(1, 0.2 * tmod)
+        this.squashY += (1 - this.squashY) * min(1, 0.2 * tmod)
+        if !this.cd.has("keepBlink") {
+            this.blinkColor.x *= pow(0.60, tmod)
+            this.blinkColor.y *= pow(0.55, tmod)
+            this.blinkColor.z *= pow(0.50, tmod)
+        }
+    }
+    fn finalUpdate() {
+        this.prevFrameAttachX = this.attachX()
+        this.prevFrameAttachY = this.attachY()
+    }
+
+    fn drawSprite() {}
+    fn draw() {
+        if !this.visible { return }
+        var x = this.sprX()
+        var y = this.sprY()
+        if this.cd.has("shaking") {
+            let power = this.cd.ratio("shaking")
+            x += cos(this.game.ftime * 1.1) * this.shakePowX * power
+            y += sin(0.3 + this.game.ftime * 1.7) * this.shakePowY * power
+        }
+        gfx.transform(x, y, 0, this.dir * this.sprScaleX * this.squashX, this.sprScaleY * this.squashY)
+        let red = this.baseColor.x + this.blinkColor.x
+        let green = this.baseColor.y + this.blinkColor.y
+        let blue = this.baseColor.z + this.blinkColor.z
+        if red + green + blue > 0.01 {
+            this.game.app.blinkShader.setVec3("add", red, green, blue)
+            this.game.app.blinkShader.use()
+        }
+        this.drawSprite()
+        gfx.pop()
+    }
+    fn drawDebug() {
+        if this.label != "" {
+            let font = this.game.app.fontPixel
+            font.outlined(this.label, floor(this.attachX() - font.width(this.label) * 0.5),
+                floor(this.attachY() + 1), this.labelColor)
+        }
+        if !this.game.app.console.hasFlag("Bounds") { return }
+        let color = hue(this.uid % 20 / 20.0)
+        outline(this.left(), this.top(), this.wid, this.hei, gfx.Color(color, 0.5))
+        gfx.rectangle(this.attachX() - 1, this.attachY() - 1, 3, 3, gfx.Color(color, 0.8))
+        ring(this.centerX(), this.centerY(), 3, gfx.Color(color, 0.3))
+    }
+}
+
+fn outline(x: Float, y: Float, w: Float, h: Float, color: gfx.Color) {
+    gfx.thickLine(x, y, x + w, y, 1, color)
+    gfx.thickLine(x + w, y, x + w, y + h, 1, color)
+    gfx.thickLine(x + w, y + h, x, y + h, 1, color)
+    gfx.thickLine(x, y + h, x, y, 1, color)
+}
+fn ring(x: Float, y: Float, radius: Float, color: gfx.Color) {
+    for i in 0..16 {
+        let a = i * 0.3926991
+        let b = a + 0.3926991
+        gfx.thickLine(x + cos(a) * radius, y + sin(a) * radius, x + cos(b) * radius,
+            y + sin(b) * radius, 1, color)
+    }
+}
+fn hue(ratio: Float) -> Int {
+    let at = ratio * 6
+    return gfx.rgba(clamp(abs(at - 3) - 1, 0, 1) * 255, clamp(2 - abs(at - 2), 0, 1) * 255,
+        clamp(2 - abs(at - 4), 0, 1) * 255, 1).rgb
+}

@@ -1,0 +1,144 @@
+import collections
+import console
+import controller
+import cooldown
+import core
+import data
+import game
+import game.assets as assets
+import game.debug as debug
+import game.graphics as gfx
+import game.shader as shader
+import level
+import locale
+import pixelfont
+import session
+import settings
+import tilemaps as maps
+import tileatlas
+import tracking
+import windows
+
+class GameApp {
+    var tmod: Float = 1
+    var speedMul: Float = 1
+    var tiles: TileAtlas = TileAtlas()
+    var fontPixel: PixelFont = PixelFont("small")
+    var fontMono: PixelFont = PixelFont("mono")
+    var blinkShader: shader.Shader = shader.load("blink.rksl")
+    var contrast: shader.Shader = shader.load("contrast.rksl")
+    var texts: locale.Catalog = locale.Catalog()
+    var db: Constants = Constants()
+    var world: World = World(maps.Project())
+    var controller: Controller = Controller()
+    var console: Console = Console()
+    var games: [Game] = []
+    var windows: [Window] = []
+    var screenshotMode: Bool = false
+    var mouseMoved: Bool = false
+    private var cd: Cooldown = Cooldown()
+    private var ca: Access = Access(Controller(), fn() -> Bool { return true })
+    private var nextId: Int = 0
+    private var mouse: (Int, Int) = (0, 0)
+    private var millis: Float = 16.7
+
+    constructor() {
+        this.ca = Access(this.controller, fn() -> Bool { return this.inputBusy() })
+        this.world.reload()
+        match this.texts.load("en", assets.readText("en.json")) {
+            Ok(_) => {}
+            Err(error) => assert(false, error)
+        }
+        this.startGame()
+    }
+
+    fn makeUniqueId() -> Int { this.nextId += 1; return this.nextId - 1 }
+    fn uiScale() -> Int { return uiScale() }
+    fn fps() -> Int { return int(1000 / max(1, this.millis) + 0.5) }
+
+    fn game() -> Game { return this.games[0] }
+    fn startGame() { this.games = [Game(this)] }
+    fn setPause(paused: Bool) { this.game().paused = paused }
+
+    fn inputBusy() -> Bool { return this.console.active || this.cd.has("consoleRecentlyActive") }
+    fn gameLocked() -> Bool {
+        return this.games.length == 0 || this.game().paused || this.inputBusy()
+    }
+
+    fn openWindow(window: Window) {
+        this.windows.push(window)
+        if window.modal { this.setPause(true) }
+    }
+    fn windowClosed() {
+        this.windows = collections.filter(this.windows, fn(w: Window) -> Bool { return !w.destroyed })
+        this.cd.setF("consoleRecentlyActive", 2)
+        if !this.hasModal() { this.setPause(false) }
+    }
+    fn hasModal() -> Bool {
+        return collections.any(this.windows, fn(w: Window) -> Bool { return w.modal && !w.destroyed })
+    }
+    fn isTopModal(window: Window) -> Bool {
+        var top = window
+        for w in this.windows { if w.modal { top = w } }
+        return top == window
+    }
+    fn modalIndex(window: Window) -> Int {
+        var index = 0
+        for w in this.windows {
+            if w == window && w.modal { return index }
+            if w.modal { index += 1 }
+        }
+        return 0
+    }
+
+    fn setScreenshotMode(on: Bool) {
+        this.console.run(this, "cls")
+        this.screenshotMode = on
+        this.console.muted = on
+        this.setPause(on)
+    }
+
+    private fn reloadChanged() {
+        if !DEBUG || this.cd.hasSetS("reload", 0.5) { return }
+        if this.db.reload() { this.game().onDbReload() }
+        if this.world.reload() { this.game().onLevelReload() }
+    }
+
+    fn update() {
+        this.tmod = 1
+        this.controller.time += 1.0 / FPS
+        this.millis = lerp(this.millis, debug.frameMillis(), 0.1)
+        this.mouseMoved = this.mouse != (mouseX(), mouseY())
+        this.mouse = (mouseX(), mouseY())
+        if DEBUG {
+            if this.ca.pressed("slowMo") {
+                if this.speedMul >= 1 { this.speedMul = 0.2 } else { this.speedMul = 1 }
+            }
+            this.tmod *= this.speedMul
+            if this.ca.down("turbo") { this.tmod *= 5 }
+        }
+        this.cd.update(1)
+        this.reloadChanged()
+
+        if !this.game().paused { this.game().preUpdate() }
+        if !this.hasModal() {
+            if this.ca.pressed("screenshot") { this.setScreenshotMode(!this.screenshotMode) }
+            if this.ca.pressed("pause") { this.setPause(!this.game().paused) }
+            if DEBUG && this.ca.pressed("flags") { this.console.run(this, "flags") }
+        }
+        if this.console.active { this.cd.setF("consoleRecentlyActive", 2) }
+        if !this.game().paused { this.game().update() }
+        if !this.game().paused { this.game().fixedUpdate() }
+        if !this.game().paused { this.game().postUpdate() }
+        for window in this.windows { window.update() }
+        this.console.update(this)
+    }
+
+    fn draw() {
+        clear(0x111133)
+        this.game().draw()
+        for window in this.windows { window.draw() }
+        if this.screenshotMode { this.contrast.apply() }
+        else { this.console.draw(this) }
+    }
+}

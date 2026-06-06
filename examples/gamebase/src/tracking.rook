@@ -1,0 +1,193 @@
+import cooldown
+import core
+import entity
+import game
+import game.graphics as gfx
+import math
+import session
+import settings
+
+const MIN_ZOOM = 1.0
+const MAX_ZOOM = 10.0
+const BASE_FRICT = 0.89
+const BUMP_FRICT = 0.85
+const ZOOM_SPEED = 0.0014
+const ZOOM_FRICT = 0.9
+const BRAKE_DIST = 0.1
+
+class GameCamera {
+    var rawX: Float = 0
+    var rawY: Float = 0
+    var target: core.Option<Entity>
+    var targetOffX: Float = 0
+    var targetOffY: Float = 0
+    var deadZonePctX: Float = 0.04
+    var deadZonePctY: Float = 0.10
+    var clampToLevelBounds: Bool = false
+    var baseZoom: Float = 1
+    var scrollX: Float = 0
+    var scrollY: Float = 0
+    var scale: Float = 1
+
+    private var clampedX: Float = 0
+    private var clampedY: Float = 0
+    private var dx: Float = 0
+    private var dy: Float = 0
+    private var dz: Float = 0
+    private var bumpOffX: Float = 0
+    private var bumpOffY: Float = 0
+    private var bumpZoomFactor: Float = 0
+    private var targetZoom: Float = 1
+    private var trackingSpeed: Float = 1
+    private var shakePower: Float = 1
+    private var cd: Cooldown = Cooldown()
+
+    constructor() { this.target = None }
+
+    fn zoom() -> Float { return this.baseZoom + this.bumpZoomFactor }
+    fn zoomTo(zoom: Float) { this.targetZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM) }
+    fn forceZoom(zoom: Float) {
+        this.zoomTo(zoom)
+        this.baseZoom = this.targetZoom
+        this.dz = 0
+    }
+    fn bumpZoom(zoom: Float) { this.bumpZoomFactor = zoom }
+
+    fn pxWid() -> Int { return int(ceil(float(canvasWidth()) / viewScale() / this.zoom())) }
+    fn pxHei() -> Int { return int(ceil(float(canvasHeight()) / viewScale() / this.zoom())) }
+    fn pxLeft() -> Int { return int(this.clampedX - this.pxWid() * 0.5) }
+    fn pxTop() -> Int { return int(this.clampedY - this.pxHei() * 0.5) }
+    fn view() -> Box {
+        return Box(this.pxLeft() - GRID, this.pxTop() - GRID,
+            this.pxWid() + GRID * 2, this.pxHei() + GRID * 2)
+    }
+    fn isOnScreen(x: Float, y: Float, padding: Float = 0) -> Bool {
+        return x >= this.pxLeft() - padding && x <= this.pxLeft() + this.pxWid() - 1 + padding &&
+            y >= this.pxTop() - padding && y <= this.pxTop() + this.pxHei() - 1 + padding
+    }
+
+    fn trackEntity(entity: Entity, immediate: Bool, speed: Float = 1) {
+        this.target = Some(entity)
+        this.trackingSpeed = clamp(speed, 0.01, 10)
+        if immediate || this.rawX == 0 && this.rawY == 0 { this.centerOnTarget() }
+    }
+    fn stopTracking() { this.target = None }
+    fn centerOnTarget() {
+        match this.target {
+            Some(entity) => {
+                this.rawX = entity.centerX() + this.targetOffX
+                this.rawY = entity.centerY() + this.targetOffY
+            }
+            None => {}
+        }
+    }
+
+    fn shakeS(seconds: Float, power: Float = 1) {
+        this.cd.setS("shaking", seconds, false)
+        this.shakePower = power
+    }
+    fn bump(x: Float, y: Float) { this.bumpOffX += x; this.bumpOffY += y }
+    fn bumpAng(angle: Float, dist: Float) { this.bump(cos(angle) * dist, sin(angle) * dist) }
+
+    fn preUpdate(tmod: Float) { this.cd.update(tmod) }
+
+    fn update(game: Game) {
+        let level = game.level
+        let tmod = game.tmod()
+        let wanted = this.targetZoom
+        if wanted > this.baseZoom { this.dz += ZOOM_SPEED }
+        else if wanted < this.baseZoom { this.dz -= ZOOM_SPEED }
+        else { this.dz = 0 }
+        let previous = this.baseZoom
+        this.baseZoom += this.dz * tmod
+        this.bumpZoomFactor *= pow(0.9, tmod)
+        this.dz *= pow(ZOOM_FRICT, tmod)
+        if abs(wanted - this.baseZoom) <= 0.05 * tmod { this.dz *= pow(0.8, tmod) }
+        if previous < wanted && this.baseZoom >= wanted || previous > wanted && this.baseZoom <= wanted {
+            this.baseZoom = wanted
+            this.dz = 0
+        }
+
+        let wide = float(this.pxWid())
+        let high = float(this.pxHei())
+        match this.target {
+            Some(entity) => {
+                let speedX = 0.015 * this.trackingSpeed * this.zoom()
+                let speedY = 0.023 * this.trackingSpeed * this.zoom()
+                let tx = entity.centerX() + this.targetOffX
+                let ty = entity.centerY() + this.targetOffY
+                let angle = atan2(ty - this.rawY, tx - this.rawX)
+                let distX = abs(tx - this.rawX)
+                let distY = abs(ty - this.rawY)
+                if distX >= this.deadZonePctX * wide {
+                    this.dx += cos(angle) * (0.8 * distX - this.deadZonePctX * wide) * speedX * tmod
+                }
+                if distY >= this.deadZonePctY * high {
+                    this.dy += sin(angle) * (0.8 * distY - this.deadZonePctY * high) * speedY * tmod
+                }
+            }
+            None => {}
+        }
+
+        var frictX = BASE_FRICT - this.trackingSpeed * this.zoom() * 0.027 * BASE_FRICT
+        var frictY = frictX
+        if this.clampToLevelBounds {
+            if this.dx <= 0 { frictX *= 1 - brake(this.rawX - wide * 0.5, wide) }
+            else { frictX *= 1 - 0.9 * brake(level.pxWid - wide * 0.5 - this.rawX, wide) }
+            if this.dy < 0 { frictY *= 1 - 0.9 * brake(this.rawY - high * 0.5, high) }
+            else if this.dy > 0 {
+                frictY *= 1 - 0.9 * brake(level.pxHei - high * 0.5 - this.rawY, high)
+            }
+        }
+        this.rawX += this.dx * tmod
+        this.dx *= pow(frictX, tmod)
+        this.rawY += this.dy * tmod
+        this.dy *= pow(frictY, tmod)
+
+        this.clampedX = this.rawX
+        this.clampedY = this.rawY
+        if this.clampToLevelBounds {
+            this.clampedX = inside(this.rawX, wide, level.pxWid)
+            this.clampedY = inside(this.rawY, high, level.pxHei)
+        }
+    }
+
+    fn postUpdate(game: Game) {
+        if game.app.console.hasFlag("CameraScrolling") { return }
+        let tmod = game.tmod()
+        this.bumpOffX *= pow(BUMP_FRICT, tmod)
+        this.bumpOffY *= pow(BUMP_FRICT, tmod)
+        var x = this.pxWid() * 0.5 - this.clampedX - this.bumpOffX
+        var y = this.pxHei() * 0.5 - this.clampedY - this.bumpOffY
+        if this.cd.has("shaking") {
+            let power = 2.5 * this.shakePower * this.cd.ratio("shaking")
+            x += cos(game.ftime * 1.1) * power
+            y += sin(0.3 + game.ftime * 1.7) * power
+        }
+        this.scale = viewScale() * this.zoom()
+        this.scrollX = math.round(x * this.scale)
+        this.scrollY = math.round(y * this.scale)
+    }
+
+    fn drawDebug() {
+        let x = float(this.pxLeft())
+        let y = float(this.pxTop())
+        let w = float(this.pxWid())
+        let h = float(this.pxHei())
+        let color = gfx.Color(0xff00ff)
+        outline(x, y, w, h, color)
+        gfx.thickLine(x + w * 0.5, y, x + w * 0.5, y + h, 2, color)
+        gfx.thickLine(x, y + h * 0.5, x + w, y + h * 0.5, 2, color)
+    }
+}
+
+fn viewScale() -> Int { return fitScale(canvasWidth(), canvasHeight(), 200) }
+fn uiScale() -> Int { return fitScale(canvasWidth(), canvasHeight(), 400) }
+
+private fn brake(room: Float, size: Float) -> Float {
+    return 1 - clamp(room / (BRAKE_DIST * size), 0, 1)
+}
+private fn inside(focus: Float, view: Float, level: Int) -> Float {
+    if level < view { return level * 0.5 }
+    return clamp(focus, view * 0.5, level - view * 0.5)
+}
