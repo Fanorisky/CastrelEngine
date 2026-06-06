@@ -61,10 +61,11 @@
 .button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 6px; background: var(--castrel-ember); color: #2a1520; font-weight: 650; }
 .button:hover { background: #ffb48f; }
 .button.quiet { background: #2b1b45; color: #fff; }
-.button.quiet:hover { background: #41296a; }
+.castrel .start .quiet { background: #46307a; }
+.button.quiet:hover, .castrel .start .quiet:hover { background: #41296a; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 
-.hero, .start { background: #40275f center bottom / cover no-repeat; color: #fff; }
+.hero, .start { background: #38215f center bottom / cover no-repeat; color: #fff; }
 .hero { padding: clamp(44px, 6vw, 84px) 0 clamp(150px, 17vw, 250px); text-align: center; }
 .lockup { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.4vw, 20px); font-size: clamp(60px, 9.4vw, 136px); letter-spacing: -.02em; }
 .lockup img { width: .98em; height: auto; }
@@ -80,7 +81,7 @@
 .game-grid video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .game-name { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; font-size: 15px; }
 .game-name strong { flex-shrink: 0; font: 660 19px/1.2 var(--castrel-head); }
-.game-name span { flex: 1; white-space: nowrap; color: #cabddd; }
+.game-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cabddd; }
 .game-name b, .castrel .player-run, .game-dialog .player-run { padding: 5px 16px; border-radius: 5px; background: var(--castrel-ember); color: #2a1520; font-weight: 650; }
 .game-grid button:hover b, .castrel .player-run:hover { background: #ffb48f; }
 .note, .after { margin-top: 18px; color: var(--castrel-soft); font-size: 16px; }
