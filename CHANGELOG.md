@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- Install Castrel on Linux and Windows with one command, and keep it current with
+  `rook upgrade`. It checks the SHA-256 checksum of every download and can go back with
+  `--version`. Once a day, `rook` looks for a new version and mentions it.
+  `rook upgrade --notify off` turns that off.
+- Download a ready SDK for Windows, with its libraries and the web runtime.
+- Update to [Rook 0.3](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), which
+  lists programs that need a change.
 - Run games with the JIT compiler of CastleVM on x86-64 (Linux and Windows) and ARM64
   (Linux and Android). `--debug`, `--profile` and `--limit` use the interpreter.
 - Compile games to WebAssembly when the page opens. `rook build --target web` needs no
@@ -12,7 +19,7 @@
   [performance reports](docs/performance.md) list the time of common scenes.
 - Read the numeric arrays of a game in C++ with `rook::elements<T>(value)`.
 
-## 0.2.1
+## 0.2.1 (part of 0.3.0)
 
 - Add custom shaders in RKSL, the Rook Shading Language. One `.rksl` file draws
   sprites, changes 3D materials or filters the whole screen on OpenGL, OpenGL ES
@@ -47,7 +54,7 @@
 - Use Rook 0.2.3 with hash maps, sets, sorting, and modules for text, math, dates,
   encoding and digests.
 
-## 0.2.0 (part of 0.2.1)
+## 0.2.0 (part of 0.3.0)
 
 - Draw Android games on the GPU with OpenGL ES 3, including shadows, material maps
   and post effects. They used the software renderer before. Images and meshes come

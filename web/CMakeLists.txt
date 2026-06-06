@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelWeb VERSION 0.2.1 LANGUAGES C CXX)
+project(CastrelWeb VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT EMSCRIPTEN)
     message(FATAL_ERROR "Configure CastrelEngine/web with Emscripten (emcmake cmake ...)")
