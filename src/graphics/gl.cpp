@@ -79,6 +79,50 @@ void main() {
     result.a *= opacity;
 }
 )glsl";
+// One quad per cell leaves a single texture read per pixel, and none for empty cells.
+constexpr auto cellVertex = CASTREL_GLSL_HEADER R"glsl(
+uniform vec2 scale;
+uniform vec2 origin;
+uniform vec4 axes;
+uniform vec2 first;
+uniform vec2 size;
+uniform vec2 tile;
+uniform int columns;
+uniform usampler2D cells;
+out vec2 inside;
+flat out vec2 source;
+void main() {
+    int across = int(size.x) / int(tile.x);
+    int index = gl_VertexID / 6;
+    int corner = gl_VertexID % 6;
+    ivec2 cell = ivec2(index % across, index / across);
+    int id = int(texelFetch(cells, ivec2(first) + cell, 0).r) - 1;
+    inside = vec2(corner == 1 || corner == 2 || corner == 4, corner == 2 || corner > 3) * tile;
+    source = vec2(0.0);
+    if (id < 0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    source = vec2(id % columns, id / columns) * tile;
+    vec2 place = vec2(cell) * tile + inside;
+    vec2 p = (origin + axes.xy * place.x + axes.zw * place.y) * scale - 1.0;
+    gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}
+)glsl";
+constexpr auto cellFragment = CASTREL_GLSL_HEADER R"glsl(
+in vec2 inside;
+flat in vec2 source;
+uniform sampler2D atlas;
+uniform vec2 tile;
+uniform float opacity;
+out vec4 result;
+void main() {
+    result = texelFetch(atlas, ivec2(source + clamp(floor(inside), vec2(0.0), tile - 1.0)), 0);
+    result.a *= opacity;
+}
+)glsl";
+// Beyond this many cells a tile covers few pixels, and one quad for all of them is cheaper.
+constexpr int cellLimit = 16384;
 #undef CASTREL_GLSL_HEADER
 
 struct Shader {
@@ -226,8 +270,8 @@ void State::depthMask(bool on) {
     depthWrites = on;
 }
 
-Device::TileProgram::TileProgram()
-    : program(tileVertex, tileFragment), scale(program.uniform("scale")),
+Device::TileProgram::TileProgram(const char* vertex, const char* fragment)
+    : program(vertex, fragment), scale(program.uniform("scale")),
       origin(program.uniform("origin")), axes(program.uniform("axes")),
       first(program.uniform("first")), size(program.uniform("size")), tile(program.uniform("tile")),
       columns(program.uniform("columns")), opacity(program.uniform("opacity")) {
@@ -430,6 +474,7 @@ void Device::recover() {
         stream = Buffer();
         blank = Texture();
         tileProgram.reset();
+        cellProgram.reset();
         own.reset();
         corners.reset();
         tileWindows.clear();
@@ -722,7 +767,8 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
     const auto atlas = texture(grid.image);
     flush();
     if (!tileProgram) {
-        tileProgram.emplace();
+        tileProgram.emplace(tileVertex, tileFragment);
+        cellProgram.emplace(cellVertex, cellFragment);
         corners.emplace();
         state.forget();
     }
@@ -736,7 +782,9 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
         ++stats.uploads;
         stats.uploadBytes += window.cells.size() * sizeof(window.cells[0]);
     }
-    auto& pass = *tileProgram;
+    const int count = grid.columns * grid.rows;
+    const bool each = count <= cellLimit;
+    auto& pass = each ? *cellProgram : *tileProgram;
     state.use(pass.program);
     state.bind(*corners);
     state.sampler(0, 0);
@@ -757,10 +805,13 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
     glUniform1i(pass.columns, grid.imageColumns);
     glUniform1f(pass.opacity, opacity);
     scissor(clip);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (each)
+        glDrawArrays(GL_TRIANGLES, 0, count * 6);
+    else
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     state.toggle(GL_SCISSOR_TEST, false);
     ++stats.draws;
-    stats.triangles += 2;
+    stats.triangles += each ? size_t(count) * 2 : 2;
 }
 
 void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
