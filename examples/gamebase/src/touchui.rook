@@ -1,0 +1,85 @@
+import app
+import game
+import game.display as display
+import game.graphics as gfx
+import game.touchpad as touchpad
+import settings
+import windows
+
+private class TouchButton extends touchpad.VirtualControl {
+    var label: String
+    constructor(label: String) {
+        super()
+        this.label = label
+    }
+    override fn draw() {
+        if !this.enabled { return }
+        var alpha = 0.2
+        if this.down() { alpha = 0.5 }
+        gfx.disk(this.x, this.y, this.radius, gfx.Color(0xffffff, alpha))
+        text(this.label, this.x - this.label.length * 9 + 1, this.y - 10, 0xffffff, 3)
+    }
+}
+
+class TouchControls {
+    private var stick: touchpad.VirtualStick = touchpad.VirtualStick(0, 0, 1)
+    private var jump: TouchButton = TouchButton("JUMP")
+    private var menu: TouchButton = TouchButton("MENU")
+    private var zoomIn: TouchButton = TouchButton("+")
+    private var zoomOut: TouchButton = TouchButton("-")
+
+    fn controls() -> [touchpad.VirtualControl] {
+        let list: [touchpad.VirtualControl] = [this.stick]
+        for button in [this.jump, this.menu, this.zoomIn, this.zoomOut] { list.push(button) }
+        return list
+    }
+
+    fn bind(app: GameApp) {
+        let map = app.controller.map
+        map.bindAxisSource("x", fn() -> Float { return this.stick.axisX() })
+        map.bindAxisSource("y", fn() -> Float { return this.stick.axisY() })
+        map.bindSource("jump", this.jump)
+        map.bindSource("zoomIn", this.zoomIn)
+        map.bindSource("zoomOut", this.zoomOut)
+    }
+
+    fn update(app: GameApp) {
+        let area = display.safeArea()
+        let right = area.x + area.w
+        let bottom = area.y + area.h
+        this.stick.place(area.x + 170, bottom - 160, 120)
+        this.jump.place(right - 130, bottom - 130, 90)
+        this.menu.place(right - 70, area.y + 70, 55)
+        this.zoomIn.place(right - 290, bottom - 90, 55)
+        this.zoomOut.place(right - 410, bottom - 90, 55)
+        let open = !app.hasModal()
+        let flying = app.game().hasDrone()
+        this.stick.enabled = open
+        this.jump.enabled = open && !flying
+        this.menu.enabled = open
+        this.zoomIn.enabled = open && flying
+        this.zoomOut.enabled = open && flying
+        for control in this.controls() { control.update() }
+        if this.menu.pressed() { this.openMenu(app) }
+    }
+
+    private fn openMenu(app: GameApp) {
+        app.setScreenshotMode(false)
+        let menu = SimpleMenu(app)
+        menu.addButton("Resume", fn() {})
+        menu.addButton("Restart", fn() { app.startGame() })
+        menu.addButton("Debug flags", fn() { app.console.run(app, "flags") })
+        menu.addCheckBox("Drone", fn() -> Bool { return app.game().hasDrone() },
+            fn(on: Bool) { app.game().toggleDrone() }, true)
+        menu.addCheckBox("Slow motion", fn() -> Bool { return app.speedMul < 1 },
+            fn(on: Bool) { app.toggleSlowMo() })
+        menu.addCheckBox("Stats", fn() -> Bool { return app.console.hasStats() },
+            fn(on: Bool) { app.console.toggleStats() })
+    }
+
+    fn draw(app: GameApp) {
+        if app.hasModal() { return }
+        this.stick.draw()
+        for button in [this.jump, this.menu, this.zoomIn, this.zoomOut] { button.draw() }
+    }
+}

@@ -111,6 +111,7 @@ class Console {
                 fn(on: Bool) { this.setFlag(flag, on) })
         }
     }
+    fn hasStats() -> Bool { return this.stats.length > 0 }
     fn toggleStats() {
         if this.stats.length > 0 { this.stats = [] } else { this.stats = [StatsBox()] }
     }
