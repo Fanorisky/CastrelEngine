@@ -257,6 +257,8 @@ class Device {
     std::unordered_map<const void*, TileWindow> tileWindows;
     uint64_t presents = 0;
     GLuint target = 0;
+    // Whether the canvas holds depth values since its last clear, and whether they were dropped.
+    bool deep = true, stale = false;
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
@@ -300,6 +302,8 @@ class Device {
     std::string driver() const;
     void bindCanvas() const;
     void setTarget(GLuint id, int width, int height);
+    // Call before testing against the depth of the canvas.
+    void keepDepth();
     void resize(int width, int height);
     void flush();
     void clear(uint32_t rgb);
