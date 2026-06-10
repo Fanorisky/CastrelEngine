@@ -1,0 +1,10 @@
+// Stores the distance to the nearest rock in an image, once per level.
+shader Field {
+    buffer distances: [Float]
+    uniform columns: Int = 1
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let index = int(input.position.y) * columns + int(input.position.x)
+        return Vec4(Vec3(0.5 + distances[index] / 96), 1)
+    }
+}

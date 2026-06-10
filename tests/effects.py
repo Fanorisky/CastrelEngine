@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from PIL import Image
 from render_api import compare, rook, run
 
 
@@ -36,6 +37,44 @@ with tempfile.TemporaryDirectory(prefix="castrel-effects-") as directory:
                           'let target = effects.RenderTarget(4,4)\n' + code + '\n}\n')
         error = run(rook, "run", source, "--headless", "--renderer", mode, status=1).stderr
         assert message in error, error
+
+    # A target serves as a texture, from the top left, and follows every new picture.
+    Path("invert.rksl").write_text("""shader Invert {
+    uniform scene: Sampler2D
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        return Vec4(1 - sample(scene, input.uv).rgb, 1)
+    }
+}
+""")
+    Path("target_image.rook").write_text("""import game
+import game.graphics as gfx
+import game.shader as shader
+import three.effects as effects
+fn main() {
+    window(40, 20, "", 1)
+    let target = effects.RenderTarget(20, 10)
+    let image = target.image()
+    assert(image == target.image() && gfx.imageWidth(image) == 20, "one image")
+    let invert = shader.load("invert.rksl")
+    invert.setTexture("scene", image)
+    while running() {
+        target.begin(); clear(0x0000ff); rect(0, 0, 20, 2 + frame(), 0xff0000); target.end()
+        clear(0)
+        if frame() % 2 == 1 { invert.apply() }
+        blit(image, 0, 0, 10, 10, 30, 0, 1, false)
+        present()
+    }
+}
+""")
+    for lost in ("", "2"):
+        os.environ["CASTREL_LOSE_CONTEXT"] = lost
+        run(rook, "run", "target_image.rook", "--headless", "--renderer", "gl", "--assets", ".",
+            "--frames", 4, "--screenshot", "image.png")
+        with Image.open("image.png") as picture:
+            pixels = picture.convert("RGB")
+        assert pixels.getpixel((2, 1)) == (0, 255, 255) and pixels.getpixel((2, 18)) == (255, 255, 0)
+        assert pixels.getpixel((32, 4)) == (255, 0, 0) and pixels.getpixel((32, 5)) == (0, 0, 255)
+    os.environ["CASTREL_LOSE_CONTEXT"] = ""
 
     # Targets and filters are created again when Android replaces the context.
     source = Path("lost.rook")

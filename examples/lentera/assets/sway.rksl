@@ -1,0 +1,11 @@
+// Hanging plants move more at the bottom.
+shader Sway {
+    instance phase: Float
+    instance push: Float
+    instance root: Float
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let down = max(input.position.y - root, 0) / 32
+        return input.position + Vec2((sin(engine.time * 1.3 + phase) * 1.6 + push) * down * down, 0)
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 { return input.pixel }
+}

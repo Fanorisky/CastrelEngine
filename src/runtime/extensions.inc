@@ -125,6 +125,7 @@ EXT(castrelTargetBegin, "i", CV_VOID, (g.switchTarget(a[0].i,true),cv_void()))
 EXT(castrelTargetEnd, "", CV_VOID, (g.switchTarget(0,false),cv_void()))
 EXT(castrelTargetDraw, "iiiii", CV_VOID, (g.filters().blit(a[0].i,pixel(a[1].i),pixel(a[2].i),
     dim(a[3].i,1,8192),dim(a[4].i,1,8192)),cv_void()))
+EXT(castrelTargetImage, "i", CV_INT, cv_int(g.targetImage(a[0].i)))
 EXT(castrelTargetFree, "i", CV_VOID, (g.filters().release(a[0].i),cv_void()))
 EXT(castrelPost, "ffffffbi", CV_VOID, (g.post(a),cv_void()))
 

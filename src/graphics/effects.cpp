@@ -137,7 +137,7 @@ Effects::Target& Effects::get(int64_t id) {
 void Effects::restore() {
     auto lost = std::exchange(targets, {});
     for (const auto& [id, target] : lost)
-        targets.try_emplace(id, target.width, target.height, true);
+        targets.try_emplace(id, target.width, target.height, true).first->second.image = target.image;
     LostNames names;
     lost.clear();
     filter.reset();
@@ -168,7 +168,34 @@ void Effects::begin(int64_t id) {
 void Effects::end() {
     if (!active) throw std::runtime_error("no active render target");
     device.setTarget(0, screenWidth, screenHeight);
-    active = 0;
+    if (auto& target = get(std::exchange(active, 0)); target.image) publish(target);
+}
+std::pair<int, int> Effects::size(int64_t id) {
+    const auto& target = get(id);
+    return {target.width, target.height};
+}
+void Effects::publish(int64_t id, int64_t image) {
+    device.flush();
+    auto& target = get(id);
+    target.image = image;
+    publish(target);
+}
+void Effects::publish(Target& target) {
+    const int w = target.width, h = target.height;
+    if (!target.published) {
+        target.published.emplace();
+        glBindFramebuffer(GL_FRAMEBUFFER, *target.published);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               device.texture(target.image), 0);
+        checkTarget("image of a render target");
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target.frame);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, *target.published);
+    device.state.toggle(GL_SCISSOR_TEST, false);
+    // Images start at the top left, unlike the target.
+    glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    device.bindCanvas();
+    checkFrame("finishing a render target");
 }
 void Effects::blit(int64_t id, int x, int y, int w, int h) {
     auto& target = get(id);

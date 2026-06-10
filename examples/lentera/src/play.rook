@@ -1,0 +1,303 @@
+import cave
+import controls
+import game
+import game.audio as audio
+import game.graphics as gfx
+import game.input as input
+import game.math as gmath
+import game.system as system
+import hero
+import lantern
+import panel
+import sparks
+import three
+import view
+
+private class Hint {
+    var from: Float
+    var until: Float
+    var keys: String
+    var touch: String
+}
+
+private class Sounds {
+    var step: audio.Sound = audio.load("step.ogg")
+    var jump: audio.Sound = audio.load("jump.ogg")
+    var land: audio.Sound = audio.load("land.ogg")
+    var throwing: audio.Sound = audio.load("throw.ogg")
+    var clink: audio.Sound = audio.load("clink.ogg")
+    var recall: audio.Sound = audio.load("recall.ogg")
+    var crystal: audio.Sound = audio.load("crystal.ogg")
+    var hush: audio.Sound = audio.load("hush.ogg")
+    var ignite: audio.Sound = audio.load("ignite.ogg")
+    var splash: audio.Sound = audio.load("splash.ogg")
+    var drip: audio.Sound = audio.load("drip.ogg")
+    var dawn: audio.Sound = audio.load("dawn.ogg")
+    fn vary(sound: audio.Sound, volume: Float) { sound.playAt(volume).setPitch(0.92 + random() * 0.16) }
+}
+
+class Play {
+    var hero: Hero = Hero()
+    var lantern: Lantern = Lantern()
+    var cave: Cave = Cave()
+    var won: Bool = false
+    var ending: Float = 0
+    private var controls: Controls = Controls()
+    private var panel: Panel = Panel()
+    private var sparks: Sparks = Sparks()
+    private var sounds: Sounds = Sounds()
+    private var views: [View] = []
+    private var time: Float = 0
+    private var home: Vec2 = Vec2()
+    private var fade: Float = 1
+    private var drowned: Float = 0
+    private var drip: Float = 2
+    private var leaving: Float = 0
+    private var hints: [Hint] = [
+        Hint(0, 190, "ARROWS TO WALK, SPACE TO JUMP", "STICK TO WALK, JUMP TO JUMP"),
+        Hint(190, 380, "AMBER IS SOLID IN THE LIGHT", "AMBER IS SOLID IN THE LIGHT"),
+        Hint(490, 624, "VIOLET IS SOLID IN THE DARK. X THROWS THE LANTERN AND CALLS IT BACK",
+            "VIOLET IS SOLID IN THE DARK. LAMP THROWS THE LANTERN AND CALLS IT BACK"),
+        Hint(770, 975, "HOLD UP TO THROW HIGHER, DOWN TO PUT IT DOWN", "STICK UP THROWS HIGHER, DOWN PUTS IT DOWN")
+    ]
+
+    fn start() {
+        this.cave.load("cave.txt")
+        this.home = this.cave.start
+        this.hero.stand(this.home)
+        let hand = this.hand()
+        this.lantern.x = hand.x
+        this.lantern.y = hand.y
+        this.controls.setup()
+        let view = View(this.cave)
+        view.build()
+        this.views = [view]
+        this.panel.setup(view.options)
+        this.aim(1)
+        audio.stream("cave.ogg").playOn(audio.MUSIC, 0.5, true)
+    }
+    fn resume() { for view in this.views { view.bake() } }
+
+    private fn hand() -> Vec2 {
+        var side = 7.0
+        if this.hero.left { side = -7.0 }
+        let swing = sin(this.time * 9) * min(abs(this.hero.vx) / RUN, 1.0) * 1.2
+        return Vec2(this.hero.x + WIDTH / 2 + side, this.hero.y + 9 + swing)
+    }
+    private fn aim(amount: Float) {
+        let view = this.views[0]
+        let width = canvasWidth() / ZOOM
+        let height = canvasHeight() / ZOOM
+        var ahead = 26.0
+        if this.hero.left { ahead = -26.0 }
+        let center = this.hero.center()
+        let x = clamp(center.x + ahead - width / 2, TILE, this.cave.cols * TILE - width - TILE)
+        let y = clamp(center.y - height * 0.56, 0.0, this.cave.rows * TILE - height)
+        view.camera.x += (x - view.camera.x) * amount
+        view.camera.y += (y - view.camera.y) * min(amount * 1.6, 1.0)
+    }
+
+    fn update(dt: Float) {
+        this.controls.update()
+        let map = this.controls.map
+        this.leaving -= dt
+        if map.wasPressed("back") {
+            if this.panel.open { this.panel.open = false }
+            else if this.leaving > 0 { quit() }
+            else { this.leaving = 2.5 }
+        }
+        if map.wasPressed("menu") { this.panel.open = !this.panel.open; return }
+        if this.panel.open { this.panel.update(this.controls); return }
+        this.time += dt
+        this.fade = max(this.fade - dt * 1.6, 0.0)
+        this.move(dt)
+        this.light(dt)
+        this.sparks.update(dt)
+        for pool in this.cave.pools { pool.update(dt) }
+        this.views[0].touchVines(this.hero, dt)
+        this.aim(min(dt * 5, 1.0))
+        this.drip -= dt
+        if this.drip < 0 { this.drop() }
+        if this.won {
+            this.ending += dt
+            this.views[0].joy = min(this.ending / 3, 1.0)
+        }
+    }
+
+    private fn drop() {
+        this.drip = 0.8 + random() * 2.4
+        let pool = this.cave.pools[int(random() * this.cave.pools.length)]
+        let x = pool.left + 8 + random() * (pool.right - pool.left - 16)
+        pool.disturb(x, -26)
+        if abs(x - this.hero.x) < 160 { this.sounds.vary(this.sounds.drip, 0.25) }
+    }
+
+    private fn move(dt: Float) {
+        let map = this.controls.map
+        let hero = this.hero
+        if this.drowned > 0 {
+            this.drowned -= dt
+            if this.drowned <= 0 {
+                hero.stand(this.home)
+                this.lantern.recall()
+                this.fade = 1
+                this.aim(1)
+            }
+            return
+        }
+        let step = hero.update(this.cave, map.axis("x"), map.wasPressed("jump"), map.isDown("jump"), dt)
+        let feet = Vec2(hero.x + WIDTH / 2, hero.y + HEIGHT)
+        match step {
+            Step.Foot => {
+                this.sounds.vary(this.sounds.step, 0.35)
+                this.sparks.emit(feet.x, feet.y - 1, -hero.vx * 0.2, -14, 0x8a7a90, 0.35, 60)
+            }
+            Step.Leap => { this.sounds.vary(this.sounds.jump, 0.4) }
+            Step.Land => {
+                this.sounds.vary(this.sounds.land, 0.5)
+                for i in 0..7 {
+                    this.sparks.emit(feet.x, feet.y - 1, (random() - 0.5) * 90, -random() * 26, 0x8a7a90, 0.4, 80)
+                }
+            }
+            Step.None => {}
+        }
+        for pool in this.cave.pools {
+            if feet.x > pool.left && feet.x < pool.right && feet.y > pool.top + 9 && feet.y < pool.bottom {
+                pool.disturb(feet.x, -230)
+                this.sounds.splash.playAt(0.7)
+                this.sparks.burst(Vec2(feet.x, pool.top), 26, 130, 0x6fb7d8, 420)
+                system.vibrate(0.12, 0.7)
+                this.drowned = 0.75
+            }
+        }
+
+        let lantern = this.lantern
+        if map.wasPressed("lamp") {
+            if lantern.held() {
+                var side = 1.0
+                if hero.left { side = -1.0 }
+                let tilt = map.axis("y")
+                if tilt > 0.45 { lantern.throwFrom(this.hand(), side * 12, 0) }
+                else if tilt < -0.45 { lantern.throwFrom(this.hand(), side * 105 + hero.vx * 0.3, -290) }
+                else { lantern.throwFrom(this.hand(), side * 212 + hero.vx * 0.3, -186) }
+                this.sounds.vary(this.sounds.throwing, 0.5)
+            } else if lantern.place != Place.Returning {
+                lantern.recall()
+                this.sounds.vary(this.sounds.recall, 0.45)
+            }
+        }
+        match lantern.update(this.cave, this.hand(), dt) {
+            Sound.Clink => {
+                this.sounds.vary(this.sounds.clink, 0.3)
+                this.sparks.burst(lantern.center(), 5, 60, 0xffc060)
+            }
+            Sound.Home => { this.sparks.burst(lantern.center(), 9, 50, 0xffd080, 0) }
+            Sound.Splash => { this.sounds.vary(this.sounds.splash, 0.45); lantern.recall() }
+            Sound.Quiet => {}
+        }
+        if lantern.place == Place.Returning {
+            this.sparks.emit(lantern.x, lantern.y, 0, 0, 0xffb050, 0.35, 0, 1.5)
+        } else if random() < 0.06 {
+            this.sparks.emit(lantern.x, lantern.y - 4, (random() - 0.5) * 10, -22, 0xffa040, 0.8, -12, 0.8)
+        }
+    }
+
+    private fn light(dt: Float) {
+        let lantern = this.lantern
+        let view = this.views[0]
+        lantern.oil = max(lantern.oil - dt / 90, 0.0)
+        for brazier in this.cave.braziers {
+            let bowl = Vec2(brazier.place.x, brazier.place.y - 16)
+            let near = abs(lantern.x - bowl.x) < 18 && abs(lantern.y - bowl.y) < 26
+            if near && lantern.oil < 0.98 {
+                lantern.oil = min(lantern.oil + dt * 1.5, 1.0)
+            }
+            if near && !brazier.lit {
+                brazier.lit = true
+                this.home = brazier.place
+                this.sounds.ignite.playAt(0.8)
+                this.sparks.burst(bowl, 30, 95, 0xffa040, -40)
+                system.vibrate(0.06, 0.4)
+                if brazier.last { print("chamber lit"); this.won = true; this.sounds.dawn.playAt(0.8) }
+            }
+            if brazier.lit {
+                brazier.power = min(brazier.power + dt * 2.2, 1.0)
+                if random() < 0.09 {
+                    this.sparks.emit(bowl.x + (random() - 0.5) * 8, bowl.y - 4, (random() - 0.5) * 14, -34, 0xff9030, 1.2, -16)
+                }
+            }
+        }
+
+        view.lamps = []
+        view.tints = []
+        let reaching: [Light] = []
+        let flicker = 1 + sin(this.time * 17) * 0.02 + sin(this.time * 7.3) * 0.025
+        this.shed(reaching, lantern.center(), lantern.radius(), flicker * (0.75 + lantern.oil * 0.25))
+        let middle = view.camera.x + canvasWidth() / ZOOM / 2
+        for brazier in this.cave.braziers {
+            if !brazier.lit { continue }
+            var radius = 82.0
+            if brazier.last { radius = 82 + view.joy * 130 }
+            if abs(brazier.place.x - middle) > canvasWidth() / ZOOM / 2 + radius {
+                reaching.push(Light(Vec2(brazier.place.x, brazier.place.y - 22), radius * 0.85))
+                continue
+            }
+            let shake = 1 + sin(this.time * 13 + brazier.place.x) * 0.04
+            this.shed(reaching, Vec2(brazier.place.x, brazier.place.y - 22), radius, brazier.power * 0.95 * shake)
+        }
+        let (grown, gone) = this.cave.shine(reaching, this.hero.box(), dt)
+        if grown > 0 { this.sounds.vary(this.sounds.crystal, 0.22) }
+        if gone > 0 { this.sounds.vary(this.sounds.hush, 0.2) }
+    }
+    private fn shed(reaching: [Light], place: Vec2, radius: Float, power: Float) {
+        let view = this.views[0]
+        reaching.push(Light(place, radius * 0.85))
+        if view.lamps.length == 3 { return }
+        view.lamps.push(Light(place, radius))
+        view.tints.push(Vec3(1.25 * power, 0.78 * power, 0.42 * power))
+    }
+
+    fn draw() {
+        let view = this.views[0]
+        view.draw(this.hero, this.lantern, this.sparks)
+        this.drawHint()
+        this.drawOil()
+        if this.fade > 0 {
+            gfx.rectangle(0, 0, canvasWidth(), canvasHeight(), gfx.Color(0x04050b, gmath.smoothstep(0, 1, this.fade)))
+        }
+        if this.won && this.ending > 1.5 { this.drawEnd() }
+        if this.leaving > 0 { this.centered("PRESS BACK AGAIN TO LEAVE", 40, 0xffe2b0, 1, 1) }
+        if !this.panel.open { this.controls.draw() }
+        this.panel.draw(view.options)
+    }
+    private fn centered(label: String, y: Float, rgb: Int, scale: Int, alpha: Float) {
+        gfx.push()
+        gfx.opacity(alpha)
+        text(label, canvasWidth() / 2 - label.length * 3 * scale + 1, y + 1, 0x05060e, scale)
+        text(label, canvasWidth() / 2 - label.length * 3 * scale, y, rgb, scale)
+        gfx.pop()
+    }
+    private fn drawHint() {
+        if this.won { return }
+        for hint in this.hints {
+            let x = this.hero.x
+            if x < hint.from || x >= hint.until { continue }
+            var label = hint.keys
+            if this.controls.touched { label = hint.touch }
+            this.centered(label, 26, 0xffe2b0, 1, clamp(min(x - hint.from + 12, hint.until - x) / 24, 0.0, 1.0))
+        }
+    }
+    private fn drawOil() {
+        if this.lantern.oil > 0.45 { return }
+        let view = this.views[0]
+        let x = (this.hero.x + WIDTH / 2 - view.camera.x) * ZOOM - 16
+        let y = (this.hero.y - view.camera.y) * ZOOM - 14
+        gfx.rectangle(x - 1, y - 1, 34, 5, gfx.Color(0x05060e, 0.7))
+        gfx.rectangle(x, y, 32 * this.lantern.oil, 3, gfx.Color(0xffb050))
+    }
+    private fn drawEnd() {
+        let alpha = min((this.ending - 1.5) / 1.5, 1.0)
+        this.centered("LENTERA", 62, 0xffe2b0, 5, alpha)
+        this.centered("THE FIRST CHAMBER IS AWAKE", 112, 0xffc066, 1, alpha)
+    }
+}

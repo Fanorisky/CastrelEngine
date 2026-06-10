@@ -1,0 +1,348 @@
+import cave
+import game
+import game.graphics as gfx
+import game.shader as shader
+import game.sprites as sprites
+import game.tiles as tiles
+import hero
+import lantern
+import sparks
+import three
+import three.effects as effects
+
+const FLIES = 560
+const ZOOM = 2
+
+class Options {
+    var shadows: Bool = true
+    var mist: Bool = true
+    var water: Bool = true
+    var heat: Bool = true
+    var flies: Bool = true
+    var bloom: Bool = true
+    var stats: Bool = false
+}
+
+private class Prop {
+    var sx: Int
+    var sy: Int
+    var w: Int
+    var h: Int
+    var x: Int
+    var y: Int
+}
+
+private class Vine {
+    var x: Int
+    var y: Int
+    var push: Float = 0
+}
+
+// One picture of the cave: its colors, or the directions of its surfaces.
+private class Layer {
+    var target: effects.RenderTarget
+    var rock: tiles.TileLayer
+    var wall: tiles.TileLayer
+    var sheet: Int
+    var mirrored: Int
+}
+
+class View {
+    var options: Options = Options()
+    var camera: Vec2 = Vec2()
+    var lamps: [Light] = []
+    var tints: [Vec3] = []
+    var joy: Float = 0
+    private var cave: Cave
+    private var width: Int = 0
+    private var height: Int = 0
+    private var layers: [Layer] = []
+    private var seen: [effects.RenderTarget] = []
+    private var field: [effects.RenderTarget] = []
+    private var props: [Prop] = []
+    private var vines: [Vine] = []
+    private var visible: shader.Shader = shader.load("visible.rksl")
+    private var lit: shader.Shader = shader.load("cave.rksl")
+    private var flame: shader.Shader = shader.load("flame.rksl")
+    private var sway: shader.Shader = shader.load("sway.rksl")
+    private var flies: shader.Shader = shader.load("flies.rksl")
+    private var swarm: shader.Shader = shader.load("swarm.rksl")
+    private var swarmed: [shader.Buffer] = []
+    private var glow: Int = texture("glow.png")
+    private var soft: sprites.Region = sprites.Region(0, 0, 0, 32, 32)
+    private var bloom: effects.PostProcess = effects.PostProcess()
+
+    constructor(cave: Cave) { this.cave = cave }
+
+    fn build() {
+        this.soft.image = this.glow
+        this.decorate()
+        this.bloom.bloom = 0.4
+        this.bloom.threshold = 0.7
+        this.bloom.vignette = 0.35
+        this.field = [effects.RenderTarget(this.cave.cols * 4, this.cave.rows * 4)]
+        this.bake()
+        for look in [this.visible, this.flies, this.lit] {
+            look.setChannel("field", this.field[0].image(), "r", true)
+            look.setVec2("world", this.cave.cols * TILE, this.cave.rows * TILE)
+        }
+        let start: [Float] = []
+        while start.length < FLIES * 4 {
+            let x = random() * this.cave.cols * TILE
+            let y = random() * this.cave.rows * TILE
+            if this.cave.isRock(int(x / TILE), int(y / TILE)) { continue }
+            for value in [x, y, 0.0, 0.0] { start.push(value) }
+        }
+        this.swarmed = [this.flies.createBuffer(FLIES)]
+        this.swarmed[0].write(start)
+        this.swarm.setBuffer("flies", this.swarmed[0])
+        this.swarm.setFloat("zoom", ZOOM)
+    }
+
+    // Android can discard images that the game drew once.
+    fn bake() {
+        let ink = shader.load("field.rksl")
+        let values = this.cave.distances()
+        let buffer = ink.createBuffer(values.length, "distances")
+        buffer.write(values)
+        ink.setBuffer("distances", buffer)
+        ink.setInt("columns", this.cave.cols * 4)
+        let target = this.field[0]
+        target.begin()
+        gfx.push()
+        gfx.blend(gfx.OPAQUE)
+        ink.use()
+        rect(0, 0, target.width, target.height, 0xffffff)
+        gfx.pop()
+        target.end()
+        buffer.dispose()
+        ink.dispose()
+    }
+
+    private fn paint(suffix: String) -> Layer {
+        let cave = this.cave
+        let rock = tiles.TileLayer(tiles.TileSet(texture("rock" + suffix + ".png"), TILE, TILE), cave.cols, cave.rows)
+        let wall = tiles.TileLayer(tiles.TileSet(texture("wall" + suffix + ".png"), TILE, TILE), cave.cols, cave.rows)
+        for row in 0..cave.rows {
+            for col in 0..cave.cols {
+                wall.set(col, row, row % 8 * 8 + col % 8 + 1)
+                if !cave.isRock(col, row) { continue }
+                var mask = 0
+                if !cave.isRock(col, row - 1) { mask += 1 }
+                if !cave.isRock(col + 1, row) { mask += 2 }
+                if !cave.isRock(col, row + 1) { mask += 4 }
+                if !cave.isRock(col - 1, row) { mask += 8 }
+                rock.set(col, row, (mask / 4 * 4 + row % 4) * 16 + mask % 4 * 4 + col % 4 + 1)
+            }
+        }
+        var mirrored = texture("sprites.png")
+        if suffix != "" { mirrored = texture("sprites_m.png") }
+        return Layer(effects.RenderTarget(this.width, this.height), rock, wall,
+            texture("sprites" + suffix + ".png"), mirrored)
+    }
+
+    fn resize() {
+        let width = canvasWidth() / ZOOM + 2
+        let height = canvasHeight() / ZOOM + 2
+        if width == this.width && height == this.height { return }
+        this.width = width
+        this.height = height
+        for layer in this.layers { layer.target.dispose() }
+        for target in this.seen { target.dispose() }
+        this.layers = [this.paint(""), this.paint("_n")]
+        this.seen = [effects.RenderTarget(width, height)]
+        this.lit.setTexture("surface", this.layers[1].target.image())
+        this.lit.setTexture("seen", this.seen[0].image(), true)
+        this.lit.setVec2("view", width, height)
+    }
+
+    private fn decorate() {
+        let cave = this.cave
+        for col in 1..cave.cols - 1 {
+            for row in 1..cave.rows - 1 {
+                if cave.isRock(col, row) { continue }
+                let dice = (col * 7919 + row * 104729 + col * row * 31) % 101
+                let x = col * TILE
+                let y = row * TILE
+                if cave.isRock(col, row + 1) {
+                    if dice < 58 { this.props.push(Prop(104 + dice % 3 * 14, 64, 11, 4, x + dice % 5, y + 12)) }
+                    if dice > 80 && dice < 87 { this.props.push(Prop(0, 64, 10, 9, x + 3, y + 7)) }
+                    if dice > 86 && dice < 94 { this.props.push(Prop(28, 64, 11, 6, x + 2, y + 10)) }
+                    if dice > 93 { this.props.push(Prop(16, 64, 6, 5, x + 5, y + 11)) }
+                }
+                if cave.isRock(col, row - 1) {
+                    if dice < 12 { this.props.push(Prop(48, 64, 11, 26, x + 2, y)) }
+                    if dice > 11 && dice < 26 { this.props.push(Prop(64, 64, 8, 17, x + 4, y)) }
+                    if dice > 25 && dice < 34 { this.props.push(Prop(76, 64, 14, 31, x + 1, y)) }
+                    if dice > 33 && dice < 48 { this.props.push(Prop(94, 64, 6, 11, x + 6, y)) }
+                    if dice > 47 && dice < 78 { this.vines.push(Vine(x + dice % 9, y - 2)) }
+                }
+            }
+        }
+    }
+
+    private fn drawLayer(layer: Layer, hero: Hero, lantern: Lantern, base: Int) {
+        layer.target.begin()
+        clear(base)
+        let left = int(floor(this.camera.x))
+        let top = int(floor(this.camera.y))
+        camera(left, top)
+        let area = Box(left, top, this.width, this.height)
+        layer.wall.draw(area)
+        for prop in this.props {
+            if prop.x + 16 < left || prop.x > left + this.width { continue }
+            blit(layer.sheet, prop.sx, prop.sy, prop.w, prop.h, prop.x, prop.y, 1, false)
+        }
+        for brazier in this.cave.braziers {
+            blit(layer.sheet, 176, 0, 16, 18, int(brazier.place.x) - 8, int(brazier.place.y) - 18, 1, false)
+        }
+        for crystal in this.cave.crystals {
+            let x = crystal.col * TILE
+            let y = crystal.row * TILE
+            let sx = (crystal.col + crystal.row) % 4 * TILE + crystal.kind * 64
+            blit(layer.sheet, sx, 48, 16, 16, x, y, 1, false)
+            if crystal.phase > 0 {
+                gfx.push()
+                gfx.opacity(crystal.phase)
+                blit(layer.sheet, sx, 32, 16, 16, x, y, 1, false)
+                gfx.pop()
+            }
+        }
+        layer.rock.draw(area)
+        gfx.push()
+        this.sway.use()
+        for vine in this.vines {
+            if vine.x + 12 < left || vine.x > left + this.width { continue }
+            this.sway.setInstanceFloat("phase", vine.x * 0.7)
+            this.sway.setInstanceFloat("push", vine.push)
+            this.sway.setInstanceFloat("root", vine.y - top)
+            blit(layer.sheet, 148, 64, 6, 32, vine.x, vine.y, 1, false)
+        }
+        gfx.pop()
+        var sheet = layer.sheet
+        if hero.left { sheet = layer.mirrored }
+        let middle = hero.x + 4.5
+        let wide = 1 + hero.squash * 0.22
+        gfx.transform(middle - left, hero.y + 16 - top, 0, wide, 1 - hero.squash * 0.2)
+        camera(0, 0)
+        blit(sheet, hero.frame * 16, 0, 16, 18, -8, -18, 1, hero.left)
+        gfx.pop()
+        gfx.transform(lantern.x - left, lantern.y - top, lantern.spin, 1, 1)
+        blit(layer.sheet, 164, 2, 8, 10, -4, -6, 1, false)
+        gfx.pop()
+        layer.target.end()
+    }
+
+    fn touchVines(hero: Hero, dt: Float) {
+        for vine in this.vines {
+            let near = abs(vine.x + 3 - hero.x - 4) < 10 && hero.y < vine.y + 34 && hero.y + 16 > vine.y
+            if near { vine.push += (hero.vx * 0.09 - vine.push) * min(dt * 9, 1.0) }
+            else { vine.push *= 1 - dt * 3 }
+        }
+    }
+
+    private fn setLights() {
+        let places: [Float] = []
+        let colors: [Float] = []
+        for i in 0..3 {
+            if i < this.lamps.length {
+                let lamp = this.lamps[i]
+                for value in [lamp.place.x, lamp.place.y, lamp.radius, 4.5] { places.push(value) }
+                let tint = this.tints[i]
+                for value in [tint.x, tint.y, tint.z, 1.0] { colors.push(value) }
+            } else {
+                for value in [-9999.0, -9999.0, 1.0, 1.0] { places.push(value) }
+                for value in [0.0, 0.0, 0.0, 0.0] { colors.push(value) }
+            }
+        }
+        this.visible.setArray("lamps", places)
+        this.lit.setArray("lamps", places)
+        this.lit.setArray("tints", colors)
+        let pools: [Float] = []
+        let waves: [Float] = []
+        for pool in this.cave.pools {
+            if pools.length == 8 || pool.right < this.camera.x || pool.left > this.camera.x + this.width { continue }
+            for value in [pool.left, pool.right, pool.top, pool.bottom] { pools.push(value) }
+            for value in pool.height { waves.push(value) }
+        }
+        while pools.length < 8 { pools.push(-9999) }
+        while waves.length < 64 { waves.push(0) }
+        this.lit.setArray("pools", pools)
+        this.lit.setArray("waves", waves)
+    }
+
+    fn draw(hero: Hero, lantern: Lantern, sparks: Sparks) {
+        this.resize()
+        let options = this.options
+        this.drawLayer(this.layers[0], hero, lantern, 0)
+        this.drawLayer(this.layers[1], hero, lantern, 0x808000)
+        this.setLights()
+        let left = floor(this.camera.x)
+        let top = floor(this.camera.y)
+
+        this.visible.setBool("shadows", options.shadows)
+        this.visible.setVec2("origin", left, top)
+        this.seen[0].begin()
+        gfx.push()
+        gfx.blend(gfx.OPAQUE)
+        this.visible.use()
+        rect(0, 0, this.width, this.height, 0xffffff)
+        gfx.pop()
+        this.seen[0].end()
+
+        clear(0)
+        let center = hero.center()
+        this.lit.setVec2("origin", left, top)
+        this.lit.setVec2("hero", center.x, center.y)
+        this.lit.setVec3("ambient", 0.085 + this.joy * 0.2, 0.105 + this.joy * 0.15, 0.2 + this.joy * 0.1)
+        this.lit.setBool("mist", options.mist)
+        this.lit.setBool("water", options.water)
+        this.lit.setBool("heat", options.heat)
+        gfx.push()
+        gfx.blend(gfx.OPAQUE)
+        this.lit.use()
+        blit(this.layers[0].target.image(), 0, 0, this.width, this.height,
+            int((left - this.camera.x) * ZOOM), int((top - this.camera.y) * ZOOM), ZOOM, false)
+        gfx.pop()
+
+        gfx.push()
+        gfx.blend(gfx.ADD)
+        if options.flies {
+            this.flies.setVec3("lamp", lantern.x, lantern.y, lantern.radius() * 0.8)
+            this.flies.setFloat("joy", this.joy)
+            this.flies.run(this.swarmed[0])
+            this.swarm.setVec2("origin", this.camera.x, this.camera.y)
+            this.swarm.drawMany(0, FLIES, 9, 9)
+        }
+        gfx.transform(-this.camera.x * ZOOM, -this.camera.y * ZOOM, 0, ZOOM, ZOOM)
+        this.halo(lantern.x, lantern.y, 13, 0xffb050, 0.3)
+        for crystal in this.cave.crystals {
+            if crystal.phase <= 0 { continue }
+            var rgb = 0xff9a30
+            if crystal.kind == VIOLET { rgb = 0x7a50ff }
+            this.halo(crystal.col * TILE + 8, crystal.row * TILE + 8, 19, rgb, crystal.phase * 0.22)
+        }
+        this.flame.use()
+        this.fire(lantern.x, lantern.y + 1.5, 6, 9, 1, 0)
+        for brazier in this.cave.braziers {
+            if brazier.power > 0 {
+                this.fire(brazier.place.x, brazier.place.y - 13, 15, 25, brazier.power, brazier.place.x)
+            }
+        }
+        shader.reset()
+        sparks.draw()
+        gfx.pop()
+        gfx.pop()
+        if options.bloom { this.bloom.apply() }
+    }
+    private fn halo(x: Float, y: Float, radius: Float, rgb: Int, alpha: Float) {
+        this.soft.stretch(x - radius, y - radius, radius * 2, radius * 2, gfx.Color(rgb, alpha))
+    }
+    private fn fire(x: Float, y: Float, w: Float, h: Float, power: Float, seed: Float) {
+        this.flame.setInstanceFloat("power", power)
+        this.flame.setInstanceFloat("seed", seed)
+        gfx.transform(x - w / 2, y - h, 0, w / 32, h / 32)
+        blit(this.glow, 0, 0, 32, 32, 0, 0, 1, false)
+        gfx.pop()
+    }
+}

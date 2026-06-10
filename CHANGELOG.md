@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read a render target in a shader or draw it like any texture with `RenderTarget.image()`.
 - Tile maps cost less on phone GPUs: each pixel reads one texture instead of dividing integers
   and reading two.
 - 2D shaders use medium precision for colors, and phones no longer store depth that a 2D game

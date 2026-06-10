@@ -1,0 +1,18 @@
+import noise
+
+// A flame for the unit square, drawn with additive blending.
+shader Flame {
+    instance power: Float = 1
+    instance seed: Float = 0
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let up = 1 - input.uv.y
+        let rise = engine.time * 2.6 + seed
+        let wobble = noise.value(Vec2(input.uv.x * 3 + seed, up * 3 - rise)) - 0.5
+        let x = (input.uv.x - 0.5) * 2 + wobble * up * 1.5
+        let width = 0.62 * sqrt(saturate(up * 5)) * (1 - up) * power + 0.001
+        let body = saturate(1 - abs(x) / width) * smoothstep(1, 0.5, up / max(power, 0.01))
+        let core = saturate(body * 1.8 - up * 0.7)
+        return Vec4(mix(Vec3(1, 0.32, 0.06), Vec3(1, 0.9, 0.55), core), saturate(body * 1.7))
+    }
+}
