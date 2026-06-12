@@ -130,3 +130,35 @@ fn main() { run(Swipes(), 320, 180, "Swipe", 3) }
 ```
 
 You can test touch input without a phone by [recording it in a replay](/guide/testing#touch-and-other-input).
+
+## Tilt and shake
+
+`game.motion` tells how the player holds and moves a phone or tablet. `pull()` is the force that things on the screen feel, in units of gravity: `x` to the right, `y` down and `z` into the screen. An upright device at rest gives 0, 1, 0. Shaking it adds to the values, so a ball that follows `pull()` rolls and bounces as if it were inside the device.
+
+```rook
+import game
+import game.motion as motion
+
+class Marble extends App {
+    var place: Vec2 = Vec2(160, 90)
+    var speed: Vec2 = Vec2()
+
+    override fn update(dt: Float) {
+        let pull = motion.pull()
+        this.speed.x = (this.speed.x + pull.x * 600 * dt) * 0.98
+        this.speed.y = (this.speed.y + pull.y * 600 * dt) * 0.98
+        this.place.x = clamp(this.place.x + this.speed.x * dt, 10.0, 310.0)
+        this.place.y = clamp(this.place.y + this.speed.y * dt, 10.0, 170.0)
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        circle(this.place.x, this.place.y, 10, 0xfee08c)
+        if !motion.available() { text("No motion sensor", 8, 8, 0xffffff, 1) }
+    }
+}
+
+fn main() { run(Marble(), 320, 180, "Marble", 3) }
+```
+
+The directions follow the screen when it rotates. Android phones have the sensor and need no permission for it. Desktops and browsers always give 0, 1, 0, so offer another control there.

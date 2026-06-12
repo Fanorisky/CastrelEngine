@@ -1,0 +1,317 @@
+import "room.rksl"
+import noise
+
+// A glass bottle with liquid. The ray of every pixel is followed through both.
+// Positions are in units of the bottle, with its base at y = 0.
+shader Bottle {
+    uniform backdrop: Sampler2D
+    uniform eye: Vec3          // The camera, seen from the bottle.
+    uniform ahead: Vec3
+    uniform right: Vec3
+    uniform up: Vec3
+    uniform turnX: Vec3        // The axes of the bottle in the room.
+    uniform turnY: Vec3
+    uniform turnZ: Vec3
+    uniform place: Vec3
+    uniform roomEye: Vec3
+    uniform roomAhead: Vec3
+    uniform roomRight: Vec3
+    uniform roomUp: Vec3
+    uniform size: Vec2 = Vec2(1)   // The canvas.
+    uniform corner: Vec2           // Of the drawn part of the canvas.
+    uniform zoom: Float = 1        // Canvas pixels for each pixel here.
+    uniform level: Vec4 = Vec4(0, 1, 0, 1)  // Where the liquid ends: direction and height.
+    uniform unrest: Float
+    uniform foam: Float
+    uniform fizz: Float
+    uniform absorb: Vec3 = Vec3(0.4, 1.2, 3.4)
+    uniform cloud: Vec3
+    uniform foamColor: Vec3 = Vec3(1)
+    uniform glow: Float
+    option steps: Int = 26 in 8..48
+    option magic: Bool = false
+
+    fn slab(q: Vec2, half: Vec2, round: Float) -> Float {
+        let d = abs(q) - half + round
+        return length(max(d, Vec2(0))) + min(max(d.x, d.y), 0) - round
+    }
+    fn blend(a: Float, b: Float, k: Float) -> Float {
+        let h = max(k - abs(a - b), 0) / k
+        return min(a, b) - h * h * k * 0.25
+    }
+    fn outside(q: Vec2) -> Float {
+        let body = slab(q - Vec2(0, 0.86), Vec2(0.72, 0.86), 0.13)
+        let neck = slab(q - Vec2(0, 2.06), Vec2(0.225, 0.62), 0.03)
+        let lip = slab(q - Vec2(0, 2.63), Vec2(0.285, 0.085), 0.05)
+        return min(blend(body, neck, 0.42), lip)
+    }
+    fn inside(q: Vec2) -> Float {
+        let body = slab(q - Vec2(0, 0.93), Vec2(0.645, 0.74), 0.15)
+        let neck = slab(q - Vec2(0, 2.1), Vec2(0.15, 0.75), 0.02)
+        return max(blend(body, neck, 0.4), q.y - 2.42)
+    }
+    fn cork(q: Vec2) -> Float {
+        return min(slab(q - Vec2(0, 2.62), Vec2(0.147, 0.2), 0.02), slab(q - Vec2(0, 2.86), Vec2(0.25, 0.14), 0.045))
+    }
+    fn flat(p: Vec3) -> Vec2 { return Vec2(length(p.xz), p.y) }
+    fn around(p: Vec3, slope: Vec2) -> Vec3 {
+        let r = max(length(p.xz), 0.001)
+        return normalize(Vec3(slope.x * p.x / r, slope.y, slope.x * p.z / r))
+    }
+    fn normalOutside(p: Vec3) -> Vec3 {
+        let q = flat(p)
+        return around(p, Vec2(outside(q + Vec2(0.004, 0)) - outside(q - Vec2(0.004, 0)),
+                              outside(q + Vec2(0, 0.004)) - outside(q - Vec2(0, 0.004))))
+    }
+    fn normalInside(p: Vec3) -> Vec3 {
+        let q = flat(p)
+        return around(p, Vec2(inside(q + Vec2(0.004, 0)) - inside(q - Vec2(0.004, 0)),
+                              inside(q + Vec2(0, 0.004)) - inside(q - Vec2(0, 0.004))))
+    }
+    fn toRoom(v: Vec3) -> Vec3 { return turnX * v.x + turnY * v.y + turnZ * v.z }
+
+    // The backdrop along a ray that leaves the bottle.
+    fn behind(from: Vec3, along: Vec3) -> Vec3 {
+        let p = toRoom(from) + place
+        let way = toRoom(along)
+        if way.z < 0.12 { return room.shine(way) * 0.5 }
+        var far = (room.WALL - p.z) / way.z
+        if way.y < 0 { far = min(far, max(p.y, 0) / (0 - way.y)) }
+        let seen = p + way * far - roomEye
+        let deep = max(dot(seen, roomAhead), 0.1)
+        let at = Vec2(dot(seen, roomRight), 0 - dot(seen, roomUp)) / deep * size.y + size / 2
+        return sample(backdrop, clamp(at / size, Vec2(0.004), Vec2(0.996))).rgb
+    }
+
+    fn bend(way: Vec3, normal: Vec3, ratio: Float) -> Vec3 {
+        let next = refract(way, normal, ratio)
+        if dot(next, next) < 0.5 { return reflect(way, normal) }
+        return next
+    }
+    fn wave(p: Vec3) -> Float {
+        let t = engine.time
+        return unrest * (sin(p.x * 9 + t * 11) * 0.021 + sin(p.z * 11 - t * 9) * 0.021 +
+            sin((p.x + p.z) * 17 + t * 15) * 0.011)
+    }
+    // Above zero is air.
+    fn height(p: Vec3) -> Float { return dot(p, level.xyz) - level.w - wave(p) }
+
+    fn exit(from: Vec3, way: Vec3) -> Float {
+        var far = 0.012
+        for i in 0..16 {
+            let room = 0 - inside(flat(from + way * far))
+            if room < 0.002 { break }
+            far += max(room, 0.006)
+        }
+        return far
+    }
+
+    fn suds(p: Vec3) -> Vec3 {
+        // The side wraps around the glass and the top lies flat.
+        let rise = height(p)
+        var at = Vec2(atan2(p.x, 0 - p.z) * 0.65, dot(p, level.xyz))
+        if rise < 0.012 || rise > foam - 0.012 { at = p.xz }
+        let big = noise.cells(at * 13)
+        let small = noise.cells(at * 34 + 5)
+        let shade = 0.62 + 0.2 * smoothstep(0.05, 0.6, big) + 0.14 * smoothstep(0, 0.55, small)
+        return foamColor * Vec3(1, 0.86, 0.7) * shade * (0.75 + 0.25 * saturate(rise / max(foam, 0.02)))
+    }
+
+    // Rings of light that rise along the given depth.
+    fn bubbles(p: Vec3, scale: Float, speed: Float) -> Float {
+        var at = Vec2(p.x + p.z * 0.35, p.y) * scale
+        let column = floor(at.x)
+        at.y -= engine.time * speed * (0.7 + noise.random(Vec2(column, scale)) * 0.7) * scale * 0.1
+        let cell = floor(at)
+        let dice = noise.random2(cell + scale)
+        if dice.x > fizz { return 0 }
+        let radius = 0.09 + dice.y * 0.16
+        let middle = Vec2(0.32 + dice.y * 0.36, 0.5) + Vec2(sin(engine.time * 3 + dice.x * 40) * 0.07, 0)
+        let d = distance(fract(at), middle) / radius
+        let hot = distance(fract(at), middle - radius * 0.35) / radius
+        return smoothstep(1, 0.8, d) * (0.12 + 0.55 * smoothstep(0.5, 0.95, d)) + smoothstep(0.3, 0.1, hot) * 0.8
+    }
+
+    // Light that gets through the liquid between two points.
+    fn tinted(color: Vec3, from: Vec3, way: Vec3, far: Float) -> Vec3 {
+        var result = color * exp(absorb * (0 - far))
+        let body = 1 - exp(far * -1.5)
+        result += cloud * body
+        if magic {
+            for i in 0..3 {
+                let p = from + way * far * (0.15 + float(i) * 0.33)
+                let twist = p.y * 2.2 - engine.time * 0.55 + noise.value(p.xy * 2.1) * 2
+                let q = Vec2(p.x * cos(twist) - p.z * sin(twist), p.x * sin(twist) + p.z * cos(twist))
+                let smoke = noise.fbm(Vec2(q.x * 3.2, p.y * 2.4 - engine.time * 0.22 + q.y), 2)
+                let vein = pow(saturate(1 - abs(smoke - 0.5) * 5), 3)
+                result += mix(Vec3(0.12, 0.05, 0.5), Vec3(0.1, 0.95, 0.85), smoke) *
+                    (smoke * smoke * 0.55 + vein * 0.6) * min(far, 0.9) * glow
+                let sky = p.xy * 24 + Vec2(0, engine.time * -1.5)
+                let star = noise.random2(floor(sky) + float(i) * 9)
+                let spark = smoothstep(0.42, 0.05, distance(fract(sky), Vec2(0.5)))
+                result += Vec3(0.75, 1, 0.95) * step(0.98, star.x) * spark * (0.5 + 0.5 * sin(engine.time * 5 + star.y * 30)) * glow * 0.7
+            }
+        }
+        if fizz > 0 {
+            var light = bubbles(from + way * far * 0.08, 11, 5) + bubbles(from + way * far * 0.45, 17, 4) * 0.7
+            light += bubbles(from + way * far * 0.8, 25, 3) * 0.5
+            result += (Vec3(0.3, 0.2, 0.13) + cloud * 2 + color * 0.6) * light
+        }
+        return result
+    }
+
+    // The surface seen from above or, with side -1, from below.
+    fn film(p: Vec3, way: Vec3, side: Float) -> Vec3 {
+        let t = engine.time
+        let slope = Vec3(cos(p.x * 9 + t * 11), 0, cos(p.z * 11 - t * 9)) * (unrest * 0.4)
+        return normalize(level.xyz * side - slope * side)
+    }
+
+    fn through(start: Vec3, first: Vec3) -> Vec3 {
+        var p = start
+        var way = first
+        var wet = height(p) < 0
+        var veil = Vec3(1)
+        var sum = Vec3(0)
+        for i in 0..2 {
+            let far = exit(p, way)
+            let slant = dot(way, level.xyz)
+            let up = height(p)
+            var meet = 99.0
+            if abs(slant) > 0.001 { meet = (0 - up) / slant }
+            if i == 0 && meet > 0.004 && meet < far {
+                let q = p + way * meet
+                if wet {
+                    // Looking up at the surface from inside: mostly a mirror.
+                    sum += tinted(Vec3(0), p, way, meet) * veil
+                    veil *= exp(absorb * (0 - meet))
+                    let normal = film(q, way, -1)
+                    if foam > 0.04 { return sum + veil * suds(q) * 0.7 }
+                    let next = refract(way, normal, 1.33)
+                    if dot(next, next) < 0.5 {
+                        way = reflect(way, normal)
+                    } else {
+                        sum += veil * room.shine(toRoom(reflect(way, normal))) * 0.05
+                        way = next
+                        wet = false
+                    }
+                } else {
+                    let normal = film(q, way, 1)
+                    let cover = smoothstep(0.01, 0.08, foam)
+                    let face = pow(1 - saturate(0 - dot(way, normal)), 4) * 0.75 + 0.05
+                    sum += veil * room.shine(toRoom(reflect(way, normal))) * face * (1 - cover)
+                    sum += veil * suds(q) * cover
+                    veil *= (1 - face) * (1 - cover)
+                    way = bend(way, normal, 0.75)
+                    wet = true
+                }
+                p = q + way * 0.004
+                continue
+            }
+            let last = p + way * far
+            let wall = normalInside(last)
+            var out = way
+            if wet { out = bend(way, 0 - wall, 1.33) }
+            var light = behind(last, out)
+            light += room.shine(toRoom(reflect(way, 0 - wall))) *
+                (0.04 + 0.5 * pow(1 - saturate(dot(way, wall)), 4)) * 0.6
+            if !wet {
+                let rise = height(last)
+                if rise < foam { light = suds(last) * 0.8 }
+                return sum + veil * light
+            }
+            // The lamp behind the bottle shines through the liquid.
+            let back = saturate(toRoom(out).z)
+            light = light * 1.5 + Vec3(1, 0.7, 0.42) * (0.1 + back * 0.55) * smoothstep(-0.1, 1.5, last.y + 0.35)
+            return sum + veil * tinted(light, p, way, far)
+        }
+        return sum + veil * behind(p, way)
+    }
+
+    fn glass(p: Vec3, way: Vec3) -> Vec3 {
+        let normal = normalOutside(p)
+        let facing = saturate(0 - dot(way, normal))
+        let mirror = 0.05 + 0.95 * pow(1 - facing, 4.5)
+        let gleam = room.shine(toRoom(reflect(way, normal)))
+        var along = refract(way, normal, 0.667)
+        var at = p
+        var far = 0.004
+        var entered = false
+        for i in 0..14 {
+            at = p + along * far
+            let q = flat(at)
+            let gap = inside(q)
+            if gap < 0.002 { entered = true; break }
+            if far > 0.02 && outside(q) > 0 { break }
+            far += max(gap, 0.01)
+        }
+        var light = Vec3(0)
+        if entered {
+            let inner = normalInside(at)
+            let rise = height(at)
+            var ratio = 1.5
+            if rise < 0 { ratio = 1.128 }
+            let next = bend(along, inner, ratio)
+            light = through(at + next * 0.004, next)
+            // Foam, and the bright line where the liquid climbs the glass.
+            if rise > 0 && rise < foam { light = suds(at) }
+            let line = smoothstep(0.02, 0.004, abs(rise - max(foam, 0) - 0.006))
+            light = mix(light, light * 0.5 + (cloud * 2 + 0.16) * Vec3(1, 0.85, 0.7), line * 0.75)
+        } else {
+            light = behind(at, bend(along, 0 - normalOutside(at), 1.5)) * 0.85
+        }
+        light *= exp(Vec3(1.5, 0.75, 1) * (0 - min(far, 0.6)) * 0.8)
+        return light * (1 - mirror) + gleam * mirror
+    }
+
+    fn wooden(p: Vec3, way: Vec3) -> Vec3 {
+        let q = flat(p)
+        let normal = around(p, Vec2(cork(q + Vec2(0.004, 0)) - cork(q - Vec2(0.004, 0)),
+                                    cork(q + Vec2(0, 0.004)) - cork(q - Vec2(0, 0.004))))
+        let turned = toRoom(normal)
+        let grain = noise.value(Vec2(atan2(p.x, p.z) * 3, p.y * 60)) * 0.5 + noise.value(p.xy * 25) * 0.5
+        let base = mix(Vec3(0.12, 0.05, 0.022), Vec3(0.3, 0.14, 0.06), grain)
+        var light = Vec3(0.75, 0.88, 1) * saturate(dot(turned, Vec3(-0.82, 0.3, -0.48))) * 0.7
+        light += Vec3(1, 0.6, 0.3) * saturate(dot(turned, Vec3(0.75, 0.4, 0.5))) * 1.6
+        light += Vec3(0.22, 0.13, 0.08)
+        let face = 0.03 + 0.4 * pow(1 - saturate(0 - dot(way, normal)), 5)
+        return base * light + room.shine(toRoom(reflect(way, normal))) * face
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let at = (corner + input.position * zoom - size / 2) / size.y
+        let ray = ahead + right * at.x - up * at.y
+        let way = normalize(ray)
+        // Only rays near the axis can hit.
+        let a = dot(way.xz, way.xz)
+        let b = dot(eye.xz, way.xz)
+        let c = dot(eye.xz, eye.xz) - 0.56
+        let inner = b * b - a * c
+        if inner < 0 { return Vec4(0) }
+        var far = max((0 - b - sqrt(inner)) / a, 0)
+        let last = (sqrt(inner) - b) / a
+        var near = 9.0
+        var hit = false
+        var wood = false
+        let width = zoom / size.y * 1.1
+        for i in 0..steps {
+            let q = flat(eye + way * far)
+            let shell = outside(q)
+            let stopper = cork(q)
+            let gap = min(shell, stopper)
+            near = min(near, gap / far)
+            if gap < 0.0015 { hit = true; wood = stopper < shell; break }
+            far += gap
+            if far > last { break }
+        }
+        let cover = saturate(1 - near / width)
+        if !hit && cover <= 0 { return Vec4(0) }
+        let p = eye + way * far
+        var color = Vec3(0)
+        if wood { color = wooden(p, way) } else { color = glass(p, way) }
+        // Bright light rolls off instead of clipping.
+        color = mix(color, 1 - exp(color * -1.35), smoothstep(0.55, 1, color))
+        if hit { return Vec4(color, 1) }
+        return Vec4(color * cover, cover)
+    }
+}

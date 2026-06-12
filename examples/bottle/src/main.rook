@@ -1,0 +1,329 @@
+import body
+import game
+import game.audio as audio
+import game.debug as debug
+import game.graphics as gfx
+import game.motion as motion
+import game.shader as shader
+import game.system as system
+import game.text as fonts
+import game.touch as touch
+import liquid
+import math
+import scene
+import strings
+import three
+
+const PULL = 14
+
+class Finger {
+    var id: Int
+    var x: Float
+    var y: Float
+    var startX: Float
+    var startY: Float
+    var pressed: Bool
+    var released: Bool
+}
+
+class Room {
+    private var body: Body = Body()
+    private var liquid: Liquid = Liquid()
+    private var brews: [Brew] = brews()
+    private var mix: Brew = brews()[0]
+    private var chosen: Int = 0
+    private var scene: Scene3 = Scene3(brews()[0])
+    private var font: fonts.Font = fonts.load("DejaVuSans.ttf", 26)
+    private var small: fonts.Font = fonts.load("DejaVuSans.ttf", 20)
+    private var ting: audio.Sound = audio.load("ting.ogg")
+    private var thud: audio.Sound = audio.load("thud.ogg")
+    private var loops: [audio.Voice] = []
+    private var grabbed: Vec3 = Vec3()
+    private var grabber: Int = -1
+    private var gap: Float = 0
+    private var angle: Float = 0
+    private var pair: Bool = false
+    private var pressTime: Float = 0
+    private var moved: Bool = false
+    private var swiping: Bool = false
+    private var sensed: Bool = false
+    private var level: Float = 0 // The slow average of how the phone leans.
+    private var lastPull: Vec3 = Vec3(0, 1, 0)
+    private var hint: Float = 0
+    private var stats: Bool = false
+    private var marks: [Float] = []
+    private var fps: Float = 60
+    private var worst: Float = 1.01
+    private var frames: Int = 0
+    private var spent: Float = 0
+    private var good: Int = 0
+    private var zoomGoal: Float = 1
+
+    fn start() {
+        for name in ["slosh.ogg", "fizz.ogg", "hum.ogg", "room.ogg"] {
+            this.loops.push(audio.load(name).playOn(audio.SFX, 0, true))
+        }
+        this.loops[3].fade(0.35, 2)
+    }
+    fn wake() { this.scene.repaint() }
+
+    private fn fingers() -> [Finger] {
+        let result: [Finger] = []
+        for t in touch.touches() {
+            result.push(Finger(t.id, t.x, t.y, t.startX, t.startY, t.pressed, t.released))
+        }
+        if result.length == 0 && !touch.available() && (down("mouse1") || released("mouse1")) {
+            result.push(Finger(99, mouseX(), mouseY(), mouseX(), mouseY(), pressed("mouse1"), released("mouse1")))
+        }
+        return result
+    }
+
+    private fn choose(index: Int) {
+        let next = (index + this.brews.length) % this.brews.length
+        if next == this.chosen { return }
+        this.chosen = next
+        this.liquid.stir(0.35, this.brews[next])
+        this.liquid.spin = this.liquid.spin + Vec3(random() * 4 - 2, 0, random() * 3 - 1.5)
+        this.ting.playAt(0.35).setPitch(1.4 + next * 0.2)
+        system.vibrate(0.02, 0.3)
+    }
+
+    private fn strip() -> Float { return canvasHeight() - 170 }
+
+    private fn press(f: Finger) {
+        this.pressTime = 0
+        this.moved = false
+        if f.x > canvasWidth() - 150 && f.y < 130 {
+            this.stats = !this.stats
+            this.grabber = -1
+            this.swiping = true
+            this.moved = true
+            return
+        }
+        this.swiping = f.y > this.strip()
+        this.grabber = f.id
+        this.grabbed = this.body.center
+    }
+
+    private fn tap(f: Finger) {
+        if f.y > this.strip() {
+            let index = int(floor(f.x / canvasWidth() * this.brews.length))
+            this.choose(int(clamp(index, 0, 2)))
+            return
+        }
+        let k = this.scene.scale()
+        let side = (f.x - canvasWidth() / 2) * k
+        if abs(side) > 1.4 { return }
+        let high = clamp((canvasHeight() / 2 - f.y) * k + 1.4, 0, 3)
+        let voice = this.ting.playAt(0.8)
+        voice.setPitch(0.86 + high * 0.17)
+        voice.setPan(clamp(side * 0.4, -1, 1))
+        this.liquid.spin = this.liquid.spin + Vec3(side * -2.2, 0, 1.6)
+        this.liquid.stir(0.12, this.brews[this.chosen])
+        this.body.leaning -= side * 0.5
+        system.vibrate(0.018, 0.5)
+    }
+
+    private fn control(dt: Float) {
+        let all = this.fingers()
+        let held: [Finger] = []
+        for f in all {
+            if f.pressed && this.grabber < 0 && !this.pair { this.press(f) }
+            if f.released && f.id == this.grabber {
+                if !this.moved && this.pressTime < 0.35 { this.tap(f) }
+                else if this.swiping && abs(f.x - f.startX) > 60 {
+                    if f.x < f.startX { this.choose(this.chosen + 1) } else { this.choose(this.chosen + this.brews.length - 1) }
+                }
+                this.grabber = -1
+            }
+            if !f.released { held.push(f) }
+        }
+        this.pressTime += dt
+        if held.length >= 2 {
+            let a = held[0]
+            let b = held[1]
+            let gap = max(Vec2(b.x - a.x, b.y - a.y).length(), 20.0)
+            let angle = atan2(b.y - a.y, b.x - a.x)
+            if this.pair {
+                this.zoomGoal = clamp(this.zoomGoal * gap / this.gap, 0.85, 3)
+                var turn = angle - this.angle
+                if turn > math.PI { turn -= math.PI * 2 }
+                if turn < -math.PI { turn += math.PI * 2 }
+                this.body.twist = clamp(this.body.twist + turn, -3, 3)
+            } else {
+                this.grabbed = this.body.center
+                this.moved = true
+            }
+            this.pair = true
+            this.gap = gap
+            this.angle = angle
+            this.body.held = true
+            this.body.target = Vec3(this.grabbed.x, max(this.grabbed.y, MIDDLE + 0.15), 0)
+            return
+        }
+        if held.length == 0 {
+            this.pair = false
+            this.body.held = false
+            this.grabber = -1
+        } else if !this.pair {
+            let f = held[0]
+            if abs(f.x - f.startX) + abs(f.y - f.startY) > 14 || (f.id == 99 && this.pressTime > 0.2) { this.moved = true }
+            if this.moved && !this.swiping {
+                let k = this.scene.scale()
+                this.body.held = true
+                if f.id == 99 {
+                    this.body.target = Vec3((f.x - canvasWidth() / 2) * k, (canvasHeight() / 2 - f.y) * k + 1.6, 0)
+                } else {
+                    this.body.target = this.grabbed + Vec3((f.x - f.startX) * k, (f.startY - f.y) * k, 0)
+                }
+                this.body.target.x = clamp(this.body.target.x, -1.3, 1.3)
+                this.body.target.y = clamp(this.body.target.y, MIDDLE, 4.2)
+            }
+        }
+        if pressed("1") { this.choose(0) }
+        if pressed("2") { this.choose(1) }
+        if pressed("3") { this.choose(2) }
+        if down("q") { this.body.twist -= dt * 6; this.body.held = true; this.body.target = Vec3(0, 1.7, 0) }
+        if down("e") { this.body.twist += dt * 6; this.body.held = true; this.body.target = Vec3(0, 1.7, 0) }
+        if pressed("f") { this.stats = !this.stats }
+        this.zoomGoal = clamp(this.zoomGoal * (1 + mouseWheelY() * 0.1), 0.85, 3)
+    }
+
+    // The pull of the phone, where the way it is usually held counts as upright.
+    private fn gravity(dt: Float) -> Vec3 {
+        let pull = motion.pull()
+        let now = Vec3(pull.x, pull.y, pull.z)
+        let jolt = (now - this.lastPull).length()
+        this.lastPull = now
+        let lean = atan2(now.z, now.y)
+        if !this.sensed {
+            // The first reading tells how the player holds the phone.
+            if jolt == 0 { return Vec3(0, -PULL, 0) }
+            this.sensed = true
+            this.level = lean
+            return Vec3(0, -PULL, 0)
+        }
+        if jolt > 0.25 { this.liquid.stir(min(jolt * 0.05, 0.12), this.brews[this.chosen]) }
+        var off = lean - this.level
+        if off > math.PI { off -= math.PI * 2 }
+        if off < -math.PI { off += math.PI * 2 }
+        this.level += off * dt * 0.35
+        let tall = sqrt(now.y * now.y + now.z * now.z)
+        off = clamp(off, -0.8, 0.8)
+        return Vec3(now.x * PULL, cos(off) * tall * -PULL, sin(off) * tall * PULL)
+    }
+
+    fn update(dt: Float) {
+        this.hint += dt
+        this.control(dt)
+        this.scene.zoom += (this.zoomGoal - this.scene.zoom) * min(dt * 12, 1.0)
+        this.body.update(this.gravity(dt), dt)
+        if this.body.knock > 1 {
+            let hit = clamp(this.body.knock / 9, 0.1, 1)
+            this.thud.playAt(hit * 0.9).setPitch(0.95 + random() * 0.12)
+            this.liquid.stir(hit * 0.5, this.brews[this.chosen])
+            this.liquid.spin = this.liquid.spin + Vec3(random() - 0.5, 0, random() - 0.5) * (hit * 7)
+            system.vibrate(0.02 + hit * 0.03, hit)
+        }
+        let goal = this.brews[this.chosen]
+        this.liquid.update(this.body.pull, goal, dt)
+        this.liquid.settle(this.body.inward(this.liquid.up))
+        this.mingle(goal, min(dt * 5, 1.0))
+
+        let busy = this.liquid.spin.length()
+        this.loops[0].setVolume(clamp(busy * 0.09 + this.liquid.unrest * 0.25 - 0.06, 0, 0.8))
+        this.loops[0].setPitch(clamp(0.8 + busy * 0.045, 0.8, 1.3))
+        this.loops[1].setVolume(clamp(this.liquid.fizz * goal.froth * 0.6, 0, 0.5))
+        this.loops[2].setVolume(this.mix.glow * (0.12 + this.liquid.unrest * 0.25))
+    }
+
+    private fn mingle(goal: Brew, t: Float) {
+        let now = this.mix
+        now.absorb = blend(now.absorb, goal.absorb, t)
+        now.cloud = blend(now.cloud, goal.cloud, t)
+        now.foamColor = blend(now.foamColor, goal.foamColor, t)
+        now.light = blend(now.light, goal.light, t)
+        now.glow += (goal.glow - now.glow) * t
+        this.scene.brew = now
+    }
+
+    // Draws the bottle as sharply as the device can at 60 frames each second.
+    private fn pace() {
+        this.spent += min(debug.frameMillis(), 100.0)
+        this.frames += 1
+        if this.frames % 45 != 0 { return }
+        let mean = this.spent / 45
+        this.spent = 0
+        this.fps = 1000 / max(mean, 1.0)
+        if this.frames < 90 { return }
+        if mean > 17.6 {
+            this.good = 0
+            if this.scene.quality > 0.31 {
+                this.worst = this.scene.quality
+                this.scene.quality = max(this.scene.quality - 0.1, 0.3)
+            }
+        } else {
+            this.good += 1
+            if this.good >= 3 && this.scene.quality + 0.1 < this.worst - 0.01 {
+                this.good = 0
+                this.scene.quality += 0.1
+            }
+        }
+    }
+
+    fn draw() {
+        this.pace()
+        this.scene.draw(this.body, this.liquid)
+        let width = canvasWidth()
+        let height = canvasHeight()
+        for i in 0..this.brews.length {
+            let x = width * (i + 0.5) / this.brews.length
+            let brew = this.brews[i]
+            let rgb = int(brew.light.x * 255) * 65536 + int(brew.light.y * 255) * 256 + int(brew.light.z * 255)
+            var alpha = 0.45
+            if i == this.chosen {
+                alpha = 1
+                gfx.disk(x, height - 105, 21, gfx.Color(0xffffff, 0.25))
+            }
+            gfx.disk(x, height - 105, 15, gfx.Color(rgb, alpha))
+            this.small.drawBox(brew.name, x - 100, height - 74, 200, fonts.CENTER, gfx.Color(0xffe9d0, alpha))
+        }
+        let fade = clamp(this.hint - 1, 0, 1) * clamp(9 - this.hint, 0, 1)
+        if fade > 0 {
+            var words = "Drag to lift, Q and E to tilt"
+            if motion.available() { words = "Tilt or shake your phone" }
+            this.font.drawBox(words, 0, 118, width, fonts.CENTER, gfx.Color(0xffe9d0, fade * 0.85))
+            if touch.available() || motion.available() {
+                this.small.drawBox("Drag to lift   ·   Two fingers to turn and zoom   ·   Tap the glass", 0, 162, width, fonts.CENTER,
+                    gfx.Color(0xffe9d0, fade * 0.55))
+            }
+        }
+        if this.stats {
+            let note = strings.fixed(this.fps, 1) + " FPS   " + str(int(this.scene.quality * 100 + 0.5)) + "%   " + str(width) + "x" + str(height)
+            this.small.draw(note, 24, 60, gfx.Color(0xffffff, 0.8))
+        }
+    }
+}
+
+class Boot extends App {
+    private var rooms: [Room] = []
+    override fn init() {
+        gfx.scaleMode("expand")
+        if !shader.supported() { return }
+        this.rooms = [Room()]
+        this.rooms[0].start()
+    }
+    override fn resume() { for room in this.rooms { room.wake() } }
+    override fn update(dt: Float) { for room in this.rooms { room.update(dt) } }
+    override fn draw() {
+        if this.rooms.length == 0 { clear(0); text("THIS NEEDS OPENGL", 220, 600, 0xffe2b0, 2) }
+        for room in this.rooms { room.draw() }
+    }
+}
+
+fn main() {
+    let config = GameConfig(720, 1280, "Bottle", 1)
+    config.resizable = true
+    config.vsync = true
+    runWithConfig(Boot(), config)
+}

@@ -1,0 +1,30 @@
+import "room.rksl"
+import noise
+
+// Paints the table and the wall once.
+shader Backdrop {
+    uniform eye: Vec3
+    uniform ahead: Vec3
+    uniform right: Vec3
+    uniform up: Vec3
+    uniform size: Vec2 = Vec2(1)
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let at = (input.position - size / 2) / size.y
+        let way = normalize(ahead + right * at.x - up * at.y)
+        let far = (room.WALL - eye.z) / way.z
+        let wall = eye + way * far
+        if wall.y > 0 {
+            return Vec4(room.wall(wall.xy) * smoothstep(-0.1, 0.45, wall.y), 1)
+        }
+        let spot = eye - way * (eye.y / way.y)
+        let blur = saturate((spot.z - 1.2) / 3.6)
+        var color = mix(room.wood(spot.xz), Vec3(0.25, 0.11, 0.045), blur)
+        let light = exp(dot(spot.xz - Vec2(0.5, 0.7), spot.xz - Vec2(0.5, 0.7)) * -0.13)
+        color *= 0.16 + light * 1.15
+        let mirror = room.wall(Vec2(wall.x, 0 - wall.y))
+        let gloss = 0.07 + 0.5 * pow(1 - saturate(0 - way.y), 5)
+        color += mirror * gloss * (0.7 + 0.6 * noise.value(spot.xz * Vec2(30, 3)))
+        return Vec4(color, 1)
+    }
+}

@@ -655,6 +655,11 @@ struct Game final : Platform {
         total.uploadBytes += drawing.uploadBytes;
         return total;
     }
+    CvValue pull(CvContext* ctx) {
+        const auto [x, y, z] = input.pull();
+        const CvValue values[]{cv_float(x), cv_float(y), cv_float(z)};
+        return cv_array(ctx, 3, values);
+    }
     CvValue touches(CvContext* ctx) const {
         std::vector<CvValue> values;
         for (size_t i = 0; i < input.touches.size(); ++i) {

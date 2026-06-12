@@ -1,0 +1,11 @@
+{
+  "name": "bottle",
+  "entry": "src/main.rook",
+  "platforms": {
+    "android": {
+      "label": "Bottle",
+      "orientation": "portrait",
+      "permissions": ["VIBRATE"]
+    }
+  }
+}

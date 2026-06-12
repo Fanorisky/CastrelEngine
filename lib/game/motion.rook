@@ -1,0 +1,21 @@
+namespace game.motion
+
+extern fn castrelPull() -> [Float]
+extern fn castrelPullAvailable() -> Bool
+
+// In units of gravity. X points right, y down and z into the screen.
+class Pull {
+    var x: Float
+    var y: Float
+    var z: Float
+}
+
+// Whether the device can measure how the player holds and moves it.
+fn available() -> Bool { return castrelPullAvailable() }
+
+// The force that things on the screen feel. An upright device at rest gives 0, 1, 0, and
+// shaking adds to it. Devices without a sensor always give 0, 1, 0.
+fn pull() -> Pull {
+    let value = castrelPull()
+    return Pull(value[0], value[1], value[2])
+}

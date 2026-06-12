@@ -102,6 +102,25 @@ fn main() {
     flags = ["--headless", "--input", repo / "tests/cases/touch.input"]
     for cmd in ((rook, "run", touch), (vm, "touch.rbc"), ("./touch-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
+    motion = Path("motion.rook")
+    motion.write_text("""import game
+import game.motion as motion
+fn main() {
+    window(40, 40, "motion", 1)
+    assert(!motion.available() && motion.pull().y == 1, "no sensor")
+    present()
+    let tilted = motion.pull()
+    assert(motion.available() && tilted.x == 0.5 && tilted.y == -1 && tilted.z == 2.25, "tilt")
+    present()
+    assert(motion.pull().x == 0.5, "keeps the last value")
+}
+""")
+    Path("motion.input").write_text("1 tilt=0.5,-1,2.25\n2\n")
+    run(rook, "run", motion, "--headless", "--input", "motion.input")
+    for bad in ("tilt=1,2", "tilt=1,2,3,4", "tilt=1,2,x"):
+        Path("bad-tilt.input").write_text(f"0 {bad}\n")
+        error = run(rook, "run", motion, "--headless", "--input", "bad-tilt.input", code=1).stderr
+        assert "replay" in error, error
     Path("bad-touch.input").write_text("0 touch10=1,1\n")
     assert "invalid replay" in run(rook, "run", touch, "--headless", "--input", "bad-touch.input",
                                    code=1).stderr

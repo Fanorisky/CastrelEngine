@@ -1,0 +1,76 @@
+import game
+import math
+import three
+
+const MIDDLE = 1.2
+
+// The bottle as a thing that can be lifted, swung, leaned and dropped.
+class Body {
+    var center: Vec3 = Vec3(0, MIDDLE, 0)
+    var speed: Vec3 = Vec3()
+    var pull: Vec3 = Vec3(0, -14, 0)
+    var lean: Float = 0 // Around the view direction.
+    var leaning: Float = 0
+    var nod: Float = 0 // Toward the player and back.
+    var nodding: Float = 0
+    var twist: Float = 0 // What two fingers ask for.
+    var held: Bool = false
+    var target: Vec3 = Vec3(0, MIDDLE, 0)
+    var knock: Float = 0 // The strength of a landing in this step.
+    var axisX: Vec3 = Vec3(1, 0, 0)
+    var axisY: Vec3 = Vec3(0, 1, 0)
+    var axisZ: Vec3 = Vec3(0, 0, 1)
+
+    fn place() -> Vec3 { return this.center - this.axisY * MIDDLE }
+
+    fn update(gravity: Vec3, dt: Float) {
+        let before = this.speed
+        this.knock = 0
+        if this.held {
+            this.speed = this.speed + (this.target - this.center) * (230 * dt)
+            this.speed = this.speed * math.exp(-21 * dt)
+        } else {
+            this.twist *= math.exp(-9 * dt)
+            this.speed.x = (this.speed.x - this.center.x * 26 * dt) * math.exp(-7 * dt)
+            this.speed.z = (this.speed.z - this.center.z * 26 * dt) * math.exp(-7 * dt)
+            this.speed.y -= 24 * dt
+        }
+        this.center = this.center + this.speed * dt
+
+        var goal = this.twist
+        if this.held { goal += clamp(this.speed.x * 0.055, -0.5, 0.5) }
+        this.leaning += (goal - this.lean) * 130 * dt
+        this.leaning *= math.exp(-10 * dt)
+        this.lean += this.leaning * dt
+        this.nodding += (0 - this.nod) * 130 * dt
+        this.nodding *= math.exp(-10 * dt)
+        this.nod += this.nodding * dt
+        this.turn()
+
+        let tall = this.axisY.y
+        let rim = sqrt(max(1 - tall * tall, 0.0))
+        let floor = max(MIDDLE * tall + 0.6 * rim, 0.3 * rim - 1.7 * tall)
+        if this.center.y < floor {
+            if this.speed.y < -0.8 {
+                this.knock = 0 - this.speed.y
+                this.leaning += this.lean * this.speed.y * 1.5
+                this.speed.y *= -0.22
+            } else { this.speed.y = max(this.speed.y, 0.0) }
+            this.center.y = floor
+        }
+        let push = (this.speed - before) * (1 / dt)
+        this.pull = gravity - push * 0.55
+    }
+
+    private fn turn() {
+        let c = cos(this.lean)
+        let s = sin(this.lean)
+        let a = cos(this.nod)
+        let b = sin(this.nod)
+        this.axisX = Vec3(c, -s, 0)
+        this.axisY = Vec3(s * a, c * a, b)
+        this.axisZ = Vec3(-s * b, -c * b, a)
+    }
+
+    fn inward(v: Vec3) -> Vec3 { return Vec3(this.axisX.dot(v), this.axisY.dot(v), this.axisZ.dot(v)) }
+}

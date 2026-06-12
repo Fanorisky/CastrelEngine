@@ -1,0 +1,189 @@
+import body
+import game
+import game.graphics as gfx
+import game.shader as shader
+import liquid
+import three
+import three.effects as effects
+
+const EYE_Y = 2.6
+const EYE_Z = -5.9
+const SHRINK = 3
+
+class Scene3 {
+    var zoom: Float = 1
+    var quality: Float = 0.5
+    var brew: Brew
+    private var eye: Vec3 = Vec3(0, EYE_Y, EYE_Z)
+    private var ahead: Vec3 = (Vec3(0, 1.5, 0) - Vec3(0, EYE_Y, EYE_Z)).unit()
+    private var up: Vec3 = Vec3()
+    private var room: [effects.RenderTarget] = []
+    private var picture: [effects.RenderTarget] = []
+    private var backdrop: shader.Shader = shader.load("backdrop.rksl")
+    private var bottle: shader.Shader = shader.load("bottle.rksl")
+    private var light: shader.Shader = shader.load("light.rksl")
+    private var soft: [effects.RenderTarget] = []
+    private var show: shader.Shader = shader.load("show.rksl")
+    private var made: Float = 0
+    private var stale: Int = 0
+
+    constructor(brew: Brew) {
+        this.brew = brew
+        this.up = Vec3(0, -this.ahead.z, this.ahead.y) * -1
+        for look in [this.backdrop, this.light] {
+            this.vector(look, "eye", this.eye)
+            this.vector(look, "ahead", this.ahead)
+            this.vector(look, "right", Vec3(1, 0, 0))
+            this.vector(look, "up", this.up)
+        }
+        this.vector(this.bottle, "roomEye", this.eye)
+        this.vector(this.bottle, "roomAhead", this.ahead)
+        this.vector(this.bottle, "roomRight", Vec3(1, 0, 0))
+        this.vector(this.bottle, "roomUp", this.up)
+    }
+
+    private fn vector(look: shader.Shader, name: String, v: Vec3) { look.setVec3(name, v.x, v.y, v.z) }
+
+    // Where a point of the room is on the canvas without zoom.
+    fn project(p: Vec3) -> Vec2 {
+        let seen = p - this.eye
+        let k = canvasHeight() / this.ahead.dot(seen)
+        return Vec2(canvasWidth() / 2 + seen.x * k, canvasHeight() / 2 - this.up.dot(seen) * k)
+    }
+    // Room units for each canvas pixel at the bottle.
+    fn scale() -> Float { return this.ahead.dot(this.eye) * -1 / canvasHeight() / this.zoom }
+
+    // Android can discard pictures while the game is in the background.
+    fn repaint() { this.stale = 12 }
+
+    fn resize() {
+        let width = canvasWidth()
+        let height = canvasHeight()
+        if this.room.length == 0 || this.room[0].width != width || this.room[0].height != height {
+            for target in this.room { target.dispose() }
+            this.room = [effects.RenderTarget(width, height)]
+            this.backdrop.setVec2("size", width, height)
+            this.bottle.setVec2("size", width, height)
+            this.bottle.setTexture("backdrop", this.room[0].image(), true)
+            this.show.setVec2("size", width, height)
+            this.show.setTexture("backdrop", this.room[0].image(), true)
+            for target in this.soft { target.dispose() }
+            this.soft = [effects.RenderTarget(width / SHRINK + 1, height / SHRINK + 1)]
+            this.light.setVec2("size", width, height)
+            this.show.setTexture("light", this.soft[0].image(), true)
+            this.stale = 1
+            this.made = 0
+        }
+        if this.made != this.quality {
+            this.made = this.quality
+            for target in this.picture { target.dispose() }
+            this.picture = [effects.RenderTarget(int(width * this.made) + 8, int(height * this.made) + 8)]
+            for look in [this.show, this.light] {
+                look.setTexture("bottle", this.picture[0].image(), true)
+                look.setVec2("picture", this.picture[0].width, this.picture[0].height)
+            }
+        }
+    }
+
+    private fn fill(look: shader.Shader, width: Float, height: Float) {
+        gfx.push()
+        gfx.blend(gfx.OPAQUE)
+        look.use()
+        gfx.rectangle(0, 0, width, height, gfx.Color(0xffffff, 1))
+        gfx.pop()
+    }
+
+    fn draw(body: Body, liquid: Liquid) {
+        this.resize()
+        if this.stale > 0 {
+            if this.stale == 12 || this.stale == 1 {
+                this.room[0].begin()
+                this.fill(this.backdrop, canvasWidth(), canvasHeight())
+                this.room[0].end()
+            }
+            this.stale -= 1
+        }
+        let width = float(canvasWidth())
+        let height = float(canvasHeight())
+        let place = body.place()
+
+        // Zooming looks at the bottle, wherever it is.
+        let look = this.project(body.center)
+        let near = 1 - 1 / this.zoom
+        let shift = Vec2((look.x - width / 2) * near, (look.y - height / 2) * near)
+        let halfWide = width / 2 / this.zoom
+        let halfTall = height / 2 / this.zoom
+
+        var left = 99999.0
+        var top = 99999.0
+        var right = -99999.0
+        var bottom = -99999.0
+        for tall in [0.0, 1.5, 3.02] {
+            var reach = 0.8
+            if tall > 2 { reach = 0.36 }
+            let spot = this.project(place + body.axisY * tall)
+            let r = reach * height / this.ahead.dot(place + body.axisY * tall - this.eye) + 3
+            left = min(left, spot.x - r)
+            right = max(right, spot.x + r)
+            top = min(top, spot.y - r)
+            bottom = max(bottom, spot.y + r)
+        }
+        let pixel = 1 / this.made / this.zoom
+        let edge = pixel * 2
+        left = max(left, width / 2 + shift.x - halfWide - edge)
+        right = min(right, width / 2 + shift.x + halfWide + edge)
+        top = max(top, height / 2 + shift.y - halfTall - edge)
+        bottom = min(bottom, height / 2 + shift.y + halfTall + edge)
+        let wide = clamp((right - left) / pixel, 1, this.picture[0].width)
+        let tall = clamp((bottom - top) / pixel, 1, this.picture[0].height)
+
+        let brew = this.brew
+        let glass = this.bottle
+        glass.setBool("magic", brew.glow > 0.02)
+        let eye = body.inward(this.eye - place)
+        this.vector(glass, "eye", eye)
+        this.vector(glass, "ahead", body.inward(this.ahead))
+        this.vector(glass, "right", body.inward(Vec3(1, 0, 0)))
+        this.vector(glass, "up", body.inward(this.up))
+        this.vector(glass, "turnX", body.axisX)
+        this.vector(glass, "turnY", body.axisY)
+        this.vector(glass, "turnZ", body.axisZ)
+        this.vector(glass, "place", place)
+        glass.setVec2("corner", left, top)
+        glass.setFloat("zoom", pixel)
+        let surface = body.inward(liquid.up)
+        glass.setVec4("level", surface.x, surface.y, surface.z, liquid.level)
+        glass.setFloat("unrest", liquid.unrest)
+        glass.setFloat("foam", liquid.foam)
+        glass.setFloat("fizz", liquid.fizz)
+        this.vector(glass, "absorb", brew.absorb)
+        this.vector(glass, "cloud", brew.cloud)
+        this.vector(glass, "foamColor", brew.foamColor)
+        glass.setFloat("glow", brew.glow)
+        this.picture[0].begin()
+        clear(0)
+        this.fill(glass, ceil(wide), ceil(tall))
+        this.picture[0].end()
+
+        for look in [this.light, this.show] {
+            look.setFloat("zoom", this.zoom)
+            look.setVec2("shift", shift.x, shift.y)
+            look.setVec2("corner", left, top)
+            look.setFloat("pixel", pixel)
+            look.setVec2("area", wide, tall)
+        }
+        let light = this.light
+        light.setFloat("foot", this.project(Vec3(place.x, 0, place.z - 0.6)).y)
+        this.vector(light, "place", place)
+        this.vector(light, "tint", brew.light)
+        light.setFloat("unrest", liquid.unrest)
+        this.vector(light, "glow", Vec3(0.05, 0.5, 0.55) * brew.glow)
+        light.setVec2("middle", look.x, look.y)
+        this.soft[0].begin()
+        this.fill(light, this.soft[0].width, this.soft[0].height)
+        this.soft[0].end()
+        this.show.setVec2("size", width, height)
+        this.fill(this.show, width, height)
+        shader.reset()
+    }
+}
