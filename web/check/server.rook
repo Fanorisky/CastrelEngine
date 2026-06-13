@@ -1,5 +1,7 @@
 import core
+import http
 import io
+import strings
 import tcp
 import websocket
 
@@ -21,11 +23,36 @@ async fn echo(peer: websocket.Connection) {
     }
 }
 
+async fn answer(request: http.Request) -> http.Response {
+    if strings.contains(request.url, "closed") { return http.text(200, "hidden from the page") }
+    var reply = http.text(200, request.method)
+    if strings.contains(request.url, "missing") { reply.status = 404 }
+    if request.method == "POST" { reply.body = request.body }
+    reply.headers.set("access-control-allow-origin", "*")
+    reply.headers.set("access-control-allow-headers", "x-score")
+    reply.headers.set("access-control-expose-headers", "x-seen")
+    reply.headers.set("x-seen", core.valueOr(request.headers.get("x-score"), "none"))
+    return reply
+}
+
+async fn pages(server: http.Server) { await http.serve(server, answer) }
+
 async fn main() {
     match tcp.listen("127.0.0.1", 0) {
         Ok(listener) => {
-            io.write("ws://127.0.0.1:${listener.port}\n")
-            await websocket.serve(listener, echo)
+            match http.listen("127.0.0.1", 0) {
+                Ok(server) => {
+                    let serving = pages(server)
+                    let echoing = websocket.serve(listener, echo)
+                    io.write("ws://127.0.0.1:${listener.port} 127.0.0.1:${server.port}\n")
+                    while true {
+                        serving.resume()
+                        echoing.resume()
+                        yield
+                    }
+                }
+                Err(error) => { assert(false, error) }
+            }
         }
         Err(error) => { assert(false, error) }
     }

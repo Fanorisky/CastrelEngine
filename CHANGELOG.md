@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- HTTPS and `wss` work on Windows and Android without a certificate file, and `http.get` and
+  `http.send` work in web builds.
 - The downloads include the Android runtime, so `rook build --target android` needs only a JDK
   and Google's Android tools. `rook doctor android` prints one command that installs what is
   missing.

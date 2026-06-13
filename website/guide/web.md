@@ -56,7 +56,7 @@ Keep the `licenses` folder with the game. Opening `index.html` directly from dis
 | Hidden tab | The game slows to four frames per second |
 | Music | Loaded completely before playing. Prefer small Ogg files |
 | `quit()` | Ends the game but cannot close the tab |
-| Network | `websocket.connect` works. Browsers do not allow TCP connections, servers, extra headers or a CA file, and a page on `https://` can only open `wss://` addresses |
+| Network | `http.get`, `http.send` and `websocket.connect` work. Other sites must allow your page with an `Access-Control-Allow-Origin` header. Browsers do not allow TCP connections, servers, extra headers or a CA file, and a page on `https://` can only open `wss://` addresses |
 | Graphics | OpenGL features work through WebGL 2, including shadows and post effects |
 
 Players download all assets before the game starts. Remove unused files and compress sounds and images.
