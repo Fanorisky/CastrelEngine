@@ -40,7 +40,7 @@ while IFS= read -r -d '' file; do
     readelf -h "$file" 2> /dev/null | grep -qE 'Type: +(DYN|EXEC)' || continue
     check_binary "$file"
     count=$((count + 1))
-done < <(find "$sdk" -type f ! -name '*.a' -print0)
+done < <(find "$sdk" -path "$sdk/share/castrel/android" -prune -o -type f ! -name '*.a' -print0)
 [[ $count -ge 10 ]] || fail "only $count executables"
 
 unset ROOK_HOME LD_LIBRARY_PATH
@@ -84,7 +84,7 @@ rook build sample --target web -o web
 test -s web/index.html
 # The Android toolchain is separate, so the tool must start and list what is missing.
 rook doctor android > doctor.txt 2>&1 || true
-grep -q 'Android SDK' doctor.txt || fail "$(cat doctor.txt)"
+grep -q '^ok *Castrel runtime' doctor.txt && grep -q '^MISSING *Android SDK' doctor.txt || fail "$(cat doctor.txt)"
 
 if [[ $native == --native ]]; then
     rook build sample --native -o sample-native

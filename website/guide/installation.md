@@ -53,7 +53,7 @@ rook doctor android
 rook doctor web
 ```
 
-[Web](/guide/web) builds work at once. [Android](/guide/android) builds also need the Android tools and a runtime that you build once. A Castrel built from source needs a web runtime too. Those pages explain how.
+[Web](/guide/web) builds work at once. [Android](/guide/android) builds also need Google's Android tools. A Castrel built from source needs a runtime for each of them too. Those pages explain how.
 
 ## Native games
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Usage from an MSYS2 shell: tools/package-windows.sh [release build dir] [output dir] [web runtime]
+# Usage from an MSYS2 shell: tools/package-windows.sh [release build dir] [output dir] [web runtime] [Android runtime]
 set -euo pipefail
 build=$(realpath "${1:-build}")
 dest=$(realpath -m "${2:-dist}")
 web=${3:+$(realpath "$3")}
+android=${4:+$(realpath "$4")}
 cd "$(dirname "$0")/.."
 version=$(tr -d '\r' < "$build/castrel-version.txt")
 name="castrel-$version-windows-x86_64"
@@ -19,10 +20,9 @@ licenses="$prefix/share/licenses"
 mkdir -p "$licenses/RookLang" "$licenses/CastleVM"
 cp deps/RookLang/LICENSE "$licenses/RookLang/"
 cp deps/RookLang/deps/CastleVM/LICENSE "$licenses/CastleVM/"
-if [[ -n $web ]]; then
-    mkdir -p "$prefix/share/castrel"
-    cp -R "$web" "$prefix/share/castrel/web"
-fi
+mkdir -p "$prefix/share/castrel"
+if [[ -n $web ]]; then cp -R "$web" "$prefix/share/castrel/web"; fi
+if [[ -n $android ]]; then cp -R "$android" "$prefix/share/castrel/android"; fi
 
 # Windows has none of these libraries, so they go next to the executables with their licenses.
 while read -r library; do

@@ -138,6 +138,8 @@ def main(root):
     assert "Ready to build" in run("doctor")
     text = run("doctor", code=1, env={"ANDROID_HOME": "", "FAKE_JAVA": "1.8.0"})
     assert "MISSING  Android SDK" in text and "platforms;android-36" in text
+    everything = 'sdkmanager "build-tools;36.0.0" "platforms;android-36" "platform-tools"'
+    assert everything in run("doctor", code=1, env={"ANDROID_HOME": str(home), "PATH": ""})
     assert "Java 1," in run("doctor", code=1, env={"FAKE_JAVA": "1.8.0"})
     (runtime / "runtime.json").write_text('{"castrel": "0.1.0"}')
     assert "it is for Castrel 0.1.0" in run("build", code=1)

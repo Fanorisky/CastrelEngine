@@ -58,4 +58,4 @@ echo "$bundled"
 test "$bundled" = ok
 
 ctest --test-dir build --output-on-failure -R '^installer$'
-tools/package-windows.sh build dist "${1:-}"
+tools/package-windows.sh build dist "${1:-}" "${2:-}"
