@@ -53,8 +53,12 @@ class Room {
     private var stats: Bool = false
     private var marks: [Float] = []
     private var fps: Float = 60
-    private var worst: Float = 1.01
+    private var worst: Float = 2
     private var frames: Int = 0
+    private var late: Int = 0
+    private var share: Float = 0
+    private var rounds: Int = 0
+    private var wait: Int = 0
     private var spent: Float = 0
     private var good: Int = 0
     private var zoomGoal: Float = 1
@@ -247,28 +251,39 @@ class Room {
         this.scene.brew = now
     }
 
-    // Draws the bottle as sharply as the device can at 60 frames each second.
+    // Draws the bottle as sharply as the device can at 60 frames each second. A single slow
+    // frame says nothing, so it counts how many are late.
     private fn pace() {
-        this.spent += min(debug.frameMillis(), 100.0)
+        let took = min(debug.frameMillis(), 100.0)
+        this.spent += took
         this.frames += 1
-        if this.frames % 45 != 0 { return }
-        let mean = this.spent / 45
+        if took > 20 { this.late += 1 }
+        if this.frames < 40 { return }
+        this.fps = this.frames * 1000 / max(this.spent, 1.0)
+        let share = this.late / float(this.frames)
+        this.share = share
+        this.frames = 0
         this.spent = 0
-        this.fps = 1000 / max(mean, 1.0)
-        if this.frames < 90 { return }
-        if mean > 17.6 {
+        this.late = 0
+        this.rounds += 1
+        this.wait -= 1
+        if this.rounds < 3 { return }
+        let quality = this.scene.quality
+        if share > 0.12 {
             this.good = 0
-            if this.scene.quality > 0.31 {
-                this.worst = this.scene.quality
-                this.scene.quality = max(this.scene.quality - 0.1, 0.3)
+            if quality > 0.31 {
+                this.scene.quality = max(quality - 0.1, 0.3)
+                this.worst = quality
+                this.wait = 30
             }
-        } else {
-            this.good += 1
-            if this.good >= 3 && this.scene.quality + 0.1 < this.worst - 0.01 {
-                this.good = 0
-                this.scene.quality += 0.1
-            }
+            return
         }
+        this.good += 1
+        let next = min(quality + 0.1, 1.0)
+        if this.good < 2 || next < quality + 0.01 { return }
+        if next > this.worst - 0.01 && this.wait > 0 { return }
+        this.good = 0
+        this.scene.quality = next
     }
 
     fn draw() {
@@ -299,7 +314,7 @@ class Room {
             }
         }
         if this.stats {
-            let note = strings.fixed(this.fps, 1) + " FPS   " + str(int(this.scene.quality * 100 + 0.5)) + "%   " + str(width) + "x" + str(height)
+            let note = strings.fixed(this.fps, 1) + " FPS   " + str(int(this.scene.quality * 100 + 0.5)) + "%   LATE " + str(int(this.share * 100 + 0.5)) + "%   " + str(width) + "x" + str(height)
             this.small.draw(note, 24, 60, gfx.Color(0xffffff, 0.8))
         }
     }

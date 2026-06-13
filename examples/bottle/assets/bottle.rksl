@@ -1,10 +1,11 @@
 import "room.rksl"
-import noise
 
 // A glass bottle with liquid. The ray of every pixel is followed through both.
 // Positions are in units of the bottle, with its base at y = 0.
 shader Bottle {
     uniform backdrop: Sampler2D
+    uniform dice: Sampler2D    // Random colors.
+    uniform soft: Sampler2D    // Smoke, cells and smooth noise in 16 repeating steps.
     uniform eye: Vec3          // The camera, seen from the bottle.
     uniform ahead: Vec3
     uniform right: Vec3
@@ -41,18 +42,23 @@ shader Bottle {
     }
     fn outside(q: Vec2) -> Float {
         let body = slab(q - Vec2(0, 0.86), Vec2(0.72, 0.86), 0.13)
+        // The neck is too far away to matter in the lower part.
+        if q.y < 1 { return body }
         let neck = slab(q - Vec2(0, 2.06), Vec2(0.225, 0.62), 0.03)
         let lip = slab(q - Vec2(0, 2.63), Vec2(0.285, 0.085), 0.05)
         return min(blend(body, neck, 0.42), lip)
     }
     fn inside(q: Vec2) -> Float {
         let body = slab(q - Vec2(0, 0.93), Vec2(0.645, 0.74), 0.15)
+        if q.y < 1 { return body }
         let neck = slab(q - Vec2(0, 2.1), Vec2(0.15, 0.75), 0.02)
         return max(blend(body, neck, 0.4), q.y - 2.42)
     }
     fn cork(q: Vec2) -> Float {
+        if q.y < 1.9 { return 2.42 - q.y }
         return min(slab(q - Vec2(0, 2.62), Vec2(0.147, 0.2), 0.02), slab(q - Vec2(0, 2.86), Vec2(0.25, 0.14), 0.045))
     }
+    fn chance(cell: Vec2) -> Vec2 { return sample(dice, (cell + 0.5) / 256).rg }
     fn flat(p: Vec3) -> Vec2 { return Vec2(length(p.xz), p.y) }
     fn around(p: Vec3, slope: Vec2) -> Vec3 {
         let r = max(length(p.xz), 0.001)
@@ -60,13 +66,13 @@ shader Bottle {
     }
     fn normalOutside(p: Vec3) -> Vec3 {
         let q = flat(p)
-        return around(p, Vec2(outside(q + Vec2(0.004, 0)) - outside(q - Vec2(0.004, 0)),
-                              outside(q + Vec2(0, 0.004)) - outside(q - Vec2(0, 0.004))))
+        let here = outside(q)
+        return around(p, Vec2(outside(q + Vec2(0.006, 0)) - here, outside(q + Vec2(0, 0.006)) - here))
     }
     fn normalInside(p: Vec3) -> Vec3 {
         let q = flat(p)
-        return around(p, Vec2(inside(q + Vec2(0.004, 0)) - inside(q - Vec2(0.004, 0)),
-                              inside(q + Vec2(0, 0.004)) - inside(q - Vec2(0, 0.004))))
+        let here = inside(q)
+        return around(p, Vec2(inside(q + Vec2(0.006, 0)) - here, inside(q + Vec2(0, 0.006)) - here))
     }
     fn toRoom(v: Vec3) -> Vec3 { return turnX * v.x + turnY * v.y + turnZ * v.z }
 
@@ -100,8 +106,9 @@ shader Bottle {
         var far = 0.012
         for i in 0..16 {
             let room = 0 - inside(flat(from + way * far))
-            if room < 0.002 { break }
-            far += max(room, 0.006)
+            // The ray starts on the glass, so only later steps can end there.
+            if room < 0.002 && far > 0.06 { break }
+            far += max(room, 0.012)
         }
         return far
     }
@@ -111,8 +118,8 @@ shader Bottle {
         let rise = height(p)
         var at = Vec2(atan2(p.x, 0 - p.z) * 0.65, dot(p, level.xyz))
         if rise < 0.012 || rise > foam - 0.012 { at = p.xz }
-        let big = noise.cells(at * 13)
-        let small = noise.cells(at * 34 + 5)
+        let big = sample(soft, at * 13 / 16).g
+        let small = sample(soft, at * 34 / 16).g
         let shade = 0.62 + 0.2 * smoothstep(0.05, 0.6, big) + 0.14 * smoothstep(0, 0.55, small)
         return foamColor * Vec3(1, 0.86, 0.7) * shade * (0.75 + 0.25 * saturate(rise / max(foam, 0.02)))
     }
@@ -121,9 +128,9 @@ shader Bottle {
     fn bubbles(p: Vec3, scale: Float, speed: Float) -> Float {
         var at = Vec2(p.x + p.z * 0.35, p.y) * scale
         let column = floor(at.x)
-        at.y -= engine.time * speed * (0.7 + noise.random(Vec2(column, scale)) * 0.7) * scale * 0.1
+        at.y -= engine.time * speed * (0.7 + chance(Vec2(column, scale)).x * 0.7) * scale * 0.1
         let cell = floor(at)
-        let dice = noise.random2(cell + scale)
+        let dice = chance(cell + scale)
         if dice.x > fizz { return 0 }
         let radius = 0.09 + dice.y * 0.16
         let middle = Vec2(0.32 + dice.y * 0.36, 0.5) + Vec2(sin(engine.time * 3 + dice.x * 40) * 0.07, 0)
@@ -140,14 +147,14 @@ shader Bottle {
         if magic {
             for i in 0..3 {
                 let p = from + way * far * (0.15 + float(i) * 0.33)
-                let twist = p.y * 2.2 - engine.time * 0.55 + noise.value(p.xy * 2.1) * 2
+                let twist = p.y * 2.2 - engine.time * 0.55 + sample(soft, p.xy * 2.1 / 16).b * 2
                 let q = Vec2(p.x * cos(twist) - p.z * sin(twist), p.x * sin(twist) + p.z * cos(twist))
-                let smoke = noise.fbm(Vec2(q.x * 3.2, p.y * 2.4 - engine.time * 0.22 + q.y), 2)
+                let smoke = sample(soft, Vec2(q.x * 3.2, p.y * 2.4 - engine.time * 0.22 + q.y) / 16).r
                 let vein = pow(saturate(1 - abs(smoke - 0.5) * 5), 3)
                 result += mix(Vec3(0.12, 0.05, 0.5), Vec3(0.1, 0.95, 0.85), smoke) *
                     (smoke * smoke * 0.55 + vein * 0.6) * min(far, 0.9) * glow
                 let sky = p.xy * 24 + Vec2(0, engine.time * -1.5)
-                let star = noise.random2(floor(sky) + float(i) * 9)
+                let star = chance(floor(sky) + float(i) * 9)
                 let spark = smoothstep(0.42, 0.05, distance(fract(sky), Vec2(0.5)))
                 result += Vec3(0.75, 1, 0.95) * step(0.98, star.x) * spark * (0.5 + 0.5 * sin(engine.time * 5 + star.y * 30)) * glow * 0.7
             }
@@ -242,7 +249,7 @@ shader Bottle {
             let q = flat(at)
             let gap = inside(q)
             if gap < 0.002 { entered = true; break }
-            if far > 0.02 && outside(q) > 0 { break }
+            if gap > 0.03 && far > 0.02 && outside(q) > 0 { break }
             far += max(gap, 0.01)
         }
         var light = Vec3(0)
@@ -269,7 +276,7 @@ shader Bottle {
         let normal = around(p, Vec2(cork(q + Vec2(0.004, 0)) - cork(q - Vec2(0.004, 0)),
                                     cork(q + Vec2(0, 0.004)) - cork(q - Vec2(0, 0.004))))
         let turned = toRoom(normal)
-        let grain = noise.value(Vec2(atan2(p.x, p.z) * 3, p.y * 60)) * 0.5 + noise.value(p.xy * 25) * 0.5
+        let grain = sample(soft, Vec2(atan2(p.x, p.z) * 3, p.y * 60) / 16).b * 0.5 + sample(soft, p.xy * 25 / 16).b * 0.5
         let base = mix(Vec3(0.12, 0.05, 0.022), Vec3(0.3, 0.14, 0.06), grain)
         var light = Vec3(0.75, 0.88, 1) * saturate(dot(turned, Vec3(-0.82, 0.3, -0.48))) * 0.7
         light += Vec3(1, 0.6, 0.3) * saturate(dot(turned, Vec3(0.75, 0.4, 0.5))) * 1.6

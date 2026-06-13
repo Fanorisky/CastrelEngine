@@ -36,6 +36,13 @@ class Scene3 {
             this.vector(look, "right", Vec3(1, 0, 0))
             this.vector(look, "up", this.up)
         }
+        this.bottle.setTexture("dice", texture("dice.png"))
+        this.bottle.setTexture("soft", texture("soft.png"), true)
+        // Both kinds of liquid are compiled now, not when the player first picks them.
+        for magic in [true, false] {
+            this.bottle.setBool("magic", magic)
+            this.bottle.prepare()
+        }
         this.vector(this.bottle, "roomEye", this.eye)
         this.vector(this.bottle, "roomAhead", this.ahead)
         this.vector(this.bottle, "roomRight", Vec3(1, 0, 0))
