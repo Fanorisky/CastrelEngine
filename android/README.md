@@ -61,7 +61,7 @@ rook build my_game --target android --release
 ```
 
 Set `CASTREL_ANDROID_KEY_PASSWORD` when it differs from the keystore password.
-Games with native plugins, generated C11 and `.aab` packages still use
+Games with native plugins and generated C11 still use
 [`build.sh`](#building-from-source).
 
 ## Build the runtime

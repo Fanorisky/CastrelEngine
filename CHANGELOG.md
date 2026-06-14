@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Build a signed bundle for Google Play with `rook build --target android --release -o game.aab`.
+  `iconBackground` and `meta` in `rook.json` set an adaptive icon and manifest entries.
 - HTTPS and `wss` work on Windows and Android without a certificate file, and `http.get` and
   `http.send` work in web builds.
 - The downloads include the Android runtime, so `rook build --target android` needs only a JDK

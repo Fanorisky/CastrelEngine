@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -70,7 +71,7 @@ struct Check {
 // Everything an APK needs from the host. Missing parts are reported together.
 struct Toolchain {
     fs::path sdk, buildTools, platform, runtime;
-    std::string java, jar, keytool, adb;
+    std::string java, jar, keytool, jarsigner, adb;
     std::vector<Check> checks;
     std::string packages;
 
@@ -153,6 +154,7 @@ struct Toolchain {
         java = jdk("java");
         jar = jdk("jar");
         keytool = jdk("keytool");
+        jarsigner = jdk("jarsigner");
         const auto version = query({java, "-version"});
         std::smatch found;
         int major = 0;
@@ -186,6 +188,8 @@ struct Config {
     std::string id, label, versionName, orientation = "landscape";
     int64_t versionCode = 1;
     fs::path icon;
+    std::string iconBackground;
+    std::vector<std::pair<std::string, std::string>> meta;
     std::vector<std::string> permissions;
     std::vector<std::string> abis;
 };
@@ -202,7 +206,8 @@ Config configure(const Json& project, const fs::path& runtime) {
     };
     static const std::set<std::string> known{"id",          "label",       "versionName",
                                              "versionCode", "orientation", "icon",
-                                             "permissions", "abis"};
+                                             "permissions", "abis",        "iconBackground",
+                                             "meta"};
     for (auto& [key, value] : raw.items())
         if (!known.contains(key)) fail("unknown field '" + key + "'");
     auto string = [&](const char* key, std::string fallback) {
@@ -257,6 +262,24 @@ Config configure(const Json& project, const fs::path& runtime) {
         config.icon = projectIcon(project, string("icon", ""));
         if (config.icon.empty())
             fail("'icon' must be a PNG file inside the project");
+    }
+    if (raw.contains("iconBackground")) {
+        config.iconBackground = string("iconBackground", "");
+        static const std::regex color("#[0-9A-Fa-f]{6}");
+        if (!std::regex_match(config.iconBackground, color))
+            fail("'iconBackground' must be a color such as #1a1a2e");
+        if (config.icon.empty()) fail("'iconBackground' needs an 'icon'");
+    }
+    if (raw.contains("meta")) {
+        static const std::regex name("[A-Za-z][A-Za-z0-9_.]*");
+        if (!raw.at("meta").is_object()) fail("'meta' must be an object");
+        for (auto& [key, value] : raw.at("meta").items()) {
+            if (!std::regex_match(key, name)) fail("invalid 'meta' name '" + key + "'");
+            if (!value.is_string() && !value.is_boolean() && !value.is_number_integer())
+                fail("'meta." + key + "' must be a string, an integer, true or false");
+            config.meta.emplace_back(key,
+                                     value.is_string() ? value.get<std::string>() : value.dump());
+        }
     }
     const auto available = runtimeAbis(runtime);
     config.abis = list("abis");
@@ -355,6 +378,76 @@ Signing signing(const Toolchain& tools, bool release) {
     return {text(debug), "androiddebugkey", "pass:android", "pass:android"};
 }
 
+// The two small protobuf messages of an Android App Bundle, in the format of bundletool.
+std::string field(int number, const std::string& value) {
+    std::string out(1, char(number << 3 | 2));
+    out += char(value.size());
+    return out + value;
+}
+std::string flag(int number, int value) {
+    return {char(number << 3), char(value)};
+}
+std::string bundleConfig() {
+    // Libraries stay uncompressed and aligned to pages of 16 KiB in the packages of the store.
+    const auto libraries = flag(1, 1) + flag(2, 2);
+    return field(1, field(2, "1.18.2")) + field(2, field(2, libraries));
+}
+std::string nativeDirectories(const std::vector<std::string>& abis) {
+    static const std::map<std::string, int> aliases{
+        {"armeabi-v7a", 2}, {"arm64-v8a", 3}, {"x86", 4}, {"x86_64", 5}};
+    std::string out;
+    for (auto& abi : abis)
+        out += field(1, field(1, "lib/" + abi) + field(2, field(1, flag(1, aliases.at(abi)))));
+    return out;
+}
+
+// Arranges the linked resources and the game as an Android App Bundle and signs it.
+void bundle(const Toolchain& tools, const Config& config, const Signing& key, const fs::path& work,
+            const fs::path& linked, const fs::path& output) {
+    const auto root = work / "bundle", base = root / "base";
+    fs::create_directories(base / "manifest");
+    fs::create_directories(base / "dex");
+    for (auto& item : fs::directory_iterator(linked)) {
+        const auto name = item.path().filename();
+        fs::rename(item.path(), name == "AndroidManifest.xml" ? base / "manifest" / name
+                                                              : base / name);
+    }
+    fs::rename(work / "assets", base / "assets");
+    fs::rename(work / "native/lib", base / "lib");
+    for (auto& item : fs::directory_iterator(work / "native"))
+        fs::rename(item.path(), base / "dex" / item.path().filename());
+    write(base / "native.pb", nativeDirectories(config.abis));
+    write(root / "BundleConfig.pb", bundleConfig());
+    const auto plain = text(work / "plain.aab");
+    // The jar tool adds entries for folders, which bundles must not have.
+    write(work / "Pack.java", R"(import java.nio.file.*;
+import java.util.zip.*;
+class Pack {
+    public static void main(String[] args) throws Exception {
+        Path root = Path.of(args[0]);
+        try (var out = new ZipOutputStream(Files.newOutputStream(Path.of(args[1])));
+             var files = Files.walk(root)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                out.putNextEntry(new ZipEntry(root.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, out);
+            }
+        }
+    }
+}
+)");
+    require({tools.java, text(work / "Pack.java"), text(root), plain}, "writing the bundle");
+    const auto secret = [](const std::string& value) {
+        return value.substr(value.find(':') + 1);
+    };
+    require({tools.jarsigner, "-keystore", key.keystore, "-storepass:env",
+             secret(key.storePassword), "-keypass:env", secret(key.keyPassword), "-signedjar",
+             text(output), plain, key.alias},
+            "signing");
+    if (fs::file_size(output) > 200 * 1024 * 1024)
+        std::cerr << "warning: the bundle has " << fs::file_size(output) / (1024 * 1024)
+                  << " MiB, and Google Play accepts 200 MB for each device\n";
+}
+
 fs::path package(const Toolchain& tools, const Json& project, const Config& config,
                  const fs::path& stage) {
     const bool release = project.at("release").get<bool>();
@@ -362,7 +455,11 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     auto output = file(project.at("output").get<std::string>());
     if (output.empty())
         output = file(project.at("root").get<std::string>()) / "out" / file(name + ".apk");
-    if (output.extension() != ".apk") throw std::runtime_error("the output must end in .apk");
+    const bool store = output.extension() == ".aab";
+    if (!store && output.extension() != ".apk")
+        throw std::runtime_error("the output must end in .apk or .aab");
+    if (store && !release)
+        throw std::runtime_error("an .aab file is for Google Play, so it needs --release");
     if (fs::exists(output) && !fs::is_regular_file(output))
         throw std::runtime_error("invalid output: " + text(output));
     const auto key = signing(tools, release);
@@ -379,6 +476,18 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
                 fs::remove(item.path() / "ic_launcher.png");
         fs::create_directories(res / "mipmap-xxxhdpi");
         fs::copy_file(config.icon, res / "mipmap-xxxhdpi/ic_launcher.png");
+        if (!config.iconBackground.empty()) {
+            // The launcher cuts its own shape, so the picture keeps clear of the edge.
+            fs::create_directories(res / "mipmap-anydpi-v26");
+            fs::copy_file(config.icon, res / "mipmap-xxxhdpi/ic_launcher_picture.png");
+            write(res / "values/icon.xml", "<resources><color name=\"ic_launcher_background\">" +
+                                               config.iconBackground + "</color></resources>\n");
+            write(res / "mipmap-anydpi-v26/ic_launcher.xml",
+                  "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                  "<background android:drawable=\"@color/ic_launcher_background\" />\n"
+                  "<foreground><inset android:drawable=\"@mipmap/ic_launcher_picture\" "
+                  "android:inset=\"18%\" /></foreground>\n</adaptive-icon>\n");
+        }
     }
     auto manifest = read(tools.runtime / "AndroidManifest.xml");
     replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
@@ -390,6 +499,11 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
             config.orientation == "portrait" ? "\"sensorPortrait\""
             : config.orientation == "any"    ? "\"fullSensor\""
                                              : "\"sensorLandscape\"");
+    std::string meta;
+    for (auto& [name, value] : config.meta)
+        meta += "<meta-data android:name=\"" + name + "\" android:value=\"" +
+                escapeResource(value) + "\" />\n    ";
+    replace(manifest, "</application>", meta + "</application>");
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
     fs::copy_file(stage / "game.rbc", assets / "game.rbc");
@@ -404,7 +518,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         if (item.path().extension() == ".dex")
             fs::copy_file(item.path(), work / "native" / item.path().filename());
 
-    const auto base = text(work / "base.apk"), aligned = text(work / "aligned.apk");
+    const auto base = text(work / (store ? "linked" : "base.apk")), aligned = text(work / "aligned.apk");
     require({tools.tool("aapt2"), "compile", "--dir", text(res), "-o", text(work / "res.zip")},
             "compiling resources");
     std::vector<std::string> link{tools.tool("aapt2"), "link", "-o", base, "-I",
@@ -415,8 +529,21 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
                                   std::to_string(config.versionCode), "--version-name",
                                   config.versionName, "--auto-add-overlay"};
     if (!release) link.push_back("--debug-mode");
+    if (store) {
+        fs::create_directories(base);
+        link.insert(link.end(), {"--proto-format", "--output-to-dir"});
+    }
     link.push_back(text(work / "res.zip"));
     require(link, "linking resources");
+    fs::create_directories(fs::absolute(output).parent_path());
+    // Replace the previous package only once the new one is complete.
+    auto partial = output;
+    partial += ".partial";
+    if (store) {
+        bundle(tools, config, key, work, file(base), partial);
+        fs::rename(partial, output);
+        return output;
+    }
     // Android maps libraries straight from the package, so they stay uncompressed.
     require({tools.jar, "--update", "--file", base, "--no-manifest", "--no-compress", "-C",
              text(work / "native"), "."},
@@ -429,10 +556,6 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
              key.keystore, "--ks-key-alias", key.alias, "--ks-pass", key.storePassword, "--key-pass",
              key.keyPassword, "--v4-signing-enabled", "false", "--out", text(signedApk), aligned},
             "signing");
-    fs::create_directories(fs::absolute(output).parent_path());
-    // Replace the previous package only once the new one is complete.
-    auto partial = output;
-    partial += ".partial";
     fs::copy_file(signedApk, partial, fs::copy_options::overwrite_existing);
     fs::rename(partial, output);
     return output;

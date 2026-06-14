@@ -19,6 +19,10 @@ if args[0] == "compile":
     with zipfile.ZipFile(out, "w") as z:
         for p in sorted(root.rglob("*")):
             if p.is_file(): z.write(p, p.relative_to(root.parent))
+elif "--proto-format" in args:
+    zipfile.ZipFile(args[-1]).extractall(out)
+    shutil.copy(args[args.index("--manifest") + 1], out)
+    pathlib.Path(out, "resources.pb").write_text("table")
 else:
     shutil.copy(args[-1], out)
     with zipfile.ZipFile(out, "a") as z:
@@ -36,10 +40,22 @@ with zipfile.ZipFile(args[args.index("--file") + 1], "a", kind) as z:
         if p.is_file(): z.write(p, p.relative_to(root))
 '''
 JAVA = '''
-import os, shutil, sys
+import os, pathlib, shutil, sys, zipfile
 args = sys.argv[1:]
 if args == ["-version"]: sys.exit(print('openjdk version "%s"' % os.environ.get("FAKE_JAVA", "21.0.1"), file=sys.stderr))
+if args[0].endswith("Pack.java"):
+    root = pathlib.Path(args[1])
+    with zipfile.ZipFile(args[2], "w") as z:
+        for p in root.rglob("*"):
+            if p.is_file(): z.write(p, p.relative_to(root))
+    sys.exit()
 shutil.copy(args[-1], args[args.index("--out") + 1])
+open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
+'''
+JARSIGNER = '''
+import os, shutil, sys
+args = sys.argv[1:]
+shutil.copy(args[-2], args[args.index("-signedjar") + 1])
 open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
 '''
 ZIPALIGN = '''
@@ -91,7 +107,8 @@ def main(root):
     script(sdk / "build-tools/37.0.0-rc1/aapt2", "")
     script(sdk / "platforms/android-36/android.jar", "")
     script(sdk / "platform-tools/adb", ADB)
-    for name, body in (("java", JAVA), ("jar", JAR), ("keytool", KEYTOOL)):
+    for name, body in (("java", JAVA), ("jar", JAR), ("keytool", KEYTOOL),
+                       ("jarsigner", JARSIGNER)):
         script(jdk / "bin" / name, body)
     for abi in ("arm64-v8a", "x86_64"):
         for name in ("libSDL3.so", "libmain.so"):
@@ -182,7 +199,32 @@ def main(root):
         assert b"--debug-mode" not in apk.read("link.txt")
         assert apk.read("assets/castrel/orientation.txt") == b"portrait"
 
+    # A bundle for the store.
+    store = {"id": "com.example.demo", "icon": "icon.png", "iconBackground": "#1a1A2e",
+             "abis": ["arm64-v8a"], "meta": {"com.example.ID": 'a"b', "com.example.on": True}}
+    output = root / "new/out.aab"
+    run("build", store, env=release, release=True, output=str(output))
+    signing = log.read_text()
+    assert "s3cret" not in signing
+    assert "-storepass:env CASTREL_ANDROID_KEYSTORE_PASSWORD" in signing
+    with zipfile.ZipFile(output) as bundle:
+        assert {"base/dex/classes.dex", "base/lib/arm64-v8a/libmain.so", "base/resources.pb",
+                "base/assets/castrel/game.rbc", "base/res/mipmap-anydpi-v26/ic_launcher.xml",
+                "base/assets/licenses/SDL3.txt"} <= set(bundle.namelist())
+        manifest = bundle.read("base/manifest/AndroidManifest.xml").decode()
+        assert 'android:name="com.example.ID" android:value="a\\&quot;b" />' in manifest
+        assert 'android:name="com.example.on" android:value="true" />' in manifest
+        # These bytes match the ones that bundletool 1.18.2 writes.
+        assert bundle.read("BundleConfig.pb") == (
+            b"\n\x08\x12\x061.18.2\x12\x06\x12\x04\x08\x01\x10\x02")
+        assert bundle.read("base/native.pb") == (
+            b"\n\x15\n\rlib/arm64-v8a\x12\x04\n\x02\x08\x03")
+    assert "needs --release" in run("build", store, code=1, output=str(output))
+
     for config, message in (
+            ({"iconBackground": "#112233"}, "needs an 'icon'"),
+            ({"icon": "icon.png", "iconBackground": "red"}, "a color such as"),
+            ({"meta": {"a b": "1"}}, "invalid 'meta' name"), ({"meta": {"a": 1.5}}, "'meta.a'"),
             ({"id": "demo"}, "com.example.game"), ({"name": "x"}, "unknown field"),
             ({"versionCode": 0}, "versionCode"), ({"versionCode": "1"}, "integer"),
             ({"orientation": "up"}, "orientation"), ({"icon": "../log"}, "PNG file inside"),
@@ -192,7 +234,7 @@ def main(root):
     assert "its own 'id'" in run("build", code=1, release=True)
     assert "your own key" in run("build", {"id": "com.example.demo"}, code=1, release=True)
     assert "android/build.sh" in run("build", code=1, plugins=["frame"])
-    assert "must end in .apk" in run("build", code=1, output=str(root / "demo.zip"))
+    assert "must end in .apk or .aab" in run("build", code=1, output=str(root / "demo.zip"))
     assert "unexpected Android option" in run("build", code=1, args=["--device", "a"])
 
     # Devices.

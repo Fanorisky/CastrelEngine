@@ -57,6 +57,8 @@ The game is installed and started, and its output appears in your terminal. With
 | `versionCode` | Whole number. Raise it for every update | 1 |
 | `versionName` | Version shown to players | Project version |
 | `icon` | Square PNG of 192 pixels or more | SDL logo |
+| `iconBackground` | Color such as `"#1a1a2e"` behind the icon. Launchers then cut it into their own shape | None |
+| `meta` | Names and values for `<meta-data>` in the manifest, as some libraries ask for | None |
 | `orientation` | `"landscape"`, `"portrait"` or `"any"` | `"landscape"` |
 | `permissions` | Android permissions, such as `"VIBRATE"` or `"INTERNET"` | None |
 | `abis` | Processor types, such as `"arm64-v8a"` | All in the runtime |
@@ -91,19 +93,13 @@ rook build demo --target android --release
 
 ## Google Play
 
-Google Play expects an `.aab` file. The [build script](https://github.com/Fanorisky/CastrelEngine/tree/main/android#building-from-source) of the source checkout creates it. It needs the NDK, Gradle and vcpkg, and it is also the way to build games with [plugins](/guide/plugins).
+Google Play expects an `.aab` file. Give the output that ending, and use the same key.
 
 ```sh
-export CASTREL_APPLICATION_ID=com.example.demo
-export CASTREL_GRADLE_TASK=bundleRelease
-./android/build.sh path/to/demo
+rook build demo --target android --release -o demo.aab
 ```
 
-The script does not read the Android settings in `rook.json` or the key variables above. Set the version in `android/project/app/build.gradle` and add permissions to `android/project/app/src/main/AndroidManifest.xml` before you build. The script prints the path of the finished file. Sign that file before you upload it.
-
-```sh
-jarsigner -keystore ~/keys/demo.jks path/to/castrel-demo-arm64-v8a.aab demo
-```
+Raise `versionCode` for every upload. Phones only download the libraries for their own processor.
 
 ## Read the log
 
