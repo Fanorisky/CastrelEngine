@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,8 +50,34 @@ if args[0].endswith("Pack.java"):
         for p in root.rglob("*"):
             if p.is_file(): z.write(p, p.relative_to(root))
     sys.exit()
-shutil.copy(args[-1], args[args.index("--out") + 1])
+if "com.android.tools.r8.D8" in args:
+    out = pathlib.Path(args[args.index("--output") + 1])
+    (out / "classes.dex").write_text("dex")
+    (out / "classes2.dex").write_text("dex")
+elif args[2] == "org.gradle.wrapper.GradleWrapperMain":
+    root = pathlib.Path(args[args.index("--project-dir") + 1])
+    if os.environ.get("FAKE_GRADLE"): sys.exit(os.environ["FAKE_GRADLE"])
+    kind, ending = {"assembleDebug": ("apk/debug/app-debug", ".apk"),
+                    "bundleRelease": ("bundle/release/app-release", ".aab")}[args[-1]]
+    out = root / ("app/build/outputs/" + kind + ending)
+    out.parent.mkdir(parents=True)
+    with zipfile.ZipFile(out, "w") as z:
+        for p in root.rglob("*"):
+            if p.is_file() and p != out: z.write(p, p.relative_to(root))
+else:
+    shutil.copy(args[-1], args[args.index("--out") + 1])
 open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
+'''
+JAVAC = '''
+import pathlib, sys
+args = sys.argv[1:]
+out = pathlib.Path(args[args.index("-d") + 1])
+for line in pathlib.Path(args[-1][1:]).read_text().splitlines():
+    source = pathlib.Path(line.strip('"'))
+    if "broken" in source.read_text(): sys.exit(f"{source.name}:1: error: broken")
+    target = out / source.as_posix().split("/android/java/")[1].replace(".java", ".class")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("class")
 '''
 JARSIGNER = '''
 import os, shutil, sys
@@ -107,13 +134,14 @@ def main(root):
     script(sdk / "build-tools/37.0.0-rc1/aapt2", "")
     script(sdk / "platforms/android-36/android.jar", "")
     script(sdk / "platform-tools/adb", ADB)
-    for name, body in (("java", JAVA), ("jar", JAR), ("keytool", KEYTOOL),
+    for name, body in (("java", JAVA), ("jar", JAR), ("javac", JAVAC), ("keytool", KEYTOOL),
                        ("jarsigner", JARSIGNER)):
         script(jdk / "bin" / name, body)
     for abi in ("arm64-v8a", "x86_64"):
         for name in ("libSDL3.so", "libmain.so"):
             script(runtime / "lib" / abi / name, "")
-    for name in ("classes.dex", "licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png",
+    for name in ("classes.dex", "classes.jar", "gradle/build.gradle", "gradle/app.gradle",
+                 "gradle/gradle/wrapper/gradle-wrapper.jar", "licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png",
                  "res/values/styles.xml"):
         script(runtime / name, "")
     repo = Path(__file__).resolve().parents[1]
@@ -221,7 +249,56 @@ def main(root):
             b"\n\x15\n\rlib/arm64-v8a\x12\x04\n\x02\x08\x03")
     assert "needs --release" in run("build", store, code=1, output=str(output))
 
+    # Java and libraries go straight into the package.
+    bridged = {"id": "com.example.demo", "bridges": {"ads": "com.example.demo.Ads"}}
+    assert "android/java/com/example/demo/Ads.java" in run("build", bridged, code=1)
+    java = game / "android/java/com/example/demo/Ads.java"
+    java.parent.mkdir(parents=True)
+    java.write_text("broken")
+    assert "Ads.java:1: error" in run("build", bridged, code=1)
+    java.write_text("class Ads")
+    (game / "android/libs").mkdir()
+    (game / "android/libs/extra.jar").write_text("jar")
+    run("build", bridged)
+    assert "libs/extra.jar" in log.read_text()
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert {"classes.dex", "classes2.dex", "classes3.dex"} <= set(apk.namelist())
+        manifest = apk.read("AndroidManifest.xml").decode()
+        assert "org.castrel.CastrelActivity" in manifest and "SDLActivity" not in manifest
+        assert 'name="org.castrel.bridge.ads" android:value="com.example.demo.Ads"' in manifest
+    run("run", bridged, env={"FAKE_DEVICES": "one=device"})
+    assert "am start -n com.example.demo/org.castrel.CastrelActivity" in log.read_text()
+
+    # Kotlin and dependencies need Gradle, with the finished libraries.
+    kotlin = bridged | {"dependencies": ["com.example:ads:1.0"], "abis": ["arm64-v8a"]}
+    (game / "android/kotlin").mkdir()
+    (game / "android/kotlin/More.kt").write_text("class More")
+    (game / "android/AndroidManifest.xml").write_text("<manifest />")
+    exported = root / "studio project"
+    assert run("build", kotlin, args=["--project", exported]).strip() == str(exported)
+    assert not log.exists()
+    settings = json.loads((exported / "app/game.json").read_text())
+    assert settings["dependencies"] == ["com.example:ads:1.0"] and settings["kotlin"]
+    assert settings["id"] == "com.example.demo" and settings["compileSdk"] == 36
+    for name in ("build.gradle", "game.json", "libs/castrel.jar", "libs/extra.jar",
+                 "src/main/jniLibs/arm64-v8a/libmain.so", "src/main/assets/castrel/game.rbc",
+                 "src/main/java/com/example/demo/Ads.java", "src/main/kotlin/More.kt",
+                 "src/debug/AndroidManifest.xml", "src/release/AndroidManifest.xml"):
+        assert (exported / "app" / name).is_file(), name
+    assert "package=" not in (exported / "app/src/main/AndroidManifest.xml").read_text()
+    assert "is not empty" in run("build", kotlin, code=1, args=["--project", exported])
+    run("build", kotlin)
+    assert "assembleDebug" in log.read_text()
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert "app/src/main/kotlin/More.kt" in apk.namelist()
+    run("build", kotlin, env=release, release=True, output=str(output))
+    assert "bundleRelease" in log.read_text()
+    assert "no such library" in run("build", kotlin, code=1, env={"FAKE_GRADLE": "no such library"})
+    shutil.rmtree(game / "android")
+
     for config, message in (
+            ({"bridges": {"a b": "x.Y"}}, "invalid bridge name"),
+            ({"bridges": {"a": "Y"}}, "'bridges.a'"), ({"dependencies": ["a:b"]}, "group:name"),
             ({"iconBackground": "#112233"}, "needs an 'icon'"),
             ({"icon": "icon.png", "iconBackground": "red"}, "a color such as"),
             ({"meta": {"a b": "1"}}, "invalid 'meta' name"), ({"meta": {"a": 1.5}}, "'meta.a'"),

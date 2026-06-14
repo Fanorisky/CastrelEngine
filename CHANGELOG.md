@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Connect Android games to Java and Kotlin with `game.android` and `CastrelBridge`. Java builds
+  without Gradle. Kotlin and Android libraries use a generated Gradle project that needs no NDK,
+  and `-- --project DIR` writes it out. Replays bring messages with `message=BRIDGE:TEXT`.
 - Build a signed bundle for Google Play with `rook build --target android --release -o game.aab`.
   `iconBackground` and `meta` in `rook.json` set an adaptive icon and manifest entries.
 - HTTPS and `wss` work on Windows and Android without a certificate file, and `http.get` and

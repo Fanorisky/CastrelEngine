@@ -1,0 +1,14 @@
+{
+  "name": "bridge_test",
+  "version": "1.0.0",
+  "entry": "src/main.rook",
+  "platforms": {
+    "android": {
+      "id": "org.castrel.bridgetest",
+      "bridges": {
+        "clock": "com.example.Clock"
+      },
+      "dependencies": ["androidx.core:core:1.13.1"]
+    }
+  }
+}

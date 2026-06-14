@@ -121,6 +121,27 @@ fn main() {
         Path("bad-tilt.input").write_text(f"0 {bad}\n")
         error = run(rook, "run", motion, "--headless", "--input", "bad-tilt.input", code=1).stderr
         assert "replay" in error, error
+    bridge = Path("bridge.rook")
+    bridge.write_text("""import game
+import game.android as android
+fn main() {
+    window(40, 40, "bridge", 1)
+    assert(android.available("ads") && !android.available("shop"), "bridges of the replay")
+    assert(android.call("ads", "show", "") && !android.call("shop", "buy", ""), "call")
+    assert(android.messages("ads").length == 0, "nothing yet")
+    present()
+    present()
+    let received = android.messages("ads")
+    assert(received.length == 2 && received[0] == "reward: 5" && received[1] == "clo:sed", "messages")
+    assert(android.messages("ads").length == 0 && android.messages("shop").length == 0, "read once")
+}
+""")
+    Path("bridge.input").write_text("1 message=ads:reward:%205\n2 message=ads:clo:sed\n")
+    run(rook, "run", bridge, "--headless", "--input", "bridge.input")
+    for bad in ("message=ads", "message=:x", "message=ads:%2"):
+        Path("bad-message.input").write_text(f"0 {bad}\n")
+        error = run(rook, "run", bridge, "--headless", "--input", "bad-message.input", code=1).stderr
+        assert "replay" in error, error
     Path("bad-touch.input").write_text("0 touch10=1,1\n")
     assert "invalid replay" in run(rook, "run", touch, "--headless", "--input", "bad-touch.input",
                                    code=1).stderr

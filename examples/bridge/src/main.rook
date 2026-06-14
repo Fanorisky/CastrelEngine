@@ -1,0 +1,41 @@
+import game
+import game.android as android
+
+class Button {
+    var label: String
+    var x: Int
+    var y: Int
+    fn clicked() -> Bool {
+        return pressed("mouse1") && mouseX() >= this.x && mouseX() < this.x + 130
+            && mouseY() >= this.y && mouseY() < this.y + 40
+    }
+    fn draw() {
+        rect(this.x, this.y, 130, 40, 0x3a5fcd)
+        text(this.label, this.x + 12, this.y + 12, 0xffffff, 2)
+    }
+}
+
+fn main() {
+    window(320, 180, "Bridge", 3)
+    let share = Button("Share", 20, 24)
+    let remind = Button("Notify", 170, 24)
+    var coins = 0
+    var status = "Tap a button"
+    if !android.available("phone") { status = "Only Android has this bridge" }
+    android.call("phone", "echo", "São 🎮")
+    while running() {
+        for message in android.messages("phone") {
+            status = message
+            if message == "share closed" { coins += 50 }
+            print("bridge: ${message}")
+        }
+        if share.clicked() { android.call("phone", "share", "I have ${coins} coins!") }
+        if remind.clicked() { android.call("phone", "notify", "Your energy is full") }
+        clear(0x14182b)
+        share.draw()
+        remind.draw()
+        text("Coins ${coins}", 20, 90, 0xffd75e, 2)
+        text(status, 20, 130, 0xffffff, 1)
+        present()
+    }
+}
