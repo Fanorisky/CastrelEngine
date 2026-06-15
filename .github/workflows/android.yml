@@ -130,6 +130,7 @@ jobs:
           adb logcat -d | grep "launching Rook bytecode"
           tests/device.sh "$ROOK"
           tests/bridge.sh "$ROOK"
+          tests/watch.sh "$ROOK"
       - name: Collect emulator logs
         if: failure()
         run: |

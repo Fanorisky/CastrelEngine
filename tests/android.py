@@ -11,6 +11,8 @@ import zipfile
 tool = Path(sys.argv[1])
 PNG = b"\x89PNG\r\n\x1a\nicon"
 
+SHADER = "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }"
+
 AAPT2 = '''
 import pathlib, shutil, sys, zipfile
 args = sys.argv[1:]
@@ -109,12 +111,14 @@ if args[0] == "install":
     with zipfile.ZipFile(args[-1]) as apk:
         abis = sorted({n.split("/")[1] for n in apk.namelist() if n.startswith("lib/")})
     open(os.environ["FAKE_LOG"], "a").write(f"lib {abis}\\n")
+if args[0] == "push":
+    open(os.environ["FAKE_LOG"], "a").write("pushed " + open(args[1]).read(40) + "\\n")
 if args[:2] == ["shell", "getprop"]: print("x86_64,arm64-v8a")
 if args[:2] == ["shell", "pidof"]:
     path = os.environ["FAKE_LOG"] + ".pid"
     count = int(open(path).read()) if os.path.exists(path) else 0
     open(path, "w").write(str(count + 1))
-    print("" if count == 0 or count > 2 else "42")
+    print("" if count == 0 or count > int(os.environ.get("FAKE_PIDS", 2)) else "42")
 if args[0] == "logcat":
     print("I Castrel: hello from the game", flush=True)
     time.sleep(30)
@@ -155,8 +159,7 @@ def main(root):
     game = root / "game folder"
     (game / "assets/art").mkdir(parents=True)
     (game / "assets/art/hero.png").write_text("hero")
-    (game / "assets/look.rksl").write_text(
-        "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }")
+    (game / "assets/look.rksl").write_text(SHADER)
     (game / "assets/link").symlink_to(root)
     (game / "icon.png").write_bytes(PNG)
     log = root / "log"
@@ -268,6 +271,38 @@ def main(root):
         assert 'name="org.castrel.bridge.ads" android:value="com.example.demo.Ads"' in manifest
     run("run", bridged, env={"FAKE_DEVICES": "one=device"})
     assert "am start -n com.example.demo/org.castrel.CastrelActivity" in log.read_text()
+
+    # Changed files reach the running game.
+    log.unlink()
+    log.with_suffix(".pid").unlink()
+    stage = Path(tempfile.mkdtemp(dir=root))
+    (stage / "game.rbc").write_text("bytecode")
+    project = {"format": 1, "name": "demo", "version": "", "root": str(game), "plugins": [],
+               "assets": str(game / "assets"), "output": "", "release": False, "watch": True,
+               "config": {}}
+    (stage / "project.json").write_text(json.dumps(project))
+    process = subprocess.Popen([tool, "run", stage], stdout=subprocess.PIPE, text=True,
+                               stderr=subprocess.STDOUT,
+                               env=base | {"FAKE_DEVICES": "one=device", "FAKE_PIDS": "9"})
+    seen = []
+    for line in process.stdout:
+        seen.append(line)
+        if "Watching for changes" in line:
+            (game / "assets/art/it's.png").write_text("new")
+            (game / "assets/look.rksl").write_text(SHADER.replace("input.color", "input.color * 0.5"))
+            (stage / "part").write_text("bytecode 2")
+            (stage / "part").rename(stage / "update.rbc")
+    assert process.wait(30) == 0, seen
+    seen = "".join(seen)
+    assert "Sent the changed code" in seen and "Sent art/it's.png" in seen, seen
+    assert "Sent look.rksl" in seen and "The game was closed" in seen
+    calls = log.read_text()
+    assert "run-as org.castrel.demo rm -f files/castrel-app/update.rbc" in calls
+    assert "'files/castrel-app/assets/art/it'\\''s.png'" in calls
+    assert "pushed bytecode 2" in calls and "pushed {" in calls, calls
+    (game / "assets/art/it's.png").unlink()
+    assert "leave out --release" in run("run", {"id": "com.example.demo"}, code=1, release=True,
+                                        watch=True, env={"FAKE_DEVICES": "one=device"} | release)
 
     # Kotlin and dependencies need Gradle, with the finished libraries.
     kotlin = bridged | {"dependencies": ["com.example:ads:1.0"], "abis": ["arm64-v8a"]}

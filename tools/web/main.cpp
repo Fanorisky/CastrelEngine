@@ -301,6 +301,8 @@ int run(const std::vector<std::string>& args) {
     const auto project = Json::parse(read(stage / "project.json"));
     if (project.at("format") != 1)
         throw std::runtime_error("unsupported Rook version for this SDK");
+    if (project.value("watch", false))
+        throw std::runtime_error("--watch works on this computer and with --target android");
     if (!project.at("plugins").empty())
         throw std::runtime_error("this game uses native plugins (" +
                                  project.at("plugins")[0].get<std::string>() +

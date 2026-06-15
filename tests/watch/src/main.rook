@@ -1,0 +1,19 @@
+import game
+import game.assets as files
+
+fn label() -> String { return "first" }
+
+// CI changes the label and the image while this runs on an emulator.
+fn main() {
+    window(320, 180, "Watch", 1)
+    let manager = files.AssetManager()
+    let sky = manager.texture("sky.png")
+    var ticks = 0
+    while running() {
+        clear(0x102030)
+        sky.draw(0, 0, 1)
+        ticks += 1
+        if ticks % 30 == 0 { print("watch: ${label()} ${ticks}") }
+        present()
+    }
+}
