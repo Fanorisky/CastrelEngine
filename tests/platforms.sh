@@ -7,7 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2> /dev/null || true; rm -rf "$work"' EXIT
 cp -r "$root/tests/platforms" "$work/game"
-cp "$root/examples/shared/city.png" "$root/tests/cases/tone.ogg" \
+cp "$root/examples/shared/hills.png" "$root/tests/cases/tone.ogg" \
     "$root/examples/shared/DejaVuSans.ttf" "$work/game/assets/"
 echo "$platform" > "$work/game/assets/platform.txt"
 : > "$work/game/assets/network.txt"
@@ -18,7 +18,7 @@ peer() {
     openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 \
         -subj "/CN=$1" -addext "subjectAltName=IP:$1" 2> /dev/null
     openssl s_server -quiet -accept 8443 -key key.pem -cert cert.pem -www &
-    printf 'https://%s:8443/ | certificate\nhttps://github.com/ | status 200\n' "$1" \
+    printf 'https://%s:8443/ | Certificate verification failed\nhttps://github.com/ | status 200\n' "$1" \
         > game/assets/network.txt
 }
 
