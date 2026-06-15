@@ -1,6 +1,7 @@
 // Backend of `rook build|run --target android`: packs bytecode into the prebuilt runtime APK.
 #include "../platform.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -21,6 +22,8 @@ constexpr const char* exe = ".exe";
 #else
 constexpr const char* exe = "";
 #endif
+// The NDK that CI builds the runtime with.
+#define NDK "30.0.16248370"
 
 struct Result {
     int code = -1;
@@ -65,12 +68,12 @@ void require(const std::vector<std::string>& args, const std::string& step) {
 
 struct Check {
     std::string name, detail, hint;
-    bool ok;
+    bool ok, optional = false;
 };
 
 // Everything an APK needs from the host. Missing parts are reported together.
 struct Toolchain {
-    fs::path sdk, buildTools, platform, runtime;
+    fs::path sdk, buildTools, platform, runtime, clang;
     std::string java, javac, jar, keytool, jarsigner, adb;
     std::vector<Check> checks;
     std::string packages;
@@ -147,6 +150,20 @@ struct Toolchain {
         addPackage(!platform.empty(), "Android platform", text(platform),
                    "platforms;android-" + std::to_string(CASTREL_ANDROID_TARGET));
 
+        std::vector<fs::path> kits;
+        for (auto* name : {"ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"})
+            if (!env(name).empty()) kits.push_back(file(env(name)));
+        kits.push_back(newest(sdk / "ndk", "", 27, {"toolchains/llvm/prebuilt"}));
+        for (auto& kit : kits) {
+            std::error_code ec;
+            for (auto& host : fs::directory_iterator(kit / "toolchains/llvm/prebuilt", ec))
+                if (const auto path = host.path() / "bin" / (std::string("clang++") + exe);
+                    clang.empty() && fs::exists(path))
+                    clang = path;
+        }
+        checks.push_back({"NDK (for --native and plugins)", text(clang), "sdkmanager \"ndk;" NDK "\"",
+                          !clang.empty(), true});
+
         const auto home = env("JAVA_HOME");
         auto jdk = [&](const char* name) {
             return home.empty() ? name : text(file(home) / "bin" / (std::string(name) + exe));
@@ -175,7 +192,7 @@ struct Toolchain {
     void need(bool device) const {
         std::string missing;
         for (size_t i = 0; i < checks.size() - (device ? 0 : 1); ++i)
-            if (!checks[i].ok) missing += "\n  " + checks[i].name + ": " + checks[i].hint;
+            if (!checks[i].ok && !checks[i].optional) missing += "\n  " + checks[i].name + ": " + checks[i].hint;
         if (!missing.empty())
             throw std::runtime_error("Android tools are missing:" + missing +
                                      "\nRun `rook doctor android` to check again.");
@@ -470,6 +487,109 @@ class Pack {
                   << " MiB, and Google Play accepts 200 MB for each device\n";
 }
 
+// Compiles the C code of a native game and the sources of its plugins into one library per
+// ABI. It links to the finished runtime in libmain.so.
+void compileNative(const Toolchain& tools, const Json& project, const Config& config,
+                   const fs::path& stage, const fs::path& to) {
+    const bool native = project.value("native", false);
+    const auto components = project.value("components", Json::object());
+    if (!native && components.empty()) return;
+    if (tools.clang.empty())
+        throw std::runtime_error("--native and plugins need the NDK:\n  sdkmanager \"ndk;" NDK "\"");
+    if (!fs::exists(tools.runtime / "include"))
+        throw std::runtime_error("this Android runtime is too old for native code");
+    static const std::map<std::string, std::pair<std::string, std::string>> targets{
+        {"arm64-v8a", {"aarch64-linux-android", "aarch64-android-bionic28"}},
+        {"armeabi-v7a", {"armv7a-linux-androideabi", "armv7-android-bionic28"}},
+        {"x86_64", {"x86_64-linux-android", "x86_64-android-bionic28"}}};
+    const auto optimize = project.value("optimize", "-O2");
+    const auto plugins = stage / "plugins", work = stage / "native";
+    fs::create_directories(work);
+    write(work / "exports.map", "{ global: rook_game_*; local: *; };\n");
+    write(work / "plugins.c", "#include \"rook_static_plugins.h\"\n"
+                              "void rook_game_plugins(CvContext* ctx);\n"
+                              "void rook_game_plugins(CvContext* ctx) { rook_register_plugins(ctx); }\n");
+    auto clang = tools.clang;
+    clang.replace_filename(std::string("clang") + exe);
+
+    struct Job {
+        std::vector<std::string> args;
+        std::string step;
+    };
+    std::vector<Job> jobs;
+    std::map<std::string, std::vector<std::string>> objects;
+    for (auto& abi : config.abis) {
+        const auto& [triple, tuple] = targets.at(abi);
+        const auto folder = work / abi;
+        fs::create_directories(folder);
+        const auto compile = [&](const fs::path& source, const std::string& step,
+                                 std::vector<std::string> flags) {
+            const auto object = text(folder / (std::to_string(objects[abi].size()) + ".o"));
+            const bool c = source.extension() == ".c";
+            std::vector<std::string> args{text(c ? clang : tools.clang),
+                                          "--target=" + triple + std::to_string(CASTREL_ANDROID_MIN),
+                                          "-fPIC", "-fexceptions", "-funwind-tables", "-w",
+                                          "-ffp-contract=off", "-fvisibility=hidden"};
+            args.insert(args.end(), flags.begin(), flags.end());
+            args.insert(args.end(), {"-I", text(tools.runtime / "include"), "-c", text(source),
+                                     "-o", object});
+            jobs.push_back({args, step});
+            objects[abi].push_back(object);
+        };
+        std::vector<std::string> flags{"-std=c11", optimize, "-DROOK_EMBEDDED"};
+        if (!components.empty())
+            flags.insert(flags.end(), {"-DROOK_STATIC_PLUGINS", "-I", text(plugins)});
+        flags.push_back("-fvisibility=default");
+        compile(native ? stage / "game.c" : work / "plugins.c", "compiling the game", flags);
+        for (auto& [name, component] : components.items()) {
+            const auto supported = component.at("targets").get<std::set<std::string>>();
+            if (!supported.contains(tuple))
+                throw std::runtime_error("plugin " + name + " does not support " + abi +
+                                         ". Choose other 'abis' in rook.json");
+            const auto root = plugins / "components" / file(name);
+            for (auto& source : component.at("sources")) {
+                const auto path = root / file(source.get<std::string>());
+                std::vector<std::string> own{path.extension() == ".c" ? "-std=c17" : "-std=c++20",
+                                             "-O2", "-DNDEBUG", "-DROOK_PLUGIN_STATIC"};
+                for (auto& include : component.at("includes"))
+                    own.insert(own.end(), {"-I", text(root / file(include.get<std::string>()))});
+                for (auto& define : component.at("defines"))
+                    own.push_back("-D" + define.get<std::string>());
+                compile(path, "compiling plugin " + name, own);
+            }
+        }
+    }
+    std::cerr << "Compiling native code for " << config.abis.size() << " processor types\n";
+    std::atomic<size_t> next{0};
+    std::vector<std::string> failures(jobs.size());
+    {
+        std::vector<std::jthread> workers;
+        for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+            workers.emplace_back([&] {
+                for (size_t job; (job = next++) < jobs.size();)
+                    try {
+                        require(jobs[job].args, jobs[job].step);
+                    } catch (const std::exception& e) {
+                        failures[job] = e.what();
+                        next = jobs.size();
+                    }
+            });
+    }
+    for (auto& failure : failures)
+        if (!failure.empty()) throw std::runtime_error(failure);
+    for (auto& abi : config.abis) {
+        std::vector<std::string> link{
+            text(tools.clang), "--target=" + targets.at(abi).first + std::to_string(CASTREL_ANDROID_MIN),
+            "-shared", "-static-libstdc++", "-s", "-Wl,-soname,libgame.so", "-Wl,--no-undefined",
+            "-Wl,-z,max-page-size=16384", "-Wl,--exclude-libs,ALL",
+            "-Wl,--version-script=" + text(work / "exports.map")};
+        link.insert(link.end(), objects[abi].begin(), objects[abi].end());
+        link.insert(link.end(), {"-L", text(tools.runtime / "lib" / abi), "-lmain", "-lSDL3", "-lm",
+                                 "-llog", "-o", text(to / abi / "libgame.so")});
+        require(link, "linking the game for " + abi);
+    }
+}
+
 // Android code of the game, from the android folder of the project.
 struct Sources {
     fs::path root;
@@ -597,15 +717,16 @@ void writeGradle(const Toolchain& tools, const Config& config, const Sources& so
 }
 
 void runGradle(const Toolchain& tools, const fs::path& folder, bool store, bool release,
-               const fs::path& output) {
+               bool offline, const fs::path& output) {
     const std::string kind = release ? "release" : "debug";
     std::cerr << "Building with Gradle, because the game uses Kotlin, dependencies, resources or "
                  "its own manifest.\n";
-    auto task = start({tools.java, "-classpath", text(folder / "gradle/wrapper/gradle-wrapper.jar"),
+    std::vector<std::string> command{tools.java, "-classpath", text(folder / "gradle/wrapper/gradle-wrapper.jar"),
                        "org.gradle.wrapper.GradleWrapperMain", "--project-dir", text(folder),
-                       "--no-daemon", "--quiet", "--console=plain", "--warning-mode=none",
-                       store ? "bundleRelease" : release ? "assembleRelease" : "assembleDebug"},
-                      true, true);
+                       "--no-daemon", "--quiet", "--console=plain", "--warning-mode=none"};
+    if (offline) command.push_back("--offline");
+    command.push_back(store ? "bundleRelease" : release ? "assembleRelease" : "assembleDebug");
+    auto task = start(command, true, true);
     std::string log;
     int code = -1;
     if (task) {
@@ -690,7 +811,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
     if (project.value("watch", false)) write(assets / "watch.txt", "");
-    fs::copy_file(stage / "game.rbc", assets / "game.rbc");
+    if (!project.value("native", false)) fs::copy_file(stage / "game.rbc", assets / "game.rbc");
     stageAssets(file(project.at("assets").get<std::string>()), assets / "assets");
     if (fs::is_directory(tools.runtime / "licenses"))
         fs::copy(tools.runtime / "licenses", work / "assets/licenses");
@@ -698,6 +819,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         fs::create_directories(work / "native/lib");
         fs::copy(tools.runtime / "lib" / abi, work / "native/lib" / abi);
     }
+    compileNative(tools, project, config, stage, work / "native/lib");
     for (auto& item : fs::directory_iterator(tools.runtime))
         if (item.path().extension() == ".dex")
             fs::copy_file(item.path(), work / "native" / item.path().filename());
@@ -712,7 +834,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     partial += ".partial";
     if (gradle) {
         writeGradle(tools, config, sources, work, stage / "gradle");
-        runGradle(tools, stage / "gradle", store, release, partial);
+        runGradle(tools, stage / "gradle", store, release, project.value("offline", false), partial);
         fs::rename(partial, output);
         return output;
     }
@@ -963,9 +1085,9 @@ int doctor() {
     const Toolchain tools;
     bool ok = true;
     for (auto& check : tools.checks) {
-        std::cout << (check.ok ? "ok       " : "MISSING  ") << check.name << ": "
+        std::cout << (check.ok ? "ok       " : check.optional ? "optional " : "MISSING  ") << check.name << ": "
                   << (check.ok ? check.detail : check.hint) << "\n";
-        ok &= check.ok;
+        ok &= check.ok || check.optional;
     }
     if (ok) std::cout << "Ready to build and run Android games.\n";
     else if (const auto command = tools.install(); !command.empty())
@@ -992,10 +1114,10 @@ int run(const std::vector<std::string>& args) {
     const auto stage = file(args[1]);
     auto project = Json::parse(read(stage / "project.json"));
     if (project.at("format") != 1) throw std::runtime_error("unsupported Rook version for this SDK");
-    if (!project.at("plugins").empty())
+    if (!project.at("plugins").empty() && project.value("components", Json::object()).empty())
         throw std::runtime_error("this game uses native plugins (" +
                                  project.at("plugins")[0].get<std::string>() +
-                                 "), which need the NDK. Build it with android/build.sh.");
+                                 "). Add --trust-plugins to compile and run their code.");
     if (!exported.empty() && fs::exists(exported) && !fs::is_empty(exported))
         throw std::runtime_error("the folder for --project is not empty: " + text(exported));
     const Toolchain tools;

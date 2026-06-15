@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compile Android games and native plugins with only the NDK. `rook build --target android`
+  accepts `--native` and `--trust-plugins`.
 - Change a game while it runs on a phone with `rook run --target android --watch`.
 - Connect Android games to Java and Kotlin with `game.android` and `CastrelBridge`. Java builds
   without Gradle. Kotlin and Android libraries use a generated Gradle project that needs no NDK,

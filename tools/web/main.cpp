@@ -303,6 +303,8 @@ int run(const std::vector<std::string>& args) {
         throw std::runtime_error("unsupported Rook version for this SDK");
     if (project.value("watch", false))
         throw std::runtime_error("--watch works on this computer and with --target android");
+    if (project.value("native", false))
+        throw std::runtime_error("--native works on this computer and with --target android");
     if (!project.at("plugins").empty())
         throw std::runtime_error("this game uses native plugins (" +
                                  project.at("plugins")[0].get<std::string>() +

@@ -96,6 +96,12 @@ if(CASTREL_ANDROID_MODE STREQUAL "native")
     target_link_libraries(main PRIVATE CastleVM::castle_runtime)
 elseif(CASTREL_ANDROID_MODE STREQUAL "bytecode")
     target_link_libraries(main PRIVATE CastleVM::castle)
+    # Native code of a game arrives as libgame.so and calls the runtime in this library, so
+    # everything it may need stays in and is visible.
+    add_dependencies(main castle_runtime castrel_platform)
+    target_link_options(main PRIVATE
+        "LINKER:--whole-archive,$<TARGET_FILE:castle_runtime>,$<TARGET_FILE:castrel_platform>,--no-whole-archive"
+        "LINKER:--version-script=${CMAKE_CURRENT_LIST_DIR}/exports.map")
 else()
     message(FATAL_ERROR "Expected bytecode or native for CASTREL_ANDROID_MODE")
 endif()

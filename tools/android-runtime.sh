@@ -20,14 +20,18 @@ mkdir -p "$stage/lib"
 for abi in "$@"; do
     # Any game without plugins produces the same bytecode runner.
     CASTREL_ANDROID_ABI=$abi CASTREL_ANDROID_MODE=bytecode CASTREL_GRADLE_TASK=assembleRelease \
-        CASTREL_ANDROID_BUILD_DIR="$work/build-$abi" "$root/android/build.sh" "$root/examples/platformer"
+        CASTREL_ANDROID_BUILD_DIR="$work/build-$abi" "$root/android/build.sh" "$root/examples/chess"
     mkdir "$work/$abi"
-    (cd "$work/$abi" && jar xf "$work/build-$abi/castrel-platformer-$abi.apk")
+    (cd "$work/$abi" && jar xf "$work/build-$abi/castrel-chess-$abi.apk")
     cp -R "$work/$abi/lib/$abi" "$stage/lib/"
     project="$work/build-$abi/android-project/app/src/main"
 done
 cp "$work/$1"/*.dex "$stage/"
 cp -R "$project/res" "$stage/"
+# Native code of a game compiles against these headers.
+castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
+mkdir -p "$stage/include/rook"
+cp "$castle"/include/rook/{castle.h,compiled.h,plugin.h,builtins.inc} "$stage/include/rook/"
 # Games compile their Android code against the same classes.
 sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 mkdir "$work/classes"
@@ -51,7 +55,6 @@ case $1 in arm64-v8a) triplet=arm64-android ;; armeabi-v7a) triplet=arm-neon-and
 cp "$root/deps/cgltf/LICENSE" "$stage/licenses/cgltf.txt"
 sed -n '/Source: https:\/\/github.com\/zserge\/jsmn/,/THE SOFTWARE\.$/s/^ \* \{0,1\}//p' \
     "$root/deps/cgltf/cgltf.h" > "$stage/licenses/jsmn.txt"
-castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
 cp "$castle/LICENSE" "$stage/licenses/CastleVM.txt"
 for archive in "$castle"/cmake/vendor/*.tar.gz; do
     library=$(basename "$archive" .tar.gz)

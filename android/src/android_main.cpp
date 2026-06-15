@@ -11,6 +11,7 @@ extern "C" int rook_game_main(int argc, char** argv);
 #endif
 #endif
 
+#include <dlfcn.h>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -163,6 +164,28 @@ bool watched() {
     SDL_free(bytes);
     return bytes != nullptr;
 }
+// The game compiled with --native, or the plugins of a bytecode game.
+struct NativeCode {
+    int (*run)(int, char**) = nullptr;
+    void (*plugins)(CvContext*) = nullptr;
+
+    NativeCode() {
+        void* library = dlopen("libgame.so", RTLD_NOW);
+        if (!library) {
+            const std::string error = dlerror();
+            if (error.find("\"libgame.so\" not found") == error.npos) throw std::runtime_error(error);
+            return;
+        }
+        run = reinterpret_cast<int (*)(int, char**)>(dlsym(library, "rook_game_main"));
+        plugins = reinterpret_cast<void (*)(CvContext*)>(dlsym(library, "rook_game_plugins"));
+    }
+};
+int runNative(int (*start)(int, char**), std::string assets, std::string renderer) {
+    std::string app = "game", assetFlag = "--assets", rendererFlag = "--renderer";
+    char* args[]{app.data(),          assetFlag.data(), assets.data(),
+                 rendererFlag.data(), renderer.data(),  nullptr};
+    return start(5, args);
+}
 class Updates {
     std::filesystem::path file;
     std::chrono::steady_clock::time_point next{};
@@ -298,24 +321,33 @@ int main(int, char**) {
         result = rook_game_main(5, args);
         SDL_Log("CastrelAndroid: native C11 finished (code=%d)", result);
 #else
-        SDL_Log("CastrelAndroid: launching Rook bytecode (renderer=%s staged_assets=%zu root=%s)",
-                renderer.c_str(), staged, assetRoot.c_str());
+        NativeCode code;
+        if (code.run) {
+            SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s staged_assets=%zu)",
+                    renderer.c_str(), staged);
+            result = runNative(code.run, assetRoot.string(), renderer);
+            SDL_Log("CastrelAndroid: native C11 finished (code=%d)", result);
+        } else {
+            SDL_Log("CastrelAndroid: launching Rook bytecode (renderer=%s staged_assets=%zu root=%s)",
+                    renderer.c_str(), staged, assetRoot.c_str());
 
-        rook::Options options;
-        options.renderer = renderer;
-        options.assets = assetRoot;
+            rook::Options options;
+            options.renderer = renderer;
+            options.assets = assetRoot;
 #ifdef ROOK_STATIC_PLUGINS
-        rook_register_vm_plugins(options);
+            rook_register_vm_plugins(options);
 #endif
 
-        const bool watching = watched();
-        if (watching) setenv("ROOK_WATCH", "1", 1);
-        Updates updates(assetRoot.parent_path() / "update.rbc");
-        rook::VM vm(loadPackagedProgram(), std::move(options));
-        if (watching) vm.watch([&] { return updates.poll(); });
-        result = vm.run();
-        SDL_Log("CastrelAndroid: Rook VM finished cleanly (code=%d touches=%d pauses=%d resumes=%d)",
-                result, state.touchCount.load(), state.pauseCount.load(), state.resumeCount.load());
+            const bool watching = watched();
+            if (watching) setenv("ROOK_WATCH", "1", 1);
+            Updates updates(assetRoot.parent_path() / "update.rbc");
+            rook::VM vm(loadPackagedProgram(), std::move(options));
+            if (code.plugins) code.plugins(const_cast<CvContext*>(&vm.context()));
+            if (watching) vm.watch([&] { return updates.poll(); });
+            result = vm.run();
+            SDL_Log("CastrelAndroid: Rook VM finished cleanly (code=%d touches=%d pauses=%d resumes=%d)",
+                    result, state.touchCount.load(), state.pauseCount.load(), state.resumeCount.load());
+        }
 #endif
     } catch (const std::exception& error) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: fatal error: %s", error.what());

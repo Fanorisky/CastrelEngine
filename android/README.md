@@ -48,6 +48,7 @@ Describe the app in `rook.json`. Every field is optional.
 | `icon` | The SDL logo. Use a square PNG of 192 pixels or more |
 | `orientation` | `"landscape"`, or `"portrait"` or `"any"` |
 | `permissions` | None. Short names stand for `android.permission.NAME`. `system.vibrate` needs `"VIBRATE"`, which Android grants without asking the player |
+| `iconBackground`, `meta`, `bridges`, `dependencies` | None. See the [guide](../website/guide/android.md#settings) |
 | `abis` | Every ABI in the runtime |
 
 Debug builds use the shared key in `~/.android/debug.keystore`. Sign a release with your own
@@ -61,8 +62,9 @@ rook build my_game --target android --release
 ```
 
 Set `CASTREL_ANDROID_KEY_PASSWORD` when it differs from the keystore password.
-Games with native plugins and generated C11 still use
-[`build.sh`](#building-from-source).
+An output that ends in `.aab` is a signed bundle for Google Play. The
+[guide](../website/guide/android.md) covers Java and Kotlin code, `--watch`, `--native` and
+plugins.
 
 ## Build the runtime
 
@@ -79,6 +81,8 @@ under `assets/licenses`.
 - `src/log_redirect.hpp` — Redirects `stdout` and `stderr` to logcat.
 - `src/android_main.cpp` — SDL3 Android entry point (`SDL_main`), packaged asset staging, touch input wiring, and Android lifecycle event handling.
 - `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libvorbis`).
+- `exports.map` — Symbols of `libmain.so` that `libgame.so` uses, which holds the native code of a game.
+- `template/` — Gradle project for games with Kotlin or Android libraries.
 - `project/` — Clean Gradle/Android manifest and resource templates (no build caches, JARs, or vendored SDL Java sources in git).
 - `build.sh` — End-to-end build script that compiles a Rook game project to `.rbc` bytecode, stages its assets and SDL3 Android Java runtime under `/tmp/castrel-android-build`, and builds a debug APK.
 

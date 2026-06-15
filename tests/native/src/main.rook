@@ -1,0 +1,17 @@
+import game
+import time
+
+fn work(n: Int) -> Int {
+    if n < 2 { return n }
+    return work(n - 1) + work(n - 2)
+}
+fn take(items: [Int], at: Int) -> Int { return items[at] }
+
+// CI checks that errors keep their report when compiled code and the runtime are two libraries.
+fn main() {
+    window(320, 180, "Native", 1)
+    let started = time.monotonicMillis()
+    print("native test: ${work(32)} in ${time.monotonicMillis() - started} ms")
+    present()
+    take([1, 2, 3], 7)
+}
