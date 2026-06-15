@@ -208,7 +208,14 @@ Input::~Input() {
     for (auto d : devices)
         SDL_CloseGamepad(d.controller);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-    if (accelerometer) SDL_CloseSensor(accelerometer);
+    if (accelerometer) {
+        SDL_CloseSensor(accelerometer);
+#ifdef __ANDROID__
+        // SDL holds a lock while it waits for its sensor thread, which needs the same lock to
+        // finish a reading. No new ones arrive now, so let the last one through.
+        SDL_Delay(20);
+#endif
+    }
     if (sensing) SDL_QuitSubSystem(SDL_INIT_SENSOR);
 }
 void Input::openAccelerometer() {
