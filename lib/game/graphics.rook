@@ -13,6 +13,7 @@ extern fn castrelSprite(handle: Int, sx: Int, sy: Int, sw: Int, sh: Int,
 extern fn castrelImageWidth(handle: Int) -> Int
 extern fn castrelImageHeight(handle: Int) -> Int
 extern fn castrelScaleMode(mode: String)
+extern fn castrelRestored() -> Bool
 
 const ALPHA = 1
 const ADD = 2
@@ -51,6 +52,9 @@ fn transform(x: Float, y: Float, angle: Float, sx: Float, sy: Float) {
 fn clip(x: Float, y: Float, width: Float, height: Float) { castrelClip(x, y, width, height) }
 fn blend(mode: Int) { castrelBlend(mode) }
 fn opacity(alpha: Float) { castrelOpacity(alpha) }
+// True for one frame after the device discarded the graphics, as Android can do in the
+// background. Images come back by themselves, but render targets are empty then.
+fn restored() -> Bool { return castrelRestored() }
 // Place the canvas in the window: "fit" (default), "integer", "stretch" or "expand".
 fn scaleMode(mode: String) { castrelScaleMode(mode) }
 fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {

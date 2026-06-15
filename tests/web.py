@@ -26,6 +26,12 @@ def unpack(path):
     return files
 
 
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def main(root):
     repo = Path(__file__).resolve().parents[1]
     version = next(line.split()[2] for line in (repo / "CMakeLists.txt").read_text().splitlines()
@@ -58,6 +64,24 @@ def main(root):
             "assets": str(game / "assets"), "output": "", "release": False, "plugins": [],
             "config": config or {}} | project))
         return [tool, name] + ([] if name == "doctor" else [stage, *args])
+
+    def tests(names, answers, code):
+        port = str(free_port())
+        server = subprocess.Popen(
+            command("run", args=["--no-open", "--port", port],
+                    tests=[{"name": n, "function": 7 + i} for i, n in enumerate(names)]),
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            assert f"Testing at http://127.0.0.1:{port}/?test=0" in server.stdout.readline()
+            for path, body, reply in answers:
+                connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+                connection.request("POST", path, body.encode())
+                assert connection.getresponse().read().decode() == reply, path
+            assert server.wait(20) == code
+            return server.stdout.read()
+        finally:
+            server.kill()
+            server.wait()
 
     def run(name, config=None, code=0, **options):
         result = subprocess.run(command(name, config, **options), capture_output=True, text=True,
@@ -98,6 +122,11 @@ def main(root):
     assert "assets/empty" not in unpack(out / "game.data")
     assert "<title>demo</title>" in (out / "index.html").read_text()
     assert (out / "CNAME").exists() and not (out / "icon.png").exists()
+
+    printed = tests(["one", "two"], [("/castrel-test?test=1", "", ""), ("/castrel-test?test=0", "", "1"),
+                                     ("/castrel-test?test=1", "broken é", "")], 1)
+    assert "PASS one" in printed and "FAIL two\nbroken é" in printed and "1 passed, 1 failed" in printed
+    assert "1 passed, 0 failed" in tests(["one"], [("/castrel-test?test=0", "", "")], 0)
 
     (root / "other").mkdir()
     (root / "other/notes.txt").write_text("mine")

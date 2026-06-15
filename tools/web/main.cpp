@@ -1,11 +1,16 @@
 // Backend of `rook build|run --target web`: packs bytecode with the prebuilt browser runtime.
 #include "../platform.hpp"
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <csignal>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <mutex>
+#include <regex>
 #include <thread>
 #include <vector>
 #if defined(_WIN32)
@@ -70,7 +75,7 @@ std::string escapeHtml(const std::string& value) {
 }
 
 // The format is described in web/loader.js.
-std::string pack(const fs::path& bytecode, const fs::path& assets) {
+std::string pack(const Json& project, const fs::path& bytecode, const fs::path& assets) {
     Json index = Json::array();
     std::string content;
     auto add = [&](const std::string& name, const fs::path& path) {
@@ -79,6 +84,13 @@ std::string pack(const fs::path& bytecode, const fs::path& assets) {
         content += data;
     };
     add("game.rbc", bytecode);
+    if (project.contains("tests")) {
+        std::string tests;
+        for (auto& test : project.at("tests"))
+            tests += std::to_string(test.at("function").get<int>()) + "\n";
+        index.push_back({"tests.txt", tests.size()});
+        content += tests;
+    }
     for (auto& name : assetNames(assets))
         add("assets/" + name, assets / file(name));
     const auto head = index.dump();
@@ -109,7 +121,7 @@ fs::path package(const Json& project, const fs::path& stage) {
     if (!config.icon.empty())
         page.insert(page.find("</title>") + 8, "\n<link rel=\"icon\" href=\"icon.png\">");
 
-    const auto data = pack(stage / "game.rbc", file(project.at("assets").get<std::string>()));
+    const auto data = pack(project, stage / "game.rbc", file(project.at("assets").get<std::string>()));
     fs::create_directories(output);
     for (auto& item : fs::directory_iterator(source)) {
         const auto name = item.path().filename();
@@ -150,6 +162,30 @@ constexpr int sendFlags = 0;
 class Server {
     Socket listener = invalid;
     std::map<std::string, std::string> files;
+    std::vector<std::string> tests;
+    std::mutex mutex;
+    std::condition_variable changed;
+    size_t finished = 0;
+    int failures = 0;
+
+    // Each page reports its test and gets the number of the next one.
+    std::string testDone(const std::string& query, const std::string& error) {
+        const std::scoped_lock lock(mutex);
+        if (finished == tests.size() || query != "?test=" + std::to_string(finished))
+            return {};
+        report(error);
+        return finished < tests.size() ? std::to_string(finished) : "";
+    }
+    void report(const std::string& error) {
+        if (error.empty())
+            std::cout << "PASS " << tests[finished] << std::endl;
+        else {
+            ++failures;
+            std::cerr << "FAIL " << tests[finished] << "\n" << error << std::endl;
+        }
+        ++finished;
+        changed.notify_all();
+    }
 
     static const char* type(const std::string& name) {
         static const std::map<std::string, const char*> types{
@@ -168,7 +204,7 @@ class Server {
         }
         return true;
     }
-    void answer(Socket client) const {
+    void answer(Socket client) {
         std::string request;
         char buffer[4096];
         while (request.find("\r\n\r\n") == std::string::npos) {
@@ -179,6 +215,25 @@ class Server {
         const auto space = request.find(' ');
         const auto method = request.substr(0, space);
         auto path = request.substr(space + 1, request.find_first_of(" ?\r", space + 1) - space - 1);
+        if (method == "POST" && path == "/castrel-test" && !tests.empty()) {
+            const auto start = request.find(path) + path.size();
+            const auto query = request.substr(start, request.find(' ', start) - start);
+            std::smatch length;
+            if (!std::regex_search(request, length,
+                                   std::regex("\r\ncontent-length: *(\\d{1,5})\r", std::regex::icase)))
+                return;
+            const auto body = request.find("\r\n\r\n") + 4,
+                       end = body + size_t(std::stoi(length[1].str()));
+            while (request.size() < end) {
+                const auto n = recv(client, buffer, sizeof buffer, 0);
+                if (n <= 0) return;
+                request.append(buffer, size_t(n));
+            }
+            const auto next = testDone(query, request.substr(body, end - body));
+            sendAll(client, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " +
+                                std::to_string(next.size()) + "\r\nConnection: close\r\n\r\n" + next);
+            return;
+        }
         if (path == "/") path = "/index.html";
         const auto found = files.find(path);
         const bool known = method == "GET" || method == "HEAD";
@@ -227,7 +282,24 @@ class Server {
         throw std::runtime_error("port " + std::to_string(first) +
                                  " is in use, choose another with `-- --port NUMBER`");
     }
-    [[noreturn]] void serve() const {
+    void start(std::vector<std::string> names) {
+        tests = std::move(names);
+        std::thread([this] { serve(); }).detach();
+    }
+    int results() {
+        std::unique_lock lock(mutex);
+        while (finished < tests.size()) {
+            const auto before = finished;
+            if (!changed.wait_for(lock, std::chrono::minutes(1), [&] { return finished != before; })) {
+                std::cerr << "FAIL " << tests[finished]
+                          << "\nno answer from the browser for a minute" << std::endl;
+                return 1;
+            }
+        }
+        std::cout << finished - size_t(failures) << " passed, " << failures << " failed" << std::endl;
+        return failures ? 1 : 0;
+    }
+    [[noreturn]] void serve() {
         while (true) {
             const auto client = accept(listener, nullptr, nullptr);
             if (client == invalid) {
@@ -298,7 +370,7 @@ int run(const std::vector<std::string>& args) {
             throw std::runtime_error("unexpected web option: " + args[i]);
     }
     const auto stage = file(args[1]);
-    const auto project = Json::parse(read(stage / "project.json"));
+    auto project = Json::parse(read(stage / "project.json"));
     if (project.at("format") != 1)
         throw std::runtime_error("unsupported Rook version for this SDK");
     if (project.value("watch", false))
@@ -309,13 +381,30 @@ int run(const std::vector<std::string>& args) {
         throw std::runtime_error("this game uses native plugins (" +
                                  project.at("plugins")[0].get<std::string>() +
                                  "), which need Emscripten. Build it with web/build.sh.");
+    const bool testing = project.contains("tests");
+    if (testing) project["output"] = text(stage / "web");
     const auto output = package(project, stage);
-    std::cout << text(output) << std::endl;
+    if (!testing) std::cout << text(output) << std::endl;
     if (!running) return 0;
 
     Server server(output);
     server.open(port ? port : 8000, port != 0, lan);
-    const auto url = "http://127.0.0.1:" + std::to_string(server.port) + "/";
+    auto url = "http://127.0.0.1:" + std::to_string(server.port) + "/";
+    if (testing) {
+        std::vector<std::string> names;
+        for (auto& test : project.at("tests"))
+            names.push_back(test.at("name").get<std::string>());
+        server.start(std::move(names));
+        url += "?test=0";
+        std::cout << "Testing at " << url << std::endl;
+        if (browser && !SDL_OpenURL(url.c_str()))
+            std::cout << "Open the address in a browser." << std::endl;
+        // Threads that still answer the browser must not outlive the server.
+        const int code = server.results();
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::fflush(nullptr);
+        std::_Exit(code);
+    }
     std::cout << "Playing at " << url << "\n";
     if (lan) {
         const auto address = Server::lanAddress();

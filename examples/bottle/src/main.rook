@@ -1,9 +1,9 @@
 import body
 import game
 import game.audio as audio
-import game.debug as debug
 import game.graphics as gfx
 import game.motion as motion
+import game.quality as quality
 import game.shader as shader
 import game.system as system
 import game.text as fonts
@@ -52,15 +52,7 @@ class Room {
     private var hint: Float = 0
     private var stats: Bool = false
     private var marks: [Float] = []
-    private var fps: Float = 60
-    private var worst: Float = 2
-    private var frames: Int = 0
-    private var late: Int = 0
-    private var share: Float = 0
-    private var rounds: Int = 0
-    private var wait: Int = 0
-    private var spent: Float = 0
-    private var good: Int = 0
+    private var sharp: quality.Adaptive = quality.Adaptive(0.3, 1)
     private var zoomGoal: Float = 1
 
     fn start() {
@@ -69,7 +61,6 @@ class Room {
         }
         this.loops[3].fade(0.35, 2)
     }
-    fn wake() { this.scene.repaint() }
 
     private fn fingers() -> [Finger] {
         let result: [Finger] = []
@@ -251,43 +242,10 @@ class Room {
         this.scene.brew = now
     }
 
-    // Draws the bottle as sharply as the device can at 60 frames each second. A single slow
-    // frame says nothing, so it counts how many are late.
-    private fn pace() {
-        let took = min(debug.frameMillis(), 100.0)
-        this.spent += took
-        this.frames += 1
-        if took > 20 { this.late += 1 }
-        if this.frames < 40 { return }
-        this.fps = this.frames * 1000 / max(this.spent, 1.0)
-        let share = this.late / float(this.frames)
-        this.share = share
-        this.frames = 0
-        this.spent = 0
-        this.late = 0
-        this.rounds += 1
-        this.wait -= 1
-        if this.rounds < 3 { return }
-        let quality = this.scene.quality
-        if share > 0.12 {
-            this.good = 0
-            if quality > 0.31 {
-                this.scene.quality = max(quality - 0.1, 0.3)
-                this.worst = quality
-                this.wait = 30
-            }
-            return
-        }
-        this.good += 1
-        let next = min(quality + 0.1, 1.0)
-        if this.good < 2 || next < quality + 0.01 { return }
-        if next > this.worst - 0.01 && this.wait > 0 { return }
-        this.good = 0
-        this.scene.quality = next
-    }
-
     fn draw() {
-        this.pace()
+        this.sharp.update()
+        this.scene.quality = this.sharp.value()
+        if gfx.restored() { this.scene.repaint() }
         this.scene.draw(this.body, this.liquid)
         let width = canvasWidth()
         let height = canvasHeight()
@@ -314,7 +272,7 @@ class Room {
             }
         }
         if this.stats {
-            let note = strings.fixed(this.fps, 1) + " FPS   " + str(int(this.scene.quality * 100 + 0.5)) + "%   LATE " + str(int(this.share * 100 + 0.5)) + "%   " + str(width) + "x" + str(height)
+            let note = strings.fixed(this.sharp.rate(), 1) + " FPS   " + str(int(this.scene.quality * 100 + 0.5)) + "%   LATE " + str(int(this.sharp.lateness() * 100 + 0.5)) + "%   " + str(width) + "x" + str(height)
             this.small.draw(note, 24, 60, gfx.Color(0xffffff, 0.8))
         }
     }
@@ -328,7 +286,6 @@ class Boot extends App {
         this.rooms = [Room()]
         this.rooms[0].start()
     }
-    override fn resume() { for room in this.rooms { room.wake() } }
     override fn update(dt: Float) { for room in this.rooms { room.update(dt) } }
     override fn draw() {
         if this.rooms.length == 0 { clear(0); text("THIS NEEDS OPENGL", 220, 600, 0xffe2b0, 2) }

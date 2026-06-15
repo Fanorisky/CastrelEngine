@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #ifdef __ANDROID__
@@ -104,6 +105,47 @@ class HostDevice {
         Text text(SDL_GetClipboardText(), SDL_free);
         return text ? text.get() : "";
 #endif
+    }
+    static const char* platform() {
+#if defined(__ANDROID__)
+        return "android";
+#elif defined(__EMSCRIPTEN__)
+        return "web";
+#elif defined(_WIN32) || defined(__CYGWIN__)
+        return "windows";
+#elif defined(__APPLE__)
+        return "macos";
+#else
+        return "linux";
+#endif
+    }
+    bool mobile() const {
+#if defined(__ANDROID__)
+        return !SDL_IsTV();
+#elif defined(__EMSCRIPTEN__)
+        return !simulated && EM_ASM_INT({ return matchMedia("(pointer: coarse)").matches; });
+#else
+        return false;
+#endif
+    }
+    // Empty after the last one. Simulated players speak English.
+    std::string language(int64_t index) const {
+        if (simulated) return index == 0 ? "en" : "";
+        int count = 0;
+        std::unique_ptr<SDL_Locale*, decltype(&SDL_free)> list(SDL_GetPreferredLocales(&count),
+                                                               SDL_free);
+        if (!list || index < 0 || index >= count) return index == 0 ? "en" : "";
+        const auto& locale = *list.get()[index];
+        const std::string language = locale.language;
+        return locale.country && *locale.country ? language + "-" + locale.country : language;
+    }
+    bool open(const std::string& url) const {
+        if (!url.starts_with("https://") && !url.starts_with("http://"))
+            throw std::runtime_error("openUrl accepts http and https addresses");
+        if (std::any_of(url.begin(), url.end(),
+                        [](unsigned char c) { return c <= ' ' || c == '"' || c == 127; }))
+            throw std::runtime_error("openUrl got an address with spaces or quotes");
+        return !simulated && SDL_OpenURL(url.c_str());
     }
     bool vibrate(double seconds, double strength) {
         if (simulated) return false;

@@ -13,6 +13,8 @@ extern "C" int rook_game_main(int argc, char** argv);
 #endif
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 #endif
 
 namespace {
@@ -41,6 +43,15 @@ EM_ASYNC_JS(void, castrelWebMountSaves, (), {
 
 // A page that runs code in progress sets how many loop iterations and calls a frame may take. A
 // loop that never ends would block the whole tab. Changed assets are then loaded again as well.
+// `rook test --target web` serves one page for every test and waits for its outcome.
+EM_JS(int, castrelWebTest, (), {
+    return Number(new URLSearchParams(location.search).get('test') ?? -1);
+});
+EM_JS(void, castrelWebTested, (int test, const char* error), {
+    fetch('castrel-test?test=' + test, {method : 'POST', body : UTF8ToString(error)})
+        .then((response) => response.text())
+        .then((next) => { if (next) location.search = '?test=' + next; });
+});
 EM_JS(double, castrelWebFrameLimit, (), { return Module.castrelFrameLimit || 0; });
 } // namespace
 
@@ -68,8 +79,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void castrelWebFrameDone() {
 }
 
 int main() {
+    std::vector<int> tests;
+    int test = -1;
     try {
-        castrelWebMountSaves();
+        std::ifstream list("/game/tests.txt");
+        for (int function; list >> function;)
+            tests.push_back(function);
+        if (!tests.empty()) test = castrelWebTest();
+        if (tests.empty()) castrelWebMountSaves();
         std::ifstream source("/game/game.rbc", std::ios::binary);
         if (!source) throw std::runtime_error("Cannot open preloaded bytecode /game/game.rbc");
 
@@ -86,12 +103,17 @@ int main() {
         options.turns = uint64_t(castrelWebFrameLimit());
         if (options.turns) setenv("ROOK_WATCH", "1", 1);
 
-        rook::VM vm(rook::load(source), options);
+        auto program = rook::load(source);
+        if (!tests.empty()) program.entry = tests.at(size_t(test));
+        rook::VM vm(std::move(program), options);
         running = &vm;
-        return vm.run();
+        const int code = vm.run();
+        if (!tests.empty()) castrelWebTested(test, "");
+        return code;
     } catch (const std::exception& error) {
         std::cerr << "Castrel Web fatal error: " << error.what() << '\n';
         castrelWebReportError(error.what());
+        if (!tests.empty()) castrelWebTested(test, error.what());
         return 1;
     }
 }

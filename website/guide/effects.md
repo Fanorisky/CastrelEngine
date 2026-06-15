@@ -110,3 +110,34 @@ A render target stops the game with an error when OpenGL is missing, so check `e
 `image()` returns a texture that always shows the picture of the last `end`. Give it to a [shader](/guide/shaders) with `setTexture`, or draw it with `blit`. Lighting for 2D games works this way: draw colors and surface directions into two targets, and let a screen shader combine them.
 
 Other uses are mirrors, security monitors, split screens and slow-changing backgrounds that you draw once and reuse.
+
+A device can discard its graphics, as Android does with games in the background. Castrel brings images and meshes back, but render targets come back empty. Targets that you draw in every frame need nothing. For one that you draw only once, check `restored()` from `game.graphics` in `draw()`. It is `true` for one frame after that happened.
+
+```rook
+import game
+import game.graphics as gfx
+import three.effects as effects
+
+class Map extends App {
+    var map: [effects.RenderTarget] = []
+
+    fn paint() {
+        for map in this.map {
+            map.begin()
+            clear(0x224422)
+            map.end()
+        }
+    }
+    override fn init() {
+        if effects.supported() { this.map = [effects.RenderTarget(160, 90)] }
+        this.paint()
+    }
+    override fn draw() {
+        if gfx.restored() { this.paint() }
+        clear(0)
+        for map in this.map { map.draw(0, 0) }
+    }
+}
+
+fn main() { run(Map(), 320, 180, "Map", 3) }
+```

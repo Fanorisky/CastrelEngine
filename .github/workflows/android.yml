@@ -133,6 +133,7 @@ jobs:
           tests/bridge.sh "$ROOK"
           tests/watch.sh "$ROOK"
           tests/native.sh "$ROOK"
+          tests/platforms.sh "$ROOK" android
       - name: Collect emulator logs
         if: failure()
         run: |

@@ -1,4 +1,4 @@
-# Typing, clipboard and vibration
+# Typing, clipboard, links and vibration
 
 ## Type text
 
@@ -67,6 +67,10 @@ In a browser, `setClipboard` returns before the browser has decided, so `true` m
 
 Read the clipboard only when the player asks for it. A browser may show a permission question, and the game waits for the answer.
 
+## Open a page
+
+`system.openUrl("https://example.com")` shows a page in the browser and returns `false` when that fails. Only `http` and `https` addresses are accepted. In a web build, call it right after a click or a key, or the browser blocks it.
+
 ## Vibration
 
 `system.vibrate(seconds, strength)` runs a phone's motor for up to 10 seconds. The strength goes from 0 to 1. It returns `false` where there is no motor, for example on a desktop.
@@ -90,6 +94,8 @@ On Android, add the permission to `rook.json`. Browsers ignore the strength, and
 ```json
 "platforms": { "android": { "permissions": ["VIBRATE"] } }
 ```
+
+Gamepads have two motors. `input.rumble(0, 0.8, 0.2, 0.3)` runs the heavy one of the first gamepad at 0.8 and the light one at 0.2 for 0.3 seconds. It returns `false` without such a gamepad.
 
 ## The Back button
 

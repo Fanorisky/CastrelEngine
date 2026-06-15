@@ -1,0 +1,4 @@
+shader Tint {
+    uniform amount: Float
+    fragment fn main(input: SpriteInput) -> Vec4 { return input.color * amount }
+}

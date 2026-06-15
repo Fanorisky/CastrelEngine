@@ -40,6 +40,41 @@ fn main() {
 }
 ```
 
+## Sharpness that adapts
+
+Heavy shaders cost as much as the pixels they fill. Draw them into a smaller [render target](/guide/effects#render-to-a-texture) and let `quality.Adaptive` choose its size. It counts late frames, so a single slow one changes nothing, and it tries a sharper picture again after a while.
+
+```rook
+import game
+import game.quality as quality
+import three.effects as effects
+
+class Heavy extends App {
+    var sharp: quality.Adaptive = quality.Adaptive(0.3, 1)
+    var target: [effects.RenderTarget] = []
+
+    override fn draw() {
+        this.sharp.update()
+        if !effects.supported() { return }
+        let width = int(canvasWidth() * this.sharp.value())
+        let height = int(canvasHeight() * this.sharp.value())
+        if this.target.length == 0 || this.target[0].width != width {
+            for old in this.target { old.dispose() }
+            this.target = [effects.RenderTarget(width, height)]
+        }
+        let picture = this.target[0]
+        picture.begin()
+        clear(0x304060)
+        picture.end()
+        picture.drawScaled(0, 0, canvasWidth(), canvasHeight())
+    }
+}
+
+fn main() { run(Heavy(), 640, 360, "Sharpness", 2) }
+```
+
+The two numbers are the lowest and highest sharpness. Set `sharp.fps` when your game does not aim for 60 frames each second. `rate()` and `lateness()` return what it measured.
+
 ## Less work in update
 
 - Create objects once and reuse them. Many new objects per frame give the memory cleaner more to do.

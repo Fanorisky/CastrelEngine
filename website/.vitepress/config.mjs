@@ -74,6 +74,7 @@ const guide = [
     { text: 'Troubleshooting', link: '/guide/troubleshooting' }
   ] },
   { text: 'Publish', collapsed: false, items: [
+    { text: 'Platforms', link: '/guide/platforms' },
     { text: 'Desktop', link: '/guide/desktop' },
     { text: 'Web', link: '/guide/web' },
     { text: 'Android', link: '/guide/android' },

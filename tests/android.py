@@ -122,6 +122,12 @@ if args[0] == "install":
 if args[0] == "push":
     open(os.environ["FAKE_LOG"], "a").write("pushed " + open(args[1]).read(40) + "\\n")
 if args[:2] == ["shell", "getprop"]: print("x86_64,arm64-v8a")
+if args[:2] == ["shell", "setprop"]: open(os.environ["FAKE_LOG"] + ".test", "w").write(args[3])
+if args[:2] == ["shell", "run-as"] and "cat" in args:
+    outcomes = os.environ["FAKE_TESTS"].split(";")
+    outcome = outcomes[int(open(os.environ["FAKE_LOG"] + ".test").read())]
+    if outcome == "crash": sys.exit(1)
+    print("done\\n" + outcome)
 if args[:2] == ["shell", "pidof"]:
     path = os.environ["FAKE_LOG"] + ".pid"
     count = int(open(path).read()) if os.path.exists(path) else 0
@@ -145,6 +151,7 @@ def main(root):
         script(sdk / "build-tools/36.0.0" / name, body)
     script(sdk / "build-tools/37.0.0-rc1/aapt2", "")
     script(sdk / "platforms/android-36/android.jar", "")
+    script(sdk / "platforms/android-37.0/android.jar", "")
     script(sdk / "platform-tools/adb", ADB)
     for name, body in (("java", JAVA), ("jar", JAR), ("javac", JAVAC), ("keytool", KEYTOOL),
                        ("jarsigner", JARSIGNER)):
@@ -360,6 +367,13 @@ def main(root):
     assert "its own 'id'" in run("build", code=1, release=True)
     assert "your own key" in run("build", {"id": "com.example.demo"}, code=1, release=True)
     assert "--trust-plugins" in run("build", code=1, plugins=["frame"], components={})
+
+    cases = [{"name": name, "function": 5} for name in ("one", "two", "three")]
+    fake = {"FAKE_DEVICES": "one=device", "FAKE_TESTS": ";line 1\nline 2;crash"}
+    tested = run("run", code=1, env=fake, tests=cases)
+    assert "PASS one" in tested and "FAIL two\nline 1\nline 2\n" in tested, tested
+    assert "FAIL three\nthe game closed" in tested and "1 passed, 2 failed" in tested, tested
+    assert "1 passed, 0 failed" in run("run", env=fake, tests=cases[:1])
 
     # The NDK compiles games and plugins against the finished runtime.
     parts = {"native": False, "optimize": "-O3", "plugins": ["frame"], "components": {"frame": {

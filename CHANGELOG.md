@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Ask where a game runs with `system.platform()`, `system.mobile()` and `system.languages()`, and
+  what the player holds with `input.lastDevice()`.
+- `system.openUrl()` shows a web page, and `input.rumble()` shakes a gamepad.
+- `quality.Adaptive` keeps heavy games smooth by choosing how sharply they draw.
+- `gfx.restored()` tells when render targets must be drawn again after a device lost its graphics.
+- `rook test --target android` and `--target web` run tests on a phone and in a browser.
+- `rook bundle` copies the shared libraries that a player may not have.
 - Compile Android games and native plugins with only the NDK. `rook build --target android`
   accepts `--native` and `--trust-plugins`.
 - Change a game while it runs on a phone with `rook run --target android --watch`.

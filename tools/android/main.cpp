@@ -573,6 +573,7 @@ void compileNative(const Toolchain& tools, const Json& project, const Config& co
                         failures[job] = e.what();
                         next = jobs.size();
                     }
+                SDL_CleanupTLS();
             });
     }
     for (auto& failure : failures)
@@ -682,14 +683,18 @@ void writeGradle(const Toolchain& tools, const Config& config, const Sources& so
     fs::rename(to / "app.gradle", to / "app/build.gradle");
     auto sdk = tools.sdk.generic_u8string();
     write(to / "local.properties", "sdk.dir=" + std::string(sdk.begin(), sdk.end()) + "\n");
-    const auto platform = text(tools.platform.filename());
+    // The Gradle plugin takes whole levels, not platforms such as android-37.0.
+    int level = 99;
+    while (level > CASTREL_ANDROID_TARGET &&
+           !fs::exists(tools.sdk / "platforms" / ("android-" + std::to_string(level)) / "android.jar"))
+        --level;
     write(to / "app/game.json",
           Json{{"id", config.id},
                {"versionCode", config.versionCode},
                {"versionName", config.versionName},
                {"minSdk", CASTREL_ANDROID_MIN},
                {"targetSdk", CASTREL_ANDROID_TARGET},
-               {"compileSdk", std::atoi(platform.substr(platform.find('-') + 1).c_str())},
+               {"compileSdk", level},
                {"buildTools", text(tools.buildTools.filename())},
                {"kotlin", sources.kotlin},
                {"dependencies", config.dependencies}}
@@ -811,6 +816,12 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
     if (project.value("watch", false)) write(assets / "watch.txt", "");
+    if (project.contains("tests")) {
+        std::string tests;
+        for (auto& test : project.at("tests"))
+            tests += std::to_string(test.at("function").get<int>()) + "\n";
+        write(assets / "tests.txt", tests);
+    }
     if (!project.value("native", false)) fs::copy_file(stage / "game.rbc", assets / "game.rbc");
     stageAssets(file(project.at("assets").get<std::string>()), assets / "assets");
     if (fs::is_directory(tools.runtime / "licenses"))
@@ -1017,9 +1028,7 @@ class Changes {
     }
 };
 
-int launch(const Device& device, const Config& config, const fs::path& apk, bool logs,
-           Changes* changes) {
-    using namespace std::chrono_literals;
+void install(const Device& device, const Config& config, const fs::path& apk) {
     auto install = device.adb;
     install.insert(install.end(), {"install", "-r", text(apk)});
     std::cout << "Installing " << config.id << std::endl;
@@ -1032,12 +1041,66 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
                                               device.adb.back() + " uninstall " + config.id
                                         : ""));
     }
-    device.shell({"am", "force-stop", config.id});
-    if (changes) changes->clear(device, config.id);
+}
+void start(const Device& device, const Config& config) {
     const auto started =
         device.shell({"am", "start", "-n", config.id + "/" + config.activity()});
     if (started.code != 0 || started.output.find("Error") != std::string::npos)
         throw std::runtime_error("cannot start the game: " + trim(started.output));
+}
+
+// Starts the game once for every test, so that each has the device for itself.
+int test(const Device& device, const Config& config, const fs::path& apk, const Json& tests) {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    install(device, config, apk);
+    const std::string result = "files/castrel-app/test.txt";
+    int passed = 0, failed = 0;
+    for (size_t i = 0; i < tests.size(); ++i) {
+        const auto name = tests[i].at("name").get<std::string>();
+        device.shell({"am", "force-stop", config.id});
+        device.shell({"run-as", config.id, "rm", "-f", result});
+        device.shell({"setprop", "debug.castrel.test", std::to_string(i)});
+        start(device, config);
+        std::string outcome;
+        bool seen = false, gone = false;
+        const auto end = Clock::now() + 60s;
+        while (Clock::now() < end) {
+            std::this_thread::sleep_for(100ms);
+            const bool alive = !pid(device, config.id).empty();
+            const auto file = device.shell({"run-as", config.id, "cat", result});
+            if (file.code == 0 && file.output.starts_with("done")) {
+                outcome = trim(file.output);
+                break;
+            }
+            if ((gone = seen && !alive)) break;
+            seen |= alive;
+        }
+        if (outcome == "done") {
+            ++passed;
+            std::cout << "PASS " << name << std::endl;
+            continue;
+        }
+        ++failed;
+        std::cerr << "FAIL " << name << "\n"
+                  << (!outcome.empty() ? outcome.substr(outcome.find('\n') + 1)
+                      : gone           ? "the game closed without a result, see `adb logcat`"
+                                       : "no result after a minute")
+                  << std::endl;
+    }
+    device.shell({"am", "force-stop", config.id});
+    device.shell({"setprop", "debug.castrel.test", "''"});
+    std::cout << passed << " passed, " << failed << " failed" << std::endl;
+    return failed ? 1 : 0;
+}
+
+int launch(const Device& device, const Config& config, const fs::path& apk, bool logs,
+           Changes* changes) {
+    using namespace std::chrono_literals;
+    install(device, config, apk);
+    device.shell({"am", "force-stop", config.id});
+    if (changes) changes->clear(device, config.id);
+    start(device, config);
     std::string process;
     for (int i = 0; i < 25 && process.empty(); ++i) {
         std::this_thread::sleep_for(200ms);
@@ -1142,6 +1205,7 @@ int run(const std::vector<std::string>& args) {
         changes.emplace(stage, project);
     }
     const auto apk = package(tools, project, config, stage, exported);
+    if (project.contains("tests")) return test(*device, config, apk, project.at("tests"));
     if (!running) std::cout << text(apk) << std::endl;
     return running ? launch(*device, config, apk, logs, changes ? &*changes : nullptr) : 0;
 }
