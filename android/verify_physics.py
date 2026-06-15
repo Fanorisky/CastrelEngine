@@ -63,7 +63,10 @@ def main():
         return lines
 
     def position(img, x, y):
-        return round(x * img.width / 480), round(y * img.height / 270)
+        # The canvas keeps its shape between black bars.
+        scale = min(img.width / 480, img.height / 270)
+        return (round((img.width - 480 * scale) / 2 + x * scale),
+                round((img.height - 270 * scale) / 2 + y * scale))
 
     def score(img):
         # Keep only the light score glyphs. The panel underneath changes
