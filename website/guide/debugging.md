@@ -24,11 +24,18 @@ Save a file and the running game picks up the change. The window, objects and sc
 | --- | --- |
 | Code inside a function | Active at once |
 | An image or sound file | Replaced within a quarter of a second |
+| A [shader](/guide/shaders) | Compiled again at once. Shaders that import it follow |
 | The start value of a field | Used for new objects only |
 | New fields, functions, classes or files | Restart the game |
 | A 3D model | Restart the game |
 
 When the new code has an error, the message is printed and the last working version keeps running.
+
+The same works on a phone that is connected to your computer, so you can tune touch controls while you hold the game.
+
+```sh
+rook run demo --target android --watch
+```
 
 ## Print and draw
 

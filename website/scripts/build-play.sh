@@ -38,6 +38,10 @@ pack runner "Runner" "$games/runner" "$games/runner/assets/."
 pack towers "Towers" "$games/towers.rook"
 pack island "Island" "$games/gltf-scene" "$games/gltf-scene/assets/."
 pack form "Form" "$games/form" "$games/form/assets/."
+pack lentera "Lentera" "$games/lentera" "$games/lentera/assets/."
+pack bottle "Bottle" "$games/bottle" "$games/bottle/assets/."
+pack village "Village" "$games/village" "$games/village/assets/."
+pack swarm "Swarm" "$games/swarm" "$games/swarm/assets/."
 for source in "$site"/samples/*.rook; do
     id=$(basename "$source" .rook)
     assets=

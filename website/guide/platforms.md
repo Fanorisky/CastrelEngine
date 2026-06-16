@@ -24,9 +24,9 @@ rook run demo --target web
 | TCP connections and servers | Yes | Yes | Yes | No |
 | [Native plugins](/guide/plugins) | Yes | Yes | Yes | [With Emscripten](/guide/web) |
 | [Change the running game](/guide/debugging) | Yes | Yes | Yes | No |
-| [Java and Kotlin code](/guide/android#java-and-kotlin) | No | No | Yes | No |
+| [Java and Kotlin code](/guide/android-java) | No | No | Yes | No |
 
-On Android, network access needs `"permissions": ["INTERNET"]` in the [settings](/guide/android).
+On Android, network access needs `"permissions": ["INTERNET"]` in the [settings](/guide/manifest#android).
 
 A feature that is missing never stops the game by itself. `system.vibrate`, `input.rumble` and `android.call` return `false`, and `shader.supports("compute")` tells you before you use it.
 

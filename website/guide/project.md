@@ -35,7 +35,7 @@ The icons are optional. If you name one, put that PNG in the project folder.
 | `version` | Three numbers such as `1.2.0` |
 | `entry` | The file with `fn main()` |
 | `dependencies` | [Packages](/guide/packages), by import name |
-| `platforms` | Settings for [Android](/guide/android#settings) and the [web](/guide/web#settings) |
+| `platforms` | Settings for [Android](/guide/manifest#android) and the [web](/guide/manifest#web) |
 
 ## Split code into files
 

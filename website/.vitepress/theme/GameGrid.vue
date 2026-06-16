@@ -38,7 +38,7 @@ onBeforeUnmount(() => observer?.disconnect())
         </button>
       </li>
     </ul>
-    <dialog ref="dialog" class="game-dialog" :aria-label="games[open]?.title" @close="open = ''" @click.self="dialog.close()">
+    <dialog ref="dialog" class="game-dialog" :class="{ tall: open === 'bottle' }" :aria-label="games[open]?.title" @close="open = ''" @click.self="dialog.close()">
       <div v-if="open" class="game-dialog-inner">
         <div class="game-dialog-top">
           <h2>{{ games[open].title }}</h2>

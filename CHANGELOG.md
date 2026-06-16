@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The website has new guides for phone games, Google Play, Java and Kotlin, networking, multiplayer, languages, level editors, pathfinding and 2D light, plus recipes and references for all commands and `rook.json`.
 - Ask where a game runs with `system.platform()`, `system.mobile()` and `system.languages()`, and
   what the player holds with `input.lastDevice()`.
 - `system.openUrl()` shows a web page, and `input.rumble()` shakes a gamepad.

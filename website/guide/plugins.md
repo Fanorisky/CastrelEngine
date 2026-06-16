@@ -71,7 +71,8 @@ Box2D works in meters, so the game divides and multiplies by 20 pixels per meter
 ## Publish a game with plugins
 
 - **Desktop:** `rook bundle --trust-plugins -o dist/marbles`
-- **Web and Android:** Use the build scripts of the source checkout, because the plugin must be compiled for that platform. Set `CASTREL_TRUST_PLUGINS=1` and see the [plugin notes](https://github.com/Fanorisky/CastrelEngine/blob/main/docs/plugins.md#deployment).
+- **Android:** `rook build --target android --trust-plugins`, with the [NDK](/guide/android#machine-code-and-plugins) installed. Java and Kotlin libraries need a [bridge](/guide/android-java) and no plugin.
+- **Web:** Use the build script of the source checkout, because Emscripten must compile the plugin. Set `CASTREL_TRUST_PLUGINS=1` and see the [plugin notes](https://github.com/Fanorisky/CastrelEngine/blob/main/docs/plugins.md#deployment).
 
 ## Write your own
 

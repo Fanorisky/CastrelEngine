@@ -110,6 +110,8 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | --- | --- | --- |
 | [Shader gallery](examples/shaders) | `rook run examples/shaders` | Shaders that build on each other, values for each block, and screen effects that switch |
 | [Swarm](examples/swarm) | `rook run examples/swarm` | A hundred thousand sparks that kernels move and draw on the GPU |
+| [Lentera](examples/lentera) | `rook run examples/lentera` | 2D light with soft shadows, water, mist and heat, tuned for cheap phones |
+| [Bottle](examples/bottle) | `rook run examples/bottle` | Liquid in glass that follows the tilt of a phone, with sharpness that adapts to the device |
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Bridge](examples/bridge) | `rook run examples/bridge --target android` | Java code of a game that shares text and shows a notification |
 | [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |

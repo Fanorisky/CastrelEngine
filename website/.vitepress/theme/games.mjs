@@ -4,6 +4,30 @@ const tree = 'https://github.com/Fanorisky/CastrelEngine/tree/main/examples/'
 
 // `keys` become on-screen buttons on touch devices.
 export const games = {
+  lentera: {
+    title: 'Lentera', kind: '2D light and shadow', ratio: '16 / 9',
+    text: 'Amber is solid in the light, violet only in the dark. Carry a swinging lantern through a cave where rocks throw soft shadows and hot air bends the view.',
+    alt: 'A small figure with a glowing lantern in a dark cave, with long soft shadows behind the rocks',
+    help: 'Arrow keys and Space, X to throw the lantern, Esc to switch effects',
+    keys: [],
+    run: 'rook run examples/lentera', source: tree + 'lentera', guide: '/guide/lighting-2d.html'
+  },
+  bottle: {
+    title: 'Bottle', kind: 'Glass and liquid', ratio: '9 / 16',
+    text: 'Shake it, tip it over or turn it with two fingers. One shader traces the light through glass and liquid, and the picture adapts its sharpness to the device.',
+    alt: 'A glass bottle half full of glowing amber liquid that sways',
+    help: 'Drag it, turn it with Q and E',
+    keys: [['KeyQ', '↺', 'Turn left'], ['KeyE', '↻', 'Turn right']],
+    run: 'rook run examples/bottle', source: tree + 'bottle'
+  },
+  swarm: {
+    title: 'Swarm', kind: 'GPU kernels', ratio: '16 / 9',
+    text: 'A hundred thousand sparks chase the pointer. The graphics card moves and draws them all.',
+    alt: 'A glowing swarm of tiny sparks curling through the dark',
+    help: 'Hold the mouse button or a finger to lead the swarm',
+    keys: [],
+    run: 'rook run examples/swarm', source: tree + 'swarm', guide: '/guide/shaders-kernels.html'
+  },
 }
 
 export const sampleGroups = [

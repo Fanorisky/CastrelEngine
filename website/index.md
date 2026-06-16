@@ -8,4 +8,10 @@ titleTemplate: Make 2D and 3D games in Rook
 
 <<< ./samples/sprites.rook
 
+<template #shader>
+
+<<< ./playground/programs/waves/waves.rksl
+
+</template>
+
 </CastrelHome>
