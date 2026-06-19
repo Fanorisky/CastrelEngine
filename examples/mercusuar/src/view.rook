@@ -1,0 +1,238 @@
+namespace view
+
+// Draws the bay. The land never moves, so its light is part of the models.
+import game
+import game.graphics as gfx
+import game.quality as quality
+import game.shader as shader
+import strings
+import night
+import three
+import three.effects as effects
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+const LAMP_X = -13.5
+const LAMP_Y = 13.2
+const LAMP_Z = 5.0
+// The lens shows this much to each side, whatever the shape of the screen.
+const WIDE = 0.69
+
+class Boat {
+    var ship: night.Ship
+    var node: scene.Node3D
+    var warm: Float = 1
+}
+
+class Mood {
+    var flash: Float = 0
+    var dawn: Float = 0
+    var storm: Float = 0
+    var power: Float = 0
+    var time: Float = 0
+}
+
+class View {
+    var mood: Mood = Mood()
+    var sway: Vec2 = Vec2()
+    private var world: scene.World = scene.World()
+    private var sharp: quality.Adaptive = quality.Adaptive(0.45, 1)
+    private var target: [effects.RenderTarget] = []
+    private var used: Float = 0
+    private var post: effects.PostProcess = effects.PostProcess()
+    private var solid: shader.Shader
+    private var sea: shader.Shader
+    private var sky: shader.Shader
+    private var ray: shader.Shader
+    private var paint: material.Material
+    private var boats: [Boat] = []
+
+    constructor() {
+        this.solid = shader.load("solid.rksl")
+        this.sea = shader.load("sea.rksl")
+        this.sky = shader.load("sky.rksl")
+        this.ray = shader.load("ray.rksl")
+        this.paint = material.flat(0xffffff).shade(this.solid)
+        let sky = this.world.sky
+        sky.background = false
+        sky.fog = 0
+        sky.shadowSize = 0
+        this.world.camera.farPlane = 200
+        this.world.camera.nearPlane = 4
+        this.place("coast", Vec3(), 0)
+        this.place("town", Vec3(), 0)
+        let water = this.world.addChild(mesh.load("sea.glb"))
+        water.setMaterial(material.flat(0xffffff).shade(this.sea))
+        this.sea.setTexture("waves", texture("waves.png"), true)
+        this.sea.setChannel("shore", texture("shore.png"), "r")
+        let fan = this.world.addChild(mesh.plane())
+        fan.setMaterial(material.flat(0xffffff).transparent(0.99).shade(this.ray))
+        this.post.bloom = 0.6
+        this.post.threshold = 0.7
+        this.post.vignette = 0.32
+        this.post.fxaa = true
+    }
+
+    private fn place(model: String, spot: Vec3, turn: Float) -> scene.Node3D {
+        let node = this.world.addChild(mesh.load(model + ".glb"))
+        node.position = spot
+        node.rotation.y = turn
+        node.setMaterial(this.paint)
+        return node
+    }
+
+    fn setRocks(rocks: [night.Rock]) {
+        let circles: [Float] = []
+        for rock in rocks {
+            this.place(rock.model, Vec3(rock.x, 0, rock.z), rock.turn)
+            for value in [rock.x, rock.z, rock.size * 0.8, 0.0] { circles.push(value) }
+        }
+        while circles.length < 48 { circles.push(0) }
+        this.sea.setArray("rocks", circles)
+        this.sea.setInt("rockCount", rocks.length)
+    }
+
+    fn add(ship: night.Ship) {
+        let node = this.place(ship.kind.model, Vec3(0, -9, 0), 0)
+        node.scale = Vec3(1.4, 1.4, 1.4)
+        this.boats.push(Boat(ship, node))
+    }
+
+    fn clear() {
+        for boat in this.boats { boat.node.detach() }
+        this.boats.clear()
+    }
+
+    // Matches the waves in sea.rksl.
+    private fn rise(x: Float, z: Float) -> Float {
+        let time = this.mood.time
+        return sin(x * 0.31 + time * 0.8 + z * 0.12) * 0.5 + sin(z * 0.52 - time * 1.1 + x * 0.17) * 0.35 + sin((x + z) * 0.9 + time * 1.7) * 0.15
+    }
+
+    private fn lens() {
+        let eye = this.world.camera
+        let tall = WIDE * canvasHeight() / canvasWidth()
+        eye.fov = atan2(tall, 1) * 2 * 57.29578
+        eye.eye = Vec3(1.2 + this.sway.x, 13.5 + this.sway.y, 32)
+        eye.target = Vec3(1.2 + this.sway.x * 0.4, 4.4, -3)
+    }
+
+    // The place on the water below a point of the canvas.
+    fn water(x: Float, y: Float) -> Vec2 {
+        this.lens()
+        let eye = this.world.camera.eye
+        let ahead = (this.world.camera.target - eye).unit()
+        let right = Vec3(0, 1, 0).cross(ahead).unit()
+        let up = ahead.cross(right)
+        let tall = WIDE * canvasHeight() / canvasWidth()
+        let way = ahead + right * ((x * 2 / canvasWidth() - 1) * WIDE) + up * ((1 - y * 2 / canvasHeight()) * tall)
+        if way.y > -0.06 { way.y = -0.06 }
+        let t = -eye.y / way.y
+        return Vec2(clamp(eye.x + way.x * t, -11, 12), clamp(eye.z + way.z * t, -32, 9))
+    }
+
+    private fn float() {
+        let spots: [Float] = []
+        let lamps: [Float] = []
+        for lamp in [Vec3(16.3, 2.3, 4.6), Vec3(16.3, 2.3, 0.8), Vec3(16.3, 2.3, -4.2), Vec3(11.4, 2.0, 1.9), Vec3(10.4, 2.0, -2.9), Vec3(11.8, 2.0, -7.7)] {
+            for value in [lamp.x, lamp.y, lamp.z, 1.0] { lamps.push(value) }
+        }
+        for boat in this.boats {
+            let ship = boat.ship
+            let node = boat.node
+            let x = ship.place.x
+            let z = ship.place.y
+            let way = ship.way()
+            let rough = 0.55 + this.mood.storm * 0.9
+            let ahead = this.rise(x + way.x, z + way.y) - this.rise(x - way.x, z - way.y)
+            let side = this.rise(x - way.y, z + way.x) - this.rise(x + way.y, z - way.x)
+            var sunk = 0.0
+            if ship.lost() { sunk = min(ship.age / 7, 1.0) }
+            node.position = Vec3(x, this.rise(x, z) * (0.1 + 0.12 * this.mood.storm) + 0.06 - sunk * sunk * 4.4, z)
+            node.rotation = Vec3(side * 0.13 * rough + sunk * 0.9, -ship.heading, ahead * 0.11 * rough + sunk * 0.35)
+            node.visible = sunk < 1
+            var glow = 1.0
+            if ship.lost() { glow = clamp(1 - ship.age * 0.8, 0, 1) }
+            node.setInstance("warm", [glow])
+            if ship.lost() { continue }
+            for value in [x, z, way.x * ship.speed * 0.5, way.y * ship.speed * 0.5] { spots.push(value) }
+            if lamps.length < 48 { for value in [x, 1.5, z, 0.45] { lamps.push(value) } }
+        }
+        this.sea.setInt("shipCount", spots.length / 4)
+        this.sea.setInt("lampCount", lamps.length / 4)
+        while spots.length < 32 { spots.push(0) }
+        while lamps.length < 48 { lamps.push(0) }
+        this.sea.setArray("ships", spots)
+        this.sea.setArray("lamps", lamps)
+    }
+
+    fn draw(aim: Vec2) {
+        this.lens()
+        this.float()
+        let mood = this.mood
+        for part in [this.solid, this.sea, this.ray] {
+            part.setVec3("lamp", LAMP_X, LAMP_Y, LAMP_Z)
+            part.setVec2("aim", aim.x, aim.y)
+            part.setFloat("power", mood.power)
+        }
+        for part in [this.solid, this.sea, this.sky] {
+            part.setFloat("flash", mood.flash)
+            part.setFloat("dawn", mood.dawn)
+        }
+        for part in [this.sea, this.sky, this.ray] { part.setFloat("time", mood.time) }
+        for part in [this.sea, this.sky] { part.setFloat("storm", mood.storm) }
+        let eye = this.world.camera.eye
+        this.ray.setVec3("eye", eye.x, eye.y, eye.z)
+        // The horizon and the moon stay in place on every screen.
+        let slope = (this.world.camera.target.y - eye.y) / 35
+        let tall = WIDE * canvasHeight() / canvasWidth()
+        this.sky.setFloat("horizon", 0.5 + slope / tall * 0.5)
+        this.sky.setVec2("moon", 0.62, max(0.5 + (slope - 0.075) / tall * 0.5, 0.085))
+
+        this.sharp.update()
+        this.resize()
+        let screen = this.target[0]
+        screen.begin()
+        gfx.push()
+        this.sky.use()
+        rect(0, 0, canvasWidth(), canvasHeight(), 0xffffff)
+        gfx.pop()
+        this.world.draw()
+        screen.end()
+        screen.drawScaled(0, 0, canvasWidth(), canvasHeight())
+        this.rain()
+        this.post.apply()
+    }
+
+    private fn resize() {
+        let value = this.sharp.value()
+        let width = int(canvasWidth() * value)
+        if this.target.length > 0 && value == this.used && this.target[0].width == width { return }
+        for old in this.target { old.dispose() }
+        this.target = [effects.RenderTarget(width, int(canvasHeight() * value))]
+        this.used = value
+    }
+
+    private fn rain() {
+        let amount = this.mood.storm * (1 - this.mood.dawn)
+        if amount < 0.05 { return }
+        let time = this.mood.time
+        let width = canvasWidth()
+        let height = canvasHeight()
+        for i in 0..int(150 * amount) {
+            let near = 0.5 + (i % 7) / 7.0
+            let x = (i * 97.3 + time * -130 * near) / width
+            let y = (i * 53.7 + time * 1500 * near) / height
+            let px = (x - floor(x)) * (width + 60) - 30
+            let py = (y - floor(y)) * (height + 80) - 60
+            gfx.thickLine(px, py, px - 4 * near, py + 34 * near, 1, gfx.Color(0xa9c4e6, 0.07 + 0.1 * near + this.mood.flash * 0.2))
+        }
+    }
+
+    fn report() -> String {
+        return "${strings.fixed(this.sharp.rate(), 1)} FPS  ${int(this.sharp.value() * 100 + 0.5)}%"
+    }
+
+    fn dispose() { for target in this.target { target.dispose() } }
+}

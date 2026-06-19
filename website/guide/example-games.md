@@ -2,6 +2,23 @@
 
 The `examples` folder of the repository has complete projects. Run them from the root of a source checkout, or play them [in the browser](/showcase).
 
+## Mercusuar
+
+A stormy night in 3D. Ships only sail where the light of your lighthouse falls, and there is one lamp for six of them.
+
+```sh
+rook run examples/mercusuar
+```
+
+| File | Look here for |
+| --- | --- |
+| `night.rook` | The rules of the game without any drawing, and a test that plays a whole night |
+| `view.rook` | A 3D scene with its own shaders, a sky, rain and bloom |
+| `assets/sea.rksl` | Waves, moonlight, foam and the wake of ships |
+| `art/` | The Python scripts that model everything and bake paint and light into the corners of the triangles |
+
+The land and the harbor never move, so their light costs nothing while you play. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/mercusuar).
+
 ## Lentera
 
 Find a way through a dark cave with a lantern. Amber is solid only in the light and violet only in the dark, so sometimes you have to throw the lantern away.

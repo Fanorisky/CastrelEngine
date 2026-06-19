@@ -12,6 +12,14 @@ export const games = {
     keys: [],
     run: 'rook run examples/lentera', source: tree + 'lentera', guide: '/guide/lighting-2d.html'
   },
+  mercusuar: {
+    title: 'Mercusuar', kind: '3D night at sea', ratio: '16 / 9',
+    text: 'Ships only sail where your light falls. Turn the lamp of a lighthouse and lead six of them past the rocks before the storm does.',
+    alt: 'A lighthouse sweeps its beam over a moonlit bay as a sailing ship passes the rocks toward a harbor town',
+    help: 'Drag to aim the light, or use the arrow keys',
+    keys: [],
+    run: 'rook run examples/mercusuar', source: tree + 'mercusuar'
+  },
   bottle: {
     title: 'Bottle', kind: 'Glass and liquid', ratio: '9 / 16',
     text: 'Shake it, tip it over or turn it with two fingers. One shader traces the light through glass and liquid, and the picture adapts its sharpness to the device.',

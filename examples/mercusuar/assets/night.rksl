@@ -1,0 +1,28 @@
+// Light and air that the sea, the land and the ships share.
+module Night {
+    const HORIZON = Vec3(0.016, 0.037, 0.066)
+    const ZENITH = Vec3(0.005, 0.011, 0.032)
+
+    fn beam(p: Vec2, lamp: Vec3, aim: Vec2) -> Float {
+        let far = length(aim - lamp.xz)
+        let way = (aim - lamp.xz) / max(far, 0.01)
+        let line = p - lamp.xz
+        let along = dot(line, way)
+        if along < 0.5 { return 0 }
+        let side = (line.x * way.y - line.y * way.x) / (0.9 + along * 0.11)
+        let reach = (along - far) / (2.2 + far * 0.08)
+        let cone = exp(-side * side * 2.2)
+        let path = 0.16 * smoothstep(1, 6, along) * smoothstep(far + 3, far - 2, along)
+        return cone * (path + exp(-reach * reach))
+    }
+
+    fn fog(color: Vec3, far: Float, dawn: Float, flash: Float) -> Vec3 {
+        let air = mix(HORIZON, Vec3(0.5, 0.27, 0.19), dawn) + Vec3(0.16, 0.2, 0.3) * flash
+        return mix(color, air, max(1 - exp(-max(far - 26, 0) * 0.015), smoothstep(75, 150, far)))
+    }
+
+    fn film(color: Vec3) -> Vec3 {
+        let x = color * 1.15
+        return pow(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), Vec3(1 / 2.2))
+    }
+}

@@ -75,14 +75,12 @@
 
 .games { margin-top: calc(-1 * clamp(110px, 13vw, 200px)); padding-bottom: 56px; }
 .game-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
-.game-grid li { grid-column: span 3; }
-.game-grid li:nth-child(-n + 5) { grid-column: span 4; }
+.game-grid li { grid-column: span 6; }
 .game-grid li:first-child { grid-column: span 8; }
+.game-grid li:nth-child(2) { grid-column: span 4; }
 .game-grid button { display: flex; flex-direction: column; height: 100%; width: 100%; border-radius: 6px; overflow: hidden; background: #1d162a; color: #fff; text-align: left; }
 .game-grid video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .game-grid li:nth-child(2) video { flex: 1 1 auto; height: 0; aspect-ratio: auto; }
-.game-grid li:nth-child(n + 6) .game-name span { display: none; }
-.game-grid li:nth-child(n + 6) .game-name { justify-content: space-between; }
 .game-name { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; font-size: 15px; }
 .game-name strong { flex-shrink: 0; font: 660 19px/1.2 var(--castrel-head); }
 .game-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cabddd; }
@@ -224,10 +222,9 @@
 @media (max-width: 640px) {
   .castrel .wrap, .site-footer .wrap, .sample-tabs .wrap { width: calc(100% - 32px); }
   .game-grid { grid-template-columns: repeat(2, 1fr); }
-  .game-grid li, .game-grid li:first-child, .game-grid li:nth-child(-n + 5) { grid-column: auto; }
+  .game-grid li { grid-column: auto; }
   .game-grid li:first-child, .game-grid li:nth-child(2) { grid-column: span 2; }
   .game-grid li:nth-child(2) video { height: auto; aspect-ratio: 1; }
-  .game-grid li:last-child:nth-child(odd) { grid-column: span 2; }
   .game-grid li:nth-child(n + 3) .game-name { display: block; padding: 10px 12px; }
   .game-grid li:nth-child(n + 3) .game-name :is(span, b) { display: none; }
   .targets ul { grid-template-columns: repeat(2, 1fr); }

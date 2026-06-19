@@ -1,0 +1,200 @@
+import game
+import game.audio as audio
+import game.graphics as gfx
+import game.input as input
+import game.math as math
+import game.shader as shader
+import game.system as system
+import game.text as fonts
+import night
+import view
+
+const PAPER = 0xffeccb
+const FLAME = 0xffb347
+const INK = 0x2e1c2c
+
+class Sounds {
+    var sea: audio.Voice = audio.stream("sea.ogg").playOn(audio.SFX, 0.5, true)
+    var storm: audio.Voice = audio.stream("storm.ogg").playOn(audio.SFX, 0, true)
+    var music: audio.Voice = audio.stream("music.ogg").playOn(audio.MUSIC, 0.45, true)
+    var horn: audio.Sound = audio.load("horn.ogg")
+    var bell: audio.Sound = audio.load("bell.ogg")
+    var wreck: audio.Sound = audio.load("wreck.ogg")
+    var lamp: audio.Sound = audio.load("lamp.ogg")
+    var thunder: [audio.Sound] = [audio.load("thunder1.ogg"), audio.load("thunder2.ogg")]
+}
+
+class Harbor {
+    private var night: night.Night = night.Night()
+    private var view: view.View = view.View()
+    private var sounds: Sounds = Sounds()
+    private var title: fonts.Font = fonts.load("fell.ttf", 92)
+    private var words: fonts.Font = fonts.load("fell.ttf", 30)
+    private var playing: Bool = false
+    private var since: Float = 0
+    private var aim: Vec2 = Vec2(-2, -14)
+    private var goal: Vec2 = Vec2(-2, -14)
+    private var over: Float = 0
+    private var boom: Float = -1
+    private var hint: Float = 0
+    private var stats: Bool = false
+
+    constructor() { this.view.setRocks(this.night.rocks) }
+
+    private fn begin() {
+        this.night = night.Night()
+        this.view.clear()
+        this.playing = true
+        this.since = 0
+        this.over = 0
+        this.hint = 0
+        this.sounds.lamp.play()
+    }
+
+    fn update(dt: Float) {
+        let mood = this.view.mood
+        this.since += dt
+        mood.time += dt
+        let touched = pressed("mouse1") || pressed("space") || pressed("enter")
+        // A touch in the upper left corner shows the speed.
+        if pressed("mouse1") && mouseX() < 130 && mouseY() < 90 {
+            this.stats = !this.stats
+            return
+        }
+        if !this.playing {
+            // The keeper looks around while nobody plays.
+            this.goal = Vec2(1 + sin(mood.time * 0.3) * 7, -9 + cos(mood.time * 0.23) * 7)
+            if touched && this.since > 0.5 { this.begin() }
+        } else if this.over > 9 && touched {
+            this.begin()
+        } else { this.play(dt) }
+
+        // The heavy lamp turns a little behind the hand.
+        this.aim += (this.goal - this.aim) * min(dt * 7, 1.0)
+        this.night.aim = this.aim
+        this.dress(dt)
+    }
+
+    private fn play(dt: Float) {
+        this.night.update(dt)
+        for event in this.night.events {
+            match event {
+                Arrived(ship) => { this.view.add(ship); this.sounds.horn.play().setVolume(0.28) }
+                Moored(ship) => { this.sounds.bell.play().setVolume(0.55) }
+                Wrecked(ship) => { this.sounds.wreck.play(); system.vibrate(0.5, 0.3) }
+                Lightning => { this.view.mood.flash = 1; this.boom = 0.5 + random() * 0.9 }
+            }
+        }
+        this.night.events.clear()
+        if this.night.finished() { this.over += dt }
+        this.steer(dt)
+        if this.night.saved() == 0 { this.hint += dt }
+        else { this.hint = 99 }
+    }
+
+    private fn steer(dt: Float) {
+        var x = 0.0
+        var y = 0.0
+        if down("left") || down("a") { x += 1 }
+        if down("right") || down("d") { x -= 1 }
+        if down("up") || down("w") { y -= 1 }
+        if down("down") || down("s") { y += 1 }
+        if x != 0 || y != 0 {
+            this.goal = Vec2(clamp(this.goal.x + x * 11 * dt, -11, 12), clamp(this.goal.y + y * 14 * dt, -32, 9))
+        } else if (input.mouseDeltaX() != 0 || input.mouseDeltaY() != 0) || down("mouse1") { this.goal = this.view.water(mouseX(), mouseY()) }
+    }
+
+    private fn dress(dt: Float) {
+        let mood = this.view.mood
+        var storm = 0.12
+        var dawn = 0.0
+        if this.playing {
+            storm = max(0.12, this.night.storm())
+            if this.over > 0 { storm = 0.1; dawn = 1 }
+        }
+        mood.storm += (storm - mood.storm) * min(dt * 0.5, 1.0)
+        mood.dawn = math.moveTowards(mood.dawn, dawn, dt * match dawn > 0 { true => 0.13, false => 0.6 })
+        mood.power += (1 - mood.dawn * 0.85 - mood.power) * min(dt * 2, 1.0)
+        mood.flash = max(mood.flash - dt * 1.7, 0.0)
+        if mood.flash > 0.45 && mood.flash < 0.6 { mood.flash += dt * 3 * random() }
+        if this.boom > 0 {
+            this.boom -= dt
+            if this.boom <= 0 { this.sounds.thunder[int(random() * 2)].play().setVolume(0.75) }
+        }
+        this.sounds.storm.setVolume(mood.storm * 0.5)
+        this.sounds.sea.setVolume(0.4 + mood.storm * 0.25)
+        this.view.sway = Vec2(sin(mood.time * 0.13) * 0.8, cos(mood.time * 0.17) * 0.4)
+    }
+
+    private fn say(font: fonts.Font, line: String, y: Float, alpha: Float, color: Int) {
+        if alpha <= 0 { return }
+        let width = canvasWidth()
+        font.drawBox(line, 0, y + 2, width, fonts.CENTER, gfx.Color(match color == INK { true => PAPER, false => 0x03070f }, alpha * 0.6))
+        font.drawBox(line, 0, y, width, fonts.CENTER, gfx.Color(color, alpha))
+    }
+
+    fn draw() {
+        this.view.draw(this.aim)
+        let height = canvasHeight()
+        if this.stats { this.words.draw(this.view.report(), 24, 16, gfx.Color(PAPER, 0.8)) }
+        if !this.playing {
+            let show = math.smoothstep(0.4, 2.2, this.since)
+            this.say(this.title, "Mercusuar", height * 0.3, show, PAPER)
+            this.say(this.words, "Ships only sail where your light falls", height * 0.3 + 108, show * 0.9, PAPER)
+            this.say(this.words, "Touch the sea to light the lamp", height - 78, show * (0.55 + 0.35 * sin(this.since * 2.4)), FLAME)
+            return
+        }
+        this.lanterns()
+        let help = math.smoothstep(2.5, 4, this.hint) * (1 - math.smoothstep(13, 15, this.hint))
+        this.say(this.words, "Lead the ship around the rocks and into the harbor", height - 74, help, PAPER)
+        if this.over > 0 {
+            let home = this.night.saved()
+            let all = this.night.plan.length
+            var line = "${home} of ${all} ships came home"
+            if home == all { line = "Every ship came home" }
+            if home == 0 { line = "The harbor waits in silence" }
+            this.say(this.title, "Morning", height * 0.12, math.smoothstep(2.5, 5, this.over), INK)
+            this.say(this.words, line, height * 0.12 + 104, math.smoothstep(4, 6, this.over), INK)
+            this.say(this.words, "Touch for another night", height - 74, math.smoothstep(9, 10.5, this.over) * 0.85, PAPER)
+        }
+    }
+
+    // One light for each ship of the night.
+    private fn lanterns() {
+        let all = this.night.plan.length
+        for i in 0..all {
+            let x = canvasWidth() / 2 + (i - (all - 1) / 2.0) * 30
+            let y = 34.0
+            gfx.disk(x, y + 1, 8, gfx.Color(0x03070f, 0.5))
+            gfx.disk(x, y, 3, gfx.Color(PAPER, 0.35))
+            if i >= this.night.ships.length { continue }
+            let ship = this.night.ships[i]
+            if ship.lost() { gfx.disk(x, y, 6, gfx.Color(0x34405a, 1)); continue }
+            if ship.home() { gfx.disk(x, y, 11, gfx.Color(FLAME, 0.3)); gfx.disk(x, y, 7, gfx.Color(0xffd894, 1)) }
+            else { gfx.disk(x, y, 7, gfx.Color(FLAME, 0.45 + 0.25 * sin(this.since * 4))) }
+        }
+    }
+
+    fn dispose() { this.view.dispose() }
+}
+
+class Boot extends App {
+    private var harbor: [Harbor] = []
+    override fn init() {
+        gfx.scaleMode("expand")
+        if shader.supported() { this.harbor = [Harbor()] }
+    }
+    override fn update(dt: Float) { for harbor in this.harbor { harbor.update(dt) } }
+    override fn draw() {
+        if this.harbor.length == 0 { clear(0); text("MERCUSUAR NEEDS OPENGL", 400, 350, 0xffeccb, 2) }
+        for harbor in this.harbor { harbor.draw() }
+    }
+    override fn shutdown() { for harbor in this.harbor { harbor.dispose() } }
+}
+
+fn main() {
+    let config = GameConfig(1280, 720, "Mercusuar", 1)
+    config.resizable = true
+    config.vsync = true
+    runWithConfig(Boot(), config)
+}
