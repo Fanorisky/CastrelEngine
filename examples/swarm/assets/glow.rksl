@@ -5,8 +5,8 @@ kernel Glow {
 
     compute(8, 8) fn main(input: ComputeInput) {
         let at = input.y * input.width + input.x
-        let heat = 1 - exp(float(cells[at]) * -0.0012)
-        store(glow, input.x, input.y, Vec4(heat * 0.9, heat * heat * 0.5, heat * 0.4, 1))
+        let heat = 1 - exp(float(cells[at]) * -0.0055)
+        store(glow, input.x, input.y, Vec4(heat * 0.85, heat * heat * 0.5, heat * 0.75 - heat * heat * 0.4, 1))
         cells[at] = cells[at] * 9 / 10
     }
 
@@ -15,6 +15,6 @@ kernel Glow {
         glow = image(2, 1, [Vec4(0), Vec4(0)])
         dispatch(2)
         assert(cells[0] == 90)
-        assert(pixel(glow, 0, 0).r > 0.1 && pixel(glow, 1, 0).r == 0)
+        assert(pixel(glow, 0, 0).b > 0.05 && pixel(glow, 1, 0).b == 0)
     }
 }

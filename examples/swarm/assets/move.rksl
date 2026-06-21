@@ -3,14 +3,18 @@ import noise
 
 kernel Move {
     uniform target: Vec2
-    uniform pull: Float = 260
+    uniform pull: Float = 520
 
     compute fn main(spark: Fly.Spark, index: Int) -> Fly.Spark {
         var next = spark
         let away = target - spark.position
         let own = noise.random(Vec2(float(index), 0)) + 0.5
-        next.velocity += normalize(away + Vec2(0.01)) * pull * own * engine.delta
-        next.velocity += (noise.random2(Vec2(float(index), engine.time)) - 0.5) * 90 * engine.delta
+        let way = normalize(away + Vec2(0.01))
+        // Sparks circle the target, and slow gusts pull threads out of the crowd.
+        next.velocity += (way + Vec2(-way.y, way.x) * 0.55) * pull * own * engine.delta
+        let gust = noise.value(spark.position * 0.006 + Vec2(engine.time * 0.15, 0)) * 12.6
+        next.velocity += Vec2(cos(gust), sin(gust)) * 330 * engine.delta
+        next.velocity += (noise.random2(Vec2(float(index), engine.time)) - 0.5) * 180 * engine.delta
         next.velocity *= 1 - 0.6 * engine.delta
         next.position += next.velocity * engine.delta
         return next

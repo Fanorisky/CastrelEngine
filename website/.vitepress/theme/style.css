@@ -77,8 +77,10 @@
 .game-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
 .game-grid li { grid-column: span 8; }
 .game-grid li:nth-child(2) { grid-column: span 4; grid-row: span 2; }
+.game-grid li:nth-child(4) { grid-column: 1 / -1; }
 .game-grid button { display: flex; flex-direction: column; height: 100%; width: 100%; border-radius: 6px; overflow: hidden; background: #1d162a; color: #fff; text-align: left; }
 .game-grid video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.game-grid li:nth-child(4) video { aspect-ratio: 5 / 2; }
 .game-grid li:nth-child(2) video { flex: 1 1 auto; height: 0; aspect-ratio: auto; }
 .game-name { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; font-size: 15px; }
 .game-name strong { flex-shrink: 0; font: 660 19px/1.2 var(--castrel-head); }
@@ -222,6 +224,7 @@
   .castrel .wrap, .site-footer .wrap, .sample-tabs .wrap { width: calc(100% - 32px); }
   .game-grid { grid-template-columns: repeat(2, 1fr); }
   .game-grid li, .game-grid li:nth-child(2) { grid-column: span 2; grid-row: auto; }
+  .game-grid li:nth-child(4) video { aspect-ratio: 16 / 9; }
   .game-grid li:nth-child(2) video { height: auto; aspect-ratio: 1; }
   .targets ul { grid-template-columns: repeat(2, 1fr); }
   .features { grid-template-columns: 1fr; gap: 24px; }

@@ -4,7 +4,7 @@ import "fly.rksl"
 kernel Heat {
     buffer sparks: [Fly.Spark]
     buffer mut cells: [Int]
-    uniform columns: Int = 160
+    uniform columns: Int = 320
     uniform size: Float = 4
 
     compute(64) fn main(input: ComputeInput) {

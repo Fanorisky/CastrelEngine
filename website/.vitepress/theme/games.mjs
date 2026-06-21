@@ -29,7 +29,7 @@ export const games = {
     run: 'rook run examples/bottle', source: tree + 'bottle'
   },
   swarm: {
-    title: 'Swarm', kind: 'GPU kernels', ratio: '16 / 9',
+    title: 'Swarm', kind: '100,000 sparks on the GPU', ratio: '16 / 9',
     text: 'A hundred thousand sparks chase the pointer. The graphics card moves and draws them all.',
     alt: 'A glowing swarm of tiny sparks curling through the dark',
     help: 'Hold the mouse button or a finger to lead the swarm',
