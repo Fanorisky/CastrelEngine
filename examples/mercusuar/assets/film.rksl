@@ -1,0 +1,10 @@
+shader Film {
+    uniform source: Sampler2D
+    uniform glow: Sampler2D
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let uv = input.position / engine.canvas
+        let q = uv * 2 - 1
+        let color = sample(source, uv).rgb + sample(glow, uv).rgb * 0.6
+        return Vec4(color * (1 - 0.32 * smoothstep(0.1, 1.9, dot(q, q))), 1)
+    }
+}

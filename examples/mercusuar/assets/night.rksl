@@ -10,6 +10,7 @@ module Night {
         let along = dot(line, way)
         if along < 0.5 { return 0 }
         let side = (line.x * way.y - line.y * way.x) / (0.9 + along * 0.11)
+        if abs(side) > 1.7 || along > far + 9 { return 0 }
         let reach = (along - far) / (2.2 + far * 0.08)
         let cone = exp(-side * side * 2.2)
         let path = 0.16 * smoothstep(1, 6, along) * smoothstep(far + 3, far - 2, along)

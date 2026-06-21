@@ -40,7 +40,10 @@ class View {
     private var sharp: quality.Adaptive = quality.Adaptive(0.45, 1)
     private var target: [effects.RenderTarget] = []
     private var used: Float = 0
-    private var post: effects.PostProcess = effects.PostProcess()
+    private var glow: [effects.RenderTarget] = [effects.RenderTarget(192, 96), effects.RenderTarget(96, 48)]
+    private var bright: shader.Shader
+    private var spread: shader.Shader
+    private var film: shader.Shader
     private var solid: shader.Shader
     private var sea: shader.Shader
     private var sky: shader.Shader
@@ -53,6 +56,9 @@ class View {
         this.sea = shader.load("sea.rksl")
         this.sky = shader.load("sky.rksl")
         this.ray = shader.load("ray.rksl")
+        this.bright = shader.load("bright.rksl")
+        this.spread = shader.load("spread.rksl")
+        this.film = shader.load("film.rksl")
         this.paint = material.flat(0xffffff).shade(this.solid)
         let sky = this.world.sky
         sky.background = false
@@ -68,10 +74,8 @@ class View {
         this.sea.setChannel("shore", texture("shore.png"), "r")
         let fan = this.world.addChild(mesh.plane())
         fan.setMaterial(material.flat(0xffffff).transparent(0.99).shade(this.ray))
-        this.post.bloom = 0.6
-        this.post.threshold = 0.7
-        this.post.vignette = 0.32
-        this.post.fxaa = true
+        for part in [this.sky, this.ray] { part.setChannel("clouds", texture("clouds.png"), "r", true) }
+        this.setLamps()
     }
 
     private fn place(model: String, spot: Vec3, turn: Float) -> scene.Node3D {
@@ -83,14 +87,9 @@ class View {
     }
 
     fn setRocks(rocks: [night.Rock]) {
-        let circles: [Float] = []
         for rock in rocks {
             this.place(rock.model, Vec3(rock.x, 0, rock.z), rock.turn)
-            for value in [rock.x, rock.z, rock.size * 0.8, 0.0] { circles.push(value) }
         }
-        while circles.length < 48 { circles.push(0) }
-        this.sea.setArray("rocks", circles)
-        this.sea.setInt("rockCount", rocks.length)
     }
 
     fn add(ship: night.Ship) {
@@ -132,12 +131,16 @@ class View {
         return Vec2(clamp(eye.x + way.x * t, -11, 12), clamp(eye.z + way.z * t, -32, 9))
     }
 
-    private fn float() {
-        let spots: [Float] = []
+    private fn setLamps() {
         let lamps: [Float] = []
         for lamp in [Vec3(16.3, 2.3, 4.6), Vec3(16.3, 2.3, 0.8), Vec3(16.3, 2.3, -4.2), Vec3(11.4, 2.0, 1.9), Vec3(10.4, 2.0, -2.9), Vec3(11.8, 2.0, -7.7)] {
             for value in [lamp.x, lamp.y, lamp.z, 1.0] { lamps.push(value) }
         }
+        this.sea.setArray("lamps", lamps)
+    }
+
+    private fn float() {
+        let spots: [Float] = []
         for boat in this.boats {
             let ship = boat.ship
             let node = boat.node
@@ -157,14 +160,10 @@ class View {
             node.setInstance("warm", [glow])
             if ship.lost() { continue }
             for value in [x, z, way.x * ship.speed * 0.5, way.y * ship.speed * 0.5] { spots.push(value) }
-            if lamps.length < 48 { for value in [x, 1.5, z, 0.45] { lamps.push(value) } }
         }
         this.sea.setInt("shipCount", spots.length / 4)
-        this.sea.setInt("lampCount", lamps.length / 4)
         while spots.length < 32 { spots.push(0) }
-        while lamps.length < 48 { lamps.push(0) }
         this.sea.setArray("ships", spots)
-        this.sea.setArray("lamps", lamps)
     }
 
     fn draw(aim: Vec2) {
@@ -196,13 +195,31 @@ class View {
         screen.begin()
         gfx.push()
         this.sky.use()
-        rect(0, 0, canvasWidth(), canvasHeight(), 0xffffff)
+        rect(0, 0, canvasWidth(), canvasHeight() * min(0.52 + (slope + 0.09) / tall * 0.5, 1.0), 0xffffff)
         gfx.pop()
         this.world.draw()
         screen.end()
-        screen.drawScaled(0, 0, canvasWidth(), canvasHeight())
+        let image = screen.image()
+        this.pass(this.glow[0], this.bright, image, 1.0 / 192, 1.0 / 96)
+        this.pass(this.glow[1], this.spread, this.glow[0].image(), 1.0 / 96, 1.0 / 48)
+        gfx.push()
+        this.film.setTexture("source", image, true)
+        this.film.setTexture("glow", this.glow[1].image(), true)
+        this.film.use()
+        rect(0, 0, canvasWidth(), canvasHeight(), 0xffffff)
+        gfx.pop()
         this.rain()
-        this.post.apply()
+    }
+
+    private fn pass(target: effects.RenderTarget, look: shader.Shader, image: Int, x: Float, y: Float) {
+        target.begin()
+        gfx.push()
+        look.setTexture("source", image, true)
+        look.setVec2("texel", x, y)
+        look.use()
+        rect(0, 0, canvasWidth(), canvasHeight(), 0xffffff)
+        gfx.pop()
+        target.end()
     }
 
     private fn resize() {
@@ -234,5 +251,8 @@ class View {
         return "${strings.fixed(this.sharp.rate(), 1)} FPS  ${int(this.sharp.value() * 100 + 0.5)}%"
     }
 
-    fn dispose() { for target in this.target { target.dispose() } }
+    fn dispose() {
+        for target in this.target { target.dispose() }
+        for target in this.glow { target.dispose() }
+    }
 }
