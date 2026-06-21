@@ -90,8 +90,8 @@ class Play {
         var ahead = 26.0
         if this.hero.left { ahead = -26.0 }
         let center = this.hero.center()
-        let x = clamp(center.x + ahead - width / 2, TILE, this.cave.cols * TILE - width - TILE)
-        let y = clamp(center.y - height * 0.56, 0.0, this.cave.rows * TILE - height)
+        let x = within(center.x + ahead - width / 2, TILE, this.cave.cols * TILE - width - TILE)
+        let y = within(center.y - height * 0.56, 0.0, this.cave.rows * TILE - height)
         view.camera.x += (x - view.camera.x) * amount
         view.camera.y += (y - view.camera.y) * min(amount * 1.6, 1.0)
     }
@@ -299,4 +299,10 @@ class Play {
         this.centered("LENTERA", 62, 0xffe2b0, 5, alpha)
         this.centered("THE FIRST CHAMBER IS AWAKE", 112, 0xffc066, 1, alpha)
     }
+}
+
+// A screen can be larger than the cave, such as an upright phone. Then the cave is in its middle.
+private fn within(at: Float, low: Float, high: Float) -> Float {
+    if high < low { return (low + high) / 2 }
+    return clamp(at, low, high)
 }
