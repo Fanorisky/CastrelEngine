@@ -1,0 +1,10 @@
+// One cell of a painted sheet with soft edges, so that slow movement stays calm.
+shader Paint {
+    uniform sheet: Sampler2D
+    uniform cell: Float
+    uniform cells: Float = 1
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let uv = Vec2((cell + clamp(input.uv.x, 0.003, 0.997)) / cells, clamp(input.uv.y, 0.003, 0.997))
+        return sample(sheet, uv) * input.color
+    }
+}

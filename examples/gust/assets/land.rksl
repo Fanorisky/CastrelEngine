@@ -1,0 +1,30 @@
+import "valley.rksl"
+
+shader Land {
+    buffer columns: [Valley.Column]
+    uniform soil: Sampler2D
+    uniform camera: Vec2
+    uniform first: Int
+    varying deep: Float
+    varying life: Float
+    varying place: Vec2
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let index = first + engine.instance + int(input.uv.x + 0.5)
+        let column = columns[index]
+        let below = input.uv.y * 900
+        deep = below
+        life = column.life
+        let spot = Vec2(float(index) * Valley.STEP, column.height + below)
+        place = spot
+        return spot - camera
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let paint = sample(soil, place / 512).rgb
+        let edge = deep + (paint.r - 0.5) * 34
+        let grass = Valley.turf(life, 0.35 + paint.g * 0.75 - deep * 0.006, 0.4)
+        let ground = paint * mix(Vec3(1.14, 1.1, 1.08), Vec3(0.9, 0.82, 0.86), smoothstep(40, 320, deep))
+        return Vec4(mix(grass, ground, smoothstep(20, 30, edge)), 1)
+    }
+}

@@ -1,0 +1,68 @@
+namespace air
+// The wind: strokes leave gusts that drift, spread and die down.
+import game
+
+class Gust {
+    var place: Vec2
+    var push: Vec2
+    var size: Float = 125
+    var age: Float = 0
+}
+
+const LASTS = 1.5
+const MOST = 56
+
+class Air {
+    var gusts: [Gust] = []
+
+    // Blow from one point to the next. Call it once for each step of a stroke.
+    fn stroke(from: Vec2, to: Vec2, dt: Float) {
+        let way = to - from
+        let far = way.length()
+        if far < 2 { return }
+        let push = way.unit() * clamp(far / max(dt, 0.004) * 0.5, 60, 520)
+        let steps = int(clamp(far / 38, 1, 14))
+        for i in 0..steps {
+            this.gusts.push(Gust(from + way * ((i + 0.5) / steps), push))
+            if this.gusts.length > MOST { this.gusts.remove(0) }
+        }
+    }
+
+    fn update(dt: Float) {
+        for i in 0..this.gusts.length {
+            let gust = this.gusts[i]
+            gust.age += dt
+            gust.place += gust.push * (0.42 * dt)
+            gust.push = gust.push * (1 - 0.5 * dt)
+            gust.size += 34 * dt
+        }
+        while this.gusts.length > 0 && this.gusts[0].age > LASTS { this.gusts.remove(0) }
+    }
+
+    // Many gusts in one place are not faster than the fastest of them.
+    fn at(x: Float, y: Float) -> Vec2 {
+        var sumX = 0.0
+        var sumY = 0.0
+        var all = 0.35
+        for gust in this.gusts {
+            let dx = gust.place.x - x
+            let dy = gust.place.y - y
+            let near = (dx * dx + dy * dy) / (gust.size * gust.size)
+            if near > 3 { continue }
+            let k = (1 - near / 3) * (1 - near / 3) * max(1 - gust.age / LASTS, 0.0)
+            sumX += gust.push.x * k
+            sumY += gust.push.y * k
+            all += k
+        }
+        return Vec2(sumX / all, sumY / all)
+    }
+}
+
+test "a stroke blows along its way and dies down" {
+    let air = Air()
+    air.stroke(Vec2(0, 0), Vec2(60, 0), 0.05)
+    assert(air.at(60, 0).x > 100, "wind on the way")
+    assert(abs(air.at(900, 0).x) < 0.001, "still air far away")
+    for i in 0..120 { air.update(1 / 60.0) }
+    assert(air.gusts.length == 0, "gusts die")
+}

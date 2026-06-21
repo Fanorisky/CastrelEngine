@@ -12,6 +12,14 @@ export const games = {
     keys: [],
     run: 'rook run examples/lentera', source: tree + 'lentera', guide: '/guide/lighting-2d.html'
   },
+  gust: {
+    title: 'Gust', kind: '2D painted valley', ratio: '16 / 9',
+    text: 'You are the wind. Draw gusts with a finger to carry one seed across a dry valley, and everything it passes comes into bloom.',
+    alt: 'A dandelion seed drifts over painted hills that turn from straw to green and flowers behind it',
+    help: 'Draw strokes behind the seed, or use the arrow keys',
+    keys: [],
+    run: 'rook run examples/gust', source: tree + 'gust'
+  },
   mercusuar: {
     title: 'Mercusuar', kind: '3D night at sea', ratio: '16 / 9',
     text: 'Ships only sail where your light falls. Turn the lamp of a lighthouse and lead six of them past the rocks before the storm does.',

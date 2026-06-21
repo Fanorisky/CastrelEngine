@@ -1,0 +1,200 @@
+import garden
+import game
+import game.audio as audio
+import game.graphics as gfx
+import game.input as input
+import game.math as math
+import game.shader as shader
+import game.system as system
+import game.text as fonts
+import view
+
+const INK = 0x2c3350
+const PAPER = 0xfffaec
+
+class Sounds {
+    var meadow: audio.Voice = audio.stream("meadow.ogg").playOn(audio.SFX, 0.35, true)
+    var wind: audio.Voice = audio.stream("wind.ogg").playOn(audio.SFX, 0, true)
+    var music: audio.Voice = audio.stream("music.ogg").playOn(audio.MUSIC, 0.5, true)
+    var chime: audio.Sound = audio.load("chime.ogg")
+    var creak: audio.Sound = audio.load("creak.ogg")
+    var rustle: audio.Sound = audio.load("rustle.ogg")
+}
+
+class Walk {
+    private var garden: garden.Garden = garden.Garden()
+    private var view: view.View
+    private var sounds: Sounds = Sounds()
+    private var title: fonts.Font = fonts.load("fell.ttf", 108)
+    private var words: fonts.Font = fonts.load("fell.ttf", 32)
+    private var bot: garden.Player
+    private var playing: Bool = false
+    private var since: Float = 0
+    private var from: Vec2 = Vec2()
+    private var holding: Bool = false
+    private var strength: Float = 0
+    private var notes: Int = 0
+    private var stats: Bool = false
+    private var auto: Bool = false
+
+    constructor() {
+        this.view = view.View(this.garden)
+        this.view.start()
+        this.bot = garden.Player(this.garden)
+    }
+
+    private fn begin() {
+        let time = this.view.time
+        this.garden = garden.Garden()
+        this.view = view.View(this.garden)
+        this.view.start()
+        this.view.time = time
+        this.bot = garden.Player(this.garden)
+        this.playing = true
+        this.since = 0
+        this.notes = 0
+    }
+
+    fn update(dt: Float) {
+        this.since += dt
+        let g = this.garden
+        if pressed("mouse1") && mouseX() < 110 && mouseY() < 80 { this.stats = !this.stats }
+        if pressed("f2") { this.auto = !this.auto }
+        if !this.playing {
+            this.bot.update(dt)
+            if this.since > 0.4 && (pressed("mouse1") || pressed("space") || pressed("enter")) { this.begin(); return }
+            if g.home > 6 { this.garden.home = 6 }
+        } else if this.auto { this.bot.update(dt) }
+        else { this.blow(dt) }
+        let before = g.air.gusts.length
+        g.update(dt)
+        this.hear()
+        this.view.update(dt)
+        var loud = 0.0
+        for gust in g.air.gusts { loud = max(loud, gust.push.length() * (1 - gust.age)) }
+        if g.air.gusts.length > 0 && random() < dt * 24 {
+            let gust = g.air.gusts[g.air.gusts.length - 1]
+            if gust.age < 0.1 { this.view.puff(gust.place + Vec2(random() * 110 - 55, random() * 110 - 55)) }
+        }
+        this.strength += (loud - this.strength) * min(dt * 5, 1.0)
+        this.sounds.wind.setVolume(clamp(this.strength / 700, 0, 0.7))
+        this.sounds.wind.setPitch(0.8 + clamp(this.strength / 1200, 0, 0.5))
+        if g.home > 12 && pressed("mouse1") { this.begin() }
+    }
+
+    // A stroke of the finger is a gust. Arrow keys blow from behind the seed.
+    private fn blow(dt: Float) {
+        let g = this.garden
+        if g.home > 0 { return }
+        if down("mouse1") {
+            let now = Vec2(mouseX(), mouseY())
+            if this.holding { g.air.stroke(this.view.world(this.from.x, this.from.y), this.view.world(now.x, now.y), dt) }
+            this.from = now
+            this.holding = true
+            return
+        }
+        this.holding = false
+        var x = 0.0
+        var y = 0.0
+        if down("left") || down("a") { x -= 1 }
+        if down("right") || down("d") { x += 1 }
+        if down("up") || down("w") { y -= 1 }
+        if down("down") || down("s") { y += 1 }
+        if x != 0 || y != 0 {
+            let way = Vec2(x, y).unit()
+            let from = g.seed - way * (70 - view.rest(this.since * 400, 60))
+            if frame() % 4 == 0 { g.air.stroke(from, from + way * 40, 0.05) }
+        }
+    }
+
+    private fn hear() {
+        for event in this.garden.events {
+            match event {
+                Opened(bud) => {
+                    let scale = [0, 2, 4, 7, 9, 12, 14, 16, 19]
+                    this.sounds.chime.playAt(0.5).setPitch(pow(2, scale[this.notes % 9] / 12.0))
+                    this.notes += 1
+                    this.view.burst(Vec2(bud.x, this.garden.ground(bud.x) - 90), 26, [0xff9a7a, 0xfff4cf, 0xffd36b, 0xc9b8ff, 0xffb6d4, 0xa9d0ff, 0xffc79a, 0xffffff][bud.kind % 8])
+                    system.vibrate(0.02, 0.3)
+                }
+                Turning => { this.sounds.creak.playAt(0.5) }
+                Watered => { this.sounds.chime.playAt(0.5).setPitch(0.75); this.sounds.creak.playAt(0.6).setPitch(0.8) }
+                Snagged => { this.sounds.rustle.playAt(0.7); this.view.burst(this.garden.seed, 14, 0xfffdf4); system.vibrate(0.05, 0.6) }
+                Returned => { this.view.burst(this.garden.seed, 8, 0xfff0b8) }
+                Home => { for i in 0..4 { this.sounds.chime.playAt(0.35).setPitch(pow(2, [0, 4, 7, 12][i] / 12.0)) } }
+            }
+        }
+        this.garden.events.clear()
+    }
+
+    private fn say(font: fonts.Font, line: String, y: Float, alpha: Float, side: Float = 0) {
+        if alpha <= 0 { return }
+        let width = canvasWidth()
+        for i in 0..12 {
+            let a = i * 1.0472
+            let far = match i < 6 { true => 2.0, false => 4.0 }
+            font.drawBox(line, side + cos(a) * far, y + 1 + sin(a) * far, width, fonts.CENTER, gfx.Color(INK, alpha * 0.26))
+        }
+        font.drawBox(line, side, y, width, fonts.CENTER, gfx.Color(PAPER, alpha))
+    }
+
+    fn draw() {
+        this.view.draw()
+        let height = canvasHeight()
+        let g = this.garden
+        if this.stats { this.words.draw(this.view.report(), 20, 14, gfx.Color(PAPER, 1)) }
+        if !this.playing {
+            let show = math.smoothstep(0.2, 1.6, this.since)
+            this.say(this.title, "Gust", height * 0.17, show)
+            this.say(this.words, "You are the wind. Carry one seed across the valley.", height * 0.17 + 128, show)
+            this.say(this.words, "Touch to begin", height - 70, show * (0.6 + 0.4 * sin(this.since * 2.6)))
+            return
+        }
+        if g.seed.x < 700 && g.home == 0 {
+            this.say(this.words, "Draw the wind with your finger, from behind the seed", height - 66, math.smoothstep(0.6, 1.6, this.since))
+            this.show(math.smoothstep(1, 2, this.since))
+        } else if g.mill.work == 0 && g.seed.x > 3420 && g.seed.x < 4300 {
+            this.say(this.words, "Blow on the sails", height - 66, 1)
+        }
+        if g.home > 0 {
+            let part = int(g.share() * 100 + 0.5)
+            this.say(this.title, "Home", height * 0.24, math.smoothstep(2.5, 4.5, g.home), canvasWidth() * -0.2)
+            this.say(this.words, "${part}% of the valley is in bloom", height * 0.24 + 124, math.smoothstep(4, 6, g.home), canvasWidth() * -0.2)
+            this.say(this.words, "Touch to fly again", height - 66, math.smoothstep(12, 13.5, g.home), canvasWidth() * -0.2)
+        }
+    }
+
+    // A dotted stroke that repeats until the player tries.
+    private fn show(alpha: Float) {
+        if this.holding { return }
+        let t = view.rest(this.since * 0.8, 1.6)
+        let seed = this.garden.seed - this.view.camera
+        for i in 0..18 {
+            let k = i / 17.0
+            if k > t { break }
+            let x = seed.x - 170 + k * 380
+            let y = seed.y + 60 - sin(k * 2.6) * 90
+            gfx.disk(x, y, 3 + k * 4, gfx.Color(PAPER, alpha * clamp(1.6 - t, 0, 1) * (0.3 + k * 0.6)))
+        }
+    }
+}
+
+class Boot extends App {
+    private var walk: [Walk] = []
+    override fn init() {
+        gfx.scaleMode("expand")
+        if shader.supported() { this.walk = [Walk()] }
+    }
+    override fn update(dt: Float) { for walk in this.walk { walk.update(dt) } }
+    override fn draw() {
+        if this.walk.length == 0 { clear(0); text("GUST NEEDS OPENGL", 480, 350, 0xfffaec, 2) }
+        for walk in this.walk { walk.draw() }
+    }
+}
+
+fn main() {
+    let config = GameConfig(1280, 720, "Gust", 1)
+    config.resizable = true
+    config.vsync = true
+    runWithConfig(Boot(), config)
+}
