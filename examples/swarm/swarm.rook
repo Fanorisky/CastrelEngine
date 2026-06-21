@@ -2,6 +2,7 @@
 import game
 import game.graphics as gfx
 import game.shader as shader
+import game.system as system
 import three.effects as effects
 
 const COUNT = 100000
@@ -26,7 +27,7 @@ class Trail {
     var now: effects.RenderTarget = effects.RenderTarget(1280, 720)
     var last: effects.RenderTarget = effects.RenderTarget(1280, 720)
 
-    fn draw(look: shader.Shader) {
+    fn draw(look: shader.Shader, count: Int) {
         let old = this.last
         this.last = this.now
         this.now = old
@@ -34,7 +35,7 @@ class Trail {
         clear(0)
         castrelSprite(this.last.image(), 0, 0, 1280, 720, 0, 0, 1280, 720, 0, 0, 0, false, false, 0xffffff, 0.88)
         gfx.blend(gfx.ADD)
-        look.drawMany(0, COUNT, 1, 1)
+        look.drawMany(0, count, 1, 1)
         gfx.blend(gfx.ALPHA)
         this.now.end()
         this.now.draw(0, 0)
@@ -56,9 +57,11 @@ fn main() {
     window(1280, 720, "Swarm", 1)
     let move = shader.load("move.rksl")
     let look = shader.load("sparks.rksl")
-    let sparks = move.createBuffer(COUNT)
+    var count = COUNT
+    if system.mobile() && !shader.supports("compute") { count = 20000 }
+    let sparks = move.createBuffer(count)
     let start: [Float] = []
-    for i in 0..COUNT {
+    for i in 0..count {
         for value in [random() * 1280, random() * 720, 0.0, 0.0] { start.push(value) }
     }
     sparks.write(start)
@@ -66,7 +69,7 @@ fn main() {
     let glow: [Glow] = []
     let trail: [Trail] = []
     if shader.supports("compute") && shader.supported() { glow.push(createGlow(sparks)) }
-    else if shader.supported() { trail.push(Trail()); look.setFloat("shine", 0.42) }
+    else if shader.supported() { trail.push(Trail()); look.setFloat("shine", 0.8) }
 
     while running() {
         let time = float(frame()) / 60
@@ -76,10 +79,12 @@ fn main() {
         if shader.supported() { move.run(sparks) }
         else { text("The sparks need a graphics card", 8, 8, 0xffffff, 1) }
         for part in glow { part.draw() }
-        for part in trail { part.draw(look) }
-        gfx.blend(gfx.ADD)
-        look.drawMany(0, COUNT, 1, 1)
-        gfx.blend(gfx.ALPHA)
+        for part in trail { part.draw(look, count) }
+        if trail.length == 0 {
+            gfx.blend(gfx.ADD)
+            look.drawMany(0, count, 1, 1)
+            gfx.blend(gfx.ALPHA)
+        }
         present()
     }
 }

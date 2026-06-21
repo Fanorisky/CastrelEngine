@@ -10,9 +10,19 @@ const grid = ref(null)
 const dialog = ref(null)
 const open = ref('')
 let observer
+const seen = new Set()
+
+// Videos behind the dialog would take time from the game.
+function playVideos() {
+  for (const video of seen) {
+    if (open.value) video.pause()
+    else video.play().catch(() => {})
+  }
+}
 
 async function show(id) {
   open.value = id
+  playVideos()
   await nextTick()
   dialog.value.showModal()
 }
@@ -21,9 +31,13 @@ onMounted(() => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
   observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) target.play().catch(() => {})
-      else target.pause()
+      if (isIntersecting) seen.add(target)
+      else {
+        seen.delete(target)
+        target.pause()
+      }
     }
+    playVideos()
   }, { threshold: 0.2 })
   grid.value.querySelectorAll('video').forEach(video => observer.observe(video))
 })
@@ -40,7 +54,7 @@ onBeforeUnmount(() => observer?.disconnect())
         </button>
       </li>
     </ul>
-    <dialog ref="dialog" class="game-dialog" :class="{ tall: open === 'bottle' }" :aria-label="games[open]?.title" @close="open = ''" @click.self="dialog.close()">
+    <dialog ref="dialog" class="game-dialog" :class="{ tall: open === 'bottle' }" :aria-label="games[open]?.title" @close="open = ''; playVideos()" @click.self="dialog.close()">
       <div v-if="open" class="game-dialog-inner">
         <div class="game-dialog-top">
           <h2>{{ games[open].title }}</h2>
