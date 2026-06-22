@@ -114,14 +114,23 @@ class AssetManager {
         this.entries.push(ticket)
         return ticket
     }
+    @asset()
     fn preload(kind: Int, path: String) -> Ticket { return this.request(kind, path, true) }
+    @asset()
     fn load(kind: Int, path: String) -> Ticket { return this.request(kind, path, false) }
+    @asset("png", "jpg", "jpeg")
     fn texture(path: String) -> Texture2D { return this.load(TEXTURE, path).texture() }
+    @asset("wav", "ogg")
     fn sound(path: String) -> audio.Sound { return this.load(SOUND, path).sound() }
+    @asset("wav", "ogg")
     fn music(path: String) -> audio.Music { return this.load(MUSIC, path).music() }
+    @asset("ttf", "otf", "ttc")
     fn font(path: String, size: Int) -> fonts.Font { return this.load(FONT, path).font(size) }
+    @asset("obj", "gltf", "glb")
     fn mesh(path: String) -> Mesh3DModel { return this.load(MESH, path).mesh() }
+    @asset("json")
     fn json(path: String) -> save.Json { return this.load(JSON, path).json() }
+    @asset("rksl")
     fn shader(path: String) -> shaders.Shader { return this.load(SHADER, path).shader() }
 
     fn ready() -> Bool {
@@ -160,6 +169,7 @@ class AssetManager {
 }
 
 // Read a UTF-8 file from the asset directory.
+@asset()
 fn readText(path: String) -> String { return castrelAssetText(path) }
 
 fn cached() -> Int { return castrelAssets() }

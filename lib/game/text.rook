@@ -31,6 +31,7 @@ class Font {
     }
 }
 
+@asset("ttf", "otf", "ttc")
 fn load(path: String, pixels: Int) -> Font { return Font(castrelFont(path), pixels) }
 fn backspace(value: String) -> String { return castrelBackspace(value) }
 // String offsets count Unicode scalar values. A zero direction clamps to the text.

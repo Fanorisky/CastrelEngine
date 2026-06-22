@@ -148,6 +148,7 @@ extern fn castrelSpotLight(x: Float, y: Float, z: Float, radius: Float, color: I
 // GPU-backed indexed meshes and instanced 3D scenes.
 class Mesh3DModel {
     var handle: Int = 0
+    @asset("obj", "gltf", "glb")
     fn load(path: String) {
         let loaded = meshLoad(path)
         this.release()
