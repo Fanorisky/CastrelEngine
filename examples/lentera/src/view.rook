@@ -58,6 +58,7 @@ class View {
     private var height: Int = 0
     private var layers: [Layer] = []
     private var seen: [effects.RenderTarget] = []
+    private var done: [effects.RenderTarget] = []
     private var field: [effects.RenderTarget] = []
     private var props: [Prop] = []
     private var vines: [Vine] = []
@@ -146,8 +147,10 @@ class View {
         this.height = height
         for layer in this.layers { layer.target.dispose() }
         for target in this.seen { target.dispose() }
+        for target in this.done { target.dispose() }
         this.layers = [this.paint(""), this.paint("_n")]
         this.seen = [effects.RenderTarget(width, height)]
+        this.done = [effects.RenderTarget(width, height)]
         this.lit.setTexture("surface", this.layers[1].target.image())
         this.lit.setTexture("seen", this.seen[0].image(), true)
         this.lit.setVec2("view", width, height)
@@ -296,10 +299,17 @@ class View {
         this.lit.setBool("mist", options.mist)
         this.lit.setBool("water", options.water)
         this.lit.setBool("heat", options.heat)
+        // The light has the pixels of the cave, not of the screen.
+        this.done[0].begin()
         gfx.push()
         gfx.blend(gfx.OPAQUE)
         this.lit.use()
-        blit(this.layers[0].target.image(), 0, 0, this.width, this.height,
+        blit(this.layers[0].target.image(), 0, 0, this.width, this.height, 0, 0, 1, false)
+        gfx.pop()
+        this.done[0].end()
+        gfx.push()
+        gfx.blend(gfx.OPAQUE)
+        blit(this.done[0].image(), 0, 0, this.width, this.height,
             int((left - this.camera.x) * ZOOM), int((top - this.camera.y) * ZOOM), ZOOM, false)
         gfx.pop()
 
