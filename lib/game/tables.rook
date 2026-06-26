@@ -1,0 +1,179 @@
+namespace game.tables
+import collections
+import core
+import json
+
+extern fn castrelText(path: String) -> Int
+extern fn castrelTextRead(id: Int) -> String
+extern fn castrelTextVersion(id: Int) -> Int
+
+// The id of a row. JSON spells it as plain text.
+struct Ref<T> implements json.Key { var id: String }
+
+private fn read<T>(text: String, problems: [String]) -> [T] {
+    let rows: [T] = []
+    let seen = collections.Map<String, Int>()
+    match json.parse(text) {
+        Ok(value) => {
+            match value {
+                Array(items) => {
+                    for i in 0..items.length {
+                        let place = "$[" + str(i) + "]"
+                        match json.fromValue<T>(items[i]) {
+                            Ok(row) => {
+                                let id: String = row.id
+                                if id == "" { problems.push(place + ".id: the id is empty") }
+                                match seen.get(id) {
+                                    Some(first) => problems.push(place + ".id: the id \"" + id +
+                                                                 "\" is already at $[" + str(first) + "]")
+                                    None => seen.set(id, i)
+                                }
+                                rows.push(row)
+                            }
+                            Err(problem) => problems.push(place + substring(problem, 1, problem.length - 1))
+                        }
+                    }
+                }
+                _ => problems.push("$: expected a JSON array of rows")
+            }
+        }
+        Err(problem) => problems.push(problem)
+    }
+    return rows
+}
+
+// Fields that the file has and the type does not. Names that start with "_" are notes.
+private fn strays(given: json.Value, known: json.Value, path: String, report: [String]) {
+    match given {
+        Array(items) => match known {
+            Array(others) => {
+                for i in 0..items.length {
+                    if i < others.length { strays(items[i], others[i], path + "[" + str(i) + "]", report) }
+                }
+            }
+            _ => {}
+        }
+        Object(fields) => match known {
+            Object(others) => {
+                for key in fields.keys() {
+                    let at = path + "." + key
+                    match others.get(key) {
+                        Some(other) => match fields.get(key) {
+                            Some(field) => strays(field, other, at, report)
+                            None => {}
+                        }
+                        None => {
+                            if key.length == 0 || substring(key, 0, 1) != "_" {
+                                report.push("error")
+                                report.push(at + ": unknown field")
+                                report.push("")
+                                report.push("")
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        _ => {}
+    }
+}
+
+// Rook runs this on the file while it compiles the game. Each report has four parts.
+private fn check<T>(type: String, text: String) -> [String] {
+    let report: [String] = []
+    let problems: [String] = []
+    let rows = read<T>(text, problems)
+    for problem in problems { report.push("error"); report.push(problem); report.push(""); report.push("") }
+    for row in rows { report.push("id"); report.push(""); report.push(type); report.push(row.id) }
+    if problems.length > 0 { return report }
+    for link in json.links<[T]>(rows) {
+        report.push("link")
+        report.push(link.path)
+        report.push(link.type)
+        report.push(link.id)
+    }
+    match json.parse(text) {
+        Ok(given) => match json.toValue<[T]>(rows) {
+            Ok(known) => strays(given, known, "$", report)
+            Err(_) => {}
+        }
+        Err(_) => {}
+    }
+    return report
+}
+
+// Rows of one JSON file, by id. Each row that it returns is a copy.
+class Table<T> {
+    private var path: String
+    private var source: Int = 0
+    private var version: Int = -1
+    private var rows: [T] = []
+    private var places: collections.Map<String, Int> = collections.Map<String, Int>()
+
+    constructor(path: String) { this.path = path }
+
+    private fn refresh() {
+        if this.source == 0 { this.source = castrelText(this.path) }
+        let version = castrelTextVersion(this.source)
+        if version == this.version { return }
+        let first = this.version < 0
+        this.version = version
+        let problems: [String] = []
+        let rows = read<T>(castrelTextRead(this.source), problems)
+        if problems.length > 0 {
+            assert(!first, this.path + ": " + problems[0])
+            print("[castrel] keeping " + this.path + ": " + problems[0])
+            return
+        }
+        this.rows = rows
+        this.places.clear()
+        for i in 0..rows.length { this.places.set(rows[i].id, i) }
+        if !first { print("[castrel] reloaded " + this.path) }
+    }
+
+    // Counts up when the file changes while the game runs with --watch.
+    fn revision() -> Int {
+        this.refresh()
+        return this.version
+    }
+    fn size() -> Int {
+        this.refresh()
+        return this.rows.length
+    }
+    fn has(id: String) -> Bool {
+        this.refresh()
+        return this.places.contains(id)
+    }
+    fn find(id: String) -> core.Option<T> {
+        this.refresh()
+        return match this.places.get(id) {
+            Some(place) => core.Option<T>.Some(this.rows[place])
+            None => core.Option<T>.None
+        }
+    }
+    fn get(id: String) -> T {
+        this.refresh()
+        var place = -1
+        match this.places.get(id) {
+            Some(found) => { place = found }
+            None => assert(false, this.path + " has no row with the id \"" + id + "\"")
+        }
+        return this.rows[place]
+    }
+    fn at(ref: Ref<T>) -> T { return this.get(ref.id) }
+    fn all() -> [T] {
+        this.refresh()
+        let copies: [T] = []
+        for row in this.rows { copies.push(row) }
+        return copies
+    }
+    fn ids() -> [String] {
+        this.refresh()
+        return this.places.keys()
+    }
+}
+
+// The table reads its file when the game first uses it.
+@asset("json", check)
+fn load<T: __rook_json_row>(path: String) -> Table<T> { return Table<T>(path) }

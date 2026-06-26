@@ -309,6 +309,121 @@ fn main() {
     assert game.communicate()[1] == ""
 
 
+def tables():
+    Path("game/assets").mkdir(parents=True)
+    Path("game/src").mkdir()
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    data = Path("game/assets/items.json")
+    code = Path("game/src/main.rook")
+    declarations = """import core
+import fs
+import game
+import game.tables as tables
+enum Effect { Plain, Poison(time: Float, power: Int) }
+struct Item {
+    var id: String
+    var price: Int = 10
+    var effect: Effect = Effect.Plain
+    var upgrade: core.Option<tables.Ref<Item>>
+}
+struct Monster { var id: String }
+"""
+    app = """class Demo extends App {
+    var items: tables.Table<Item> = tables.load<Item>("items.json")
+%s
+}
+fn main() { run(Demo(), 8, 8, "tables", 1) }
+"""
+
+    def write(rows):
+        # Editors replace a file in one step.
+        Path("next.json").write_text(rows)
+        os.replace("next.json", data)
+
+    code.write_text(declarations + app % """    override fn init() {
+        let items = this.items
+        assert(items.size() == 3 && items.has("bow") && !items.has("x"), "ids")
+        assert(items.ids()[1] == "axe" && items.all()[2].id == "bow", "order")
+        var sword = items.get("sword")
+        match sword.upgrade {
+            Some(ref) => assert(items.at(ref).price == 40, "reference")
+            None => assert(false, "no reference")
+        }
+        assert(match sword.effect { Poison(time, power) => time == 3.0 && power == 2, _ => false }, "effect")
+        sword.price = 99
+        assert(items.get("sword").price == 12 && items.get("bow").price == 10, "copies")
+        assert(match items.find("x") { Some(_) => false, None => true }, "find")
+        print("ok")
+        items.get("nothing")
+    }""")
+    rows = """[
+  { "id": "sword", "price": 12, "effect": { "Poison": { "time": 3, "power": 2 } }, "upgrade": "axe" },
+  { "id": "axe", "price": 40, "_note": "later" },
+  { "id": "bow" }
+]
+"""
+    write(rows)
+    run(rook, "check", "game")
+    played = run(rook, "run", "game", "--headless", code=1)
+    assert played.stdout == "ok\n" and 'items.json has no row with the id "nothing"' in played.stderr, played
+
+    for old, new, message in [
+        ('"axe" }', '"ax" }', '2:95: error: $[0].upgrade: no Item has the id "ax". Did you mean "axe"?'),
+        ('"bow"', '"axe"', '4:11: error: $[2].id: the id "axe" is already at $[1]'),
+        ('"bow"', '""', "4:11: error: $[2].id: the id is empty"),
+        ('"price": 40', '"prize": 40', "3:27: error: $[1].prize: unknown field"),
+        ('"price": 40', '"price": "40"', "3:27: error: $[1].price: expected a JSON number"),
+        ('"power": 2', '"powr": 2', "2:55: error: $[0].effect.Poison.power: missing field"),
+        ('"bow" }', '"bow" ]', "4:17: error: expected ',' or '}'"),
+    ]:
+        assert old in rows
+        write(rows.replace(old, new))
+        for command in (("check",), ("build",), ("bundle", "-o", "never")):
+            errors = run(rook, command[0], "game", *command[1:], code=1).stderr
+            assert "items.json:" + message in errors, errors
+    write(rows)
+    code.write_text(declarations + app % """    override fn init() {
+        let monsters = tables.load<Monster>("items.json")
+        this.items.at(tables.Ref<Monster>("sword"))
+    }""")
+    assert "Ref<" in run(rook, "check", "game", code=1).stderr
+
+    # A running game takes over valid files only.
+    code.write_text(declarations + app % """    var seen: Int = 0
+    override fn update(dt: Float) {
+        let price = this.items.get("sword").price
+        if price == this.seen { return }
+        this.seen = price
+        fs.writeText("price", str(price))
+        if price == 14 { quit() }
+    }""")
+
+    def shown(price):
+        limit = time.monotonic() + 60
+        while not Path("price").exists() or Path("price").read_text() != price:
+            assert game.poll() is None and time.monotonic() < limit, price
+            time.sleep(0.02)
+
+    with open("log", "w") as log:
+        game = subprocess.Popen([rook, "run", "game", "--headless", "--frames", "1000000000"], stdout=log,
+                                stderr=log, env={**os.environ, "ROOK_WATCH": "1"})
+        try:
+            shown("12")
+            write(rows.replace("12", "13"))
+            shown("13")
+            write(rows.replace("12", '"14"'))
+            time.sleep(1)
+            assert game.poll() is None and Path("price").read_text() == "13"
+            write(rows.replace("12", "14"))
+            assert game.wait(60) == 0
+        finally:
+            game.kill()
+    assert Path("log").read_text().splitlines() == [
+        "[castrel] reloaded items.json",
+        "[castrel] keeping items.json: $[0].price: expected a JSON number",
+        "[castrel] reloaded items.json"], Path("log").read_text()
+
+
 def game():
     def play(*args):
         # Every run starts without a saved record.

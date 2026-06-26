@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `game.tables` reads lists of items, enemies or levels from JSON into structs. `rook check` finds
+  wrong types, double ids, unknown fields and references to missing rows, with their line in the
+  JSON file. With `--watch`, a changed table reaches the running game.
 - `rook check`, `build`, `bundle` and `test` report names of images, sounds, fonts, models, shaders
   and other files that do not exist in `assets`, with the line and the nearest name. `rook run`
   only warns. This also catches names that differ in upper and lower case.
