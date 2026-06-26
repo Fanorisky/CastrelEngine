@@ -1,6 +1,6 @@
 #include "images.hpp"
+#include "files.hpp"
 #include <csetjmp>
-#include <fstream>
 #include <jpeglib.h>
 #include <png.h>
 #include <stdexcept>
@@ -77,12 +77,9 @@ Bitmap decodeImage(std::span<const uint8_t> bytes) {
     return data;
 }
 Bitmap readImage(const std::filesystem::path& path) {
-    auto size = std::filesystem::file_size(path);
+    const auto size = files::size(path);
     if (!size || size > 256 * 1024 * 1024) throw std::runtime_error("invalid image size");
-    std::vector<uint8_t> bytes(size);
-    std::ifstream file(path, std::ios::binary);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), size))
-        throw std::runtime_error("cannot read image");
-    return decodeImage(bytes);
+    const auto bytes = files::read(path);
+    return decodeImage({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()});
 }
 } // namespace castrel

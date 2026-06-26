@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "../../src/runtime/files.hpp"
 #include "log_redirect.hpp"
 #ifdef ROOK_EMBEDDED
 extern "C" int rook_game_main(int argc, char** argv);
@@ -21,7 +22,6 @@ extern "C" int rook_game_main(int argc, char** argv);
 #include <optional>
 #include <sstream>
 #include <stdexcept>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -97,56 +97,13 @@ std::string loadAssetText(const std::string& relativePath) {
     return content;
 }
 
-void stagePackagedAsset(const std::string& assetRelPath, const std::filesystem::path& assetRoot) {
-    const std::string source = "castrel/assets/" + assetRelPath;
-    size_t size = 0;
-    void* bytes = SDL_LoadFile(source.c_str(), &size);
-    if (!bytes) {
-        throw std::runtime_error("cannot read packaged game asset '" + source +
-                                 "': " + SDL_GetError());
-    }
-    const auto destination = assetRoot / std::filesystem::path(assetRelPath);
-    if (destination.has_parent_path()) {
-        std::filesystem::create_directories(destination.parent_path());
-    }
-    const bool saved = SDL_SaveFile(destination.c_str(), bytes, size);
-    SDL_free(bytes);
-    if (!saved) {
-        throw std::runtime_error("cannot stage game asset '" + assetRelPath + "' to '" +
-                                 destination.string() + "': " + SDL_GetError());
-    }
-}
-
-// Saves live beside castrel-app in internal storage, so only assetRoot is pruned.
-void removeStaleAssets(const std::filesystem::path& assetRoot, const std::set<std::string>& keep) {
-    namespace fs = std::filesystem;
+// Games read their assets inside the package. A folder on top of it takes changed files while
+// `rook run --watch` runs, and earlier versions left copies of every asset there.
+void prepareAssets(const std::filesystem::path& assetRoot) {
     std::error_code error;
-    std::vector<fs::path> found;
-    for (fs::recursive_directory_iterator it(assetRoot, error), end; !error && it != end;
-         it.increment(error))
-        found.push_back(it->path());
-    // Children follow their directory, and remove() leaves directories still in use.
-    for (auto path = found.rbegin(); path != found.rend(); ++path) {
-        if (!fs::is_directory(fs::symlink_status(*path, error)) &&
-            keep.contains(path->lexically_relative(assetRoot).generic_string()))
-            continue;
-        fs::remove(*path, error);
-    }
-}
-
-size_t stageAllAssets(const std::filesystem::path& assetRoot) {
+    std::filesystem::remove_all(assetRoot, error);
     std::filesystem::create_directories(assetRoot);
-    const std::string manifest = loadAssetText("castrel/assets.txt");
-    std::istringstream lines(manifest);
-    std::string entry;
-    std::set<std::string> entries;
-    while (std::getline(lines, entry)) {
-        while (!entry.empty() && (entry.back() == '\r' || entry.back() == '\n')) entry.pop_back();
-        if (!entry.empty()) entries.insert(entry);
-    }
-    removeStaleAssets(assetRoot, entries);
-    for (const auto& asset : entries) stagePackagedAsset(asset, assetRoot);
-    return entries.size();
+    castrel::files::mount("castrel/game.pak", assetRoot);
 }
 
 #ifndef ROOK_EMBEDDED
@@ -344,12 +301,11 @@ int main(int, char**) {
             throw std::runtime_error("Android internal storage path unavailable");
         }
         const auto assetRoot = std::filesystem::path(storage) / "castrel-app" / "assets";
-        const size_t staged = stageAllAssets(assetRoot);
+        prepareAssets(assetRoot);
         const std::string renderer = selectRenderer();
 
 #ifdef ROOK_EMBEDDED
-        SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s staged_assets=%zu root=%s)",
-                renderer.c_str(), staged, assetRoot.c_str());
+        SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s)", renderer.c_str());
         std::string app = "game", assets = "--assets", path = assetRoot.string(),
                     backend = "--renderer", driver = renderer;
         char* args[]{app.data(), assets.data(), path.data(), backend.data(), driver.data(), nullptr};
@@ -358,13 +314,13 @@ int main(int, char**) {
 #else
         NativeCode code;
         if (code.run) {
-            SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s staged_assets=%zu)",
-                    renderer.c_str(), staged);
+            SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s)",
+                    renderer.c_str());
             result = runNative(code.run, assetRoot.string(), renderer);
             SDL_Log("CastrelAndroid: native C11 finished (code=%d)", result);
         } else {
-            SDL_Log("CastrelAndroid: launching Rook bytecode (renderer=%s staged_assets=%zu root=%s)",
-                    renderer.c_str(), staged, assetRoot.c_str());
+            SDL_Log("CastrelAndroid: launching Rook bytecode (renderer=%s)",
+                    renderer.c_str());
 
             rook::Options options;
             options.renderer = renderer;

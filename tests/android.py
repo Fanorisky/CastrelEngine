@@ -139,6 +139,16 @@ if args[0] == "logcat":
 '''
 
 
+def unpack(data):
+    assert data[:4] == b"CSTL"
+    offset = 8 + int.from_bytes(data[4:8], "little")
+    files = {}
+    for name, size, _ in json.loads(data[8:offset]):
+        files[name] = data[offset:offset + size]
+        offset += size
+    return files
+
+
 def script(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"#!{sys.executable}\n{body}")
@@ -218,11 +228,14 @@ def main(root):
     assert run("build").strip() == str(game / "out/demo.apk")
     with zipfile.ZipFile(game / "out/demo.apk") as apk:
         names = set(apk.namelist())
-        assert {"classes.dex", "assets/castrel/game.rbc", "assets/castrel/assets/art/hero.png",
+        assert {"classes.dex", "assets/castrel/game.rbc", "assets/castrel/game.pak",
                 "lib/arm64-v8a/libmain.so", "lib/x86_64/libSDL3.so",
                 "assets/licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png"} <= names
-        assert apk.read("assets/castrel/assets.txt") == b"art/hero.png\nlook.rksl\n"
-        assert json.loads(apk.read("assets/castrel/assets/look.rksl"))["name"] == "Look"
+        assert apk.getinfo("assets/castrel/game.pak").compress_type == zipfile.ZIP_STORED
+        packed = unpack(apk.read("assets/castrel/game.pak"))
+        assert packed.keys() == {"assets/art/hero.png", "assets/look.rksl"}
+        assert packed["assets/art/hero.png"] == b"hero"
+        assert json.loads(packed["assets/look.rksl"])["name"] == "Look"
         assert apk.getinfo("lib/arm64-v8a/libmain.so").compress_type == zipfile.ZIP_STORED
         assert b'package="org.castrel.demo"' in apk.read("AndroidManifest.xml")
         assert b"--debug-mode" in apk.read("link.txt")
@@ -261,14 +274,14 @@ def main(root):
     assert "-storepass:env CASTREL_ANDROID_KEYSTORE_PASSWORD" in signing
     with zipfile.ZipFile(output) as bundle:
         assert {"base/dex/classes.dex", "base/lib/arm64-v8a/libmain.so", "base/resources.pb",
-                "base/assets/castrel/game.rbc", "base/res/mipmap-anydpi-v26/ic_launcher.xml",
+                "base/assets/castrel/game.rbc", "base/assets/castrel/game.pak", "base/res/mipmap-anydpi-v26/ic_launcher.xml",
                 "base/assets/licenses/SDL3.txt"} <= set(bundle.namelist())
         manifest = bundle.read("base/manifest/AndroidManifest.xml").decode()
         assert 'android:name="com.example.ID" android:value="a\\&quot;b" />' in manifest
         assert 'android:name="com.example.on" android:value="true" />' in manifest
         # These bytes match the ones that bundletool 1.18.2 writes.
         assert bundle.read("BundleConfig.pb") == (
-            b"\n\x08\x12\x061.18.2\x12\x06\x12\x04\x08\x01\x10\x02")
+            b"\n\x08\x12\x061.18.2\x12\x06\x12\x04\x08\x01\x10\x02\x1a\x08\n\x06**.pak")
         assert bundle.read("base/native.pb") == (
             b"\n\x15\n\rlib/arm64-v8a\x12\x04\n\x02\x08\x03")
     assert "needs --release" in run("build", store, code=1, output=str(output))
@@ -338,6 +351,7 @@ def main(root):
     assert settings["id"] == "com.example.demo" and settings["compileSdk"] == 36
     for name in ("build.gradle", "game.json", "libs/castrel.jar", "libs/extra.jar",
                  "src/main/jniLibs/arm64-v8a/libmain.so", "src/main/assets/castrel/game.rbc",
+                 "src/main/assets/castrel/game.pak",
                  "src/main/java/com/example/demo/Ads.java", "src/main/kotlin/More.kt",
                  "src/debug/AndroidManifest.xml", "src/release/AndroidManifest.xml"):
         assert (exported / "app" / name).is_file(), name

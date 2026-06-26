@@ -1,9 +1,9 @@
 #include "decoder.hpp"
+#include "files.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
-#include <fstream>
 #include <string_view>
 #include <vector>
 #define OV_EXCLUDE_STATIC_CALLBACKS
@@ -25,22 +25,11 @@ uint32_t little(const uint8_t* data, int bytes) {
 }
 
 struct Input {
-    std::ifstream file;
+    castrel::files::Reader file;
     int64_t size = 0;
-    explicit Input(const Path& path) : file(path, std::ios::binary | std::ios::ate) {
-        size = file ? int64_t(file.tellg()) : -1;
-        if (size < 0 || !std::filesystem::is_regular_file(path) || !seek(0))
-            fail("cannot read WAV or Ogg Vorbis", path);
-    }
-    bool seek(int64_t offset) {
-        file.clear();
-        return bool(file.seekg(offset));
-    }
-    size_t read(void* data, size_t bytes) {
-        file.read(static_cast<char*>(data), std::streamsize(bytes));
-        file.clear();
-        return size_t(file.gcount());
-    }
+    explicit Input(const Path& path) : file(path), size(file.size()) {}
+    bool seek(int64_t offset) { return file.seek(offset); }
+    size_t read(void* data, size_t bytes) { return file.read(data, bytes); }
 };
 
 class WavDecoder final : public Decoder {
@@ -179,12 +168,12 @@ class VorbisDecoder final : public Decoder {
         };
         callbacks.seek_func = [](void* source, ogg_int64_t offset, int whence) {
             auto* in = static_cast<Input*>(source);
-            if (whence == SEEK_CUR) offset += in->file.tellg();
+            if (whence == SEEK_CUR) offset += in->file.tell();
             if (whence == SEEK_END) offset += in->size;
             return in->seek(offset) ? 0 : -1;
         };
         callbacks.tell_func = [](void* source) {
-            return long(static_cast<Input*>(source)->file.tellg());
+            return long(static_cast<Input*>(source)->file.tell());
         };
         if (!input.seek(0) || ov_open_callbacks(&input, &file, nullptr, 0, callbacks) != 0)
             fail("invalid Ogg Vorbis", path);

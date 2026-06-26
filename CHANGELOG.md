@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `rook bundle` puts the assets into one file, `game.pak`. `--loose` keeps the folder, which games
+  that open assets with `fs.readText` need. `--patch old/game.pak` writes only what changed.
+- Games on Android read assets inside the package and no longer copy them at every start.
 - `game.tables` reads lists of items, enemies or levels from JSON into structs. `rook check` finds
   wrong types, double ids, unknown fields and references to missing rows, with their line in the
   JSON file. With `--watch`, a changed table reaches the running game.

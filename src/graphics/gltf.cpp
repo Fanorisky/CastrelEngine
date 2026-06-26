@@ -1,9 +1,9 @@
+#include "../runtime/files.hpp"
 #include "../runtime/images.hpp"
 #include "model.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "../../deps/cgltf/cgltf.h"
 #include <cctype>
-#include <fstream>
 #include <map>
 #include <tuple>
 
@@ -17,13 +17,10 @@ struct Parsed {
 };
 
 std::vector<uint8_t> fileBytes(const fs::path& path, size_t limit) {
-    auto length = fs::file_size(path);
+    const auto length = castrel::files::size(path);
     if (!length || length > limit) throw std::runtime_error("invalid glTF resource size");
-    std::ifstream file(path, std::ios::binary);
-    std::vector<uint8_t> bytes(length);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(length)))
-        throw std::runtime_error("cannot read glTF resource");
-    return bytes;
+    const auto bytes = castrel::files::read(path);
+    return {bytes.begin(), bytes.end()};
 }
 
 struct Resources {
@@ -41,7 +38,7 @@ struct Resources {
         auto rel = path.lexically_relative(root);
         const bool inside = !rel.empty() && *rel.begin() != "..";
         if (inside && visit) visit(path);
-        if (!inside || !fs::is_regular_file(path))
+        if (!inside || !castrel::files::exists(path))
             throw std::runtime_error("glTF resource unavailable in assets: " + uri);
         model.dependencies.push_back(path);
         return path;
@@ -356,7 +353,7 @@ ModelData readModel(const fs::path& name, const fs::path& directory,
         fs::weakly_canonical(fs::absolute(directory.empty() ? fs::path("assets") : directory));
     auto path = fs::weakly_canonical(root / name);
     auto relative = path.lexically_relative(root);
-    if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(path))
+    if (relative.empty() || *relative.begin() == ".." || !castrel::files::exists(path))
         throw std::runtime_error("model unavailable in assets");
     ModelData result;
     auto extension = path.extension().string();

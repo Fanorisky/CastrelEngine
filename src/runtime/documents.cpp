@@ -1,6 +1,6 @@
 #include "documents.hpp"
+#include "files.hpp"
 #include <SDL3/SDL.h>
-#include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -70,9 +70,9 @@ bool atomicWrite(const fs::path& filename, const std::string& json) {
 } // namespace
 
 Documents::Data Documents::decode(const fs::path& file) {
-    if (fs::file_size(file) > 16 * 1024 * 1024) throw std::runtime_error("JSON exceeds 16 MiB");
-    std::ifstream input(file);
-    if (!input) throw std::runtime_error("cannot read JSON: " + file.string());
+    if (castrel::files::size(file) > 16 * 1024 * 1024)
+        throw std::runtime_error("JSON exceeds 16 MiB");
+    const auto input = castrel::files::read(file);
     return std::make_shared<Json>(Json::parse(input, [](int depth, Json::parse_event_t, Json&) {
         if (depth > 128) throw std::runtime_error("JSON nesting exceeds 128 levels");
         return true;

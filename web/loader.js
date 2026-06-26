@@ -1,5 +1,4 @@
-// Unpacks game.data into /game before main() starts. The file holds "CSTL", the length of a JSON
-// index as a little-endian uint32, the index [[name, size], ...] and then the files in that order.
+// Unpacks game.data into /game before main() starts. src/runtime/pack.hpp describes the format.
 // A page can set Module.castrelData to the bytes of such a file, or a promise of them. It can change
 // an asset of the running game with Module.castrelWrite(name, text).
 const castrelFail = (message) => {
@@ -37,14 +36,16 @@ Module['preRun'] = [].concat(Module['preRun'] || [], () => {
     const decode = (from, to) => new TextDecoder().decode(bytes.subarray(from, to));
     if (decode(0, 4) !== 'CSTL') throw new Error('game.data is damaged');
     const indexSize = new DataView(bytes.buffer).getUint32(4, true);
-    let offset = 8 + indexSize;
+    const start = 8 + indexSize;
+    let next = start;
     FS.mkdirTree('/game/assets');
-    for (const [name, size] of JSON.parse(decode(8, offset))) {
+    for (const [name, size, , at] of JSON.parse(decode(8, start))) {
+      const offset = at === undefined ? next : start + at;
       const path = '/game/' + name;
       if (offset + size > bytes.length) throw new Error('game.data is incomplete');
       FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
       FS.writeFile(path, bytes.subarray(offset, offset + size));
-      offset += size;
+      if (at === undefined) next += size;
     }
     removeRunDependency('castrel-game');
   };

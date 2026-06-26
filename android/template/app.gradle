@@ -48,6 +48,8 @@ android {
     androidResources {
         // Every asset of the game counts, also names that start with an underscore.
         ignoreAssetsPattern = '!.svn'
+        // The game reads parts of its assets without unpacking them.
+        noCompress += 'pak'
     }
     lint {
         checkReleaseBuilds = false

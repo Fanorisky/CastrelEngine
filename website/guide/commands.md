@@ -81,6 +81,8 @@ rook test demo --target android
 | --- | --- |
 | `rook build` | Bytecode in `out/NAME.rbc` |
 | `rook bundle -o DIR` | A folder with an [executable](/guide/desktop), its libraries and assets |
+| `rook bundle -o DIR --loose` | The same, with a folder of assets instead of `game.pak` |
+| `rook bundle -o DIR --patch PAK` | The program and [only the changed assets](/guide/desktop#send-only-what-changed) |
 | `rook build --native` | Only the executable |
 | `rook build --target android` | An [APK](/guide/android) for testing |
 | `rook build --target android --release` | An APK signed with your key |

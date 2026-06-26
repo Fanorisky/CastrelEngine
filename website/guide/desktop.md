@@ -1,6 +1,6 @@
 # Desktop builds
 
-`rook bundle` compiles a game to a native program for the system you are on and puts its assets next to it.
+`rook bundle` compiles a game to a native program for the system you are on and puts its assets next to it in one file.
 
 ```sh
 rook bundle demo -o dist/demo
@@ -10,7 +10,7 @@ rook bundle demo -o dist/demo
 dist/demo/
   demo          the program, demo.exe on Windows
   lib/          libraries it needs, on Linux
-  assets/       your files
+  game.pak      your assets in one file
 ```
 
 Start `dist/demo/demo` to play. It accepts the same [options](/guide/project#options-for-running) as `rook run`. The output folder must be new or empty.
@@ -30,6 +30,26 @@ rook bundle demo -O3 --lto -o dist/demo
 ```
 
 Bigger numbers are not always faster. [Measure](/guide/performance) with a replay.
+
+## The asset file
+
+`game.pak` holds everything from `assets`. Shaders are compiled and checked on the way in, files with the same content are stored once, and damaged files are noticed. Music still plays without loading into memory first.
+
+It is not encrypted. Anyone who wants your pictures can take them out.
+
+Add `--loose` to get the `assets` folder instead. You need it if the game opens its assets with `fs.readText`, which only sees real files. `assets.readText("notes.txt")` reads both.
+
+A folder named `assets` beside the program lies on top of `game.pak`. Put a changed picture there to try it without a new build.
+
+### Send only what changed
+
+Keep the output of every version you publish. For the next one, name its `game.pak`:
+
+```sh
+rook bundle demo -o dist/update --patch dist/demo/game.pak
+```
+
+The new folder holds the program and `game1.pak`, with only the assets that are new, changed or removed. Players copy it over their game. If `game1.pak` already lies beside the old file, the next patch is `game2.pak`, and so on.
 
 ## Libraries
 

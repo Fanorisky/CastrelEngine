@@ -1,5 +1,5 @@
 // Backend of `rook build|run --target web`: packs bytecode with the prebuilt browser runtime.
-#include "../platform.hpp"
+#include "../pack.hpp"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -74,30 +74,17 @@ std::string escapeHtml(const std::string& value) {
     return out;
 }
 
-// The format is described in web/loader.js.
-std::string pack(const Json& project, const fs::path& bytecode, const fs::path& assets) {
-    Json index = Json::array();
-    std::string content;
-    auto add = [&](const std::string& name, const fs::path& path) {
-        const auto data = isShader(path) ? shaderArtifact(path, name) : read(path);
-        index.push_back({name, data.size()});
-        content += data;
-    };
-    add("game.rbc", bytecode);
+void pack(const Json& project, const fs::path& bytecode, const fs::path& output) {
+    Pack pack;
+    pack.addFile("game.rbc", bytecode);
     if (project.contains("tests")) {
         std::string tests;
         for (auto& test : project.at("tests"))
             tests += std::to_string(test.at("function").get<int>()) + "\n";
-        index.push_back({"tests.txt", tests.size()});
-        content += tests;
+        pack.add("tests.txt", tests);
     }
-    for (auto& name : assetNames(assets))
-        add("assets/" + name, assets / file(name));
-    const auto head = index.dump();
-    std::string out = "CSTL";
-    for (int shift = 0; shift < 32; shift += 8)
-        out += char(uint32_t(head.size()) >> shift & 255);
-    return out + head + content;
+    pack.addAssets(file(project.at("assets").get<std::string>()));
+    pack.save(output);
 }
 
 fs::path package(const Json& project, const fs::path& stage) {
@@ -121,7 +108,8 @@ fs::path package(const Json& project, const fs::path& stage) {
     if (!config.icon.empty())
         page.insert(page.find("</title>") + 8, "\n<link rel=\"icon\" href=\"icon.png\">");
 
-    const auto data = pack(project, stage / "game.rbc", file(project.at("assets").get<std::string>()));
+    // An invalid shader must not leave half a build.
+    pack(project, stage / "game.rbc", stage / "game.data");
     fs::create_directories(output);
     for (auto& item : fs::directory_iterator(source)) {
         const auto name = item.path().filename();
@@ -133,7 +121,7 @@ fs::path package(const Json& project, const fs::path& stage) {
         fs::remove(output / "icon.png");
     else
         fs::copy_file(config.icon, output / "icon.png", fs::copy_options::overwrite_existing);
-    write(output / "game.data", data);
+    fs::copy_file(stage / "game.data", output / "game.data", fs::copy_options::overwrite_existing);
     write(output / "index.html", page);
     return output;
 }
