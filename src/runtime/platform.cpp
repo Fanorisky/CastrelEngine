@@ -9,6 +9,7 @@
 #include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
+#include "panel.hpp"
 #include "presenter.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
@@ -665,7 +666,7 @@ struct Game final : Platform {
         std::vector<CvValue> values;
         for (size_t i = 0; i < input.touches.size(); ++i) {
             auto& t = input.touches[i];
-            if (!t.active()) continue;
+            if (!t.active() || panel.blocksTouch(i)) continue;
             for (double n : {double(i), double(t.position.x), double(t.position.y),
                              double(t.start.x), double(t.start.y),
                              double(t.held + 2 * t.pressed + 4 * t.released)})
@@ -687,6 +688,19 @@ struct Game final : Platform {
     double elapsedMillis = 0, shaderTime = 0;
     Raster raster;
     Input input;
+    // `rook run` opens the way to the panel. Released games, tests and replays never show it.
+    Panel panel{[this] {
+                    if (const char* own = SDL_getenv("CASTREL_PANEL"))
+                        return std::string_view(own) != "0";
+                    return SDL_getenv("ROOK_RUN") && !opts.headless && opts.input.empty();
+                }(),
+                [this](const char* text) { return device.copy(text); }};
+    int touchCount() const {
+        int count = input.touchCount();
+        for (size_t i = 0; i < input.touches.size(); ++i)
+            count -= input.touches[i].held && panel.blocksTouch(i);
+        return count;
+    }
     Bridges bridges{input.messages, opts.headless || !opts.input.empty()};
     std::string bridgeText;
     bool nextMessage(const char* bridge) {
@@ -885,8 +899,15 @@ struct Game final : Platform {
             throw std::runtime_error("expected --renderer auto, gl or software");
     }
     CvNative resolve(std::string_view name) override;
+    bool cursorShown = true, cursorHeld = false, panelShown = false;
     void cursor(bool visible, bool relative) {
+        cursorShown = visible;
+        cursorHeld = relative;
+        applyCursor();
+    }
+    void applyCursor() {
         if (opts.headless || !opts.input.empty()) return;
+        const bool visible = cursorShown || panel.visible(), relative = cursorHeld && !panel.visible();
         sdlCheck(SDL_SetWindowRelativeMouseMode(win.get(), relative));
         sdlCheck(visible ? SDL_ShowCursor() : SDL_HideCursor());
     }
@@ -964,6 +985,12 @@ struct Game final : Platform {
         if (opts.frames && frame >= opts.frames) live = false;
         // Keep the last frame for the screenshot when no other will be drawn.
         if (live) fitCanvas();
+        if (width) panel.update(input, width, height, preserveEdges);
+        if (panel.visible() != panelShown) {
+            panelShown = panel.visible();
+            applyCursor();
+        }
+        if (panelShown && cursorHeld) input.dx = input.dy = 0;
         if (input.resumed) {
             // SDL may have blocked the entire game thread during the pause.
             previous = lastPresent = deadline = now();
@@ -1127,8 +1154,10 @@ struct Game final : Platform {
         lastPresent = deadline = now();
         poll();
     }
+    bool blocked(const std::string& key) const { return panel.blocks(input, key); }
     void present() {
         requireScreen();
+        if (panel.visible()) drawing.overlay([this] { panel.draw(drawing); });
         if (gpu) {
 #ifdef __ANDROID__
             // Swapping blocks in the background, before the game could save its progress.
@@ -1290,6 +1319,10 @@ struct Game final : Platform {
         if (gpu) gpu->activate();
         auto x = [&](int i) { return pixel(a[i].f - camX); };
         auto y = [&](int i) { return pixel(a[i].f - camY); };
+        const auto has = [&](const std::set<std::string>& keys, CvValue name) {
+            const auto key = keyName(cv_chars(name));
+            return keys.contains(key) && !blocked(key);
+        };
         switch (op) {
         case CV_Running:
             return cv_bool(live);
@@ -1302,19 +1335,19 @@ struct Game final : Platform {
         case CV_Frame:
             return cv_int(frame);
         case CV_Down:
-            return cv_bool(input.keys.contains(keyName(cv_chars(a[0]))));
+            return cv_bool(has(input.keys, a[0]));
         case CV_Pressed:
-            return cv_bool(input.hit.contains(keyName(cv_chars(a[0]))));
+            return cv_bool(has(input.hit, a[0]));
         case CV_Released:
-            return cv_bool(input.up.contains(keyName(cv_chars(a[0]))));
+            return cv_bool(has(input.up, a[0]));
         case CV_MouseX:
             return cv_int(input.x);
         case CV_MouseY:
             return cv_int(input.y);
         case CV_MouseWheelX:
-            return cv_int(input.wheelX);
+            return cv_int(panel.blocksWheel() ? 0 : input.wheelX);
         case CV_MouseWheelY:
-            return cv_int(input.wheelY);
+            return cv_int(panel.blocksWheel() ? 0 : input.wheelY);
         case CV_GamepadCount:
             return cv_int(input.count());
         case CV_GamepadDown:

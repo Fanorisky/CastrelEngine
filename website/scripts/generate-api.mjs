@@ -15,7 +15,7 @@ const summaries = {
   'game.animation': 'Tweens, sequences and animation timelines.',
   'game.audio': 'Sound effects, music and audio buses.',
   'game.camera': '2D camera behavior and view control.',
-  'game.debug': 'Runtime statistics and debug overlays.',
+  'game.debug': 'Values to tune while playing, commands, statistics and overlays.',
   'game.display': 'Window size, fullscreen, vsync, screenshots and the safe area.',
   'game.events': 'Signals and event subscriptions.',
   'game.graphics': '2D drawing and coordinate transforms.',

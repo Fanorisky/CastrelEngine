@@ -521,6 +521,163 @@ fn main() {
     assert "look.rksl" in run(rook, "bundle", "demo", "-o", "p5", code=1).stderr
 
 
+def panel():
+    path = source("""import game
+import game.debug as debug
+import game.graphics as gfx
+import game.input as input
+import game.system as system
+import game.touch as touch
+import strings
+
+class Demo extends App {
+    var log: [String] = []
+    var last: String = ""
+    fn note(line: String) { this.log.push("${frame()} ${line}") }
+    override fn update(dt: Float) {
+        debug.command("give", fn(args: [String]) {
+            this.note("give ${args.length} ${strings.join(args, "|")}")
+            debug.reply("done")
+        })
+        if frame() < 20 { debug.command("gone", fn(args: [String]) { this.note("gone") }) }
+        for key in ["a", "f1", "escape", "mouse1", "mouse3", "backspace"] {
+            if pressed(key) { this.note(key) }
+            if released(key) { this.note("up " + key) }
+        }
+        if mouseWheelY() != 0 { this.note("wheel ${mouseWheelY()}") }
+        if input.typedText() != "" { this.note("text " + input.typedText()) }
+        if touch.count() > 0 { this.note("fingers ${touch.count()}") }
+    }
+    override fn draw() {
+        clear(0)
+        gfx.push()
+        gfx.opacity(0.3)
+        rect(0, 0, 10, 10, debug.tuneColor("sky", 0x336699))
+        gfx.clip(0, 0, 10, 10)
+        camera(300, 50)
+        let sky = debug.tuneColor("sky", 0x336699)
+        let gravity = debug.tune("gravity", 900, 0, 2000)
+        let lives = debug.tuneInt("lives", 3, 1, 9)
+        let fog = debug.tuneBool("fog", true)
+        let speed = debug.tune("speed", 0.25)
+        let values = "${sky} ${gravity} ${lives} ${fog} ${speed}"
+        if this.last != values { this.last = values; this.note(values) }
+        if frame() % 2 == 0 { gfx.pop() } else { rect(0, 0, 9, 9, 0xffffff); gfx.pop() }
+    }
+}
+fn main() {
+    let demo = Demo()
+    run(demo, 320, 180, "panel", 1)
+    for line in demo.log { print(line) }
+    print(system.clipboard())
+}
+""")
+
+    def play(steps, frames=60, env=None, command=(rook, "run", path), extra=()):
+        Path("steps.input").write_text("\n".join(steps))
+        own = {key: value for key, value in os.environ.items() if key not in ("CASTREL_PANEL", "ROOK_RUN")}
+        p = subprocess.run([str(x) for x in (*command, "--headless", "--frames", frames, "--input", "steps.input",
+                                             *extra)],
+                           env=own | ({"CASTREL_PANEL": "1"} if env is None else env),
+                           capture_output=True, text=True, timeout=60)
+        assert p.returncode == 0, p.stderr
+        return p.stdout.splitlines(), p.stderr
+
+    # The panel covers the right half. Below its bar and the command line, the rows start at 28:
+    # sky is 44 tall, gravity and lives 22, fog 16 and speed 22.
+    start = "0 3368601 900 3 true 0.25"
+    keys = ["2 f1", "3", "5 mouse=200,60 mouse1", "6 mouse=200,60", "8 a text=x wheelup", "9"]
+    seen = ["2 f1", "3 up f1", "5 mouse1", "6 up mouse1", "8 a", "8 wheel 1", "8 text x", "9 up a"]
+    run(rook, "bundle", path, "-o", "release")
+    program = next(item for item in Path("release").iterdir() if item.is_file() and item.suffix != ".dll")
+    for env, command in (({}, (rook, "run", path)), ({"CASTREL_PANEL": "0"}, (rook, "run", path)),
+                         ({}, (program,))):
+        out, errors = play(keys, env=env, command=command)
+        assert out == [start, *seen, ""], out
+
+    # Values: a track runs from 166 to 314, so its middle is at 240.
+    out, errors = play([
+        "2 f1", "3",
+        "4 mouse=240,88 mouse1", "5 mouse=314,88 mouse1", "6 mouse=20,170 mouse1", "7 mouse=314,88 mouse1", "8",
+        "10 mouse=314,110 mouse1", "11",
+        "13 mouse=200,124 mouse1", "14",
+        "16 mouse=240,144 mouse1", "17",
+        "19 mouse=166,44 mouse1", "20",
+        "22 mouse=250,4 mouse1", "23",
+        "25 mouse=300,88 mouse1", "26",  # Its line of text moved the rows by 12.
+        "28 mouse=280,4 mouse1", "29",
+        "31 mouse=310,4 mouse1", "32", "34 mouse=310,4 mouse1", "35"])
+    assert out == [
+        start, "4 3368601 1000 3 true 0.25", "5 3368601 2000 3 true 0.25", "6 3368601 0 3 true 0.25",
+        "7 3368601 2000 3 true 0.25", "10 3368601 2000 9 true 0.25", "14 3368601 2000 9 false 0.25",
+        "16 3368601 2000 9 false 0.5", "19 26265 2000 9 false 0.5", "25 26265 900 9 false 0.5",
+        "28 3368601 900 3 true 0.25",
+        "34 mouse1", "35 up mouse1",
+        'debug.tuneColor("sky", 0x006699)', 'debug.tune("gravity", 2000, 0, 2000)',
+        'debug.tuneInt("lives", 9, 1, 9)', 'debug.tuneBool("fog", false)', 'debug.tune("speed", 0.5, 0, 1)', ""], out
+    assert 'debug.tune("speed", 0.5, 0, 1)' in errors
+
+    # The game keeps its input outside the panel and while no command is typed.
+    out, errors = play([
+        "2 f1", "3", "4 a mouse=20,20 mouse1 wheelup", "5 mouse=200,100 wheelup", "6 mouse=200,100 mouse3", "7",
+        "9 mouse=200,20 mouse1", "10",
+        "11 a text=gx", "12 backspace", "13 text=ive%203%20\"iron%20key\"", "14 enter", "15",
+        "17 text=gone", "18", "22 enter", "23",
+        "150 up", "151", "152 up", "153", "154 enter", "155", "157 text=nope", "158 enter", "159",
+        "161 text=gi", "162 tab", "163 enter", "164",
+        "166 escape", "167", "169 a", "170", "172 f1", "173", "175 a text=y", "176"], frames=180)
+    assert out == [
+        start, "4 a", "4 mouse1", "4 wheel 1", "5 up a", "5 up mouse1", "6 mouse3", "7 up mouse3",
+        "14 give 2 3|iron key", "154 give 2 3|iron key", "163 give 0 ",
+        "169 a", "170 up a", "175 a", "175 text y", "176 up a", ""], out
+    assert 'gone did not run' in errors and 'No command: nope' in errors and "done" in errors, errors
+
+    # A tap with three fingers opens it, but resting or moving fingers do not.
+    three = "touch0=20,20 touch1=40,60 touch2=60,90"
+    for tap, works in ((["5 touch0=20,20", f"7 {three}", "9 touch1=40,60", "10"], True),
+                       ([f"5 {three}", "12"], True), (["5 touch0=20,20 touch1=40,60", "9"], False),
+                       ([f"5 {three} touch3=70,99", "9"], False),
+                       ([f"5 {three}", "7 touch0=80,20 touch1=40,60 touch2=60,90", "9"], False),
+                       (["2 touch0=20,20", f"14 {three}", "40"], False)):
+        out, errors = play([*tap, "50 touch0=240,88", "52 touch0=240,88 touch1=20,20", "53 touch1=20,20", "54"], 70)
+        assert any("1000" in line for line in out) == works, (tap, out)
+        assert ("50 fingers 1" in out, "52 fingers 1" in out) == ((False, True) if works else (True, False)), out
+
+    # It does not disturb what the game had set and drawn.
+    for renderer in ("software", "gl") if sys.platform == "linux" else ("software",):
+        if renderer == "gl":
+            os.environ |= {"SDL_VIDEO_DRIVER": os.environ["CASTREL_TEST_DRIVER"], "LIBGL_ALWAYS_SOFTWARE": "1"}
+        shots = []
+        for steps in (["2 f1", "3 mouse=200,20 mouse1", "4"], ["2"]):
+            play(steps, 10, extra=("--renderer", renderer, "--screenshot", "p.png"))
+            shots.append(Image.open("p.png").convert("RGB"))
+        assert shots[0].crop((0, 0, 160, 180)).tobytes() == shots[1].crop((0, 0, 160, 180)).tobytes()
+        assert [shot.getpixel((165, 5)) for shot in shots] == [(0x2a, 0x30, 0x42), (0, 0, 0)]
+
+    # A new number in the code, such as after a reload, wins over the panel.
+    path = source("""import game
+import game.debug as debug
+fn main() {
+    window(320, 180, "x", 1)
+    while running() {
+        var value = 0.2
+        if frame() >= 20 { value = 0.7 }
+        let now = debug.tune("x", value)
+        if frame() == 10 || frame() == 30 { print(now) }
+        present()
+    }
+}
+""")
+    assert play(["2 f1", "4 mouse=240,30 mouse1", "5"], 40, command=(rook, "run", path))[0] == ["0.5", "0.7"]
+
+    for call, message in (('debug.tune("x", 1, 2, 2)', "range of 'x' is empty"),
+                          ('debug.command("a b", fn(args: [String]) {})', "a name is one word")):
+        bad = source(f'import game\nimport game.debug as debug\nfn main() {{ window(8, 8, "x", 1); {call}; present() }}')
+        with_panel = os.environ | {"CASTREL_PANEL": "1"}
+        p = subprocess.run([rook, "run", bad, "--headless", "--frames", "1"], env=with_panel, capture_output=True, text=True)
+        assert p.returncode == 1 and message in p.stderr, p.stderr
+
+
 def convert():
     os.environ["CASTREL_ASSET_CACHE"] = str(Path("cache").resolve())
     Path("demo/src").mkdir(parents=True)

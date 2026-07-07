@@ -801,6 +801,8 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
     if (project.value("watch", false)) write(assets / "watch.txt", "");
+    // Allows the debug panel. An exported project also builds releases, so it goes without.
+    if (!release && exported.empty()) write(assets / "debug.txt", "");
     if (project.contains("tests")) {
         std::string tests;
         for (auto& test : project.at("tests"))

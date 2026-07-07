@@ -229,6 +229,7 @@ def main(root):
     assert run("build").strip() == str(game / "out/demo.apk")
     with zipfile.ZipFile(game / "out/demo.apk") as apk:
         names = set(apk.namelist())
+        assert "assets/castrel/debug.txt" in names
         assert {"classes.dex", "assets/castrel/game.rbc", "assets/castrel/game.pak",
                 "lib/arm64-v8a/libmain.so", "lib/x86_64/libSDL3.so",
                 "assets/licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png"} <= names
@@ -270,6 +271,7 @@ def main(root):
         assert "Tom &amp; Jerry\\'s" in apk.read("res/values/strings.xml").decode()
         assert apk.read("res/mipmap-xxxhdpi/ic_launcher.png") == PNG
         assert "res/mipmap-hdpi/ic_launcher.png" not in apk.namelist()
+        assert "assets/castrel/debug.txt" not in apk.namelist()
         assert not any(name.startswith("lib/x86_64") for name in apk.namelist())
         assert b"--debug-mode" not in apk.read("link.txt")
         assert unpack(apk.read("assets/castrel/game.pak"))["assets/beep.wav"].startswith(b"OggS")
@@ -366,6 +368,7 @@ def main(root):
                  "src/main/java/com/example/demo/Ads.java", "src/main/kotlin/More.kt",
                  "src/debug/AndroidManifest.xml", "src/release/AndroidManifest.xml"):
         assert (exported / "app" / name).is_file(), name
+    assert not (exported / "app/src/main/assets/castrel/debug.txt").exists()
     assert "package=" not in (exported / "app/src/main/AndroidManifest.xml").read_text()
     assert "is not empty" in run("build", kotlin, code=1, args=["--project", exported])
     run("build", kotlin)

@@ -52,6 +52,7 @@ EM_JS(void, castrelWebTested, (int test, const char* error), {
         .then((response) => response.text())
         .then((next) => { if (next) location.search = '?test=' + next; });
 });
+EM_JS(int, castrelWebRun, (), { return globalThis.castrelRun ? 1 : 0; });
 EM_JS(double, castrelWebFrameLimit, (), { return Module.castrelFrameLimit || 0; });
 } // namespace
 
@@ -102,6 +103,7 @@ int main() {
         options.pausing = {"castrelClipboard"};
         options.turns = uint64_t(castrelWebFrameLimit());
         if (options.turns) setenv("ROOK_WATCH", "1", 1);
+        if (castrelWebRun() && tests.empty()) setenv("ROOK_RUN", "1", 1);
 
         auto program = rook::load(source);
         if (!tests.empty()) program.entry = tests.at(size_t(test));

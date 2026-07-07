@@ -1,6 +1,7 @@
 #pragma once
 #include "gl.hpp"
 #include <memory>
+#include <utility>
 
 namespace castrel {
 struct Bitmap {
@@ -59,6 +60,17 @@ class Canvas {
     bool active() const {
         return !stack.empty() || state.blend != 1 || state.opacity != 1 || state.clip.w >= 0 ||
                state.shader;
+    }
+    // Draws on top of the screen, whatever the game has set or left on the stack.
+    template <typename Draw> void overlay(Draw draw) {
+        const auto own = std::exchange(state, {});
+        auto saved = std::exchange(stack, {});
+        const double x = std::exchange(cameraX, 0), y = std::exchange(cameraY, 0);
+        draw();
+        state = own;
+        stack = std::move(saved);
+        cameraX = x;
+        cameraY = y;
     }
     void push(Affine local = {});
     void pop();
