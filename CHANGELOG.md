@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `"assets": { "ogg": true, "png": true }` in `rook.json` stores sounds as Ogg Vorbis and compresses
+  pictures without loss in releases. File names stay the same, and `keep` lists exceptions.
+- Releases end with a report of the largest assets and of assets that no code names.
 - `rook bundle` puts the assets into one file, `game.pak`. `--loose` keeps the folder, which games
   that open assets with `fs.readText` need. `--patch old/game.pak` writes only what changed.
 - Games on Android read assets inside the package and no longer copy them at every start.

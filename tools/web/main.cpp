@@ -84,7 +84,10 @@ void pack(const Json& project, const fs::path& bytecode, const fs::path& output)
         pack.add("tests.txt", tests);
     }
     pack.addAssets(file(project.at("assets").get<std::string>()));
+    const bool release = project.value("release", false);
+    if (release) pack.prepare(project);
     pack.save(output);
+    if (release) pack.report();
 }
 
 fs::path package(const Json& project, const fs::path& stage) {

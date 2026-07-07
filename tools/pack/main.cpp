@@ -13,6 +13,7 @@ void pack(const fs::path& stage) {
     const auto patch = project.value("patch", "");
     Pack pack;
     pack.addAssets(file(project.at("assets").get<std::string>()));
+    pack.prepare(project);
     int number = 0;
     if (!patch.empty()) {
         // An installed game has the first pack and any patches beside it.
@@ -27,6 +28,7 @@ void pack(const fs::path& stage) {
         }
     }
     pack.save(output / ("game" + (number ? std::to_string(number) : "") + ".pak"));
+    pack.report();
 }
 } // namespace
 

@@ -1,5 +1,7 @@
 """Compare Castrel programs across source, bytecode and native builds."""
+import io
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -11,6 +13,7 @@ import tempfile
 import time
 
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 suite, rook, vm = sys.argv[1:]
 repo = Path(__file__).resolve().parents[1]
@@ -516,6 +519,120 @@ fn main() {
     assert "is not a pack" in run(rook, "bundle", "demo", "-o", "p4", "--patch", "v1/demo", code=1).stderr
     (assets / "look.rksl").write_text("shader Broken {")
     assert "look.rksl" in run(rook, "bundle", "demo", "-o", "p5", code=1).stderr
+
+
+def convert():
+    os.environ["CASTREL_ASSET_CACHE"] = str(Path("cache").resolve())
+    Path("demo/src").mkdir(parents=True)
+    assets = Path("demo/assets")
+    (assets / "sfx").mkdir(parents=True)
+    Path("demo/src/main.rook").write_text("""import game
+import game.audio as audio
+import game.assets as assets
+fn main() {
+    window(300, 80, "convert", 1)
+    let files = assets.AssetManager()
+    clear(0x336699)
+    var x = 0
+    for name in ["alpha", "palette", "gray", "wide", "photo", "gamma"] {
+        files.texture(name + ".png").draw(x, 0, 1)
+        x += 48
+    }
+    for name in ["mono", "stereo", "low", "sfx/keep"] {
+        let sound = audio.load(name + ".wav")
+        print(sound.duration())
+        sound.play()
+    }
+    let level = assets.readText("level.json")
+    present()
+}
+""")
+
+    def manifest(settings):
+        Path("demo/rook.json").write_text(json.dumps(
+            {"name": "demo", "entry": "src/main.rook", "dependencies": {}, "assets": settings}))
+
+    def tone(path, channels, rate, frames):
+        data = b"".join(struct.pack("<h", int(12000 * math.sin(i * (c + 1) * 0.05)))
+                        for i in range(frames) for c in range(channels))
+        path.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack(
+            "<IHHIIHH", 16, 1, channels, rate, rate * channels * 2, channels * 2, 16)
+            + b"data" + struct.pack("<I", len(data)) + data)
+
+    size = (40, 40)
+    pixels = [(x * 6, y * 6, (x * y) % 256, 255) for y in range(40) for x in range(40)]
+    alpha = [(r, g, b, (r + g) % 256) for r, g, b, _ in pixels]
+    images = {
+        "alpha": ("RGBA", alpha), "photo": ("RGB", [p[:3] for p in pixels]),
+        "palette": ("RGBA", [((i % 7) * 30, 0, 200, 0 if i % 7 == 0 else 255) for i in range(1600)]),
+        "gray": ("L", [i % 256 for i in range(1600)]), "wide": ("LA", [(i % 256, i // 7 % 256) for i in range(1600)]),
+        "gamma": ("RGB", [p[:3] for p in pixels]),
+    }
+    for name, (mode, values) in images.items():
+        image = Image.new(mode, size)
+        image.putdata(values)
+        info = PngInfo()
+        if name == "gamma":
+            info.add(b"gAMA", struct.pack(">I", 100000))
+        image.save(assets / f"{name}.png", compress_level=0, pnginfo=info)
+    tone(assets / "mono.wav", 1, 44100, 44100)
+    tone(assets / "stereo.wav", 2, 48000, 30011)
+    tone(assets / "low.wav", 1, 11025, 9000)
+    tone(assets / "sfx/keep.wav", 1, 44100, 5000)
+    (assets / "broken.png").write_bytes(b"not a picture")
+    (assets / "tiny.wav").write_bytes(b"RIFF")
+    (assets / "level.json").write_text('{"tiles": "tiny.wav"}')
+
+    def unpack(path):
+        data = Path(path).read_bytes()
+        start = 8 + int.from_bytes(data[4:8], "little")
+        files, at = {}, start
+        for name, size, *_ in json.loads(data[8:start]):
+            files[name.removeprefix("assets/")] = data[at:at + size]
+            at += size
+        return files
+
+    source = {path.relative_to(assets).as_posix(): path.read_bytes()
+              for path in assets.rglob("*") if path.is_file()}
+    manifest({})
+    run(rook, "bundle", "demo", "-o", "plain")
+    assert unpack("plain/game.pak") == source and not Path("cache").exists()
+    manifest({"ogg": True, "png": True, "keep": ["sfx/", "photo.png"]})
+    built = run(rook, "bundle", "demo", "-o", "small")
+    made = unpack("small/game.pak")
+    for name in ("sfx/keep.wav", "photo.png", "broken.png", "tiny.wav", "level.json"):
+        assert made[name] == source[name], name
+    for name in ("mono.wav", "stereo.wav", "low.wav"):
+        assert made[name].startswith(b"OggS") and len(made[name]) < len(source[name]) / 2, name
+    for name, (mode, values) in images.items():
+        png = made[name + ".png"]
+        assert name == "photo" or len(png) < len(source[name + ".png"]), name
+        if name != "gamma":
+            image = Image.open(io.BytesIO(png)).convert("RGBA")
+            assert image.tobytes() == Image.open(assets / f"{name}.png").convert("RGBA").tobytes(), name
+    assert "before conversion" in built.stderr and "stereo.wav" in built.stderr, built.stderr
+    unnamed = built.stderr.split("Not named in the code")[1]
+    assert "broken.png" in unnamed and "tiny.wav" not in unnamed and "level.json" not in unnamed, unnamed
+    flags = ["--headless", "--frames", 1, "--screenshot"]
+    plain, small = run("plain/demo", *flags, "plain.png"), run("small/demo", *flags, "small.png")
+    assert plain.stdout == small.stdout != ""
+    assert Path("plain.png").read_bytes() == Path("small.png").read_bytes()
+
+    # A second build takes the results from the cache, and the bytes do not depend on it.
+    stamp = {path.name: path.stat().st_ino for path in Path("cache").iterdir()}
+    assert len(stamp) == 10, stamp
+    run(rook, "bundle", "demo", "-o", "again")
+    assert stamp == {path.name: path.stat().st_ino for path in Path("cache").iterdir()}
+    for path in Path("cache").iterdir():
+        path.write_bytes(b"damaged")
+    run(rook, "bundle", "demo", "-o", "fresh")
+    assert unpack("again/game.pak") == unpack("fresh/game.pak") == made
+
+    for settings, message in [({"mp3": True}, "unknown field 'mp3'"), ({"ogg": 1}, "true or false for 'ogg'"),
+                              ({"keep": "sfx"}, "needs a list"), ({"png": True, "keep": ["sfy/"]}, "names sfy/")]:
+        manifest(settings)
+        assert message in run(rook, "bundle", "demo", "-o", "bad", code=1).stderr
+        shutil.rmtree("bad", ignore_errors=True)
 
 
 def game():

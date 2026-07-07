@@ -140,6 +140,21 @@ install(TARGETS castrel_rksl EXPORT CastrelEngineTargets)
 install(TARGETS rkslc RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES src/rksl/rksl.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
 
+# The tools that pack assets share this code. Without libsndfile, they cannot write Ogg Vorbis.
+pkg_check_modules(CASTREL_SNDFILE IMPORTED_TARGET sndfile)
+find_package(Threads REQUIRED)
+add_library(castrel_packing STATIC tools/convert.cpp)
+target_compile_features(castrel_packing PUBLIC cxx_std_20)
+target_link_libraries(castrel_packing PUBLIC castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json
+    PRIVATE PNG::PNG Threads::Threads)
+if(CASTREL_SNDFILE_FOUND)
+    target_compile_definitions(castrel_packing PRIVATE CASTREL_SNDFILE)
+    target_link_libraries(castrel_packing PRIVATE PkgConfig::CASTREL_SNDFILE)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(castrel_packing PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 # `rook --target android` starts this tool, which sits beside the CLI in the SDK.
 add_executable(castrel_android tools/android/main.cpp)
 target_compile_features(castrel_android PRIVATE cxx_std_20)
@@ -150,7 +165,7 @@ target_compile_options(castrel_android PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(castrel_android PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
     CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36
     CASTREL_ANDROID_DATA="${castrel_android_data}")
-target_link_libraries(castrel_android PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json)
+target_link_libraries(castrel_android PRIVATE castrel_packing)
 set_target_properties(castrel_android PROPERTIES OUTPUT_NAME rook-platform-android
     RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
 install(TARGETS castrel_android RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -167,8 +182,7 @@ file(RELATIVE_PATH castrel_web_data "${CMAKE_INSTALL_FULL_BINDIR}"
     "${CMAKE_INSTALL_FULL_DATADIR}/castrel/web")
 target_compile_definitions(castrel_web_tool PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
     CASTREL_WEB_DATA="${castrel_web_data}")
-find_package(Threads REQUIRED)
-target_link_libraries(castrel_web_tool PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(castrel_web_tool PRIVATE castrel_packing Threads::Threads)
 if(WIN32)
     target_link_libraries(castrel_web_tool PRIVATE ws2_32)
 endif()
@@ -184,7 +198,7 @@ endif()
 add_executable(castrel_pack tools/pack/main.cpp)
 target_compile_features(castrel_pack PRIVATE cxx_std_20)
 target_compile_options(castrel_pack PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(castrel_pack PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json)
+target_link_libraries(castrel_pack PRIVATE castrel_packing)
 set_target_properties(castrel_pack PROPERTIES OUTPUT_NAME rook-pack
     RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
 install(TARGETS castrel_pack RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
