@@ -115,6 +115,9 @@ foreach(suite template game graphics display input_api audio asset_watch tables 
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;CASTREL_TEST_DRIVER=${video}")
 endforeach()
+# This one also draws with OpenGL.
+set_property(TEST panel PROPERTY RESOURCE_LOCK castrel_gl)
+retain_mesa(panel)
 
 foreach(name events tasks operators lifecycle save motion api_expansion typing)
     add_test(NAME syntax_${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cases.py
