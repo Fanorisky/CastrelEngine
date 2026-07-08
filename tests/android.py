@@ -133,7 +133,7 @@ if args[:2] == ["shell", "pidof"]:
     path = os.environ["FAKE_LOG"] + ".pid"
     count = int(open(path).read()) if os.path.exists(path) else 0
     open(path, "w").write(str(count + 1))
-    print("" if count == 0 or count > int(os.environ.get("FAKE_PIDS", 2)) else "42")
+    print("" if count in (0, int(os.environ.get("FAKE_GAP", 0))) or count > int(os.environ.get("FAKE_PIDS", 2)) else "42")
 if args[0] == "logcat":
     print("I Castrel: hello from the game", flush=True)
     time.sleep(30)
@@ -330,7 +330,7 @@ def main(root):
     (stage / "project.json").write_text(json.dumps(project))
     process = subprocess.Popen([tool, "run", stage], stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.STDOUT,
-                               env=base | {"FAKE_DEVICES": "one=device", "FAKE_PIDS": "9"})
+                               env=base | {"FAKE_DEVICES": "one=device", "FAKE_PIDS": "9", "FAKE_GAP": "2"})
     seen = []
     for line in process.stdout:
         seen.append(line)

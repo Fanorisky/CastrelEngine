@@ -937,6 +937,15 @@ Device connect(const Toolchain& tools, const std::string& wanted) {
 std::string pid(const Device& device, const std::string& id) {
     return trim(device.shell({"pidof", id}).output);
 }
+// A busy device can miss a process that runs, so only several empty answers count as closed.
+bool running(const Device& device, const std::string& id, const std::string& process) {
+    for (int i = 0; i < 5; ++i) {
+        if (i) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const auto now = pid(device, id);
+        if (!now.empty()) return process.empty() || now == process;
+    }
+    return false;
+}
 std::string quote(const std::string& value) {
     std::string out = "'";
     for (char c : value)
@@ -1064,7 +1073,8 @@ int test(const Device& device, const Config& config, const fs::path& apk, const 
         const auto end = Clock::now() + 60s;
         while (Clock::now() < end) {
             std::this_thread::sleep_for(100ms);
-            const bool alive = !pid(device, config.id).empty();
+            const bool alive = seen ? running(device, config.id, "")
+                                    : !pid(device, config.id).empty();
             const auto file = device.shell({"run-as", config.id, "cat", result});
             if (file.code == 0 && file.output.starts_with("done")) {
                 outcome = trim(file.output);
@@ -1121,7 +1131,7 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
     Process log(nullptr, SDL_DestroyProcess);
     if (logs && !(log = start(command, false)))
         throw std::runtime_error("cannot read the device log");
-    while (pid(device, config.id) == process) {
+    while (running(device, config.id, process)) {
         const auto end = std::chrono::steady_clock::now() + 1s;
         while (std::chrono::steady_clock::now() < end) {
             std::this_thread::sleep_for(200ms);

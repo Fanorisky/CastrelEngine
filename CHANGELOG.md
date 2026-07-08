@@ -5,6 +5,8 @@
 - `debug.tune("gravity", 900, 0, 2000)` gives a number a slider while the game runs. F1 or a tap with
   three fingers opens the panel, which copies changed values as code. `debug.command` adds commands
   to type. Released games ignore both.
+- `rook run --target android` no longer says that the game was closed when a slow phone misses one
+  question about it.
 - `"assets": { "ogg": true, "png": true }` in `rook.json` stores sounds as Ogg Vorbis and compresses
   pictures without loss in releases. File names stay the same, and `keep` lists exceptions.
 - Releases end with a report of the largest assets and of assets that no code names.
