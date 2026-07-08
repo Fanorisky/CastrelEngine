@@ -6,7 +6,7 @@ import { launchChromium, loadPlaywright, startServer } from './browser.mjs';
 const args = process.argv.slice(2);
 let distDir = '/tmp/castrel-web-build/dist';
 let screenshotPath = '';
-let mode = 'platformer';
+let mode = 'chess';
 let compat = false;
 let phone = false;
 
@@ -148,25 +148,12 @@ async function run() {
       });
     }
 
-    if (mode === 'platformer') {
-      // Press Enter to start from Title -> Playing, then run right and jump to collect shards.
-      await page.keyboard.press('Enter');
-      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 10, before.frame, {
+    if (mode === 'chess') {
+      // Turn the board, so that every piece and label changes its place.
+      await page.keyboard.press('KeyT');
+      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 40, before.frame, {
         timeout: 15000,
       });
-      await page.keyboard.down('ArrowRight');
-      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 22, before.frame, {
-        timeout: 15000,
-      });
-      await page.keyboard.down('Space');
-      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 32, before.frame, {
-        timeout: 15000,
-      });
-      await page.keyboard.up('Space');
-      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 55, before.frame, {
-        timeout: 15000,
-      });
-      await page.keyboard.up('ArrowRight');
     } else if (mode === 'physics') {
       await page.keyboard.press('Space');
       await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 20, before.frame, {
@@ -189,7 +176,7 @@ async function run() {
     const after = await captureFrame('after');
     if (after.error) throw new Error(`WebGL2 pixel readback failed (after): ${after.error}`);
 
-    // Compute pixel difference ratio between before (title) and after (active gameplay).
+    // Compute pixel difference ratio between before and after (active gameplay).
     let changedSamples = 0;
     const sampleCount = before.sample.length / 3;
     for (let i = 0; i < before.sample.length; i += 3) {
@@ -208,6 +195,10 @@ async function run() {
     const fatalError = await page.evaluate(() => globalThis.__castrelError || null);
     const screen = await page.evaluate(() => ({
       runtime: document.querySelector('script[src]').getAttribute('src'),
+      page: [0, 0, innerWidth, innerHeight],
+      shown: (({ left, top, right, bottom }) => [left, top, right, bottom])(
+        document.querySelector('canvas').getBoundingClientRect()),
+      scaling: getComputedStyle(document.querySelector('canvas')).imageRendering,
       width: Math.round(innerWidth * devicePixelRatio),
       height: Math.round(innerHeight * devicePixelRatio),
     }));
@@ -249,8 +240,15 @@ async function run() {
       }
     }
     if ((screen.runtime === 'index.compat.js') !== compat) failures.push(`Unexpected runtime ${screen.runtime}`);
-    if (Math.abs(after.width - screen.width) > 1 || Math.abs(after.height - screen.height) > 1) {
-      failures.push(`The canvas does not fill the ${screen.width}x${screen.height} screen: ${after.width}x${after.height}`);
+    if (screen.shown.some((edge, i) => Math.abs(edge - screen.page[i]) > 1)) {
+      failures.push(`The canvas does not fill the page ${screen.page}: ${screen.shown}`);
+    }
+    // The browser scales a canvas in the size of the game without blur. Any other size is a mistake.
+    const full = Math.abs(after.width - screen.width) <= 1 && Math.abs(after.height - screen.height) <= 1;
+    const scaled = screen.scaling === 'pixelated' && after.width < screen.width && after.height < screen.height &&
+      Math.abs(after.width / after.height - screen.width / screen.height) < 0.01;
+    if (!full && !scaled) {
+      failures.push(`Unexpected canvas for the ${screen.width}x${screen.height} screen: ${after.width}x${after.height}`);
     }
     if (fatalError) failures.push(`Castrel fatal error: ${fatalError}`);
     if (consoleErrors.length > 0) failures.push(`Console errors: ${consoleErrors.join('; ')}`);

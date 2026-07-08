@@ -193,14 +193,6 @@ bool encode(Encoder& in, int filters, std::string& out) {
     return true;
 }
 
-fs::path cacheFolder() {
-    if (const auto own = env("CASTREL_ASSET_CACHE"); !own.empty()) return file(own);
-    if (const auto xdg = env("XDG_CACHE_HOME"); !xdg.empty()) return file(xdg) / "castrel/assets";
-    if (const auto local = env("LOCALAPPDATA"); !local.empty())
-        return file(local) / "castrel/assets";
-    if (const auto home = env("HOME"); !home.empty()) return file(home) / ".cache/castrel/assets";
-    return {};
-}
 std::string cacheName(std::string_view kind, std::string_view data) {
     uint64_t hash = 14695981039346656037u;
     const auto mix = [&](std::string_view part) {
@@ -219,6 +211,15 @@ std::string cacheName(std::string_view kind, std::string_view data) {
     return name + std::string(".") + std::string(kind);
 }
 } // namespace
+
+fs::path cacheFolder() {
+    if (const auto own = env("CASTREL_ASSET_CACHE"); !own.empty()) return file(own);
+    if (const auto xdg = env("XDG_CACHE_HOME"); !xdg.empty()) return file(xdg) / "castrel/assets";
+    if (const auto local = env("LOCALAPPDATA"); !local.empty())
+        return file(local) / "castrel/assets";
+    if (const auto home = env("HOME"); !home.empty()) return file(home) / ".cache/castrel/assets";
+    return {};
+}
 
 Conversion Conversion::parse(const Json& settings) {
     const auto fail = [](const std::string& why) {
@@ -312,10 +313,10 @@ std::optional<std::string> smallerImage(std::string_view png) {
     return best;
 }
 
-std::optional<std::string> convert(std::string_view name, std::string_view data) {
+std::optional<std::string> convert(std::string_view name, std::string_view data,
+                                   const fs::path& folder) {
     const std::string_view kind = ends(name, ".wav") ? "ogg" : "png";
     std::error_code error;
-    const auto folder = cacheFolder();
     const auto cached = folder / cacheName(kind, data);
     // An entry starts with the checksum of the rest, which is empty for a file that stays as it is.
     if (!folder.empty() && fs::is_regular_file(cached, error)) {

@@ -170,8 +170,7 @@ void Panel::run() {
     recalled = history.size();
     line.clear();
     const auto name = next.front();
-    if (std::ranges::find(commands, name) == commands.end())
-        return say("No command: " + name);
+    if (std::ranges::find(commands, name) == commands.end()) return say("No command: " + name);
     words.clear();
     for (size_t i = 1; i < next.size(); ++i)
         words += next[i] + "\n";
@@ -327,7 +326,8 @@ void Panel::update(Input& input, int w, int h, bool again) {
         if (down && slot != mouse) {
             ++held;
             // Fingers that move or rest are playing.
-            if (std::hypot(x - c.startX, y - c.startY) > 20 * unit || tick - c.since > 30) tapping = false;
+            if (std::hypot(x - c.startX, y - c.startY) > 20 * unit || tick - c.since > 30)
+                tapping = false;
         }
     };
     const int before = int(std::ranges::count_if(std::span(contacts).first(mouse), &Contact::held));
@@ -356,7 +356,8 @@ void Panel::update(Input& input, int w, int h, bool again) {
         typed = true;
         if (!again) type(input, pressed);
     }
-    std::erase_if(own, [&](auto& key) { return !input.keys.contains(key) && !input.up.contains(key); });
+    std::erase_if(own,
+                  [&](auto& key) { return !input.keys.contains(key) && !input.up.contains(key); });
     if (typed) own.insert(input.keys.begin(), input.keys.end());
 }
 bool Panel::blocks(const Input& input, const std::string& key) const {
@@ -374,7 +375,8 @@ void Panel::draw(castrel::Canvas& canvas) const {
     const auto fill = [&](Area a, uint32_t rgb, double alpha = 1, double radius = 0) {
         canvas.rect(a.x, a.y, a.w, a.h, radius, rgb, alpha);
     };
-    const auto write = [&](const std::string& text, double x, double y, uint32_t rgb, double right) {
+    const auto write = [&](const std::string& text, double x, double y, uint32_t rgb,
+                           double right) {
         for (const char c : text) {
             if (x + letter * u > right) return;
             for (const auto& b : glyphBoxes(uint8_t(c)))
@@ -428,7 +430,8 @@ void Panel::draw(castrel::Canvas& canvas) const {
     double at = bar * u;
     if (!commands.empty()) {
         const auto p = prompt();
-        fill({p.x + 2 * u, p.y + 2 * u, p.w - 4 * u, p.h - 3 * u}, focused ? 0x1d2538 : 0x141926, 1, u);
+        fill({p.x + 2 * u, p.y + 2 * u, p.w - 4 * u, p.h - 3 * u}, focused ? 0x1d2538 : 0x141926, 1,
+             u);
         const size_t room = size_t(std::max(1., (p.w - 20 * u) / (letter * u)));
         const auto shown = line.size() > room ? line.substr(line.size() - room) : line;
         const bool empty = !focused && line.empty();

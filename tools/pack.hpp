@@ -58,6 +58,8 @@ class Pack {
         for (auto& item : items)
             if (item.name.starts_with("assets/") && settings.wants(item.name.substr(7)))
                 work.push_back(&item);
+        // SDL keeps the text of a variable for the thread that asks, and never frees it for these.
+        const auto cache = cacheFolder();
         std::atomic<size_t> next = 0;
         std::vector<std::thread> threads;
         std::vector<std::string> errors(work.size());
@@ -69,7 +71,7 @@ class Pack {
                     try {
                         auto& item = *work[at];
                         const auto original = item.load();
-                        if (auto smaller = tools::convert(item.name, original)) {
+                        if (auto smaller = tools::convert(item.name, original, cache)) {
                             item.before = original.size();
                             item.data = std::move(smaller);
                         }
@@ -129,7 +131,8 @@ class Pack {
         if (files.empty()) return;
         out << "Assets: " << readable(all.size) << " in " << all.files
             << (all.files == 1 ? " file" : " files");
-        if (readable(before) != readable(all.size)) out << ", " << readable(before) << " before conversion";
+        if (readable(before) != readable(all.size))
+            out << ", " << readable(before) << " before conversion";
         out << "\n";
         if (folders.size() > 1)
             for (auto& [name, sum] : folders)
