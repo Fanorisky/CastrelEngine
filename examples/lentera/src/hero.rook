@@ -1,5 +1,6 @@
 import cave
 import game
+import game.debug as debug
 import game.math as gmath
 
 const WIDTH = 9.0
@@ -37,7 +38,7 @@ class Hero {
         var result = Step.None
         var grip = 620.0
         if this.grounded { grip = 900 }
-        this.vx = gmath.moveTowards(this.vx, move * RUN, grip * dt)
+        this.vx = gmath.moveTowards(this.vx, move * debug.tune("run", RUN, 40, 200), grip * dt)
         if move > 0.1 { this.left = false }
         if move < -0.1 { this.left = true }
         this.coyote -= dt
@@ -45,13 +46,13 @@ class Hero {
         if this.grounded { this.coyote = 0.09 }
         if jump { this.buffered = 0.12 }
         if this.buffered > 0 && this.coyote > 0 {
-            this.vy = -LEAP
+            this.vy = -debug.tune("leap", LEAP, 100, 500)
             this.buffered = 0
             this.coyote = 0
             this.squash = -0.8
             result = Step.Leap
         }
-        var pull = GRAVITY
+        var pull = debug.tune("gravity", GRAVITY, 200, 2000)
         if this.vy < 0 && !holding { pull *= 2.1 }
         if abs(this.vy) < 40 && holding { pull *= 0.6 }
         this.vy = min(this.vy + pull * dt, 330.0)

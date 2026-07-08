@@ -34,7 +34,7 @@ rook run examples/lentera
 | `view.rook` | Every pass of the picture, and effects that switch off one by one |
 | `assets/visible.rksl` | Soft shadows from a distance field |
 
-Press **Esc** to switch the effects off one by one and see what each one costs. [Light and shadow in 2D](/guide/lighting-2d) explains the technique. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/lentera).
+Press **Esc** to switch the effects off one by one and see what each one costs. Press **F1** or tap with three fingers to [change the jump, the gravity and the reach of the lamp](/guide/debugging#tune-values-while-you-play). [Light and shadow in 2D](/guide/lighting-2d) explains the technique. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/lentera).
 
 ## Bottle
 

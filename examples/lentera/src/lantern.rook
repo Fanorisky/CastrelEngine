@@ -1,5 +1,6 @@
 import cave
 import game
+import game.debug as debug
 
 const REACH = 132.0
 const SIZE = 6.0
@@ -19,7 +20,7 @@ class Lantern {
 
     fn center() -> Vec2 { return Vec2(this.x, this.y) }
     fn held() -> Bool { return this.place == Place.Held }
-    fn radius() -> Float { return REACH * (0.35 + 0.65 * sqrt(this.oil)) }
+    fn radius() -> Float { return debug.tune("reach", REACH, 40, 260) * (0.35 + 0.65 * sqrt(this.oil)) }
 
     fn throwFrom(hand: Vec2, vx: Float, vy: Float) {
         this.x = hand.x
