@@ -427,6 +427,75 @@ fn main() { run(Demo(), 8, 8, "tables", 1) }
         "[castrel] reloaded items.json"], Path("log").read_text()
 
 
+def generated():
+    shutil.copytree(repo / "examples/bestiary", "game")
+    data = Path("game/assets/bestiary.cdb")
+    sheets = json.loads(data.read_text())
+    creatures = sheets["sheets"][0]["lines"]
+    code = Path("game/src/main.rook")
+    code.write_text(code.read_text() + """
+class Watching extends Bestiary {
+    private var seen: String = ""
+    private var steps: Int = 0
+    override fn update(dt: Float) {
+        super.update(dt)
+        this.steps += 1
+        let first = this.creature()
+        let now = "${first.name} ${first.health} ${creaturesMossling} ${this.size()}"
+        if now == this.seen { return }
+        this.seen = now
+        fs.writeText("seen", now)
+        // The steps show that the game was never started again.
+        if first.health == 23 { print("done ${this.steps > 100}"); quit() }
+    }
+}
+""".replace("this.size()", "this.pages()"))
+    code.write_text(code.read_text().replace("import core\n", "import core\nimport fs\n", 1)
+                    .replace("run(Bestiary()", "run(Watching()"))
+
+    def write():
+        Path("next.cdb").write_text(json.dumps(sheets, indent="\t"))
+        os.replace("next.cdb", data)
+
+    def shown(text):
+        limit = time.monotonic() + 60
+        while not Path("seen").exists() or Path("seen").read_text() != text:
+            assert game.poll() is None and time.monotonic() < limit, (text, Path("log").read_text())
+            time.sleep(0.02)
+
+    def logged(text):
+        limit = time.monotonic() + 60
+        while text not in Path("log").read_text():
+            assert game.poll() is None and time.monotonic() < limit, (text, Path("log").read_text())
+            time.sleep(0.02)
+
+    with open("log", "w") as log:
+        game = subprocess.Popen([rook, "run", "game", "--offline", "--watch", "--headless", "--frames", "1000000000"],
+                                stdout=log, stderr=log)
+        try:
+            shown("Mossling 20 mossling 5")
+            creatures[0]["health"] = 21
+            write()
+            shown("Mossling 21 mossling 5")
+            # A new id is a new constant.
+            creatures.append({**creatures[0], "id": "newt", "name": "Newt"})
+            write()
+            shown("Mossling 21 mossling 6")
+            creatures[0]["habitat"] = "forst"
+            creatures[0]["health"] = 22
+            write()
+            logged("bestiary.cdb:")
+            time.sleep(1)
+            assert 'no row of the sheet habitats has the ID "forst"' in Path("log").read_text(), Path("log").read_text()
+            creatures[0]["habitat"] = "forest"
+            creatures[0]["health"] = 23
+            write()
+            assert game.wait(60) == 0
+        finally:
+            game.kill()
+    assert "done true" in Path("log").read_text(), Path("log").read_text()
+
+
 def packs():
     def read(path):
         data = Path(path).read_bytes()

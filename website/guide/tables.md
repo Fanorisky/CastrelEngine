@@ -91,3 +91,53 @@ The check computes initial values of fields too. They cannot use random numbers,
 Start the game with `rook run --watch` and save the JSON file. The next `get` returns the new values. If the file has a mistake, the game keeps the old rows and the terminal says why.
 
 Values that the game copied earlier stay as they are. `revision()` returns another number after each change, for games that need to update them.
+
+## Edit the data in CastleDB
+
+[CastleDB](http://castledb.org) is a free editor for tables with colors, references, lists inside of rows and much more. The `cdb` package reads its files, and you write no struct at all:
+
+```sh
+rook add registry:cdb@1.0.0
+```
+
+```rook ignore
+// src/data.rook
+import cdb
+
+@generate cdb.types("bestiary.cdb")
+```
+
+Rook reads the file while it compiles and declares a struct for each sheet, an enum for each list of choices and a constant for each ID. Print the result with `rook expand`.
+
+```rook ignore
+// src/main.rook
+import core
+import data
+import game
+import game.assets as assets
+
+class Guide extends App {
+    var file: assets.TextFile = assets.textFile("bestiary.cdb")
+
+    override fn init() {
+        let book = core.expect(load(this.file.read()))
+        let creature = book.creatures.get(creaturesMossling)
+        print("${creature.name} lives in the ${book.habitats.get(creature.habitat).name}")
+    }
+}
+```
+
+| In the editor | In Rook |
+| --- | --- |
+| A sheet `creatures` | `struct Creatures`, and `creatures` in the `Database` |
+| An ID `old_eye` in it | `const creaturesOldEye = "old_eye"` |
+| Choices, flags, own types | An enum, a struct of `Bool` fields, an enum with values |
+| A reference | The ID, for `get` of the other sheet |
+| A list or a group of columns | An array of structs, or a struct |
+| An optional column | `core.Option` |
+
+A sheet with IDs has `get`, `find`, `has`, `all` and `size`. A mistake in the file stops the compiler and names its line. A few kinds of columns, such as pictures inside of the file, have no counterpart. Name them to leave them out: `cdb.types("bestiary.cdb", "creatures.picture")`.
+
+With `rook run --watch`, `file.revision()` changes when you save in the editor. Call `load` again then. It returns an error for a broken file, so the game can keep the old data. The [Bestiary example](/guide/example-games#bestiary) does this.
+
+Use `game.tables` for a few tables that you write by hand, and CastleDB when several people fill in a lot of data.

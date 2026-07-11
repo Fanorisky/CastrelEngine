@@ -47,6 +47,16 @@ rook run examples/bottle --target android
 
 One shader traces the light through glass and liquid, and the waves are a small simulation in Rook. It is the best place to see `game.motion`, `quality.Adaptive` and a canvas that fills phones of every shape. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/bottle).
 
+## Bestiary
+
+A picture book of creatures. Everything about them, even how they look, comes from one file of the CastleDB editor.
+
+```sh
+rook run examples/bestiary --watch
+```
+
+Change a color, the number of eyes or a trait in `assets/bestiary.cdb` while it runs, and the page follows. [Data tables](/guide/tables#edit-the-data-in-castledb) explains how. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/bestiary).
+
 ## Shader Gallery
 
 A field of 400 dancing blocks with effects for the whole screen. Keys 1 to 3 switch the effects, and **G** the glow of the blocks.

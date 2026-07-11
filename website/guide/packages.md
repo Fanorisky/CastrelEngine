@@ -26,6 +26,8 @@ Some packages for games:
 | [`tilemaps`](https://github.com/Fanorisky/rook-tilemaps) | Load maps from Tiled and LDtk |
 | [`grid`](https://github.com/Fanorisky/rook-grid) | Pathfinding, flow fields and line of sight |
 | [`netplay`](https://github.com/Fanorisky/rook-netplay) | Multiplayer rooms with a Rook server |
+| [`sync`](https://github.com/Fanorisky/RookLang/tree/main/examples/sync) | [Send only the changes](/guide/multiplayer#send-only-what-changed) of a struct |
+| [`cdb`](https://github.com/Fanorisky/RookLang/tree/main/examples/cdb) | Read files of the [CastleDB editor](/guide/tables#edit-the-data-in-castledb) as structs |
 | [`locale`](https://github.com/Fanorisky/rook-locale) | Several languages, with plural forms |
 
 `rook.json` now lists the package, and `rook.lock` records the exact version. Commit both files.
@@ -59,3 +61,5 @@ rook new effects --lib
 ```
 
 This creates a library with `src/lib.rook`. Another project uses it with `rook add ../effects`. Push it to GitHub to share it with everyone. Packages with C or C++ code are called [plugins](/guide/plugins).
+
+A library can also write code for its users while their game compiles, as `sync` and `cdb` do. The Rook guide to [generated code](https://fanorisky.github.io/RookLang/documentation/generators.html) shows how.

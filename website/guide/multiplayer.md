@@ -177,6 +177,43 @@ For a phone in the same network, use the address of your computer instead of `12
 - Send input about 20 times per second, not in every frame.
 - `client.latency` is the time to the server and back in milliseconds. Show it to players.
 
+## Send only what changed
+
+`states()` is for positions. Scores, inventories and other data change rarely, and most of it stays the same. The `sync` package compares a struct with what it sent before:
+
+```sh
+rook add registry:sync@1.0.0
+```
+
+```rook ignore
+@derive(sync.Synced)
+struct Status { var left: Int = 1; var lit: [Int] = []; var scores: [(Int, Int)] = [] }
+
+// In the room. A new player gets everything once.
+var status: sync.Sender<Status> = sync.Sender<Status>()
+
+override fn joined(member: netplay.Member) {
+    match this.status.full() { Some(whole) => member.send("status", whole), None => {} }
+}
+fn report(status: Status) {
+    match this.status.changes(status) { Some(news) => this.broadcast("status", news), None => {} }
+}
+
+// In the game.
+var news: sync.Receiver<Status> = sync.Receiver<Status>(Status())
+
+Message(kind, data) => {
+    match this.news.apply(core.expect(json.fromValue<String>(data))) {
+        Ok(status) => { this.status = status }
+        Err(problem) => print(problem)
+    }
+}
+```
+
+Fields can be numbers, texts, arrays, maps, tuples, `Option`, enums and other structs, and only the outer one needs the annotation. A broken message changes nothing and returns an error.
+
+Messages build on each other, so send them over a connection that keeps their order, as `netplay` does. Set `decimals` of a sender when numbers may be rounded.
+
 ## Put the server online
 
 A server is an ordinary Rook program without graphics. `rook build src/server.rook --native` makes an executable for your Linux host. Pages on `https://` can only open `wss://` addresses, so use `listenTLS` with a certificate or put a proxy with TLS in front. Set `origins` of the server to the address of your page, and keep its limits `maxRooms`, `maxMembers` and `maxMessages`.

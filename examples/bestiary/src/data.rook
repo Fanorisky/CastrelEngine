@@ -1,0 +1,4 @@
+// Structs, enums and constants for every sheet of the file. `rook expand` shows them.
+import cdb
+
+@generate cdb.types("bestiary.cdb")

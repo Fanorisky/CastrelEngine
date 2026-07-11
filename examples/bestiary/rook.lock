@@ -1,0 +1,20 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "cdb": {
+      "id": "github:fanorisky/rooklang#cdb",
+      "spec": "github:Fanorisky/RookLang#cdb@a4eae5d7307e62dcc4deb4be9d2e88e80bcdd4b8"
+    }
+  },
+  "packages": [
+    {
+      "id": "github:fanorisky/rooklang#cdb",
+      "source": "github:Fanorisky/RookLang#cdb",
+      "version": "1.0.0",
+      "rev": "a4eae5d7307e62dcc4deb4be9d2e88e80bcdd4b8",
+      "commit": "a4eae5d7307e62dcc4deb4be9d2e88e80bcdd4b8",
+      "integrity": "sha256:7c2376353f169e023a4fdcb17fa6f5508be69bb5b7f76e3594e4af1dd09ff541",
+      "dependencies": {}
+    }
+  ]
+}

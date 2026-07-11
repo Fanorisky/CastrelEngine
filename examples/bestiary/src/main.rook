@@ -1,0 +1,161 @@
+import cdb
+import core
+import data
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.math as math
+import strings
+
+const WIDTH = 320
+const HEIGHT = 180
+
+class Bestiary extends App {
+    private var file: assets.TextFile = assets.textFile("bestiary.cdb")
+    private var revision: Int = -1
+    private var book: Database = Database(cdb.Table<Creatures>(), cdb.Table<Habitats>(), cdb.Table<Items>())
+    private var page: Int = 0
+    private var turn: Float = 0
+    private var time: Float = 0
+
+    override fn init() { this.refresh() }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.turn = math.lerp(this.turn, 0, min(1, dt * 12))
+        this.refresh()
+        var step = 0
+        if pressed("right") || (pressed("mouse1") && mouseX() >= WIDTH / 2) { step = 1 }
+        if pressed("left") || (pressed("mouse1") && mouseX() < WIDTH / 2) { step = -1 }
+        if step != 0 {
+            this.page = (this.page + step + this.pages()) % this.pages()
+            this.turn = step
+        }
+    }
+
+    fn creature() -> Creatures { return this.book.creatures.all()[this.page] }
+    fn pages() -> Int { return this.book.creatures.size() }
+
+    // Edit bestiary.cdb while the game runs with --watch and the page follows.
+    private fn refresh() {
+        if this.file.revision() == this.revision { return }
+        this.revision = this.file.revision()
+        match load(this.file.read()) {
+            Ok(book) => { this.book = book; this.page = this.page % this.pages() }
+            Err(problem) => print("keeping the old pages: ${problem}")
+        }
+    }
+
+    override fn draw() {
+        let creature = this.creature()
+        let habitat = this.book.habitats.get(creature.habitat)
+        clear(habitat.sky)
+        circle(84, 74, 46, mixColor(habitat.sky, 0xffffff, 0.08))
+        rect(0, 124, WIDTH, HEIGHT - 124, habitat.ground)
+        this.portrait(creature, 84 + this.turn * 60, 124)
+        gfx.roundedRect(166, 12, 142, 128, 6, gfx.Color(0x0e0c18, 0.55))
+        text(strings.upper(creature.name), 176, 22, 0xffffff, 1)
+        text(strings.upper(habitat.name), 176, 33, mixColor(creature.tint, 0xffffff, 0.35), 1)
+        this.bar("HEALTH", creature.health, 48, creature.tint)
+        this.bar("STRENGTH", creature.strength, 59, creature.tint)
+        this.bar("SPEED", creature.speed, 70, creature.tint)
+        var y = 88
+        for loot in creature.loot {
+            let item = this.book.items.get(loot.item)
+            circle(180, y + 3, 3, item.tint)
+            text(strings.upper(item.name), 188, y, 0xd8d4e6, 1)
+            let chance = "${int(loot.chance * 100 + 0.5)}%"
+            text(chance, 300 - chance.length * 6, y, 0x9a94b5, 1)
+            y += 12
+        }
+        var row = 146
+        for line in wrap(strings.upper(creature.note), 48) { text(line, 14, row, 0xd8d4e6, 1); row += 10 }
+        text("${this.page + 1}/${this.pages()}", 284, 167, 0x9a94b5, 1)
+    }
+
+    private fn bar(label: String, value: Int, y: Int, color: Int) {
+        text(label, 176, y, 0x9a94b5, 1)
+        rect(230, y + 1, 70, 5, 0x2a2540)
+        rect(230, y + 1, 70 * clamp(value / 100.0, 0, 1), 5, color)
+    }
+
+    // The columns body, traits, eyes and tint decide how a creature looks.
+    private fn portrait(creature: Creatures, x: Float, ground: Float) {
+        let breath = sin(this.time * (1.5 + creature.speed / 25.0)) * 1.5
+        let traits = creature.traits
+        let width = match creature.body { Round => 27, Tall => 21, Wide => 38 }
+        let height = match creature.body { Round => 27, Tall => 40, Wide => 24 } + breath
+        let fly = match traits.Wings { true => 16 + breath * 3, false => 0 }
+        let y = ground - height - fly
+        let skin = gfx.Color(creature.tint)
+        let dark = gfx.Color(mixColor(creature.tint, 0x140f22, 0.45))
+        let light = gfx.Color(mixColor(creature.tint, 0xffffff, 0.3))
+        gfx.roundedRect(x - width * 0.8, ground - 2, width * 1.6, 5, 2.5, gfx.Color(0x000000, 0.3))
+        if traits.Wings {
+            let flap = sin(this.time * 9) * 14
+            for side in [-1, 1] {
+                gfx.polygon([Vec2(x + side * width * 0.6, y - 4), Vec2(x + side * (width + 30), y - 18 - flap),
+                    Vec2(x + side * (width + 24), y + 4 - flap / 2), Vec2(x + side * width * 0.6, y + 12)], dark)
+            }
+        }
+        if traits.Spikes {
+            for i in 0..5 {
+                let at = x + (i - 2) * width * 0.4
+                let top = y - height * (1 - pow(abs(i - 2) / 2.0, 2) * 0.3)
+                gfx.polygon([Vec2(at - 5, top + 9), Vec2(at, top - 11), Vec2(at + 5, top + 9)], dark)
+            }
+        }
+        if traits.Horns {
+            for side in [-1, 1] {
+                gfx.polygon([Vec2(x + side * width * 0.35, y - height * 0.8), Vec2(x + side * width * 0.85, y - height - 11),
+                    Vec2(x + side * width * 0.7, y - height * 0.6)], gfx.Color(0xe8d9b0))
+            }
+        }
+        if !traits.Wings {
+            for side in [-1, 1] { gfx.roundedRect(x + side * width * 0.5 - 6, ground - 8, 12, 9, 4, dark) }
+        }
+        gfx.roundedRect(x - width, y - height, width * 2, height * 2 - 3, min(width, height) * 0.95, skin)
+        gfx.roundedRect(x - width * 0.6, y + height * 0.2, width * 1.2, height * 0.6, height * 0.28, light)
+        let size = 9 - creature.eyes
+        let look = clamp((mouseX() - x) / 60, -1, 1) * size * 0.35
+        let blink = sin(this.time * 1.8) > 0.995
+        for i in 0..creature.eyes {
+            let at = x + (i - (creature.eyes - 1) / 2.0) * size * 2.5
+            let up = y - height * 0.25
+            if blink { gfx.thickLine(at - size, up, at + size, up, 2, dark) }
+            else {
+                gfx.disk(at, up, size, gfx.Color(0xffffff))
+                gfx.disk(at + look, up + 1, size * 0.5, gfx.Color(0x1a1428))
+            }
+        }
+        if traits.Fangs {
+            for side in [-1, 1] {
+                let at = x + side * width * 0.25
+                gfx.polygon([Vec2(at - 3, y + height * 0.25), Vec2(at + 3, y + height * 0.25), Vec2(at, y + height * 0.25 + 8)],
+                    gfx.Color(0xffffff))
+            }
+        }
+    }
+}
+
+fn mixColor(from: Int, to: Int, amount: Float) -> Int {
+    var result = 0
+    for shift in [16, 8, 0] { result = result * 256 + int(math.lerp(from >> shift & 255, to >> shift & 255, amount) + 0.5) }
+    return result
+}
+
+fn wrap(label: String, columns: Int) -> [String] {
+    let lines = [""]
+    for word in strings.split(label, " ") {
+        let last = lines.length - 1
+        if lines[last].length + word.length >= columns { lines.push(word) }
+        else { lines[last] = strings.trim(lines[last] + " " + word) }
+    }
+    return lines
+}
+
+fn main() { run(Bestiary(), WIDTH, HEIGHT, "Bestiary", 3) }
+
+test "notes break between words" {
+    assert(wrap("one two three", 8).length == 2, "two lines")
+}

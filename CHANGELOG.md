@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- Update to [Rook 0.4](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with
+  which libraries write code for your types and files.
+- Edit game data in CastleDB. The `cdb` package turns a `.cdb` file into structs, enums and constants
+  while the game compiles. `examples/bestiary` shows it, with changes that reach the running game.
+- The `sync` package sends only what changed in a struct.
+- `assets.textFile()` reads a text file again when it changes during `rook run --watch`.
 - `debug.tune("gravity", 900, 0, 2000)` gives a number a slider while the game runs. F1 or a tap with
   three fingers opens the panel, which copies changed values as code. `debug.command` adds commands
   to type. Released games ignore both.

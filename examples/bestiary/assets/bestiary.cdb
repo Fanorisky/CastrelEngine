@@ -1,0 +1,293 @@
+{
+	"sheets": [
+		{
+			"name": "creatures",
+			"columns": [
+				{
+					"typeStr": "0",
+					"name": "id"
+				},
+				{
+					"typeStr": "1",
+					"name": "name"
+				},
+				{
+					"typeStr": "6:habitats",
+					"name": "habitat"
+				},
+				{
+					"typeStr": "5:Round,Tall,Wide",
+					"name": "body"
+				},
+				{
+					"typeStr": "10:Horns,Wings,Spikes,Fangs",
+					"name": "traits"
+				},
+				{
+					"typeStr": "11",
+					"name": "tint"
+				},
+				{
+					"typeStr": "3",
+					"name": "eyes"
+				},
+				{
+					"typeStr": "3",
+					"name": "health"
+				},
+				{
+					"typeStr": "3",
+					"name": "strength"
+				},
+				{
+					"typeStr": "3",
+					"name": "speed"
+				},
+				{
+					"typeStr": "8",
+					"name": "loot"
+				},
+				{
+					"typeStr": "1",
+					"name": "note"
+				}
+			],
+			"lines": [
+				{
+					"id": "mossling",
+					"name": "Mossling",
+					"habitat": "forest",
+					"body": 0,
+					"traits": 1,
+					"tint": 8369506,
+					"eyes": 2,
+					"health": 20,
+					"strength": 8,
+					"speed": 45,
+					"loot": [
+						{
+							"item": "herb",
+							"chance": 0.8
+						},
+						{
+							"item": "horn",
+							"chance": 0.1
+						}
+					],
+					"note": "Naps on warm stones. Harmless until you sit on one."
+				},
+				{
+					"id": "duskwing",
+					"name": "Duskwing",
+					"habitat": "cave",
+					"body": 0,
+					"traits": 10,
+					"tint": 9268425,
+					"eyes": 2,
+					"health": 14,
+					"strength": 18,
+					"speed": 90,
+					"loot": [
+						{
+							"item": "silk",
+							"chance": 0.4
+						}
+					],
+					"note": "Steals shiny things and forgets where it put them."
+				},
+				{
+					"id": "old_eye",
+					"name": "Old Eye",
+					"habitat": "cave",
+					"body": 1,
+					"traits": 0,
+					"tint": 14256731,
+					"eyes": 1,
+					"health": 60,
+					"strength": 30,
+					"speed": 15,
+					"loot": [
+						{
+							"item": "pearl",
+							"chance": 0.25
+						}
+					],
+					"note": "Has watched the same door for three hundred years."
+				},
+				{
+					"id": "bogmaw",
+					"name": "Bogmaw",
+					"habitat": "marsh",
+					"body": 2,
+					"traits": 12,
+					"tint": 5218199,
+					"eyes": 3,
+					"health": 95,
+					"strength": 70,
+					"speed": 25,
+					"loot": [
+						{
+							"item": "pearl",
+							"chance": 0.5
+						},
+						{
+							"item": "horn",
+							"chance": 0.3
+						}
+					],
+					"note": "What looks like an island is usually its back."
+				},
+				{
+					"id": "cinder_ram",
+					"name": "Cinder Ram",
+					"habitat": "peaks",
+					"body": 2,
+					"traits": 5,
+					"tint": 14704714,
+					"eyes": 2,
+					"health": 70,
+					"strength": 85,
+					"speed": 60,
+					"loot": [
+						{
+							"item": "horn",
+							"chance": 1
+						},
+						{
+							"item": "ember",
+							"chance": 0.6
+						}
+					],
+					"note": "Sneezes sparks. Never stand in front of it in spring."
+				}
+			],
+			"separators": [],
+			"props": {}
+		},
+		{
+			"name": "creatures@loot",
+			"columns": [
+				{
+					"typeStr": "6:items",
+					"name": "item"
+				},
+				{
+					"typeStr": "4",
+					"name": "chance",
+					"display": "1"
+				}
+			],
+			"lines": [],
+			"separators": [],
+			"props": {
+				"hide": true
+			}
+		},
+		{
+			"name": "habitats",
+			"columns": [
+				{
+					"typeStr": "0",
+					"name": "id"
+				},
+				{
+					"typeStr": "1",
+					"name": "name"
+				},
+				{
+					"typeStr": "11",
+					"name": "sky"
+				},
+				{
+					"typeStr": "11",
+					"name": "ground"
+				}
+			],
+			"lines": [
+				{
+					"id": "forest",
+					"name": "Forest",
+					"sky": 2375997,
+					"ground": 1716011
+				},
+				{
+					"id": "cave",
+					"name": "Cave",
+					"sky": 2827591,
+					"ground": 1972533
+				},
+				{
+					"id": "marsh",
+					"name": "Marsh",
+					"sky": 2047820,
+					"ground": 1519673
+				},
+				{
+					"id": "peaks",
+					"name": "Peaks",
+					"sky": 4861759,
+					"ground": 3481901
+				}
+			],
+			"separators": [],
+			"props": {}
+		},
+		{
+			"name": "items",
+			"columns": [
+				{
+					"typeStr": "0",
+					"name": "id"
+				},
+				{
+					"typeStr": "1",
+					"name": "name"
+				},
+				{
+					"typeStr": "3",
+					"name": "price"
+				},
+				{
+					"typeStr": "11",
+					"name": "tint"
+				}
+			],
+			"lines": [
+				{
+					"id": "herb",
+					"name": "Healing herb",
+					"price": 5,
+					"tint": 9359489
+				},
+				{
+					"id": "horn",
+					"name": "Curved horn",
+					"price": 18,
+					"tint": 15260080
+				},
+				{
+					"id": "silk",
+					"name": "Dusk silk",
+					"price": 30,
+					"tint": 12033264
+				},
+				{
+					"id": "pearl",
+					"name": "Black pearl",
+					"price": 120,
+					"tint": 10466520
+				},
+				{
+					"id": "ember",
+					"name": "Live ember",
+					"price": 65,
+					"tint": 16751444
+				}
+			],
+			"separators": [],
+			"props": {}
+		}
+	],
+	"customTypes": [],
+	"compress": false
+}

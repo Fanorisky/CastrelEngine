@@ -1,0 +1,7 @@
+{
+  "name": "bestiary",
+  "entry": "src/main.rook",
+  "dependencies": {
+    "cdb": "github:Fanorisky/RookLang#cdb@a4eae5d7307e62dcc4deb4be9d2e88e80bcdd4b8"
+  }
+}

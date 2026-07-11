@@ -26,6 +26,9 @@ extern fn castrelRefresh() -> Int
 extern fn castrelAssets() -> Int
 extern fn castrelLoadTime(id: Int) -> Float
 extern fn castrelAssetText(path: String) -> String
+extern fn castrelText(path: String) -> Int
+extern fn castrelTextRead(id: Int) -> String
+extern fn castrelTextVersion(id: Int) -> Int
 
 class Texture2D {
     var handle: Int
@@ -171,5 +174,24 @@ class AssetManager {
 // Read a UTF-8 file from the asset directory.
 @asset()
 fn readText(path: String) -> String { return castrelAssetText(path) }
+
+// A UTF-8 file that is read again when it changes while the game runs with --watch.
+class TextFile {
+    private var path: String
+    private var id: Int = 0
+
+    constructor(path: String) { this.path = path }
+
+    private fn source() -> Int {
+        if this.id == 0 { this.id = castrelText(this.path) }
+        return this.id
+    }
+    fn read() -> String { return castrelTextRead(this.source()) }
+    // Counts up when the file changes.
+    fn revision() -> Int { return castrelTextVersion(this.source()) }
+}
+// The game reads the file when it first uses it.
+@asset()
+fn textFile(path: String) -> TextFile { return TextFile(path) }
 
 fn cached() -> Int { return castrelAssets() }

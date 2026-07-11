@@ -154,7 +154,7 @@ let first = level.getInt("/enemies/0", 1)
 
 ## Read a text file
 
-`assets.readText(path)` returns the contents of a UTF-8 file in the `assets` folder. Use it for formats that a package reads, or for your own.
+`assets.readText(path)` returns the contents of a UTF-8 file in the `assets` folder. Use it for formats that a package reads, or for your own. `assets.textFile(path)` returns a `TextFile`, whose `read()` gives the newest contents and whose `revision()` counts up when the file changes during `rook run --watch`.
 
 ## See changes while the game runs
 
