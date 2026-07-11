@@ -347,8 +347,16 @@ void Input::event(const SDL_Event& e) {
         if (paused) break;
         used = "mouse";
         int sign = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
-        wheelX += e.wheel.x * sign;
-        wheelY += e.wheel.y * sign;
+        // Touchpads send many small steps.
+        auto add = [&](float step, float& rest, int& total) {
+            if (rest * step * sign < 0) rest = 0;
+            rest += step * sign;
+            int whole = int(rest);
+            rest -= whole;
+            total += whole;
+        };
+        add(e.wheel.x, restX, wheelX);
+        add(e.wheel.y, restY, wheelY);
         break;
     }
     case SDL_EVENT_TEXT_INPUT:

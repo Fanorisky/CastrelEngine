@@ -126,6 +126,40 @@ void testRelativeMouseAccumulation(SDL_Window* window) {
     check(input.dx == 1 && input.dy == -1, "residual intact after non-finite delta");
 }
 
+void testWheel(SDL_Window* window) {
+    rook::Input input({});
+    input.start();
+    bool live = true;
+    uint64_t tick = 0;
+    auto turn = [&](float x, float y, SDL_MouseWheelDirection direction = SDL_MOUSEWHEEL_NORMAL) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_WHEEL;
+        e.wheel.windowID = SDL_GetWindowID(window);
+        e.wheel.x = x;
+        e.wheel.y = y;
+        e.wheel.direction = direction;
+        check(SDL_PushEvent(&e), "wheel event");
+    };
+    auto poll = [&] { input.poll(window, 100, 100, tick++, live); };
+    turn(0, 1);
+    turn(0, 2);
+    poll();
+    check(input.wheelY == 3, "whole steps");
+    for (int i = 0; i < 3; ++i) {
+        turn(-0.25f, 0.25f);
+        poll();
+        check(input.wheelX == 0 && input.wheelY == 0, "small steps wait");
+    }
+    turn(-0.25f, 0.25f);
+    poll();
+    check(input.wheelX == -1 && input.wheelY == 1, "small steps add up");
+    turn(0, 0.75f);
+    turn(0, -0.5f);
+    turn(0, 0.5f, SDL_MOUSEWHEEL_FLIPPED);
+    poll();
+    check(input.wheelY == -1, "a turn back starts afresh");
+}
+
 void testLifecycleCallbacks(SDL_Window* window) {
     rook::Input input({});
     input.start();
@@ -347,6 +381,7 @@ int main() {
         check(!input.count() && input.button(0, "a", Edge::Release), "release on disconnect");
     }
     testRelativeMouseAccumulation(window);
+    testWheel(window);
     testLifecycleCallbacks(window);
     testText(window);
     testTouch(window);

@@ -67,7 +67,7 @@ class Title extends App {
 fn main() { run(Title(), 320, 180, "Title", 3) }
 ```
 
-A `ScrollView` moves with the mouse wheel and follows the focus. Dragging does not scroll it, so give touch players buttons or short lists.
+A `ScrollView` moves with the mouse wheel, follows the focus, and glides when a finger or the mouse drags it. Buttons inside of a list that scrolls react when the finger lifts, so a swipe never presses one.
 
 ## Anchors
 

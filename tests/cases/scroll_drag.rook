@@ -1,0 +1,43 @@
+import game.ui as ui
+
+fn main() {
+    window(100, 100, "Drag", 1)
+    let root = ui.Root()
+    root.width = 100
+    root.height = 100
+    let list = ui.ScrollView(0, 0, 100, 60)
+    var clicks = 0
+    var last = -1
+    for i in 0..10 {
+        let row = ui.Button("${i}", 0, 0, 100, 20)
+        row.clicked.connect(fn(unused: Int) { clicks += 1; last = i })
+        list.add(row)
+    }
+    let volume = ui.Slider(0, 0, 100)
+    list.add(volume)
+    let short = ui.ScrollView(0, 64, 100, 30)
+    short.add(ui.Button("near", 0, 0, 100, 20))
+    var near = 0
+    let button = ui.Button("now", 0, 0, 50, 8)
+    button.clicked.connect(fn(unused: Int) { near += 1 })
+    short.add(button)
+    root.add(list)
+    root.add(short)
+    for tick in 0..90 {
+        root.update()
+        if tick == 1 { assert(clicks == 0 && list.scrollY == 0, "press waits") }
+        if tick == 2 { assert(clicks == 1 && last == 0, "tap") }
+        if tick == 6 { assert(list.scrollY == 30 && clicks == 1, "drag ${list.scrollY}") }
+        if tick == 9 { assert(list.scrollY > 30 && clicks == 1, "glide") }
+        if tick == 60 { assert(clicks == 1, "swipe presses nothing") }
+        if tick == 61 { list.scrollY = list.contentHeight - 60 }
+        if tick == 66 {
+            assert(volume.value > 0.5 && list.scrollY == list.contentHeight - 60, "slider keeps its drag")
+        }
+        if tick == 70 { assert(near == 1, "a list that fits reacts at once") }
+        clear(0x101522)
+        root.draw()
+        present()
+    }
+    print("ok")
+}

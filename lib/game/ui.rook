@@ -159,6 +159,17 @@ class Control {
         if this.parent.length > 0 { this.parent[0].reveal(child) }
     }
     fn acceptsText() -> Bool { return false }
+    // Whether a drag that starts here belongs to this control and not to a list around it.
+    fn holdsPointer() -> Bool { return false }
+    fn scrolls() -> Bool { return false }
+    fn insideScroll() -> Bool {
+        return this.scrolls() || (this.parent.length > 0 && this.parent[0].insideScroll())
+    }
+    protected fn pointerHeld() -> Bool {
+        if this.hovered && this.holdsPointer() { return true }
+        for child in this.children { if child.pointerHeld() { return true } }
+        return false
+    }
     fn activate() {}
     fn adjust(step: Int) {}
     fn navigate(step: Int) -> Bool { return false }
@@ -309,6 +320,7 @@ class Slider extends Control {
         if next != this.value { this.value = next; this.changed.emit(next) }
     }
     override fn adjust(step: Int) { this.setValue(this.value + step * this.step) }
+    override fn holdsPointer() -> Bool { return true }
     override fn pointerClick(x: Float, y: Float) {
         this.dragging = true
         this.setValue(this.minimum + (x - this.x) / this.width * (this.maximum - this.minimum))
@@ -426,6 +438,7 @@ class TextInput extends Control {
         }
         return lo
     }
+    override fn holdsPointer() -> Bool { return true }
     override fn pointerClick(x: Float, y: Float) {
         this.sync()
         this.dragging = true
@@ -587,18 +600,46 @@ class Grid extends Container {
         this.spacing = spacing
     }
 }
+// How far a finger may slip during a tap, in canvas pixels.
+private const DRAG_SLACK = 6
+
 class ScrollView extends Container {
     var wheelStep: Float = 22
+    private var held: Bool = false
+    private var dragging: Bool = false
+    private var last: Float = 0
+    // A list keeps gliding after a swipe.
+    private var speed: Float = 0
     constructor(x: Float, y: Float, width: Float, height: Float) {
         this.place(x, y, width, height)
         this.autoSize = false
         this.clipChildren = true
     }
+    override fn scrolls() -> Bool { return this.contentHeight > this.height }
     override fn update() {
-        if this.hovered {
-            this.scrollY = clamp(this.scrollY - mouseWheelY() * this.wheelStep,
-                                 0, max(0, this.contentHeight - this.height))
+        let pointer = mouseY()
+        if pressed("mouse1") {
+            this.speed = 0
+            this.held = this.hovered && this.scrolls() && !this.pointerHeld()
+            this.dragging = false
+            this.last = pointer
         }
+        if this.held && !down("mouse1") { this.held = false }
+        if this.held {
+            if abs(pointer - this.last) > DRAG_SLACK { this.dragging = true }
+            if this.dragging {
+                let step = this.last - pointer
+                this.scrollY += step
+                this.speed = this.speed * 0.4 + step * 0.6
+                this.last = pointer
+            }
+        } else {
+            this.scrollY += this.speed
+            this.speed *= 0.94
+            if abs(this.speed) < 0.1 { this.speed = 0 }
+        }
+        if this.hovered { this.scrollY -= mouseWheelY() * this.wheelStep }
+        this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
     }
     override fn reveal(child: Control) {
         if child.y < this.y { this.scrollY -= this.y - child.y }
@@ -731,6 +772,10 @@ class FocusManager {
     private var order: [Control] = []
     private var current: [Control] = []
     private var changes: Int = 0
+    // A control in a list reacts to the release, because the press may start a drag.
+    private var waiting: [Control] = []
+    private var pressX: Float = 0
+    private var pressY: Float = 0
     fn focused() -> Bool { return this.current.length > 0 }
     fn acceptsText() -> Bool { return this.focused() && this.current[0].acceptsText() }
     // Counts focus requests, including one for the control already in focus.
@@ -746,6 +791,20 @@ class FocusManager {
         this.changes += 1
         control.focused = true
         control.reveal(control)
+    }
+    private fn click(target: Control) {
+        this.focus(target)
+        target.pointerClick(this.pressX, this.pressY)
+    }
+    private fn finishTap() {
+        let target = this.waiting[0]
+        if abs(mouseX() - this.pressX) > DRAG_SLACK || abs(mouseY() - this.pressY) > DRAG_SLACK {
+            this.waiting.clear()
+            return
+        }
+        if down("mouse1") { return }
+        this.waiting.clear()
+        for control in this.order { if control == target { this.click(target); return } }
     }
     private fn index() -> Int {
         if this.focused() {
@@ -768,18 +827,22 @@ class FocusManager {
         if this.index() < 0 { this.clear() }
         if pressed("mouse1") {
             this.clear()
+            this.waiting.clear()
+            this.pressX = mouseX()
+            this.pressY = mouseY()
             var i = this.order.length
             while i > 0 {
                 i -= 1
                 let target = this.order[i]
                 if target.hovered {
-                    this.focus(target)
-                    target.pointerClick(mouseX(), mouseY())
+                    if target.insideScroll() && !target.holdsPointer() { this.waiting.push(target) }
+                    else { this.click(target) }
                     return
                 }
             }
             return
         }
+        if this.waiting.length > 0 { this.finishTap(); return }
         var step = 0
         if pressed("up") || gamepadPressed(0, "dpad_up") { step -= 1 }
         if pressed("down") || gamepadPressed(0, "dpad_down") { step += 1 }

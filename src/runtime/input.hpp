@@ -124,6 +124,7 @@ class Input {
     bool rumble(int64_t index, double low, double high, double seconds);
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
+    float restX = 0, restY = 0;
     int windowWidth = 0, windowHeight = 0;
     // Output pixels per window unit.
     float density = 1;
