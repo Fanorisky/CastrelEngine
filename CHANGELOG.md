@@ -9,6 +9,7 @@
 - The `sync` package sends only what changed in a struct.
 - `assets.textFile()` reads a text file again when it changes during `rook run --watch`.
 - Drag a `ui.ScrollView` with a finger or the mouse. A swipe over its buttons scrolls and presses none.
+- Playground: the cursor reaches lines below the first screen.
 - Slow scrolling with a touchpad or a precise wheel counts. Small steps used to be lost.
 - `debug.tune("gravity", 900, 0, 2000)` gives a number a slider while the game runs. F1 or a tap with
   three fingers opens the panel, which copies changed values as code. `debug.command` adds commands

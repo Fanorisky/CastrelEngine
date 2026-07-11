@@ -110,6 +110,25 @@ async function editing() {
   assert.deepEqual([...page.problems, ...shared.problems], [])
 }
 
+// A click below the code that fits must reach the last line.
+async function lastLine(options) {
+  const page = await open('#dialog', options)
+  const length = (await code(page)).length
+  await page.locator('.pg-code').evaluate(pane => {
+    pane.scrollIntoView({ block: 'center' })
+    pane.scrollTop = pane.scrollHeight
+  })
+  const box = await page.locator('.pg-lines span').last().boundingBox()
+  await page.mouse.click(box.x + box.width + 40, box.y + box.height / 2)
+  await page.keyboard.type('// end')
+  const text = await code(page)
+  assert.equal(text.length, length + 6)
+  assert.ok(text.endsWith('// end'), 'typed into another line')
+  const shown = await page.locator('.pg-code').evaluate(pane => pane.scrollHeight - pane.clientHeight - pane.scrollTop)
+  assert.ok(shown < 2, 'the last line is out of view')
+  await page.context().close()
+}
+
 async function example(id, options, script) {
   const page = await open('#' + id, options, script)
   await run(page)
@@ -128,8 +147,9 @@ async function example(id, options, script) {
 }
 
 const old = () => { delete WebAssembly.Suspending; delete WebAssembly.promising }
-const jobs = [editing, () => example('swarm', {}, old), () => example('waves', {}, old),
-  () => example('sprites', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }),
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+const jobs = [editing, () => lastLine(), () => lastLine(phone), () => example('swarm', {}, old), () => example('waves', {}, old),
+  () => example('sprites', phone),
   ...['dissolve', 'swarm', 'sea', ...Object.keys(samples)].map(id => () => example(id))]
 const total = jobs.length
 const failures = []
