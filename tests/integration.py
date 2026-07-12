@@ -104,10 +104,27 @@ fn main() {
     touch = repo / "tests/cases/touch.rook"
     run(rook, "build", touch, "-o", "touch.rbc")
     run(rook, "build", touch, "--native", "-o", "touch-app")
-    for name in ("scroll_drag",):
+    for name in ("scroll_drag", "controls"):
         case = repo / "tests/cases" / name
         assert run(rook, "run", case.with_suffix(".rook"), "--headless",
                    "--input", case.with_suffix(".input")).stdout == "ok\n"
+    case = repo / "tests/cases/leaving"
+    left = run(rook, "run", case.with_suffix(".rook"), "--headless", "--frames", 200, "--assets", repo / "tests/cases",
+               "--input", case.with_suffix(".input")).stdout.splitlines()
+    assert left == ["escape 0 true", "escape 1 false", "resumed", "escape 1 false", "left 1"], left
+    Path("names.rook").write_text("""import game
+import game.input as input
+fn main() {
+    let actions = input.InputMap()
+    for i in 0..2 { actions.bind("jump", "spcae") }
+    actions.bindAxis("move", "key.a", "Left Shift")
+    actions.bind("jump", "gamepad.a")
+    window(8, 8, "Names", 1)
+    for i in 0..2 { if actions.down("jump") || actions.axis("move") != 0 { print("no") } }
+}
+""")
+    said = run(rook, "run", "names.rook", "--headless").stderr
+    assert said.count("no key is named") == 1 and '"spcae"' in said, said
 
     flags = ["--headless", "--input", repo / "tests/cases/touch.input"]
     for cmd in ((rook, "run", touch), (vm, "touch.rbc"), ("./touch-app",)):

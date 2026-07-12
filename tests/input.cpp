@@ -1,7 +1,9 @@
 #include "input.hpp"
+#include "rook/compiler.hpp"
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 void check(bool result, const char* message) {
@@ -158,6 +160,126 @@ void testWheel(SDL_Window* window) {
     turn(0, 0.5f, SDL_MOUSEWHEEL_FLIPPED);
     poll();
     check(input.wheelY == -1, "a turn back starts afresh");
+}
+
+void testKeys(SDL_Window* window) {
+    rook::Input input({});
+    input.start();
+    bool live = true;
+    uint64_t tick = 0;
+    auto press = [](SDL_Keycode key, SDL_Scancode place, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.key = key;
+        e.key.scancode = place;
+        e.key.down = down;
+        check(SDL_PushEvent(&e), "push key");
+    };
+    auto poll = [&](bool preserve = false) { input.poll(window, 100, 100, tick++, live, preserve); };
+    poll();
+    // A French keyboard types Z where a US keyboard has W.
+    press(SDLK_Z, SDL_SCANCODE_W, true);
+    poll();
+    check(input.hit.contains("z") && input.hit.contains("key.w") && !input.keys.contains("w") &&
+              !input.keys.contains("key.z"),
+          "place and letter of a key");
+    check(input.heldSteps("z") == 0, "held from this step");
+    poll(true);
+    check(input.heldSteps("z") == 0, "frames without a step do not count");
+    poll();
+    input.clearEdges();
+    check(input.heldSteps("z") == 2 && input.heldSteps("key.w") == 2, "held for two steps");
+    press(SDLK_Z, SDL_SCANCODE_W, false);
+    poll();
+    check(input.up.contains("key.w") && input.heldSteps("z") == 0, "released");
+
+    press(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, true);
+    poll();
+    check(input.hit.contains("shift") && input.hit.contains("left shift"), "either shift");
+    press(SDLK_RSHIFT, SDL_SCANCODE_RSHIFT, true);
+    press(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, false);
+    poll();
+    check(input.keys.contains("shift") && !input.hit.contains("shift") && !input.up.contains("shift"),
+          "the other shift keeps it down");
+    press(SDLK_RSHIFT, SDL_SCANCODE_RSHIFT, false);
+    poll();
+    check(input.up.contains("shift") && !input.keys.contains("shift"), "both released");
+    for (auto& [name, plain] : std::map<std::string, std::string>{
+             {"pointer", "mouse1"}, {"Mouse.Left", "mouse1"}, {"mouse.middle", "mouse2"},
+             {"mouse.right", "mouse3"}, {"key.W", "key.w"}, {"key.Return", "key.enter"}})
+        check(rook::keyName(name) == plain, "key alias");
+
+    check(!input.backTrap(), "Back leaves the game");
+    input.holdBack();
+    poll();
+    check(input.backTrap(), "a dialog keeps Back");
+    for (int i = 0; i < 30; ++i)
+        poll();
+    check(!input.backTrap(), "Back returns when the dialog is gone");
+    input.trapBack(true);
+    input.holdBack();
+    for (int i = 0; i < 31; ++i)
+        poll();
+    check(input.backTrap(), "the game's own choice stays");
+    input.trapBack(false);
+    check(!input.backTrap(), "the game gives Back up");
+}
+
+// The compiler warns about key names. Both must know the same ones.
+void testNames() {
+    std::string wrong;
+    auto agree = [&](std::string name) {
+        if (rook::knownKey(name) != rook::keyProblem(name).empty()) wrong += " \"" + name + "\"";
+    };
+    for (int code = 0; code < SDL_SCANCODE_COUNT; ++code) {
+        const auto place = SDL_Scancode(code);
+        const std::string name = SDL_GetScancodeName(place);
+        if (!name.empty()) agree("key." + name);
+        const std::string typed = SDL_GetKeyName(SDL_GetKeyFromScancode(place, SDL_KMOD_NONE, false));
+        if (!typed.empty()) agree(typed);
+    }
+    for (auto& name : rook::keyNames()) {
+        agree(name);
+        if (!name.starts_with("mouse") && name != "pointer") agree("key." + name);
+    }
+    for (auto name : {"é", "w", "7", "/", "mouse7", "key.shift", "key.nothing", "spcae", "left_shift",
+                      "gamepad.a", "mouse", "mouse.up", "", "ww"})
+        agree(name);
+    if (!wrong.empty())
+        throw std::runtime_error("the compiler and the engine disagree about these keys:" + wrong);
+}
+
+void testGamepads(SDL_Window* window, SDL_VirtualJoystickDesc& desc) {
+    using Edge = rook::Input::Edge;
+    rook::Input input({});
+    input.start();
+    bool live = true;
+    uint64_t tick = 0;
+    auto poll = [&] { input.poll(window, 100, 100, tick++, live); };
+    std::array<SDL_JoystickID, 2> ids{SDL_AttachVirtualJoystick(&desc), 0};
+    poll();
+    ids[1] = SDL_AttachVirtualJoystick(&desc);
+    poll();
+    check(input.count() == 2 && input.connected(0) && input.connected(1), "two gamepads");
+    auto* second = SDL_OpenJoystick(ids[1]);
+    check(SDL_SetJoystickVirtualButton(second, SDL_GAMEPAD_BUTTON_SOUTH, true), "press second");
+    poll();
+    check(input.button(1, "a", Edge::Press) && input.heldSteps(1, "a") == 0, "second presses");
+    check(SDL_DetachVirtualJoystick(ids[0]), "unplug the first");
+    poll();
+    check(!input.connected(0) && input.connected(1) && input.count() == 2, "second keeps its number");
+    check(input.button(1, "a", Edge::Held) && !input.button(1, "a", Edge::Press) &&
+              !input.button(0, "a", Edge::Held) && input.heldSteps(1, "a") == 1,
+          "second keeps its buttons");
+    ids[0] = SDL_AttachVirtualJoystick(&desc);
+    poll();
+    check(input.connected(0) && input.count() == 2 && !input.button(0, "a", Edge::Held),
+          "a new gamepad takes the free number");
+    SDL_CloseJoystick(second);
+    for (auto id : ids)
+        check(SDL_DetachVirtualJoystick(id), "unplug");
+    poll();
+    check(input.count() == 0, "no gamepads");
 }
 
 void testLifecycleCallbacks(SDL_Window* window) {
@@ -382,6 +504,9 @@ int main() {
     }
     testRelativeMouseAccumulation(window);
     testWheel(window);
+    testKeys(window);
+    testNames();
+    testGamepads(window, desc);
     testLifecycleCallbacks(window);
     testText(window);
     testTouch(window);

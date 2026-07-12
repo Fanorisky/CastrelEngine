@@ -9,7 +9,22 @@
 - The `sync` package sends only what changed in a struct.
 - `assets.textFile()` reads a text file again when it changes during `rook run --watch`.
 - Drag a `ui.ScrollView` with a finger or the mouse. A swipe over its buttons scrolls and presses none.
-- Playground: the cursor reaches lines below the first screen.
+- Clearer names for input: `"pointer"` is a click or the first finger, `"mouse.left"`, `"mouse.middle"`
+  and `"mouse.right"` are the buttons, `"key.w"` is a place on the keyboard in every layout, and
+  `"shift"`, `"ctrl"` and `"alt"` are either side. All older names keep working.
+- `rook check` and editors warn about key names that do not exist, as in `down("spcae")`, and suggest
+  the nearest one.
+- `input.heldFor()` and `InputMap.heldFor()` tell how long something has been pressed.
+- Gamepads keep their number when another one is unplugged. `input.gamepadConnected()` tells whether
+  a number is in use.
+- Music and other sound wait while the window has no focus, if `pauseOnBlur` is on.
+- Esc closes an open `ui.Dialog` or `ui.Dropdown` without quitting the game. Back on Android closes a
+  dialog too.
+- `game.ui`: held keys repeat, text fields copy and paste, lists show a scroll bar, all gamepads and
+  their left sticks move the focus, `Label.wrap` breaks lines, and `Button.held` reports long presses.
+- The Playground has a new editor. It completes names, explains them, marks mistakes while you type and
+  folds code. Changed Rook code reaches the running game, which goes on from the same place. Your
+  programs are kept in a list and can be downloaded as a project.
 - Slow scrolling with a touchpad or a precise wheel counts. Small steps used to be lost.
 - `debug.tune("gravity", 900, 0, 2000)` gives a number a slider while the game runs. F1 or a tap with
   three fingers opens the panel, which copies changed values as code. `debug.command` adds commands

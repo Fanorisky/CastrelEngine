@@ -14,6 +14,8 @@
 
 namespace rook {
 std::string keyName(std::string name);
+// Whether some key or mouse button has this name.
+bool knownKey(const std::string& name);
 
 class Input {
     using Keys = std::set<std::string>;
@@ -40,6 +42,14 @@ class Input {
     std::vector<Device> devices;
     std::map<int, Pad> pads;
     std::map<int, Pad> pressed, released;
+    // The step in which a held key or button went down.
+    std::map<std::string, uint64_t> since;
+    std::map<std::pair<int, int>, uint64_t> padSince;
+    uint64_t step = 0;
+    // An open dialog keeps Back on Android for a moment and renews that in every step.
+    int backHeld = 0;
+    bool backTrapped = false;
+    void applyBack();
     bool initialized = false, replaying = false, relativeMode = false;
     bool watching = false, backgrounded = false;
     // SDL sends application lifecycle events directly to watchers, sometimes
@@ -87,7 +97,14 @@ class Input {
     enum class Edge { Held, Press, Release };
     bool button(int64_t pad, const std::string& name, Edge edge) const;
     double axis(int64_t pad, const std::string& name) const;
-    int count() const { return int(pads.size()); }
+    // One more than the highest number in use, so that a loop reaches every gamepad.
+    int count() const;
+    void trapBack(bool on);
+    void holdBack();
+    bool backTrap() const { return backTrapped || backHeld > 0; }
+    bool connected(int64_t pad) const { return pad >= 0 && pad < 16 && pads.contains(int(pad)); }
+    uint64_t heldSteps(const std::string& name) const;
+    uint64_t heldSteps(int64_t pad, const std::string& name) const;
     static constexpr size_t MaxTouches = 10;
     struct Touch {
         SDL_TouchID device = 0;
@@ -123,6 +140,8 @@ class Input {
     }
     bool rumble(int64_t index, double low, double high, double seconds);
     Keys keys, hit, up;
+    // Presses that a dialog used in this step.
+    Keys claimed;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     float restX = 0, restY = 0;
     int windowWidth = 0, windowHeight = 0;

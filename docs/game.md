@@ -49,7 +49,7 @@ Import a module through an alias, for example `import game.input as input`. Exis
 
 ### Lifecycle and simulation
 
-`GameConfig` controls logical resolution, window title, fullscreen, vsync, resizability, presentation rate, and fixed simulation rate. `runWithConfig` calls `init`, `resize`, `pause`, `resume`, `shutdown`, and `dispose` at their corresponding lifecycle points. Its simulation defaults to 60 updates per second. Replays and headless runs advance exactly one simulation tick per presented frame.
+`GameConfig` controls logical resolution, window title, fullscreen, vsync, resizability, presentation rate, and fixed simulation rate. `runWithConfig` calls `init`, `resize`, `pause`, `resume`, `shutdown`, and `dispose` at their corresponding lifecycle points. Its simulation defaults to 60 updates per second. With `pauseOnBlur`, all sound waits while the window has no focus. An open `ui.Dialog` or `ui.Dropdown` uses Esc before `quitOnEscape` does, and a game can do the same with `input.claim("escape")`. Replays and headless runs advance exactly one simulation tick per presented frame.
 
 `Node2D` stores local position, rotation, and scale and resolves its global transform through its parent chain. Add and remove nodes during update safely. `Node3D` provides the same parent transform model for 3D. Scene stacks handle push, pop, replace, and cross fades. The task scheduler, signal connections, pools, and animation timelines let gameplay own and cancel work explicitly.
 
@@ -89,7 +89,7 @@ fn main() {
     window(96, 64, "Input", 1)
     let actions = input.InputMap()
     actions.bind("confirm", "enter")
-    actions.bind("confirm", "mouse1")
+    actions.bind("confirm", "pointer")
     actions.bindGamepad("confirm", 0, "a")
     actions.bindAxis("move", "left", "right")
     actions.bindGamepadAxis("move", 0, "leftx", 1)
@@ -100,15 +100,17 @@ fn main() {
 
 A replay records held inputs by tick. Optional tokens describe pointer, touches, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
 
-`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
+Held arrow keys, Backspace, Delete, Tab and directions of a gamepad repeat. Every connected gamepad moves the focus with its direction pad or left stick, unless `root.focus.navigation` is `false`. `Button.held` is sent after half a second instead of `clicked`, `Label.wrap` breaks lines at a width, and `ScrollView.scrollbar` can hide the bar.
+
+`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, C, X and V, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
 
 On desktop, text input is active from the moment the window opens, so a game can poll `typedText()` directly. Where text entry would open an on-screen keyboard, it starts on request. A `ui.Root` requests it while a `TextInput` has focus and stops it when focus leaves. Call `root.dispose()` when a scene stops updating its root. Without `game.ui`, call `startTextInput()` and `stopTextInput()`, and pass the edited area to `textInputArea(x, y, width, height, cursor)` to keep it visible above the keyboard. `textInputActive()` reports the current state. Replays deliver recorded text in either state.
 
-On Android, Back leaves the game by default. After `trapBack(true)` it arrives as the `"back"` key, for example to open a pause menu. `trapBack(false)` restores the system behavior.
+On Android, Back leaves the game by default. After `trapBack(true)` it arrives as the `"back"` key, for example to open a pause menu. `trapBack(false)` restores the system behavior. An open `ui.Dialog` closes on Back in either case.
 
 ## Touch controls
 
-`game.touch` reports up to ten fingers. `touches()` returns each `Touch` with an `id`, its position `x` and `y`, and the `startX` and `startY` where it began. Positions use logical canvas coordinates. The `id` stays the same until the finger lifts and can then be reused. A touch is listed with `held` false and `released` true for one tick after it lifts. A quick tap can report `pressed` and `released` together. `count()` returns the number of fingers held down. The first finger also moves the mouse pointer and presses `"mouse1"`, so UI controls respond to touch.
+`game.touch` reports up to ten fingers. `touches()` returns each `Touch` with an `id`, its position `x` and `y`, and the `startX` and `startY` where it began. Positions use logical canvas coordinates. The `id` stays the same until the finger lifts and can then be reused. A touch is listed with `held` false and `released` true for one tick after it lifts. A quick tap can report `pressed` and `released` together. `count()` returns the number of fingers held down. The first finger also moves the mouse pointer and presses `"pointer"`, so UI controls respond to touch.
 
 `game.touchpad` builds on-screen controls. Each control follows the finger that started on it, so several work at once. Call `update()` once per simulation tick and `draw()` after resetting the camera. The mouse operates one control at a time for testing on a desktop. `available()` tells whether a touch screen is present or has been used.
 
@@ -148,7 +150,7 @@ class Runner extends App {
 fn main() { run(Runner(), 320, 180, "Runner", 3) }
 ```
 
-`VirtualStick.axisX()` and `axisY()` range from -1 to 1 with a radial `deadzone` of 0.15. Positive Y points down. Every control has `color`, `alpha`, and `enabled` fields. `InputMap.bindSource` accepts any `input.Source` subclass that overrides `down()`, `pressed()`, and `released()`.
+`VirtualStick.axisX()` and `axisY()` range from -1 to 1 with a radial `deadzone` of 0.15. Positive Y points down. Every control has `color`, `alpha`, and `enabled` fields. `InputMap.bindSource` accepts any `input.Source` subclass that overrides `down()`, `pressed()`, and `released()`, and `heldFor()` if it can be held.
 
 ## Compose 2D interfaces
 
@@ -245,9 +247,13 @@ With `--watch`, the engine also checks loaded asset files about every 250 ms and
 | `down("left")` | True while a key is held |
 | `pressed("space")` | True on the first frame of a key press |
 | `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates, outside the canvas over [the bars](#window-scaling) |
-| `down("mouse1")`, `pressed("mouse3")` | Read the left and right mouse buttons |
+| `down("mouse.left")`, `pressed("mouse.right")` | Read the left and right mouse buttons |
+| `down("pointer")` | True while the left button or the first finger is down |
+| `down("key.w")` | Read the key at the place of W on a US keyboard |
 
-Key names follow SDL and ignore case. Examples include `"a"`, `"enter"`, `"escape"`, and `"up"`. Windowed execution targets 60 frames per second. A slow frame can put the simulation behind real time.
+Key names follow SDL and ignore case. Examples include `"a"`, `"enter"`, `"escape"`, and `"up"`. `"shift"`, `"ctrl"` and `"alt"` stand for either side. `rook check` warns about names that do not exist. `input.heldFor(name)` and `InputMap.heldFor(action)` return the seconds since a press in simulation time.
+
+A gamepad keeps its number until it is unplugged. The next one takes the lowest free number, `gamepadCount()` is one more than the highest number in use, and `input.gamepadConnected(index)` tells whether one is there. Windowed execution targets 60 frames per second. A slow frame can put the simulation behind real time.
 
 ## Window scaling
 

@@ -194,6 +194,7 @@ struct Audio::Mixer {
     std::array<Bus, 4> buses;
     std::array<Voice, capacity> voices;
     std::mutex guard;
+    bool held = false;
     bool headless, attempted = false, initialized = false;
     SDL_AudioStream* stream = nullptr;
     int64_t next = 1;
@@ -271,7 +272,7 @@ struct Audio::Mixer {
 #endif
     }
     bool audible(const Voice& v) const {
-        return v.id && !v.paused && !buses[0].paused && !buses[v.bus].paused;
+        return v.id && !held && !v.paused && !buses[0].paused && !buses[v.bus].paused;
     }
     void mix(std::span<float> output) {
         std::lock_guard lock(guard);
@@ -462,6 +463,10 @@ void Audio::bus(int64_t id, double gain, bool paused) {
     range(gain, 0, 1, "invalid audio bus volume");
     std::lock_guard lock(mixer->guard);
     mixer->buses[id] = {gain, paused};
+}
+void Audio::hold(bool on) {
+    std::lock_guard lock(mixer->guard);
+    mixer->held = on;
 }
 void Audio::stopAll(int64_t bus) {
     checkBus(bus);

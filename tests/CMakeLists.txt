@@ -63,7 +63,7 @@ add_test(NAME geometry COMMAND geometry_tests)
 
 add_executable(input_tests input.cpp)
 target_include_directories(input_tests PRIVATE ../src/runtime)
-target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3)
+target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform rook_compiler SDL3::SDL3)
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
 

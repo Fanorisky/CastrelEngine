@@ -1,0 +1,77 @@
+import game.input as input
+import game.system as system
+import game.ui as ui
+
+fn main() {
+    window(200, 200, "Controls", 1)
+    let root = ui.Root()
+    root.width = 200
+    root.height = 200
+    let name = ui.TextInput(0, 0, 200, 20)
+    name.maxBytes = 12
+    name.value = "abcdefghij"
+    root.add(name)
+    let list = ui.ScrollView(0, 30, 100, 40)
+    var clicks = 0
+    var holds = 0
+    for i in 0..4 {
+        let row = ui.Button("${i}", 0, 0, 100, 20)
+        row.clicked.connect(fn(unused: Int) { clicks += 1 })
+        row.held.connect(fn(unused: Int) { holds += 1 })
+        list.add(row)
+    }
+    root.add(list)
+    let volume = ui.Slider(0, 80, 100)
+    root.add(volume)
+    let note = ui.Label("one two three\nfour", 0, 110)
+    note.wrap = 48
+    root.add(note)
+    let plain = ui.Label("one two three", 0, 180)
+    root.add(plain)
+    let actions = input.InputMap()
+    actions.bind("jump", "gamepad.x")
+    actions.bind("jump", "j")
+    for tick in 0..400 {
+        root.update()
+        if tick == 2 { assert(name.focused, "focus"); name.select(10, 10) }
+        // The first press, then again after 0.4 s and every 0.05 s.
+        if tick == 10 { assert(name.value == "abcdefghi", "first press") }
+        if tick == 33 { assert(name.value == "abcdefghi", "pause") }
+        if tick == 34 { assert(name.value == "abcdefgh", "repeat") }
+        if tick == 40 { assert(name.value == "abcdef", "repeats ${name.value}") }
+        if tick == 50 { assert(name.value == "abcdef", "released") }
+        if tick == 60 { name.selectAll() }
+        if tick == 61 { assert(system.clipboard() == "abcdef" && name.value == "abcdef", "copy") }
+        if tick == 63 { assert(name.value == "", "cut") }
+        if tick == 64 { system.setClipboard("1\r\n2\n3\tabcdefghij") }
+        if tick == 65 { assert(name.value == "1 2 3 abcdef", "paste ${name.value}") }
+        if tick == 66 { assert(name.value == "1 2 3 abcdef", "full") }
+        if tick == 100 { assert(holds == 0 && clicks == 0, "still short") }
+        if tick == 102 { assert(holds == 1 && clicks == 0, "held") }
+        if tick == 110 { assert(holds == 1 && clicks == 0, "no click after it") }
+        if tick == 122 { assert(clicks == 1 && holds == 1, "short press") }
+        if tick == 180 { assert(clicks == 1 && holds == 1 && list.scrollY > 0, "drag") }
+        if tick == 185 { root.focus.focus(list.childAt(0)) }
+        if tick == 225 { assert(holds == 2 && clicks == 1, "held key") }
+        if tick == 232 { assert(holds == 2 && clicks == 2, "short key") }
+        if tick == 240 { root.focus.focus(name) }
+        // The second gamepad's stick goes down to the slider and stays there for one repeat.
+        if tick == 241 { assert(!name.focused && list.childAt(0).focused, "stick") }
+        if tick == 250 { root.focus.focus(volume); volume.value = 0.5 }
+        if tick == 251 { assert(volume.value > 0.54 && volume.value < 0.56, "stick adjusts") }
+        if tick == 276 { assert(volume.value > 0.59 && volume.value < 0.61, "stick repeats ${volume.value}") }
+        if tick == 290 { root.focus.navigation = false }
+        if tick == 292 { assert(volume.value < 0.61, "navigation off") }
+        if tick == 312 {
+            assert(input.heldFor("pointer") > 0.19 && input.heldFor("pointer") < 0.21, "held for")
+            assert(actions.heldFor("jump") > 0.09 && actions.heldFor("jump") < 0.11, "action held for")
+        }
+        if tick == 320 { assert(input.heldFor("pointer") == 0 && actions.heldFor("jump") == 0, "let go") }
+        assert(input.gamepadConnected(0) == false, "no first gamepad")
+        assert(note.height == 27 && note.width == 48 && plain.height == 7, "wrap ${note.height}")
+        clear(0x101522)
+        root.draw()
+        present()
+    }
+    print("ok")
+}

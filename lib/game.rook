@@ -129,6 +129,8 @@ extern fn castrelConfigure(fps: Int, hz: Int, fullscreen: Bool, vsync: Bool, res
 extern fn castrelSteps(paused: Bool) -> Int
 extern fn castrelConsume()
 extern fn castrelUnfocused() -> Bool
+extern fn castrelHoldAudio(on: Bool)
+extern fn castrelClaimed(key: String) -> Bool
 extern fn castrelWindowWidth() -> Int
 extern fn castrelWindowHeight() -> Int
 extern fn castrelCanvasWidth() -> Int
@@ -310,8 +312,8 @@ fn runWithConfig(app: App, config: GameConfig) {
     var paused = false
     var width = 0
     var height = 0
+    var silent = false
     while running() {
-        if config.quitOnEscape && pressed("escape") { quit(); break }
         let w = castrelWindowWidth()
         let h = castrelWindowHeight()
         if width != w || height != h {
@@ -319,17 +321,25 @@ fn runWithConfig(app: App, config: GameConfig) {
             height = h
             app.resize(w, h)
         }
-        let suspended = app.paused || config.pauseOnBlur && castrelUnfocused()
+        let away = config.pauseOnBlur && castrelUnfocused()
+        if silent != away { silent = away; castrelHoldAudio(away) }
+        let suspended = app.paused || away
         if paused != suspended {
             paused = suspended
             if paused { app.pause() } else { app.resume() }
         }
+        if paused && config.quitOnEscape && pressed("escape") { quit(); break }
         let count = castrelSteps(paused)
+        var leaving = false
         for i in 0..count {
             if i > 0 { castrelConsume() }
+            let escape = config.quitOnEscape && pressed("escape")
             app.update(delta())
+            // An open dialog uses the key first.
+            if escape && !castrelClaimed("escape") { leaving = true; break }
             if app.paused || !running() { break }
         }
+        if leaving { quit(); break }
         camera(0, 0)
         app.draw()
         present()

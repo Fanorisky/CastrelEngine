@@ -1,0 +1,32 @@
+0
+1 mouse=20,10 mouse1
+2 mouse=20,10
+10 backspace
+42
+61 ctrl c
+62
+63 ctrl x
+64
+65 ctrl v
+66
+72 mouse=20,40 mouse1
+105 mouse=20,40
+120 mouse=20,40 mouse1
+121 mouse=20,40
+140 mouse=50,60 mouse1
+145 mouse=50,45 mouse1
+180 mouse=50,45
+182 mouse=190,190
+190 enter
+222
+230 enter
+231
+241 pad1_lefty=1
+242
+251 pad1_leftx=1
+277
+291 pad1_leftx=1
+292
+300 mouse=150,150 mouse1
+306 mouse=150,150 mouse1 j
+318

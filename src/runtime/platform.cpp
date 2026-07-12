@@ -1154,6 +1154,16 @@ struct Game final : Platform {
         lastPresent = deadline = now();
         poll();
     }
+    double heldFor(const char* name) const {
+        const auto key = keyName(name);
+        return blocked(key) ? 0 : double(input.heldSteps(key)) / fixedHz;
+    }
+    std::set<std::string> misspelled;
+    void checkKey(const std::string& name) {
+        if (!knownKey(name) && misspelled.insert(name).second)
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "Castrel: no key is named \"%s\", so this binding never fires", name.c_str());
+    }
     bool blocked(const std::string& key) const { return panel.blocks(input, key); }
     void present() {
         requireScreen();

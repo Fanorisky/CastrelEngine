@@ -4,8 +4,34 @@ import game.events as events
 import game.graphics as gfx
 import game.input as input
 import game.sprites as sprites
+import game.system as system
 import bytes
+import strings
 import game.text as fonts
+
+// A held key acts again after a pause, and then quickly.
+private const REPEAT_DELAY = 0.4
+private const REPEAT_EVERY = 0.05
+// How long a button is held until it sends its held signal, in seconds.
+private const HOLD_TIME = 0.5
+
+private fn again(held: Float) -> Bool {
+    // Half a step away from the edge, so that rounding cannot skip or double one.
+    let now = held - REPEAT_DELAY + delta() * 0.5
+    if now < 0 { return false }
+    return now < delta() || int(now / REPEAT_EVERY) != int((now - delta()) / REPEAT_EVERY)
+}
+private fn typed(key: String) -> Bool { return pressed(key) || again(input.heldFor(key)) }
+private fn padPressed(button: String) -> Bool {
+    for i in 0..gamepadCount() { if gamepadPressed(i, button) { return true } }
+    return false
+}
+private fn padTyped(button: String) -> Bool {
+    for i in 0..gamepadCount() {
+        if gamepadPressed(i, button) || again(input.gamepadHeldFor(i, button)) { return true }
+    }
+    return false
+}
 
 class Padding {
     var left: Float = 0
@@ -45,6 +71,40 @@ class Theme {
             this.typeface[0].draw(value, floor(x + 0.5), floor(y + 0.5), gfx.Color(color))
         }
         else { text(value, x, y, color, 1) }
+    }
+    // The built-in font has no line breaks of its own.
+    private fn fold(value: String, width: Float) -> [String] {
+        let lines: [String] = []
+        let room = int(max(1, width / 6))
+        for paragraph in strings.split(value, "\n") {
+            var line = ""
+            for word in strings.split(paragraph, " ") {
+                var rest = word
+                if line.length > 0 {
+                    if line.length + 1 + word.length <= room { line += " " + word; continue }
+                    lines.push(line)
+                }
+                while rest.length > room {
+                    lines.push(substring(rest, 0, room))
+                    rest = substring(rest, room, rest.length - room)
+                }
+                line = rest
+            }
+            lines.push(line)
+        }
+        return lines
+    }
+    fn wrappedHeight(value: String, width: Float) -> Float {
+        if this.typeface.length > 0 { return this.typeface[0].height(value, width) }
+        return this.fold(value, width).length * 10 - 3
+    }
+    fn writeWrapped(value: String, x: Float, y: Float, width: Float, color: Int) {
+        if this.typeface.length > 0 {
+            this.typeface[0].drawBox(value, floor(x + 0.5), floor(y + 0.5), width, 0, gfx.Color(color))
+            return
+        }
+        let lines = this.fold(value, width)
+        for i in 0..lines.length { text(lines[i], x, y + i * 10, color, 1) }
     }
 }
 class Style {
@@ -162,6 +222,14 @@ class Control {
     // Whether a drag that starts here belongs to this control and not to a list around it.
     fn holdsPointer() -> Bool { return false }
     fn scrolls() -> Bool { return false }
+    // Whether a long press does something else than a short one.
+    fn holds() -> Bool { return false }
+    fn hold() {}
+    // Whether something inside uses Esc before a dialog around it.
+    protected fn cancels() -> Bool {
+        for child in this.children { if child.visible && child.cancels() { return true } }
+        return false
+    }
     fn insideScroll() -> Bool {
         return this.scrolls() || (this.parent.length > 0 && this.parent[0].insideScroll())
     }
@@ -228,16 +296,27 @@ class Panel extends Control {
 
 class Label extends Control {
     var value: String
+    // Breaks lines at this width. 0 keeps one line.
+    var wrap: Float = 0
     constructor(value: String, x: Float, y: Float) {
         this.value = value
         this.x = x
         this.y = y
     }
     override fn measure() {
+        if this.wrap > 0 {
+            this.width = this.wrap
+            this.height = this.theme.wrappedHeight(this.value, this.wrap)
+            return
+        }
         this.width = this.theme.measure(this.value)
         this.height = this.theme.lineHeight()
     }
-    override fn draw() { this.theme.write(this.value, this.x, this.y, this.foreground()) }
+    override fn draw() {
+        if this.wrap > 0 {
+            this.theme.writeWrapped(this.value, this.x, this.y, this.wrap, this.foreground())
+        } else { this.theme.write(this.value, this.x, this.y, this.foreground()) }
+    }
 }
 
 class Image extends Control {
@@ -253,12 +332,16 @@ class Image extends Control {
 class Button extends Control {
     var label: String
     var clicked: events.Signal<Int> = events.Signal<Int>()
+    // Sent after half a second instead of clicked.
+    var held: events.Signal<Int> = events.Signal<Int>()
     constructor(label: String, x: Float, y: Float, width: Float, height: Float) {
         this.label = label
         this.place(x, y, width, height)
         this.focusable = true
     }
     override fn activate() { this.clicked.emit(0) }
+    override fn holds() -> Bool { return this.held.count() > 0 }
+    override fn hold() { this.held.emit(0) }
     override fn draw() {
         this.surface(this.background())
         this.caption(this.label, max(2, (this.width - this.theme.measure(this.label)) * 0.5))
@@ -460,19 +543,30 @@ class TextInput extends Control {
         if this.dragging { this.caret = this.hitOffset(mouseX()) }
         if pressed("home") { this.move(0) }
         if pressed("end") { this.move(this.value.length) }
-        let ctrl = down("left ctrl") || down("right ctrl") || down("ctrl")
+        // AltGr counts as Ctrl on some systems and types characters.
+        let ctrl = (down("ctrl") || down("left ctrl") || down("right ctrl") || down("left gui") ||
+                    down("right gui")) && !down("right alt")
         if ctrl && pressed("a") { this.selectAll() }
         let old = this.value
-        if pressed("backspace") || pressed("delete") {
+        if ctrl && (pressed("c") || pressed("x")) && this.caret != this.mark {
+            system.setClipboard(this.selection())
+            if pressed("x") { this.replaceSelection("") }
+        }
+        if ctrl && typed("v") {
+            let pasted = strings.replace(system.clipboard(), "\r\n", " ")
+            this.replaceSelection(strings.replace(strings.replace(pasted, "\n", " "), "\t", " "))
+        }
+        let back = typed("backspace")
+        if back || typed("delete") {
             if this.caret == this.mark {
                 var direction = 1
-                if pressed("backspace") { direction = -1 }
+                if back { direction = -1 }
                 this.mark = fonts.boundary(this.value, this.caret, direction)
             }
             this.replaceSelection("")
         }
-        let typed = input.typedText()
-        if typed.length > 0 && !ctrl { this.replaceSelection(typed) }
+        let entered = input.typedText()
+        if entered.length > 0 && !ctrl { this.replaceSelection(entered) }
         if this.value != old { this.changed.emit(this.value) }
         input.textInputArea(this.x, this.y, this.width, this.height,
                             clamp(this.scrollToCaret() + 6 - this.scroll, 0, this.width))
@@ -605,6 +699,7 @@ private const DRAG_SLACK = 6
 
 class ScrollView extends Container {
     var wheelStep: Float = 22
+    var scrollbar: Bool = true
     private var held: Bool = false
     private var dragging: Bool = false
     private var last: Float = 0
@@ -616,6 +711,14 @@ class ScrollView extends Container {
         this.clipChildren = true
     }
     override fn scrolls() -> Bool { return this.contentHeight > this.height }
+    override fn drawTree() {
+        super.drawTree()
+        if !this.visible || !this.scrollbar || !this.scrolls() { return }
+        let length = max(8, this.height * this.height / this.contentHeight)
+        let top = (this.height - length) * this.scrollY / (this.contentHeight - this.height)
+        gfx.roundedRect(this.x + this.width - 3, this.y + top, 2, length, 1,
+                        gfx.Color(this.theme.muted, 0.7))
+    }
     override fn update() {
         let pointer = mouseY()
         if pressed("mouse1") {
@@ -708,8 +811,10 @@ class Dropdown extends Choice {
     }
     override fn activate() { this.open = !this.open }
     override fn update() {
-        if !this.focused || pressed("escape") || gamepadPressed(0, "b") { this.open = false }
+        if this.open && pressed("escape") { input.claim("escape") }
+        if !this.focused || pressed("escape") || padPressed("b") { this.open = false }
     }
+    override fn cancels() -> Bool { return this.open && this.focused }
     override fn pointerClick(x: Float, y: Float) {
         let row = int((y - this.y) / this.rowHeight)
         if row == 0 { this.activate() }
@@ -764,11 +869,16 @@ class Dialog extends Panel {
         this.closed.emit(accepted)
     }
     override fn update() {
-        if pressed("escape") || gamepadPressed(0, "b") { this.close(false) }
+        input.holdBack()
+        let back = pressed("back")
+        if pressed("escape") { input.claim("escape") }
+        if back || !this.cancels() && (pressed("escape") || padPressed("b")) { this.close(false) }
     }
 }
 
 class FocusManager {
+    // Whether keys and gamepads move the focus. Turn it off for buttons on top of a game.
+    var navigation: Bool = true
     private var order: [Control] = []
     private var current: [Control] = []
     private var changes: Int = 0
@@ -776,6 +886,10 @@ class FocusManager {
     private var waiting: [Control] = []
     private var pressX: Float = 0
     private var pressY: Float = 0
+    // A button with a long press that a key or gamepad holds.
+    private var keyed: [Control] = []
+    private var stick: String = ""
+    private var stickTime: Float = 0
     fn focused() -> Bool { return this.current.length > 0 }
     fn acceptsText() -> Bool { return this.focused() && this.current[0].acceptsText() }
     // Counts focus requests, including one for the control already in focus.
@@ -802,9 +916,63 @@ class FocusManager {
             this.waiting.clear()
             return
         }
-        if down("mouse1") { return }
+        if down("mouse1") {
+            if target.holds() && input.heldFor("mouse1") >= HOLD_TIME {
+                this.waiting.clear()
+                if this.inOrder(target) { this.focus(target); target.hold() }
+            }
+            return
+        }
         this.waiting.clear()
-        for control in this.order { if control == target { this.click(target); return } }
+        if this.inOrder(target) { this.click(target) }
+    }
+    private fn inOrder(target: Control) -> Bool {
+        for control in this.order { if control == target { return true } }
+        return false
+    }
+    private fn confirmHeld() -> Float {
+        var longest = max(input.heldFor("enter"), input.heldFor("space"))
+        for i in 0..gamepadCount() { longest = max(longest, input.gamepadHeldFor(i, "a")) }
+        return longest
+    }
+    private fn confirm(control: Control) {
+        if pressed("enter") || pressed("space") || padPressed("a") {
+            this.keyed.clear()
+            if control.holds() { this.keyed.push(control) }
+            else { control.activate() }
+            return
+        }
+        if this.keyed.length == 0 { return }
+        if this.keyed[0] != control { this.keyed.clear(); return }
+        var held = down("enter") || down("space")
+        for i in 0..gamepadCount() { held = held || gamepadDown(i, "a") }
+        if held && this.confirmHeld() < HOLD_TIME { return }
+        this.keyed.clear()
+        if held { control.hold() }
+        else { control.activate() }
+    }
+    // The direction in which a left stick newly points, or points again while it is held.
+    private fn stickStep() -> String {
+        var x = 0.0
+        var y = 0.0
+        for i in 0..gamepadCount() {
+            if abs(gamepadAxis(i, "leftx")) > abs(x) { x = gamepadAxis(i, "leftx") }
+            if abs(gamepadAxis(i, "lefty")) > abs(y) { y = gamepadAxis(i, "lefty") }
+        }
+        var limit = 0.6
+        if this.stick != "" { limit = 0.4 }
+        var next = ""
+        if abs(x) > limit && abs(x) > abs(y) {
+            next = "right"
+            if x < 0 { next = "left" }
+        } else if abs(y) > limit {
+            next = "down"
+            if y < 0 { next = "up" }
+        }
+        if next != this.stick { this.stick = next; this.stickTime = 0; return next }
+        this.stickTime += delta()
+        if next != "" && again(this.stickTime) { return next }
+        return ""
     }
     private fn index() -> Int {
         if this.focused() {
@@ -835,7 +1003,7 @@ class FocusManager {
                 i -= 1
                 let target = this.order[i]
                 if target.hovered {
-                    if target.insideScroll() && !target.holdsPointer() { this.waiting.push(target) }
+                    if target.holds() || target.insideScroll() && !target.holdsPointer() { this.waiting.push(target) }
                     else { this.click(target) }
                     return
                 }
@@ -843,10 +1011,12 @@ class FocusManager {
             return
         }
         if this.waiting.length > 0 { this.finishTap(); return }
+        if !this.navigation && !this.acceptsText() { return }
+        let stick = this.stickStep()
         var step = 0
-        if pressed("up") || gamepadPressed(0, "dpad_up") { step -= 1 }
-        if pressed("down") || gamepadPressed(0, "dpad_down") { step += 1 }
-        if pressed("tab") {
+        if typed("up") || padTyped("dpad_up") || stick == "up" { step -= 1 }
+        if typed("down") || padTyped("dpad_down") || stick == "down" { step += 1 }
+        if typed("tab") {
             if down("left shift") || down("right shift") || down("shift") { this.move(-1) }
             else { this.move(1) }
         } else if step != 0 {
@@ -854,9 +1024,9 @@ class FocusManager {
         }
         if !this.focused() { return }
         let control = this.current[0]
-        if pressed("left") || gamepadPressed(0, "dpad_left") { control.adjust(-1) }
-        if pressed("right") || gamepadPressed(0, "dpad_right") { control.adjust(1) }
-        if pressed("enter") || pressed("space") || gamepadPressed(0, "a") { control.activate() }
+        if typed("left") || padTyped("dpad_left") || stick == "left" { control.adjust(-1) }
+        if typed("right") || padTyped("dpad_right") || stick == "right" { control.adjust(1) }
+        this.confirm(control)
     }
 }
 

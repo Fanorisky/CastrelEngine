@@ -7,6 +7,7 @@ extern "C" int rook_game_main(int argc, char** argv);
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <rook/vm.hpp>
 #ifdef ROOK_STATIC_PLUGINS
 #include <rook_static_plugins.h>
@@ -53,6 +54,16 @@ EM_JS(void, castrelWebTested, (int test, const char* error), {
         .then((next) => { if (next) location.search = '?test=' + next; });
 });
 EM_JS(int, castrelWebRun, (), { return globalThis.castrelRun ? 1 : 0; });
+// Code that can change while it runs is interpreted, so a page asks for it.
+EM_JS(int, castrelWebReloads, (), { return Module.castrelReloads ? 1 : 0; });
+// Changed code that the page has compiled for the running game.
+EM_JS(int, castrelWebNext, (), {
+    const next = Module.castrelNext;
+    if (!next) return 0;
+    Module.castrelNext = undefined;
+    FS.writeFile('/game/next.rbc', next);
+    return 1;
+});
 EM_JS(double, castrelWebFrameLimit, (), { return Module.castrelFrameLimit || 0; });
 } // namespace
 
@@ -109,6 +120,12 @@ int main() {
         if (!tests.empty()) program.entry = tests.at(size_t(test));
         rook::VM vm(std::move(program), options);
         running = &vm;
+        if (castrelWebReloads())
+            vm.watch([]() -> std::optional<rook::Program> {
+                if (!castrelWebNext()) return std::nullopt;
+                std::ifstream next("/game/next.rbc", std::ios::binary);
+                return rook::load(next);
+            });
         const int code = vm.run();
         if (!tests.empty()) castrelWebTested(test, "");
         return code;

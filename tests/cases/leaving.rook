@@ -1,0 +1,42 @@
+import game
+import game.audio as audio
+import game.ui as ui
+
+class Test extends App {
+    var ticks: Int = 0
+    var closed: Int = 0
+    var frozen: Float = 0
+    var root: ui.Root = ui.Root()
+    var dialog: ui.Dialog = ui.Dialog(0, 0, 50, 50)
+    var song: [audio.Voice] = []
+    override fn init() {
+        this.root.width = 100
+        this.root.height = 100
+        this.root.add(this.dialog)
+        let pick = ui.Dropdown(["a", "b"], 0, 0, 40, 10)
+        this.dialog.add(pick)
+        this.dialog.closed.connect(fn(accepted: Bool) { this.closed += 1 })
+        this.dialog.show()
+        this.root.reflow()
+        this.root.focus.focus(pick)
+        pick.open = true
+        this.song.push(audio.stream("tone.ogg").play())
+    }
+    override fn pause() { this.frozen = this.song[0].position() }
+    override fn resume() {
+        assert(this.song[0].position() == this.frozen, "music waits for the window")
+        print("resumed")
+    }
+    override fn update(dt: Float) {
+        this.ticks += 1
+        this.root.update()
+        if pressed("escape") { print("escape ${this.closed} ${this.dialog.visible}") }
+    }
+    override fn shutdown() { print("left ${this.closed}") }
+}
+fn main() {
+    let config = GameConfig()
+    config.width = 100
+    config.height = 100
+    runWithConfig(Test(), config)
+}

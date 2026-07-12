@@ -15,7 +15,22 @@ std::string keyName(std::string name) {
     if (name == "return") return "enter";
     if (name == "esc") return "escape";
     if (name == "ac back") return "back";
+    if (name == "pointer" || name == "mouse.left") return "mouse1";
+    if (name == "mouse.middle") return "mouse2";
+    if (name == "mouse.right") return "mouse3";
+    if (name.starts_with("key.") && name.size() > 4) return "key." + keyName(name.substr(4));
     return name;
+}
+bool knownKey(const std::string& given) {
+    const auto name = keyName(given);
+    if (name == "back" || name == "enter" || name == "shift" || name == "ctrl" || name == "alt")
+        return true;
+    if (name.starts_with("mouse"))
+        return name.size() > 5 && name.find_first_not_of("0123456789", 5) == name.npos;
+    if (name.starts_with("key."))
+        return name == "key.enter" || name == "key.back" ||
+               SDL_GetScancodeFromName(name.c_str() + 4) != SDL_SCANCODE_UNKNOWN;
+    return SDL_GetKeyFromName(name.c_str()) != SDLK_UNKNOWN;
 }
 
 namespace {
@@ -128,8 +143,14 @@ void Input::parse(Snapshot& s, std::string token) {
             pad.axes[axis] =
                 number(key.substr(eq + 1), axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? 0. : -1., 1.);
         }
-    } else
+    } else {
         s.keys.insert(key);
+        // A replay presses the keys of a US keyboard.
+        if (key.starts_with("key.") && key.size() > 4)
+            s.keys.insert(key.substr(4));
+        else if (!key.starts_with("mouse") && key != "back")
+            s.keys.insert("key." + key);
+    }
 }
 
 Input::Input(const std::filesystem::path& path) : replaying(!path.empty()) {
@@ -206,7 +227,7 @@ void Input::start() {
 Input::~Input() {
     if (watching) SDL_RemoveEventWatch(watch, this);
     for (auto d : devices)
-        SDL_CloseGamepad(d.controller);
+        if (d.controller) SDL_CloseGamepad(d.controller);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     if (accelerometer) {
         SDL_CloseSensor(accelerometer);
@@ -255,10 +276,16 @@ std::array<double, 3> Input::pull() {
                        v[2] / SDL_STANDARD_GRAVITY};
 }
 void Input::addDevice(SDL_JoystickID id) {
-    if (!initialized || !SDL_IsGamepad(id) || devices.size() >= 16) return;
+    if (!initialized || !SDL_IsGamepad(id)) return;
     for (auto d : devices)
-        if (d.id == id) return;
-    if (auto* pad = SDL_OpenGamepad(id)) devices.push_back({SDL_GetGamepadID(pad), pad});
+        if (d.controller && d.id == id) return;
+    // Players keep their number when another one leaves.
+    auto slot = std::ranges::find(devices, nullptr, &Device::controller);
+    if (slot == devices.end() && devices.size() >= 16) return;
+    auto* pad = SDL_OpenGamepad(id);
+    if (!pad) return;
+    if (slot == devices.end()) slot = devices.insert(slot, {0, nullptr});
+    *slot = {SDL_GetGamepadID(pad), pad};
 }
 
 void Input::note(const std::string& key) {
@@ -267,24 +294,39 @@ void Input::note(const std::string& key) {
     used = !key.starts_with("mouse") ? "keyboard" : touchMouse ? "touch" : "mouse";
 }
 bool Input::rumble(int64_t index, double low, double high, double seconds) {
-    if (index < 0 || size_t(index) >= devices.size()) return false;
+    if (index < 0 || size_t(index) >= devices.size() || !devices[size_t(index)].controller)
+        return false;
     const auto power = [](double value) { return Uint16(std::clamp(value, 0., 1.) * 65535); };
     return SDL_RumbleGamepad(devices[size_t(index)].controller, power(low), power(high),
                              Uint32(std::clamp(seconds, 0., 10.) * 1000));
 }
 void Input::key(const std::string& name, bool down) {
     if (down) {
-        if (keys.insert(name).second) hit.insert(name);
+        if (keys.insert(name).second) {
+            hit.insert(name);
+            since[name] = step;
+        }
         note(name);
     } else if (keys.erase(name))
         up.insert(name);
 }
+uint64_t Input::heldSteps(const std::string& name) const {
+    const auto it = since.find(name);
+    return keys.contains(name) && it != since.end() ? step - it->second : 0;
+}
+uint64_t Input::heldSteps(int64_t index, const std::string& name) const {
+    const int code = buttonIndex(name);
+    const auto it = padSince.find({int(index), code});
+    return button(index, name, Edge::Held) && it != padSince.end() ? step - it->second : 0;
+}
+int Input::count() const { return pads.empty() ? 0 : pads.rbegin()->first + 1; }
 void Input::padButton(int index, int button, bool down) {
     auto& held = pads[index].buttons.at(button);
     if (down) used = "gamepad";
     if (held != down) {
         (down ? pressed : released)[index].buttons[button] = true;
         held = down;
+        if (down) padSince[{index, button}] = step;
     }
 }
 void Input::setPads(const std::map<int, Pad>& next) {
@@ -319,8 +361,16 @@ void Input::event(const SDL_Event& e) {
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
-        if (!paused && !e.key.repeat)
-            key(keyName(SDL_GetKeyName(e.key.key)), e.type == SDL_EVENT_KEY_DOWN);
+        if (!paused && !e.key.repeat) {
+            const bool down = e.type == SDL_EVENT_KEY_DOWN;
+            const auto name = keyName(SDL_GetKeyName(e.key.key));
+            key(name, down);
+            const std::string place = SDL_GetScancodeName(e.key.scancode);
+            if (!place.empty()) key("key." + keyName(place), down);
+            for (const std::string both : {"shift", "ctrl", "alt"})
+                if (name == "left " + both || name == "right " + both)
+                    key(both, keys.contains("left " + both) || keys.contains("right " + both));
+        }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -377,16 +427,16 @@ void Input::event(const SDL_Event& e) {
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:
         for (auto it = devices.begin(); it != devices.end(); ++it) {
-            if (it->id != e.gdevice.which) continue;
+            if (!it->controller || it->id != e.gdevice.which) continue;
             SDL_CloseGamepad(it->controller);
-            devices.erase(it);
+            *it = {0, nullptr};
             break;
         }
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
         for (size_t i = 0; i < devices.size(); ++i)
-            if (!paused && devices[i].id == e.gbutton.which &&
+            if (!paused && devices[i].controller && devices[i].id == e.gbutton.which &&
                 e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
                 padButton(int(i), e.gbutton.button, e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
         break;
@@ -400,7 +450,19 @@ void Input::clearPresses() {
     dx = dy = wheelX = wheelY = 0;
     text.clear();
 }
+void Input::applyBack() {
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, backTrap() ? "1" : "0");
+}
+void Input::trapBack(bool on) {
+    backTrapped = on;
+    applyBack();
+}
+void Input::holdBack() {
+    if (!std::exchange(backHeld, 30)) applyBack();
+}
 void Input::clearEdges() {
+    ++step;
+    claimed.clear();
     clearPresses();
     up.clear();
     released.clear();
@@ -455,6 +517,7 @@ void Input::pointer(int mx, int my) {
 void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& live,
                  bool preserve) {
     resumed = false;
+    if (backHeld && !--backHeld) applyBack();
     if (!preserve) clearEdges();
     if (!windowWidth) {
         windowWidth = baseW;
@@ -499,6 +562,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
+                    if (!devices[i].controller) continue;
                     auto& pad = next[int(i)];
                     auto* device = devices[i].controller;
                     for (int j = 0; j < SDL_GAMEPAD_BUTTON_COUNT; ++j)
@@ -521,7 +585,8 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
         for (auto& k : s.keys)
             if (!keys.contains(k)) {
                 hit.insert(k);
-                note(k);
+                since[k] = step;
+                if (!k.starts_with("key.")) note(k);
             }
         for (auto& k : keys)
             if (!s.keys.contains(k)) up.insert(k);

@@ -37,6 +37,8 @@ class Audio {
     void fade(int64_t voice, double target, double seconds, bool stop);
     void bus(int64_t bus, double volume, bool paused);
     void stopAll(int64_t bus);
+    // Freezes every sound until it is turned off again.
+    void hold(bool on);
     int count();
     void advance(double seconds);
     void render(std::span<float> stereo);

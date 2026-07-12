@@ -12,6 +12,12 @@ extern fn castrelTextArea(x: Float, y: Float, width: Float, height: Float, curso
 extern fn castrelTrapBack(enabled: Bool)
 extern fn castrelGamepadReleased(index: Int, button: String) -> Bool
 
+extern fn castrelHoldBack()
+extern fn castrelClaim(key: String)
+extern fn castrelCheckKey(key: String)
+extern fn castrelHeldFor(key: String) -> Float
+extern fn castrelGamepadHeldFor(index: Int, button: String) -> Float
+extern fn castrelGamepadConnected(index: Int) -> Bool
 extern fn castrelRumble(index: Int, low: Float, high: Float, seconds: Float) -> Bool
 extern fn castrelLastDevice() -> String
 
@@ -37,6 +43,15 @@ fn textInputArea(x: Float, y: Float, width: Float, height: Float, cursor: Float)
 // Android reports Back as the "back" key while trapped instead of leaving the game.
 fn trapBack(enabled: Bool) { castrelTrapBack(enabled) }
 fn consume() { castrelConsume() }
+// Keeps Android's Back in the game for a moment. Call it in every step.
+fn holdBack() { castrelHoldBack() }
+// Says that this press of a key is used, so that Esc does not also quit the game.
+fn claim(key: String) { castrelClaim(key) }
+// Seconds since a held key or mouse button went down, or 0.
+fn heldFor(key: String) -> Float { return castrelHeldFor(key) }
+fn gamepadHeldFor(index: Int, button: String) -> Float { return castrelGamepadHeldFor(index, button) }
+// A gamepad keeps its number while others come and go.
+fn gamepadConnected(index: Int) -> Bool { return castrelGamepadConnected(index) }
 fn gamepadReleased(index: Int, button: String) -> Bool {
     return castrelGamepadReleased(index, button)
 }
@@ -73,6 +88,7 @@ class Source {
     fn down() -> Bool { return false }
     fn pressed() -> Bool { return false }
     fn released() -> Bool { return false }
+    fn heldFor() -> Float { return 0 }
 }
 
 private class SourceBinding {
@@ -92,12 +108,22 @@ class InputMap {
     private var axes: [AxisBinding] = []
     private var sources: [SourceBinding] = []
     private var axisSources: [AxisSourceBinding] = []
+    private var unchecked: [String] = []
+
+    // Maps are often filled before the window opens, so names wait for the first question.
+    private fn check() {
+        for name in this.unchecked { castrelCheckKey(name) }
+        this.unchecked.clear()
+    }
 
     fn bind(action: String, source: String) {
         assert(action.length > 0 && source.length > 0, "input binding cannot be empty")
         if padName(source) {
             this.bindGamepad(action, 0, substring(source, 8, source.length - 8))
-        } else { this.bindings.push(Binding(action, source, -1)) }
+        } else {
+            this.unchecked.push(source)
+            this.bindings.push(Binding(action, source, -1))
+        }
     }
 
     fn bindGamepad(action: String, pad: Int, button: String) {
@@ -109,6 +135,8 @@ class InputMap {
     fn bindAxis(action: String, negative: String, positive: String) {
         assert(action.length > 0 && negative.length > 0 && positive.length > 0,
                "invalid keyboard axis binding")
+        this.unchecked.push(negative)
+        this.unchecked.push(positive)
         this.axes.push(AxisBinding(action, negative, positive, -1, "", 1))
     }
 
@@ -171,6 +199,7 @@ class InputMap {
     fn down(action: String) -> Bool { return this.isDown(action) }
     fn pressed(action: String) -> Bool { return this.wasPressed(action) }
     fn released(action: String) -> Bool {
+        if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
             if item.action == action &&
                (item.pad < 0 && released(item.source) ||
@@ -183,6 +212,7 @@ class InputMap {
     }
 
     fn isDown(action: String) -> Bool {
+        if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
             if item.action == action &&
                (item.pad < 0 && down(item.source) ||
@@ -195,6 +225,7 @@ class InputMap {
     }
 
     fn wasPressed(action: String) -> Bool {
+        if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
             if item.action == action &&
                (item.pad < 0 && pressed(item.source) ||
@@ -206,7 +237,22 @@ class InputMap {
         return false
     }
 
+    // Seconds since the input held the longest went down, or 0.
+    fn heldFor(action: String) -> Float {
+        var longest = 0.0
+        for item in this.bindings {
+            if item.action != action { continue }
+            if item.pad < 0 { longest = max(longest, heldFor(item.source)) }
+            else { longest = max(longest, gamepadHeldFor(item.pad, item.source)) }
+        }
+        for item in this.sources {
+            if item.action == action { longest = max(longest, item.source.heldFor()) }
+        }
+        return longest
+    }
+
     fn axis(action: String) -> Float {
+        if this.unchecked.length > 0 { this.check() }
         var value = 0.0
         for item in this.axes {
             if item.action != action { continue }
