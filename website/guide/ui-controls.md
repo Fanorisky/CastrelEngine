@@ -8,8 +8,8 @@ This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `
 
 | Control | Create it with | Result |
 | --- | --- | --- |
-| `Label` | `Label(text, x, y)` | Text. Change `value` |
-| `Button` | `Button(text, x, y, w, h)` | `clicked` |
+| `Label` | `Label(text, x, y)` | Text. Change `value`. `wrap` breaks lines at a width |
+| `Button` | `Button(text, x, y, w, h)` | `clicked`, `held` |
 | `CheckBox` | `CheckBox(text, x, y)` | `checked`, `changed` |
 | `Slider` | `Slider(x, y, w)` | `value`, `changed` |
 | `ProgressBar` | `ProgressBar(x, y, w, h)` | Shows `value` from 0 to 1 |
@@ -58,6 +58,8 @@ fn main() { run(Settings(), 320, 180, "Settings", 3) }
 
 A slider goes from `minimum` to `maximum`, which start at 0 and 1. `step` is the change per key press. A tooltip appears after the pointer or focus rests on its target for `delay` steps, which starts at 24.
 
+Functions connected to a button's `held` signal run once it is held for half a second. The button then sends no `clicked`.
+
 ## Text input
 
 ```rook
@@ -85,7 +87,7 @@ class Login extends App {
 fn main() { run(Login(), 320, 180, "Login", 3) }
 ```
 
-The field supports accents, selection with **Shift** or the mouse, **Ctrl+A**, **Home** and **End**. **Enter** sends `submitted`. On a phone the keyboard opens with the focus. Set a [font](/guide/ui-layout#colors-and-fonts) with the letters your players need, because the built-in one has only capitals.
+The field supports accents, selection with **Shift** or the mouse, copying with **Ctrl+C**, **Ctrl+X** and **Ctrl+V**, **Ctrl+A**, **Home** and **End**. Line breaks in pasted text become spaces. **Enter** sends `submitted`. On a phone the keyboard opens with the focus. Set a [font](/guide/ui-layout#colors-and-fonts) with the letters your players need, because the built-in one has only capitals.
 
 `maxBytes` limits the stored size. Plain English letters take one byte and others up to four.
 
@@ -125,14 +127,10 @@ class Exit extends App {
     override fn draw() { clear(0x171b2b); this.root.draw() }
 }
 
-fn main() {
-    let config = GameConfig(320, 180, "Exit", 3)
-    config.quitOnEscape = false
-    runWithConfig(Exit(), config)
-}
+fn main() { run(Exit(), 320, 180, "Exit", 3) }
 ```
 
-**Esc** and gamepad B close a dialog with `false`. The app must not quit on **Esc** at the same time, so this example turns that off. Children of a dialog or panel use positions on the canvas, not inside the panel.
+**Esc**, gamepad B and Back on Android close a dialog with `false`. The game quits on **Esc** only while no dialog is open. Children of a dialog or panel use positions on the canvas, not inside the panel.
 
 ## Your own control
 

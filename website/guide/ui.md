@@ -48,12 +48,16 @@ One control at a time has the focus, shown by an outline. Keyboard and gamepad i
 
 | Input | Effect |
 | --- | --- |
-| **Tab**, **Up**, **Down**, direction pad | Move the focus |
+| **Tab**, **Up**, **Down**, direction pad, left stick | Move the focus |
 | **Enter**, **Space**, gamepad A | Activate the control |
-| **Left**, **Right**, direction pad | Change a slider, tab or list |
+| **Left**, **Right**, direction pad, left stick | Change a slider, tab or list |
 | Click or tap | Focus and activate |
 
 Gamepad players need a starting point, so focus the first button when a menu opens, as above with `root.focus.focus(start)`.
+
+A held key or direction repeats after a short pause. All connected gamepads can move the focus.
+
+When buttons lie on top of a running game, the keys that move the player would move the focus too. Set `root.focus.navigation = false` there, and the buttons react only to clicks and taps.
 
 ## Several screens
 

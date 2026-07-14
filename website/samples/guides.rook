@@ -31,7 +31,7 @@ class Helpers extends App {
     override fn update(dt: Float) {
         this.view.orbit(dt * 0.3, 0)
         for shape in this.shapes { shape.rotation.y += dt }
-        if pressed("space") || pressed("mouse1") {
+        if pressed("space") || pressed("pointer") {
             for shape in this.shapes { shape.wireframe = !shape.wireframe }
         }
     }

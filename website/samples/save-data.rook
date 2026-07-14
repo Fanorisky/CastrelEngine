@@ -10,7 +10,7 @@ class Counter extends App {
     override fn init() { this.slot = [save.SaveData("castrel-samples", "counter")] }
 
     override fn update(dt: Float) {
-        if pressed("mouse1") && mouseY() < 150 { this.trees.push(Vec2(mouseX(), mouseY())) }
+        if pressed("pointer") && mouseY() < 150 { this.trees.push(Vec2(mouseX(), mouseY())) }
         if pressed("s") { this.store() }
         if pressed("c") { this.trees = []; this.note = "CLEARED" }
         if pressed("l") { this.restore() }

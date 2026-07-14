@@ -24,7 +24,7 @@ class Chimes extends App {
     }
 
     override fn update(dt: Float) {
-        if pressed("mouse1") {
+        if pressed("pointer") {
             this.strike(mouseX(), mouseY())
             this.auto = -3
         }

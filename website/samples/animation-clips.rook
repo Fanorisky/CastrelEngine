@@ -44,7 +44,7 @@ class Clips extends App {
             this.gems[i].update(dt)
             this.gems[i].sprite.rotation = sin(this.time * 2 + i) * 0.5
         }
-        if pressed("space") || pressed("mouse1") {
+        if pressed("space") || pressed("pointer") {
             for runner in this.hero { runner.sprite.flipX = !runner.sprite.flipX }
         }
     }

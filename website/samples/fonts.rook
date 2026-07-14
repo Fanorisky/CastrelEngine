@@ -18,7 +18,7 @@ class Page extends App {
     override fn draw() {
         clear(0xf4efe4)
         var width = 380 + sin(this.time * 0.8) * 160
-        if down("mouse1") { width = clamp(mouseX() - 40, 160, 560) }
+        if down("pointer") { width = clamp(mouseX() - 40, 160, 560) }
 
         this.title.draw("Typography", 40, 32, gfx.Color(0x3b2a63))
         this.body.drawBox(this.story, 40, 104, width, fonts.LEFT, gfx.Color(0x2d2838))

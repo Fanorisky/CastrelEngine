@@ -1,42 +1,87 @@
+---
+aside: false
+---
+
 # Documentation
 
 These pages explain every part of Castrel, from the first window to a finished game on Android or the web. Each one covers a single feature with code that you can copy and run.
 
-## Where to begin
-
-1. [Install Castrel](/guide/installation) and check that `rook` works.
-2. Follow the [quick start](/guide/quick-start) to open a window and move a square.
-4. Read [the game loop](/guide/game-loop) and [scenes](/guide/scenes). Most other pages build on them.
-
-Making a game for phones? [From an idea to Google Play](/guide/phone-game) builds a tilting marble game with tests, icon and release.
-
-New to Rook? [Rook for game code](/guide/language) covers the part of the language that games use.
-
-## Find a feature
-
-| I want to | Read |
-| --- | --- |
-| Draw shapes and images | [Drawing](/guide/drawing), [sprites](/guide/sprites) |
-| Fill a level with tiles | [Tile maps](/guide/tiles), [Tiled and LDtk](/guide/level-editors) |
-| Follow the player with a camera | [2D camera](/guide/camera) |
-| Stop the player at walls | [Collisions](/guide/collisions) |
-| Send enemies after the player | [Pathfinding](/guide/pathfinding) |
-| Light a dark cave | [Light and shadow in 2D](/guide/lighting-2d) |
-| Write a shader | [Shaders](/guide/shaders), [kernels](/guide/shaders-kernels) |
-| Read keys, a mouse or a gamepad | [Keyboard and mouse](/guide/keyboard-mouse), [actions and gamepads](/guide/actions) |
-| Add touch controls or tilt | [Touch](/guide/touch) |
-| Build a menu | [User interface](/guide/ui) |
-| Play sounds and music | [Sound and music](/guide/audio) |
-| Keep a high score | [Save data](/guide/save-data) |
-| Send a score to a server | [Networking](/guide/networking) |
-| Play together | [Multiplayer](/guide/multiplayer) |
-| Offer several languages | [Several languages](/guide/localization) |
-| Animate a value or a cutscene | [Tweens and timelines](/guide/tweens) |
-| Show a 3D model | [Your first 3D scene](/guide/3d-start), [meshes and models](/guide/models) |
-| Light a 3D scene | [Lights](/guide/lights), [sky, fog and shadows](/guide/sky) |
-| Test without playing by hand | [Tests and replays](/guide/testing) |
-| Publish the game | [Desktop](/guide/desktop), [web](/guide/web), [Android](/guide/android), [Google Play](/guide/android-release) |
-| Show ads or sell things | [Java and Kotlin](/guide/android-java) |
+<div class="doc-cards">
+<section>
+<h2 id="start-here">Start here</h2>
+<p>From nothing to a small game that you can test.</p>
+<ul>
+<li><a href="./installation.html">Install Castrel</a></li>
+<li><a href="./quick-start.html">Quick start: a moving square</a></li>
+<li><a href="./game-loop.html">The game loop</a></li>
+<li><a href="./scenes.html">Scenes</a></li>
+<li><a href="./language.html">The Rook language for games</a></li>
+</ul>
+</section>
+<section>
+<h2 id="make-a-2d-game">Make a 2D game</h2>
+<p>Pictures, levels, movement and light.</p>
+<ul>
+<li><a href="./drawing.html">Draw shapes</a></li>
+<li><a href="./sprites.html">Show and animate sprites</a></li>
+<li><a href="./tiles.html">Build levels from tiles</a></li>
+<li><a href="./camera.html">Follow the player with a camera</a></li>
+<li><a href="./collisions.html">Stop the player at walls</a></li>
+<li><a href="./pathfinding.html">Send enemies after the player</a></li>
+<li><a href="./lighting-2d.html">Light a dark cave</a></li>
+</ul>
+</section>
+<section>
+<h2 id="make-a-3d-game">Make a 3D game</h2>
+<p>Models, materials, lights and cameras.</p>
+<ul>
+<li><a href="./3d-start.html">Your first 3D scene</a></li>
+<li><a href="./models.html">Load a model</a></li>
+<li><a href="./materials.html">Choose materials</a></li>
+<li><a href="./lights.html">Light the scene</a></li>
+<li><a href="./sky.html">Add a sky, fog and shadows</a></li>
+<li><a href="./3d-cameras.html">Move the camera</a></li>
+</ul>
+</section>
+<section>
+<h2 id="add-controls,-menus-and-sound">Add controls, menus and sound</h2>
+<p>For keyboard, mouse, touch and gamepad.</p>
+<ul>
+<li><a href="./actions.html">One action, many devices</a></li>
+<li><a href="./touch.html">Touch controls and tilt</a></li>
+<li><a href="./ui.html">Build a menu</a></li>
+<li><a href="./audio.html">Play sounds and music</a></li>
+<li><a href="./save-data.html">Keep a high score</a></li>
+<li><a href="./tweens.html">Animate a value or a cutscene</a></li>
+<li><a href="./localization.html">Offer several languages</a></li>
+</ul>
+</section>
+<section>
+<h2 id="go-further">Go further</h2>
+<p>Shaders, online play and tests.</p>
+<ul>
+<li><a href="./shaders.html">Write a shader</a></li>
+<li><a href="./shaders-kernels.html">Compute on the graphics card</a></li>
+<li><a href="./networking.html">Send a score to a server</a></li>
+<li><a href="./multiplayer.html">Play together</a></li>
+<li><a href="./testing.html">Test without playing by hand</a></li>
+<li><a href="./performance.html">Find out why a game is slow</a></li>
+</ul>
+</section>
+<section>
+<h2 id="publish">Publish</h2>
+<p>One project for every platform.</p>
+<ul>
+<li><a href="./phone-game.html">From an idea to Google Play</a></li>
+<li><a href="./desktop.html">Linux and Windows</a></li>
+<li><a href="./web.html">The web</a></li>
+<li><a href="./android.html">Android</a></li>
+<li><a href="./android-release.html">Release on Google Play</a></li>
+<li><a href="./android-java.html">Show ads or sell things</a></li>
+<li><a href="./checklist.html">Release checklist</a></li>
+</ul>
+</section>
+</div>
 
 ## Look something up
 

@@ -48,7 +48,7 @@ class Forest extends App {
     }
 
     override fn update(dt: Float) {
-        if pressed("space") || pressed("mouse1") { this.target = 1 - this.target }
+        if pressed("space") || pressed("pointer") { this.target = 1 - this.target }
         this.thick = math.moveTowards(this.thick, this.target, dt)
         this.sky.gradient(0x9fc0cf, 0xd8ddd2)
         this.sky.linearFog(math.lerp(30, 3, this.thick), math.lerp(120, 32, this.thick), 0xd8ddd2)

@@ -151,7 +151,7 @@ class Shop extends App {
             if message == "ready" { this.ready = true }
             if message == "reward" { this.coins += 50 }
         }
-        if this.ready && pressed("mouse1") {
+        if this.ready && pressed("pointer") {
             this.ready = false
             android.call("ads", "show", "")
         }

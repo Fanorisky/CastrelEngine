@@ -6,24 +6,26 @@ let worker
 let serial = 0
 const waiting = new Map()
 
-// Returns { text, game }. The text lists the problems, and the game is bytecode when `run` is set.
-export function compile(files, run) {
+// Runs a job of public/play/worker.js.
+export function ask(job, data = {}) {
   if (!worker) {
     worker = new Worker(url('worker.js'))
     worker.onmessage = ({ data }) => {
-      waiting.get(data.id)?.(data)
+      const { done, fail } = waiting.get(data.id)
       waiting.delete(data.id)
+      if (data.error) fail(new Error(data.error))
+      else done(data.result)
     }
     worker.onerror = () => {
-      for (const done of waiting.values()) done({ text: 'The compiler could not start in this browser.', game: null })
+      for (const { fail } of waiting.values()) fail(new Error('The compiler could not start in this browser.'))
       waiting.clear()
       worker = undefined
     }
+    assetNames().then(names => ask('assets', { names: [...names.keys()] })).catch(() => {})
   }
-  const pick = shader => Object.fromEntries(Object.entries(files).filter(([name]) => name.endsWith('.rksl') === shader))
-  return new Promise(done => {
-    waiting.set(++serial, done)
-    worker.postMessage({ id: serial, code: pick(false), shaders: pick(true), run })
+  return new Promise((done, fail) => {
+    waiting.set(++serial, { done, fail })
+    worker.postMessage({ id: serial, job, ...data })
   })
 }
 
@@ -55,23 +57,80 @@ async function unpack(id) {
   return files
 }
 
-// Joins the bytecode with the shaders and every asset that the code names.
-export async function pack(game, files, own) {
-  const parts = [['game.rbc', game]]
+// Every asset that the code names.
+async function used(files, own) {
   const text = Object.values(files).join('\n')
-  for (const [name, source] of Object.entries(files)) {
-    if (name.endsWith('.rksl')) parts.push(['assets/' + name, new TextEncoder().encode(source)])
-  }
-  for (const [name, bytes] of own) parts.push(['assets/' + name, bytes])
+  const parts = [...own]
   for (const [name, id] of await assetNames()) {
     if (own.has(name) || name in files || !text.includes('"' + name + '"')) continue
     if (!packs.has(id)) packs.set(id, unpack(id).catch(error => { packs.delete(id); throw error }))
-    parts.push(['assets/' + name, (await packs.get(id)).get('assets/' + name)])
+    parts.push([name, (await packs.get(id)).get('assets/' + name)])
   }
+  return parts
+}
+
+// Joins the bytecode with the shaders and assets.
+export async function pack(game, files, own) {
+  const shaders = Object.entries(files).filter(([name]) => name.endsWith('.rksl')).map(([name, source]) => [name, new TextEncoder().encode(source)])
+  const parts = [['game.rbc', game], ...[...shaders, ...await used(files, own)].map(([name, bytes]) => ['assets/' + name, bytes])]
   const head = new TextEncoder().encode(JSON.stringify(parts.map(([name, bytes]) => [name, bytes.length])))
   const size = new Uint8Array(4)
   new DataView(size.buffer).setUint32(0, head.length, true)
   return new Uint8Array(await new Blob(['CSTL', size, head, ...parts.map(part => part[1])]).arrayBuffer())
+}
+
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
+  return n >>> 0
+})
+function crc32(bytes) {
+  let crc = 0xffffffff
+  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+// A zip file without compression.
+function zip(files) {
+  const parts = []
+  const directory = []
+  let offset = 0
+  for (const [name, bytes] of files) {
+    const path = new TextEncoder().encode(name)
+    const header = new DataView(new ArrayBuffer(46))
+    header.setUint32(0, 0x02014b50, true)
+    ;[20, 20, 0x800, 0, 0, 0x5a21].forEach((value, n) => header.setUint16(4 + n * 2, value, true))
+    header.setUint32(16, crc32(bytes), true)
+    header.setUint32(20, bytes.length, true)
+    header.setUint32(24, bytes.length, true)
+    header.setUint16(28, path.length, true)
+    header.setUint32(42, offset, true)
+    const local = new Uint8Array(30)
+    new DataView(local.buffer).setUint32(0, 0x04034b50, true)
+    local.set(new Uint8Array(header.buffer, 6, 26), 4)
+    parts.push(local, path, bytes)
+    directory.push(new Uint8Array(header.buffer), path)
+    offset += 30 + path.length + bytes.length
+  }
+  const size = directory.reduce((sum, part) => sum + part.length, 0)
+  const end = new DataView(new ArrayBuffer(22))
+  end.setUint32(0, 0x06054b50, true)
+  end.setUint16(8, files.length, true)
+  end.setUint16(10, files.length, true)
+  end.setUint32(12, size, true)
+  end.setUint32(16, offset, true)
+  return new Blob([...parts, ...directory, end.buffer], { type: 'application/zip' })
+}
+
+// A project for `rook run`, as a zip file.
+export async function project(title, files, own) {
+  const encoder = new TextEncoder()
+  let name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'game'
+  if (/^\d/.test(name)) name = 'game_' + name
+  const manifest = { name, entry: 'src/main.rook', dependencies: {} }
+  const parts = [['.gitignore', encoder.encode('/out/\n')], ['rook.json', encoder.encode(JSON.stringify(manifest, null, 2) + '\n')]]
+  for (const [file, text] of Object.entries(files)) parts.push([(file.endsWith('.rksl') ? 'assets/' : 'src/') + file, encoder.encode(text)])
+  for (const [file, bytes] of await used(files, own)) parts.push(['assets/' + file, bytes])
+  return { name: name + '.zip', data: zip(parts.map(([file, bytes]) => [name + '/' + file, bytes])) }
 }
 
 async function pipe(bytes, stream) {
@@ -97,17 +156,24 @@ export async function decode(text) {
   return files
 }
 
-const KEYWORDS = new Set(('import as namespace class extends implements struct enum interface trait fn constructor operator ' +
-  'coroutine comptime extern private async await yield override static const let var return if else for in while match break ' +
-  'continue this super true false test shader kernel module uniform varying shared buffer option instance workgroup vertex ' +
-  'fragment compute discard mut').split(' '))
-const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-export function highlight(source) {
-  return source.replace(/(\/\/.*)|("(?:\\.|[^"\\\n])*"?)|\b(0x[\da-fA-F]+|\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b|[&<>]/g,
-    (all, comment, text, number, word) => {
-      const kind = comment ? 'c' : text ? 's' : number ? 'n'
-        : !word ? '' : KEYWORDS.has(word) ? 'k' : /^[A-Z]/.test(word) ? 't' : ''
-      return kind ? `<span class="${kind}">${escape(all)}</span>` : escape(all)
-    })
+// Programs that the player wrote, newest first. They stay in this browser.
+const storage = 'castrel-playground-programs'
+export function loadPrograms() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storage))
+    if (Array.isArray(saved?.programs)) return saved
+  } catch {}
+  const programs = []
+  try {
+    const old = JSON.parse(localStorage.getItem('castrel-playground'))
+    if (typeof old?.['main.rook'] === 'string') programs.push({ id: 'p1', name: 'My program', files: old })
+  } catch {}
+  return { programs, last: programs[0]?.id || '' }
+}
+export function savePrograms(state) {
+  try {
+    localStorage.setItem(storage, JSON.stringify(state))
+    localStorage.removeItem('castrel-playground')
+    return true
+  } catch { return false }
 }

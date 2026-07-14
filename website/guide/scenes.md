@@ -55,7 +55,7 @@ Scenes receive what they need through their constructor. Here that is the app. I
 | `enter()` | When the scene becomes active |
 | `update(dt)`, `draw()` | While it is active |
 | `pause()`, `resume()` | When another scene covers it, or the window loses and regains focus |
-| `resize(width, height)` | When the window size changes |
+| `resize(width, height)` | When the window size changes. The numbers are the window's, not the canvas's |
 | `leave()` | When it stops being active |
 | `dispose()` | After `leave()`. Release assets here |
 

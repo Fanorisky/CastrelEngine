@@ -82,7 +82,7 @@ class Inspect extends App {
     }
 
     override fn update(dt: Float) {
-        if down("mouse1") {
+        if down("pointer") {
             this.view.orbit(input.mouseDeltaX() * 0.008, input.mouseDeltaY() * 0.008)
         }
         if mouseWheelY() != 0 {
@@ -131,10 +131,10 @@ class Walk extends App {
         this.head.look(input.mouseDeltaX() * 0.003, -input.mouseDeltaY() * 0.003)
         var side: Float = 0
         var ahead: Float = 0
-        if down("a") { side -= 1 }
-        if down("d") { side += 1 }
-        if down("w") { ahead += 1 }
-        if down("s") { ahead -= 1 }
+        if down("key.a") { side -= 1 }
+        if down("key.d") { side += 1 }
+        if down("key.w") { ahead += 1 }
+        if down("key.s") { ahead -= 1 }
         this.head.move(side * 4 * dt, 0, ahead * 4 * dt)
         this.head.eye.y = 1.7
         this.head.look(0, 0)

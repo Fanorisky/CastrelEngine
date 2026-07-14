@@ -53,10 +53,20 @@ globalThis.castrelKey = (code, down) => {
   }))
 }
 
+let next
+let taken
 var Module = {
   canvas,
   print: live ? text => tell('print', { text }) : console.log,
-  printErr: live ? text => tell('log', { text }) : console.warn,
+  printErr: live ? text => tell('log', { text, version: taken }) : console.warn,
+  // Changed code for the running game. It is read once.
+  get castrelNext() {
+    const code = next?.code
+    if (code) taken = next.version
+    next = undefined
+    return code
+  },
+  set castrelNext(code) {},
   locateFile: file => file.endsWith('.data') ? id + '.data' : file.replace('index', 'runtime'),
   setStatus(text) {
     const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '')
@@ -80,10 +90,12 @@ async function start() {
   if (live) {
     // Stops a loop that never ends after a few seconds.
     Module.castrelFrameLimit = 1e8
+    Module.castrelReloads = query.has('reload')
     Module.castrelData = new Promise(resolve => {
       addEventListener('message', ({ source, origin, data }) => {
         if (source !== parent || origin !== location.origin) return
         if (data.castrel === 'start') resolve(data.game)
+        if (data.castrel === 'code') next = data
         if (data.castrel === 'write') Module.castrelWrite?.(data.name, data.text)
       })
     })

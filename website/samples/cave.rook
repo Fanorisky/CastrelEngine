@@ -42,7 +42,7 @@ class Cave extends App {
     }
 
     override fn update(dt: Float) {
-        if pressed("space") || pressed("mouse1") {
+        if pressed("space") || pressed("pointer") {
             this.seed += 1
             this.generate()
         }

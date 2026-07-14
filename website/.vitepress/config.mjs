@@ -1,119 +1,28 @@
 import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { copyFile, mkdir, readdir } from 'node:fs/promises'
+import { guide } from './guide.mjs'
 import rookGrammar, { rksl } from './rook-grammar.mjs'
 
 const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/api-index.json'), 'utf8'))
 
+// The newest published release.
+const release = '0.3.0'
+
 const base = process.env.CASTREL_SITE_BASE || '/CastrelEngine/'
 const origin = process.env.CASTREL_SITE_ORIGIN || 'https://fanorisky.github.io'
 
-const guide = [
-  { text: 'Start', collapsed: false, items: [
-    { text: 'Overview', link: '/guide/' },
-    { text: 'Installation', link: '/guide/installation' },
-    { text: 'Quick start', link: '/guide/quick-start' },
-    { text: 'Your first game', link: '/guide/quick-start' },
-    { text: 'Your first phone game', link: '/guide/phone-game' },
-    { text: 'Projects and commands', link: '/guide/project' },
-    { text: 'Rook for game code', link: '/guide/language' }
-  ] },
-  { text: 'Core', collapsed: false, items: [
-    { text: 'The game loop', link: '/guide/game-loop' },
-    { text: 'Scenes', link: '/guide/scenes' },
-    { text: 'Scene graph', link: '/guide/nodes' },
-    { text: 'Window and display', link: '/guide/window' },
-    { text: 'Assets', link: '/guide/assets' },
-    { text: 'Data tables', link: '/guide/tables' },
-    { text: 'Save data', link: '/guide/save-data' },
-    { text: 'Signals', link: '/guide/signals' },
-    { text: 'Timers and coroutines', link: '/guide/timers' },
-    { text: 'Game state', link: '/guide/state' },
-    { text: 'Math and random', link: '/guide/math' }
-  ] },
-  { text: '2D graphics', collapsed: false, items: [
-    { text: 'Drawing', link: '/guide/drawing' },
-    { text: 'Transforms and blending', link: '/guide/transforms' },
-    { text: 'Sprites', link: '/guide/sprites' },
-    { text: 'Animation clips', link: '/guide/animation' },
-    { text: 'Tweens and timelines', link: '/guide/tweens' },
-    { text: 'Tile maps', link: '/guide/tiles' },
-    { text: 'Levels from Tiled and LDtk', link: '/guide/level-editors' },
-    { text: '2D camera', link: '/guide/camera' },
-    { text: 'Collisions', link: '/guide/collisions' },
-    { text: 'Pathfinding', link: '/guide/pathfinding' },
-    { text: 'Text and fonts', link: '/guide/text' },
-    { text: '2D particles', link: '/guide/particles' },
-    { text: 'Light and shadow', link: '/guide/lighting-2d' }
-  ] },
-  { text: 'Input', collapsed: false, items: [
-    { text: 'Keyboard and mouse', link: '/guide/keyboard-mouse' },
-    { text: 'Actions and gamepads', link: '/guide/actions' },
-    { text: 'Touch', link: '/guide/touch' },
-    { text: 'Typing and device', link: '/guide/device' }
-  ] },
-  { text: 'Interface and sound', collapsed: false, items: [
-    { text: 'User interface', link: '/guide/ui' },
-    { text: 'Controls', link: '/guide/ui-controls' },
-    { text: 'Layout and themes', link: '/guide/ui-layout' },
-    { text: 'Sound and music', link: '/guide/audio' },
-    { text: 'Several languages', link: '/guide/localization' }
-  ] },
-  { text: '3D graphics', collapsed: false, items: [
-    { text: 'Your first 3D scene', link: '/guide/3d-start' },
-    { text: '3D objects', link: '/guide/3d-nodes' },
-    { text: 'Meshes and models', link: '/guide/models' },
-    { text: 'Materials', link: '/guide/materials' },
-    { text: 'Lights', link: '/guide/lights' },
-    { text: 'Sky, fog and shadows', link: '/guide/sky' },
-    { text: '3D cameras', link: '/guide/3d-cameras' },
-    { text: '3D particles', link: '/guide/3d-particles' },
-    { text: 'Effects and render targets', link: '/guide/effects' },
-    { text: '3D math', link: '/guide/3d-math' },
-    { text: '3D without a scene', link: '/guide/3d-low-level' }
-  ] },
-  { text: 'Shaders', collapsed: false, items: [
-    { text: 'Write a shader', link: '/guide/shaders' },
-    { text: 'Shaders in depth', link: '/guide/shaders-advanced' },
-    { text: 'Kernels', link: '/guide/shaders-kernels' },
-    { text: 'RKSL reference', link: '/guide/rksl' }
-  ] },
-  { text: 'Online', collapsed: false, items: [
-    { text: 'Networking', link: '/guide/networking' },
-    { text: 'Multiplayer', link: '/guide/multiplayer' }
-  ] },
-  { text: 'Quality', collapsed: false, items: [
-    { text: 'Tests and replays', link: '/guide/testing' },
-    { text: 'Debugging and hot reload', link: '/guide/debugging' },
-    { text: 'Performance', link: '/guide/performance' },
-    { text: 'Troubleshooting', link: '/guide/troubleshooting' }
-  ] },
-  { text: 'Publish', collapsed: false, items: [
-    { text: 'Platforms', link: '/guide/platforms' },
-    { text: 'Desktop', link: '/guide/desktop' },
-    { text: 'Web', link: '/guide/web' },
-    { text: 'Android', link: '/guide/android' },
-    { text: 'Release on Google Play', link: '/guide/android-release' },
-    { text: 'Java and Kotlin', link: '/guide/android-java' },
-    { text: 'Release checklist', link: '/guide/checklist' },
-    { text: 'Packages', link: '/guide/packages' },
-    { text: 'Plugins', link: '/guide/plugins' }
-  ] },
-  { text: 'Look up', collapsed: false, items: [
-    { text: 'Recipes', link: '/guide/recipes' },
-    { text: 'Commands', link: '/guide/commands' },
-    { text: 'rook.json', link: '/guide/manifest' },
-    { text: 'Questions and answers', link: '/guide/faq' }
-  ] },
-  { text: 'More', collapsed: false, items: [
-    { text: 'How Castrel works', link: '/guide/how-it-works' },
-    { text: 'Example games', link: '/guide/example-games' },
-    { text: 'Runner walkthrough', link: '/reference/runner' },
-    { text: 'Engine guide', link: '/reference/engine-guide' },
-    { text: 'SDK contents', link: '/reference/sdk' },
-    { text: 'Performance reports', link: '/reference/performance' }
-  ] }
-]
+// Programs that need nothing but the engine and the assets of the site open in the playground.
+const packs = JSON.parse(readFileSync(path.resolve('public/play/packs.json'), 'utf8'))
+const siteAssets = new Set(Object.values(packs).flatMap(pack => pack.assets))
+const engineOnly = /^import (?!game\b|three\b|core$|math$|strings$|time$|collections$)/m
+function playable(token) {
+  if (!/^rook\b(?!.*ignore)/.test(token.info) || !/^\s*fn main\(/m.test(token.content) || !/\b(run|window)\(/.test(token.content)) return false
+  if (engineOnly.test(token.content.replace(/ as \w+$/gm, ''))) return false
+  return [...token.content.matchAll(/"([\w/-]+\.(?:png|jpg|wav|ogg|ttf|obj|gltf|glb|rksl|json|tmj|ldtk|csv|tsv|txt))"/g)].every(match => siteAssets.has(match[1]))
+}
+const icon = path => `<svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="${path}"/></svg>`
 
 export default defineConfig({
   title: 'Castrel Engine',
@@ -121,7 +30,25 @@ export default defineConfig({
   base,
   lang: 'en-US',
   srcExclude: ['README.md'],
-  markdown: { languages: [rookGrammar, rksl] },
+  markdown: {
+    languages: [rookGrammar, rksl],
+    config(md) {
+      const fence = md.renderer.rules.fence
+      md.renderer.rules.fence = (tokens, at, ...rest) => {
+        const html = fence(tokens, at, ...rest)
+        return playable(tokens[at]) ? html.replace(/<\/div>\s*$/, '<button type="button" class="open-code">Open in Playground</button></div>') : html
+      }
+    }
+  },
+  // Every guide page is also there as plain text.
+  async buildEnd({ srcDir, outDir }) {
+    for (const folder of ['guide', 'reference']) {
+      await mkdir(path.join(outDir, folder), { recursive: true })
+      for (const name of await readdir(path.join(srcDir, folder))) {
+        if (name.endsWith('.md')) await copyFile(path.join(srcDir, folder, name), path.join(outDir, folder, name.replace(/md$/, 'txt')))
+      }
+    }
+  },
   cleanUrls: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: base + 'generated/castrel.svg' }],
@@ -141,12 +68,13 @@ export default defineConfig({
     logo: '/generated/castrel.svg',
     siteTitle: 'Castrel',
     nav: [
-      { text: 'Samples', link: '/samples/', activeMatch: '^/samples/' },
-      { text: 'Playground', link: '/playground' },
-      { text: 'Showcase', link: '/showcase' },
-      { text: 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
-      { text: 'API', link: '/api/', activeMatch: '^/api/' },
-      { text: 'Ecosystem', link: '/ecosystem' }
+      { text: icon('M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z') + 'Samples', link: '/samples/', activeMatch: '^/samples/' },
+      { text: icon('M7 6l-4 4 4 4M13 6l4 4-4 4') + 'Playground', link: '/playground' },
+      { text: icon('M4 7h12a2 2 0 012 2l-1 6h-3l-2-3H8l-2 3H3L2 9a2 2 0 012-2zM7 9v2M6 10h2') + 'Showcase', link: '/showcase' },
+      { text: icon('M10 5c-2-1.5-5-1.5-7-1v11c2-.5 5-.5 7 1 2-1.500 5-1.500 7-1V4c-2-.5-5-.5-7 1zM10 5v11') + 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
+      { text: icon('M7 3C5 3 5 5 5 7s0 3-2 3c2 0 2 1 2 3s0 4 2 4M13 3c2 0 2 2 2 4s0 3 2 3c-2 0-2 1-2 3s0 4-2 4') + 'API', link: '/api/', activeMatch: '^/api/' },
+      { text: icon('M10 3l6 3.500v7L10 17l-6-3.500v-7zM4 6.500l6 3.500 6-3.500M10 10v7') + 'Ecosystem', link: '/ecosystem' },
+      { text: 'v' + release, link: 'https://github.com/Fanorisky/CastrelEngine/blob/main/CHANGELOG.md', noIcon: true }
     ],
     sidebar: {
       '/guide/': guide,

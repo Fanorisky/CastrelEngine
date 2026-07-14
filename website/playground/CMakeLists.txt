@@ -18,6 +18,9 @@ add_link_options(-fwasm-exceptions)
 add_subdirectory("${rook}" rook EXCLUDE_FROM_ALL)
 
 add_executable(compiler main.cpp
+    "${rook}/src/cli/assets.cpp"
+    "${rook}/src/cli/lsp.cpp"
+    "${rook}/src/cli/members.cpp"
     "${engine}/src/rksl/parse.cpp"
     "${engine}/src/rksl/check.cpp"
     "${engine}/src/rksl/evaluate.cpp"
@@ -26,7 +29,8 @@ add_executable(compiler main.cpp
     "${engine}/src/rksl/emit.cpp"
     "${engine}/src/rksl/artifact.cpp")
 target_compile_features(compiler PRIVATE cxx_std_20)
-target_include_directories(compiler PRIVATE "${engine}/src" "${CMAKE_BINARY_DIR}/include")
+target_compile_definitions(compiler PRIVATE ROOK_VERSION="playground")
+target_include_directories(compiler PRIVATE "${engine}/src" "${rook}/src" "${CMAKE_BINARY_DIR}/include")
 target_link_libraries(compiler PRIVATE rook_compiler)
 target_link_options(compiler PRIVATE
     -Oz

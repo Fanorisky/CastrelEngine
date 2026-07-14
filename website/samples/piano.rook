@@ -21,7 +21,7 @@ class Piano extends App {
         }
         // Dragging across the keys plays each one once.
         var touched = -1
-        if down("mouse1") && mouseY() > 40 { touched = int(clamp((mouseX() - 20) / 35, 0, 7)) }
+        if down("pointer") && mouseY() > 40 { touched = int(clamp((mouseX() - 20) / 35, 0, 7)) }
         if touched >= 0 && touched != this.last { this.play(touched); this.beat = -4 }
         this.last = touched
 

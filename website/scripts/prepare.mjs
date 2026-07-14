@@ -33,4 +33,10 @@ for (const [source, name] of Object.entries(pages)) {
 }
 await copyFile(path.join(root, 'docs/media/castrel.svg'), path.join(site, 'public/generated/castrel.svg'))
 
+const modules = path.join(site, 'node_modules')
+const parts = [...['autocomplete', 'commands', 'language', 'lint', 'search', 'state', 'view'].map(name => '@codemirror/' + name),
+  '@lezer/common', '@lezer/highlight', '@lezer/lr', '@marijn/find-cluster-break', 'crelt', 'style-mod', 'w3c-keyname']
+const licenses = await Promise.all(parts.map(async name => name + '\n\n' + await readFile(path.join(modules, name, 'LICENSE'), 'utf8')))
+await writeFile(path.join(site, 'public/generated/editor-licenses.txt'), licenses.join('\n' + '-'.repeat(72) + '\n\n'))
+
 await import('./generate-api.mjs')

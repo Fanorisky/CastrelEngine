@@ -28,7 +28,11 @@
 
 **A menu does not react.** Call `root.update()` in every step, and check that the root has a `width` and `height`.
 
-**A menu closes and the game quits as well.** Both react to **Esc**. Set `config.quitOnEscape = false`.
+**A menu closes and the game quits as well.** Both react to **Esc**. A `ui.Dialog` handles this by itself. For your own menu, call `input.claim("escape")` when it closes, or set `config.quitOnEscape = false`.
+
+**A key does nothing.** Run `rook check`. It warns about key names that do not exist.
+
+**Arrow keys or the stick move the focus during the game.** Set `root.focus.navigation = false` for buttons on top of the game.
 
 **Text has no lowercase letters.** The built-in font has only capitals. [Load a font](/guide/text).
 

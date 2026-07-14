@@ -62,7 +62,7 @@ class Boom extends App {
     }
 
     override fn update(dt: Float) {
-        if pressed("mouse1") {
+        if pressed("pointer") {
             this.sparks.x = mouseX()
             this.sparks.y = mouseY()
             this.sparks.emit(40)

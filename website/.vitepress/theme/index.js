@@ -12,14 +12,36 @@ import Playground from './Playground.vue'
 import ApiDirectory from './ApiDirectory.vue'
 import ApiFinder from './ApiFinder.vue'
 import SiteFooter from './SiteFooter.vue'
+import DocTools from './DocTools.vue'
+import GuideFilter from './GuideFilter.vue'
+import PhoneMenu from './PhoneMenu.vue'
 import './style.css'
 
 const Layout = {
   setup() {
     const { page } = useData()
     return () => h(DefaultTheme.Layout, null, {
-      'sidebar-nav-before': () => page.value.relativePath.startsWith('api/') ? h(ApiFinder) : null,
+      'sidebar-nav-before': () => page.value.relativePath.startsWith('api/') ? h(ApiFinder) : h(GuideFilter),
+      'doc-before': () => h(DocTools),
+      'nav-screen-content-before': () => h(PhoneMenu),
       'layout-bottom': () => h(SiteFooter)
+    })
+  }
+}
+
+// Fades from one page to the next while the navigation stays.
+function fade(router) {
+  if (!document.startViewTransition) return
+  let first = true
+  router.onAfterPageLoad = () => {
+    if (first || matchMedia('(prefers-reduced-motion: reduce)').matches) return void (first = false)
+    return new Promise(render => {
+      const transition = document.startViewTransition(() => {
+        render()
+        return new Promise(done => setTimeout(done))
+      })
+      transition.ready.catch(() => {})
+      transition.finished.catch(() => {})
     })
   }
 }
@@ -27,7 +49,8 @@ const Layout = {
 export default {
   extends: DefaultTheme,
   Layout,
-  enhanceApp({ app }) {
+  enhanceApp({ app, router }) {
+    if (!import.meta.env.SSR) fade(router)
     app.component('CastrelHome', CastrelHome)
     app.component('LiveSample', LiveSample)
     app.component('SampleIndex', SampleIndex)

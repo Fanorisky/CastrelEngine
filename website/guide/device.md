@@ -81,7 +81,7 @@ import game.system as system
 
 class Hit extends App {
     override fn update(dt: Float) {
-        if pressed("mouse1") { system.vibrate(0.05, 0.6) }
+        if pressed("pointer") { system.vibrate(0.05, 0.6) }
     }
     override fn draw() { clear(0x171633) }
 }
@@ -99,7 +99,7 @@ Gamepads have two motors. `input.rumble(0, 0.8, 0.2, 0.3)` runs the heavy one of
 
 ## The Back button
 
-On Android, Back leaves the game. Call `input.trapBack(true)` to receive it as the key `"back"`, and use it to open a pause menu. In the title screen, turn it off again so that the player can leave.
+On Android, Back leaves the game. Call `input.trapBack(true)` to receive it as the key `"back"`, and use it to open a pause menu. An open `ui.Dialog` closes on Back even without it. In the title screen, turn it off again so that the player can leave.
 
 ```rook
 import game

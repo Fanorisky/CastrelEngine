@@ -2,7 +2,7 @@
 
 There are three ways to use a touch screen. Pick the simplest one that fits.
 
-1. **As a mouse.** The first finger moves the pointer and presses `"mouse1"`. Games with one button need nothing else.
+1. **As a mouse.** The first finger moves the pointer and presses `"pointer"`, just like the left mouse button. Games with one button need nothing else.
 2. **On-screen controls.** `game.touchpad` has buttons and sticks for games made for a gamepad.
 3. **Every finger.** `game.touch` reports up to ten touches for your own gestures.
 

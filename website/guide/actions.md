@@ -1,6 +1,6 @@
 # Actions and gamepads
 
-An `InputMap` gives a name such as "jump" to any number of keys, buttons and sticks. The game asks for the action and does not care which device was used.
+An `InputMap` gives a name such as "jump" to any number of keys, buttons and sticks. The game asks for the action and does not care which device was used. This is the best way to read input in a game for several platforms.
 
 <LiveSample id="input-map" />
 
@@ -16,9 +16,9 @@ class Hero extends App {
     var hop: Float = 0
 
     override fn init() {
-        for source in ["space", "w", "gamepad.a"] { this.keys.bind("jump", source) }
+        for source in ["space", "pointer", "gamepad.a"] { this.keys.bind("jump", source) }
         this.keys.bindAxis("move", "left", "right")
-        this.keys.bindAxis("move", "a", "d")
+        this.keys.bindAxis("move", "key.a", "key.d")
         this.keys.bindGamepadAxis("move", 0, "leftx", 1)
     }
 
@@ -44,7 +44,12 @@ fn main() { run(Hero(), 320, 180, "Actions", 3) }
 | `bindAxis(action, negative, positive)` | Add two keys as minus 1 and plus 1 |
 | `bindGamepadAxis(action, pad, axis, scale)` | Add a stick or trigger. A scale of -1 reverses it |
 | `down`, `pressed`, `released` | Ask for a button action |
+| `heldFor(action)` | Seconds since the action went down, or 0 |
 | `axis(action)` | The sum of all bound axes, from -1 to 1 |
+
+The jump also works with a click or a tap, because `"pointer"` is both. The [names of keys](/guide/keyboard-mouse#key-names) such as `"key.a"` stand for a place on the keyboard.
+
+A key name that does not exist prints a warning, because it may come from the settings of a player.
 
 Create one map for the whole game and pass it to your scenes.
 
@@ -65,6 +70,8 @@ Sticks go from -1 to 1, with positive Y pointing down. Triggers go from 0 to 1. 
 `keys.stickDeadzone` ignores small stick movements. It starts at 0.15.
 
 You can also read a gamepad directly with `gamepadCount()`, `gamepadDown(pad, button)`, `gamepadPressed(pad, button)` and `gamepadAxis(pad, axis)`. The first gamepad is 0, and up to 16 are supported.
+
+A gamepad keeps its number until it is unplugged, and the next one takes the lowest free number. `gamepadCount()` is one more than the highest number in use, so a loop from 0 reaches all of them. `input.gamepadConnected(pad)` tells whether one is there.
 
 ## Let players choose keys
 

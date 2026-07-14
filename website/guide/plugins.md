@@ -32,7 +32,7 @@ class Marbles extends App {
     }
 
     override fn update(dt: Float) {
-        if pressed("mouse1") {
+        if pressed("pointer") {
             let ball = physics.body(this.world, mouseX() / 20.0, mouseY() / 20.0, true)
             physics.circle(ball, 0.4, 1, 0.5)
             this.balls.push(ball)

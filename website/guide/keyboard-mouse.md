@@ -1,6 +1,6 @@
 # Keyboard and mouse
 
-Input functions are always available and take the name of a key or button.
+Input functions are always available and take the name of a key or button. They suit small games and tests. A game for computers, phones and gamepads should ask for [actions](/guide/actions) instead, which can have several inputs each.
 
 ## Held, pressed, released
 
@@ -43,14 +43,43 @@ Names ignore upper and lower case. They follow the letters on the player's keybo
 | Keys | Names |
 | --- | --- |
 | Letters and digits | `"a"`, `"7"` |
+| A place on the keyboard | `"key.w"`, `"key.a"`, `"key.s"`, `"key.d"` |
 | Arrows | `"left"`, `"right"`, `"up"`, `"down"` |
 | Common | `"space"`, `"enter"`, `"escape"`, `"tab"`, `"backspace"`, `"delete"` |
-| Modifiers | `"left shift"`, `"right shift"`, `"left ctrl"`, `"left alt"` |
+| Modifiers | `"shift"`, `"ctrl"`, `"alt"`, or one side as in `"left shift"` |
 | Function keys | `"f1"` to `"f12"` |
-| Mouse | `"mouse1"` left, `"mouse2"` middle, `"mouse3"` right |
+| Mouse | `"mouse.left"`, `"mouse.middle"`, `"mouse.right"` |
+| Click or first finger | `"pointer"`, the same as `"mouse.left"` |
 | Android Back | `"back"`, after [`trapBack(true)`](/guide/device#the-back-button) |
 
-An unknown key name is never pressed and gives no error, so check the spelling when a key does nothing.
+Use `"key."` for keys that players find by their place. `down("w")` asks for the letter W, which is somewhere else on a French keyboard. `down("key.w")` asks for the key that has W on a US keyboard, so the four movement keys stay together. Use the plain letter when it stands for a word, such as M for map.
+
+`"mouse1"`, `"mouse2"` and `"mouse3"` are older names for the left, middle and right button and keep working.
+
+`rook check` and your editor warn about a name that no key has, and suggest the nearest one. Names that a program puts together while it runs are not checked, because such a key is just never pressed.
+
+## Long presses
+
+`input.heldFor(name)` returns how many seconds a key, button or finger has been down, or 0.
+
+```rook
+import game
+import game.input as input
+
+class Charge extends App {
+    var power: Float = 0
+    override fn update(dt: Float) {
+        if released("pointer") { tone(200 + this.power * 600, 0.1) }
+        this.power = min(1, input.heldFor("pointer"))
+    }
+    override fn draw() {
+        clear(0x171633)
+        rect(60, 84, 200 * this.power, 12, 0xffc766)
+    }
+}
+
+fn main() { run(Charge(), 320, 180, "Charge", 3) }
+```
 
 ## The mouse
 
@@ -65,8 +94,8 @@ class Paint extends App {
 
     override fn update(dt: Float) {
         this.size = clamp(this.size + mouseWheelY(), 2, 30)
-        if down("mouse1") { this.dots.push(Vec2(mouseX(), mouseY())) }
-        if pressed("mouse3") { this.dots = [] }
+        if down("pointer") { this.dots.push(Vec2(mouseX(), mouseY())) }
+        if pressed("mouse.right") { this.dots = [] }
     }
 
     override fn draw() {
@@ -79,7 +108,7 @@ class Paint extends App {
 fn main() { run(Paint(), 320, 180, "Paint", 3) }
 ```
 
-On a touch screen, the first finger moves the pointer and presses `"mouse1"`. Games played with a click therefore work on phones too.
+On a touch screen, the first finger moves the pointer and presses `"pointer"`. Games played with a click therefore work on phones too.
 
 <LiveSample id="drag" />
 

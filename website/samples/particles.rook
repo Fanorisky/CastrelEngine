@@ -21,7 +21,7 @@ class Sparks extends App {
         this.time += dt
         this.fire.x = 160 + sin(this.time * 1.7) * 90
         this.fire.y = 80 + sin(this.time * 2.9) * 34
-        if down("mouse1") {
+        if down("pointer") {
             this.fire.x = mouseX()
             this.fire.y = mouseY()
         }

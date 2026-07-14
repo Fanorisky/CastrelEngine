@@ -13,7 +13,7 @@ class Scope extends App {
         this.time += dt
         this.x = 160 + sin(this.time * 0.7) * 100
         this.y = 96 + sin(this.time * 1.1) * 40
-        if down("mouse1") {
+        if down("pointer") {
             this.x = mouseX()
             this.y = mouseY()
         }

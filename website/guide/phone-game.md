@@ -90,7 +90,7 @@ class Marbles extends App {
             this.waiting = true
             return
         }
-        let tapped = pressed("mouse1") || pressed("space")
+        let tapped = pressed("pointer") || pressed("space")
         if this.waiting || this.table.over() {
             if tapped { this.go() }
             return

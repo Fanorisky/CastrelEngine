@@ -38,7 +38,7 @@ class Materials extends App {
     override fn update(dt: Float) {
         this.time += dt
         this.view.yaw = sin(this.time * 0.6) * 0.6
-        if down("mouse1") { this.view.yaw = (mouseX() - 320) / 320.0 }
+        if down("pointer") { this.view.yaw = (mouseX() - 320) / 320.0 }
         this.view.apply()
     }
 

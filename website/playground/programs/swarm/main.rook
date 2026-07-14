@@ -17,7 +17,7 @@ fn main() {
 
     while running() {
         let time = float(frame()) / 60
-        if down("mouse1") { move.setVec2("target", float(mouseX()), float(mouseY())) }
+        if down("pointer") { move.setVec2("target", float(mouseX()), float(mouseY())) }
         else { move.setVec2("target", 240 + sin(time * 0.7) * 150, 135 + sin(time * 1.1) * 80) }
         clear(0x0c0a18)
         move.run(sparks)

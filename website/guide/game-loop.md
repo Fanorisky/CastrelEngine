@@ -86,14 +86,16 @@ fn main() {
 | `vsync` | `false` | Wait for the display's refresh |
 | `targetFPS` | 60 | Upper limit for drawn frames. 0 removes the limit |
 | `fixedHz` | 60 | Simulation steps per second, 1 to 1000 |
-| `pauseOnBlur` | `true` | Pause while another window has the focus |
+| `pauseOnBlur` | `true` | Pause the game and all sound while another window has the focus |
 | `quitOnEscape` | `true` | Close the game with Esc |
 
-Set `quitOnEscape` to `false` when Esc opens a menu, and call `quit()` yourself.
+An open [dialog or dropdown](/guide/ui-controls#dialogs) uses Esc first, and the game stays open. Set `quitOnEscape` to `false` when Esc opens a menu, and call `quit()` yourself. To use a single press for something else, call `input.claim("escape")` in `update`.
 
 ## Pausing
 
 Set `this.paused = true` in the app to stop updates. Drawing continues. Because `update` no longer runs, nothing in it can unpause the game. For a pause menu, push a [scene](/guide/scenes#a-stack-of-scenes) instead.
+
+Music keeps playing while the app is paused this way.
 
 ## Write your own loop
 

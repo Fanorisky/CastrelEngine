@@ -54,7 +54,7 @@ class Neon extends App {
 
     override fn update(dt: Float) {
         this.time += dt
-        if pressed("space") || pressed("mouse1") { this.choose((this.look + 1) % 4) }
+        if pressed("space") || pressed("pointer") { this.choose((this.look + 1) % 4) }
         for i in 0..4 {
             this.rings[i].rotation = Vec3(this.time * (0.5 + i * 0.13), this.time * 0.3 + i, 0)
         }

@@ -54,6 +54,8 @@ Each `play` call returns a `Voice`, which controls that one playing sound.
 
 Calls on a voice that has ended do nothing, so you need no check.
 
+All sound stops while another window has the focus and goes on from the same place, unless the game turns off [`pauseOnBlur`](/guide/game-loop#configure-the-window-and-loop).
+
 To place a sound in a 2D world, set the pan from the distance to the camera, for example `clamp((x - view.center.x) / 160, -1, 1)`.
 
 ## Music

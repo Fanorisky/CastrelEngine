@@ -53,7 +53,7 @@ class Campfire extends App {
         this.time += dt
         this.view.orbit(dt * 0.3, 0)
         this.glow.power = 30 + sin(this.time * 13) * 5 + sin(this.time * 29) * 4
-        if pressed("space") || pressed("mouse1") { this.fire.emit(80) }
+        if pressed("space") || pressed("pointer") { this.fire.emit(80) }
         this.world.update(dt)
     }
 

@@ -17,7 +17,8 @@ const groups = [
     ['Changelog', 'https://github.com/Fanorisky/CastrelEngine/blob/main/CHANGELOG.md'],
     ['Report a bug', 'https://github.com/Fanorisky/CastrelEngine/issues'],
     ['Third-party notices', 'https://github.com/Fanorisky/CastrelEngine/blob/main/THIRD_PARTY_NOTICES.md'],
-    ['Licenses in the browser demos', '/play/licenses.txt']
+    ['Licenses in the browser demos', '/play/licenses.txt'],
+    ['Licenses in the editor', '/generated/editor-licenses.txt']
   ] }
 ]
 </script>

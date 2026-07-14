@@ -20,7 +20,7 @@ class Doors extends App {
 
     override fn update(dt: Float) {
         this.auto += dt
-        if pressed("space") || pressed("mouse1") || this.auto > 2.2 {
+        if pressed("space") || pressed("pointer") || this.auto > 2.2 {
             this.auto = 0
             this.open = !this.open
             this.lever.emit(this.open)

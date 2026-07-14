@@ -1,0 +1,135 @@
+// Tests the navigation of the docs and every program that opens in the playground.
+// Usage: check-docs.mjs [screenshot folder]. PLAYWRIGHT_PATH works as in check-playground.mjs.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdir, readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright')
+const site = path.resolve(import.meta.dirname, '../.vitepress/dist')
+const shots = process.argv[2]
+if (shots) await mkdir(shots, { recursive: true })
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' }
+const server = createServer(async (request, response) => {
+  let name = decodeURIComponent(new URL(request.url, 'http://x').pathname).replace('/CastrelEngine/', '/')
+  if (name.endsWith('/')) name += 'index.html'
+  try {
+    const data = await readFile(path.join(site, path.normalize(name)))
+    response.writeHead(200, { 'Content-Type': types[path.extname(name)] || 'application/octet-stream' }).end(data)
+  } catch { response.writeHead(404).end() }
+}).listen(0, '127.0.0.1')
+await new Promise(done => server.once('listening', done))
+const root = `http://127.0.0.1:${server.address().port}/CastrelEngine/`
+const browser = await chromium.launch()
+const shoot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, 'docs-' + name + '.png') }) }
+
+async function open(address, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 860 }, ...options })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const page = await context.newPage()
+  page.problems = []
+  page.on('pageerror', error => page.problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') page.problems.push(message.text()) })
+  await page.goto(root + address)
+  await page.waitForSelector('html[data-ready], .VPNav')
+  await page.waitForTimeout(400)
+  return page
+}
+const done = async page => {
+  assert.deepEqual(page.problems, [])
+  await page.context().close()
+}
+
+async function desktop() {
+  const page = await open('guide/')
+  await shoot(page, 'front')
+  const groups = page.locator('.VPSidebar section.VPSidebarItem.level-0:not(.collapsed)')
+  assert.deepEqual(await groups.locator('h2').allInnerTexts(), ['Start'])
+  for (const link of await page.locator('.doc-cards a').evaluateAll(all => all.map(a => a.href))) assert.equal((await page.request.get(link)).status(), 200, link)
+
+  await page.fill('.guide-filter input', 'light')
+  const names = await page.locator('.guide-filter li a').evaluateAll(all => all.map(a => a.firstChild.textContent))
+  assert.deepEqual(names, ['Light and shadow', 'Lights'])
+  assert.equal(await page.locator('.VPSidebar .group').first().isVisible(), false)
+  await page.click('.guide-filter li a >> nth=1')
+  await page.waitForURL('**/guide/lights.html')
+  await page.waitForFunction(() => document.querySelector('.doc-tools [aria-current]')?.textContent === 'Lights')
+  assert.equal(await page.locator('.guide-filter input').inputValue(), '')
+  assert.deepEqual(await groups.locator('h2').allInnerTexts(), ['3D graphics'])
+  assert.equal(await page.locator('.doc-tools nav').innerText().then(text => text.replace(/\s+/g, ' ')), 'Docs 3D graphics Lights')
+  await shoot(page, 'page')
+
+  await page.click('.doc-tools button')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + 'guide/lights.html')
+  const plain = await page.request.get(await page.locator('.doc-tools a:has-text("Markdown")').evaluate(a => a.href))
+  assert.match(await plain.text(), /^# Lights/m)
+  assert.match(await page.locator('.doc-tools a:has-text("GitHub")').getAttribute('href'), /edit\/main\/website\/guide\/lights\.md$/)
+
+  const code = await page.locator('.open-code').first().evaluate(button => button.parentElement.querySelector('pre code').textContent)
+  await page.click('.open-code >> nth=0')
+  await page.waitForFunction(() => document.querySelector('.pg-code')?.view?.state.doc.length)
+  assert.equal((await page.locator('.pg-code').evaluate(host => host.view.state.doc.toString())).trim(), code.trim())
+  await done(page)
+}
+
+async function phone() {
+  const page = await open('guide/drawing.html', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No sideways scrolling')
+  await shoot(page, 'phone')
+  await page.tap('.VPNavBarHamburger')
+  await page.waitForSelector('.phone-menu details[open] a[aria-current]')
+  await page.waitForTimeout(350)
+  await shoot(page, 'phone-docs')
+  await page.tap('.phone-back')
+  assert.ok(await page.locator('.VPNavScreenMenu').isVisible())
+  await shoot(page, 'phone-main')
+  await page.touchscreen.tap(20, 500)
+  await page.waitForSelector('.VPNavScreen', { state: 'detached' })
+  await page.tap('.VPNavBarHamburger')
+  await page.tap('.phone-menu details[open] a:has-text("Sprites")')
+  await page.waitForURL('**/guide/sprites.html')
+  await page.waitForSelector('.VPNavScreen', { state: 'detached' })
+  await done(page)
+}
+
+// Every program with the button compiles in the playground.
+async function programs() {
+  const page = await open('')
+  const all = []
+  for (const name of (await readdir(path.join(site, 'guide'))).filter(name => name.endsWith('.html'))) {
+    const html = await readFile(path.join(site, 'guide', name), 'utf8')
+    all.push(...await page.evaluate(html => {
+      const text = new DOMParser().parseFromString(html, 'text/html')
+      return [...text.querySelectorAll('.open-code')].map(button => button.parentElement.querySelector('pre.shiki code').textContent)
+    }, html).then(codes => codes.map(code => [name, code])))
+  }
+  assert.ok(all.length > 90, 'Found ' + all.length + ' programs')
+  const wrong = await page.evaluate(async all => {
+    const packs = await (await fetch('/CastrelEngine/play/packs.json')).json()
+    const worker = new Worker('/CastrelEngine/play/worker.js')
+    let id = 0
+    const ask = (job, data) => new Promise(done => {
+      worker.onmessage = ({ data }) => done(data.error ? { problems: [{ text: data.error }] } : data.result)
+      worker.postMessage({ id: ++id, job, ...data })
+    })
+    await ask('assets', { names: [...new Set(Object.values(packs).flatMap(pack => pack.assets))] })
+    const wrong = []
+    for (const [name, code] of all) {
+      const { problems } = await ask('check', { files: { 'main.rook': code } })
+      if (problems.length) wrong.push([name, code.split('\n')[0], problems[0]])
+    }
+    return wrong
+  }, all)
+  assert.deepEqual(wrong, [])
+  console.log(all.length + ' programs of the guide open in the playground')
+  await done(page)
+}
+
+const results = await Promise.allSettled([desktop(), phone(), programs()])
+await browser.close()
+server.close()
+const failures = results.filter(result => result.status === 'rejected')
+for (const { reason } of failures) console.error(reason)
+if (failures.length) process.exit(1)
+console.log('Docs checks passed')

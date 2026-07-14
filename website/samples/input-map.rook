@@ -12,7 +12,7 @@ class Actions extends App {
         this.keys.bind("jump", "space")
         this.keys.bindGamepad("jump", 0, "a")
         this.keys.bind("fire", "x")
-        this.keys.bind("fire", "mouse1")
+        this.keys.bind("fire", "pointer")
         this.keys.bindGamepad("fire", 0, "x")
         this.keys.bind("dash", "c")
         this.keys.bindGamepad("dash", 0, "b")

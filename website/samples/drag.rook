@@ -27,14 +27,14 @@ class Puzzle extends App {
 
     override fn update(dt: Float) {
         let pointer = Vec2(mouseX(), mouseY())
-        if pressed("mouse1") {
+        if pressed("pointer") {
             this.held = this.under(pointer)
             if this.held >= 0 { this.grip = this.pieces[this.held].at - pointer }
         }
         if this.held < 0 { return }
         let piece = this.pieces[this.held]
         piece.at = pointer + this.grip
-        if !down("mouse1") {
+        if !down("pointer") {
             if (piece.at - piece.home).length() < 18 {
                 piece.at = piece.home
                 tone(700, 0.06)

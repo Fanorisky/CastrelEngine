@@ -27,11 +27,11 @@ class Painter extends App {
         let col = mouseX() / 16
         let row = mouseY() / 16
         if col < 0 || row < 0 || col >= layer.cols || row >= layer.rows { return }
-        if down("mouse1") && !down("space") {
+        if down("pointer") && !down("space") {
             if layer.at(col, row) == 0 { layer.set(col, row, 1) }
             this.refresh()
         }
-        if down("mouse3") || (down("mouse1") && down("space")) {
+        if down("mouse.right") || (down("pointer") && down("space")) {
             layer.set(col, row, 0)
             this.refresh()
         }
