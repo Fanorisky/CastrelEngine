@@ -68,7 +68,7 @@ The file `items.json` belongs in `assets`. The game reads it when it first uses 
 | `all()`, `ids()` | All rows or ids, in the order of the file |
 | `size()` | The number of rows |
 
-A row is a copy. Changing it does not change the table.
+A row is a copy, so a new price on it does not change the table. Lists and objects inside of the row are shared with the table. Copy them before you change them.
 
 `Ref<Item>` and `Ref<Monster>` are different types, so the compiler rejects a monster's id where an item belongs.
 
