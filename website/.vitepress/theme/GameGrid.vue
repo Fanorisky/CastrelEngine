@@ -3,8 +3,9 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { games } from './games.mjs'
 
-const front = ['mercusuar', 'bottle', 'lentera', 'swarm'].map(id => [id, games[id]])
 import DemoPlayer from './DemoPlayer.vue'
+
+const front = ['mercusuar', 'bottle', 'lentera', 'swarm'].map(id => [id, games[id]])
 
 const grid = ref(null)
 const dialog = ref(null)
@@ -27,6 +28,7 @@ async function show(id) {
   dialog.value.showModal()
 }
 
+defineExpose({ show })
 onMounted(() => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
   observer = new IntersectionObserver(entries => {

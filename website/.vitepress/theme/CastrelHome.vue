@@ -1,112 +1,123 @@
 <script setup>
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import linux from 'simple-icons/icons/linux.svg?raw'
 import android from 'simple-icons/icons/android.svg?raw'
 import web from 'simple-icons/icons/html5.svg?raw'
-import modules from '../generated/api-index.json'
+import { release } from '../guide.mjs'
 import { samples } from './games.mjs'
 import GameGrid from './GameGrid.vue'
 import DemoPlayer from './DemoPlayer.vue'
 
+const root = ref(null)
+const grid = ref(null)
 const more = Object.keys(samples).length - 1
-const taste = ['parallax', 'bricks', 'fog', 'instances', 'model', 'form', 'piano', 'render-target'].map(id => ({ id, ...samples[id] }))
+const taste = ['bricks', 'model', 'form', 'particles'].map(id => ({ id, ...samples[id] }))
 const windows = '<svg viewBox="0 0 24 24"><path d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>'
 const repo = 'https://github.com/Fanorisky/CastrelEngine'
 const targets = [
-  { name: 'Linux', icon: linux, text: 'x86_64, native or bytecode', href: withBase('/guide/installation.html') },
-  { name: 'Windows', icon: windows, text: 'x86_64, native or bytecode', href: withBase('/guide/installation.html#windows') },
-  { name: 'Android', icon: android, text: 'ARM64, ARMv7 and x86_64', href: withBase('/guide/android.html') },
-  { name: 'Web', icon: web, text: 'WebAssembly and WebGL2', href: withBase('/guide/web.html') }
+  { name: 'Linux', icon: linux, href: '/guide/installation.html' },
+  { name: 'Windows', icon: windows, href: '/guide/installation.html#windows' },
+  { name: 'Android', icon: android, href: '/guide/android.html' },
+  { name: 'Web', icon: web, href: '/guide/web.html' }
 ]
-const phone = [
-  ['Play on your phone', 'Connect it with a cable. No Android Studio, no Gradle and no C compiler are needed, and a build takes seconds.', 'rook run demo --target android'],
-  ['Change it while you hold it', 'Save a file, and the game on the phone takes the new code, images and shaders without starting again.', 'rook run demo --target android --watch'],
-  ['Send it to Google Play', 'One command makes the signed bundle. Ads, purchases and other Java or Kotlin code connect through a small class.', 'rook build demo --target android \\\n  --release -o demo.aab']
+const cards = [
+  { title: 'Change it while it runs', text: 'Save a file, and the running game takes the new code at the next frame. The score, the level and everything on screen stay. This clip is the Playground.',
+    video: 'reload', alt: 'Numbers change in the code and the circles in the running game follow', link: '/playground.html', action: 'Try it in your browser' },
+  { title: 'Shaders you can read', text: 'RKSL looks like Rook, and one file runs on desktops, phones and in browsers. Mistakes show up before the game starts.',
+    image: 'shader-waves', alt: 'Bands of color that flow into each other', link: '/playground.html#waves', action: 'Edit this shader' },
+  { title: 'Thousands at once', text: 'Castrel draws 20,000 sprites that share an image in one call. Moving them takes 2.9 ms per frame on a 2.1 GHz Xeon.',
+    image: 'sample-instances', alt: 'A field of many cubes', link: '/guide/performance.html', action: 'See how it works' },
+  { title: '3D in the same window', text: 'Load glTF models, light them and add fog, shadows and bloom. 2D menus go on top.',
+    image: 'island', alt: '', link: '/guide/3d-start.html', action: 'Make a 3D scene' },
+  { title: 'Every kind of input', text: 'Name an action once and bind keys, gamepads and touch to it. Record it all to test whole levels.',
+    image: 'platformer', alt: '', link: '/guide/actions.html', action: 'Bind an action' },
+  { title: 'Play together', text: 'Write the server in Rook too. Four players share this market, and only what changed is sent.',
+    image: 'village', alt: '', link: '/guide/multiplayer.html', action: 'Go online' }
 ]
-const claims = [
-  ['20,000 sprites, one draw call', 'Move, turn and fade each one as its own node. Castrel sends all that share an image to the graphics card at once.'],
-  ['5,000 3D objects, three draw calls', 'That includes their shadows. Copies of a mesh are drawn together without any setup.'],
-  ['Your game as machine code', 'Rook compiles your game when it starts on desktop and 64-bit Android, and to WebAssembly in the browser. There is nothing else to install.']
-]
-const features = [
-  ['Edit while it runs', 'Save a file and the running game takes the new code at the next frame.'],
-  ['2D and 3D together', 'Tile maps, sprites and UI share a window with glTF models, PBR materials and shadows.'],
-  ['Tests on the real device', 'Record input to test a whole level without a display, or run the same tests on a phone and in a browser.'],
-  ['Every kind of input', 'Bind keyboard, mouse, gamepad and touch controls to the same named actions. Phones add tilt and vibration.'],
-  ['Online', 'Load data over HTTPS, or play in rooms with a server that is written in Rook too.'],
-  ['Levels from Tiled and LDtk', 'Load maps from free editors, find paths for enemies, and offer the game in several languages.'],
-  ['Sharp when it can be', 'Castrel can lower the resolution of heavy scenes on a slow phone and raise it again on a fast one.'],
-  ['Sound with 32 voices', 'Play WAV and OGG through separate music, effects and UI buses.'],
-  ['Files that load in the background', 'Images, audio, fonts and models decode on worker threads.'],
-  ['Native builds', 'Compile the same source through C11 to an executable that needs nothing else installed.'],
-  ['Plugins', 'Add C libraries as packages, such as Box2D for physics or SQLite for data.'],
-  ['Free under MIT', 'No fees and no revenue share. The engine, language and runtime are all open source.']
-]
-const toolkits = [
-  { name: 'game', title: '2D, input, sound and UI', items: modules.filter(m => m.name.startsWith('game.')) },
-  { name: 'three', title: '3D scenes and rendering', items: modules.filter(m => m.name.startsWith('three.')) }
-]
+let observer
+
+onMounted(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (target.tagName === 'VIDEO') isIntersecting ? target.play().catch(() => {}) : target.pause()
+      else if (isIntersecting) {
+        target.classList.replace('waiting', 'arrived')
+        observer.unobserve(target)
+      }
+    }
+  }, { threshold: 0.1 })
+  for (const video of root.value.querySelectorAll('.cards video')) observer.observe(video)
+  for (const part of root.value.querySelectorAll('.rise')) {
+    if (part.getBoundingClientRect().top < innerHeight) continue
+    part.classList.add('waiting')
+    observer.observe(part)
+  }
+})
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <main class="castrel">
+  <main ref="root" class="castrel">
     <section class="hero" :style="{ backgroundImage: `url(${withBase('/castrel-horizon.svg')})` }">
       <div class="wrap">
         <h1 class="lockup"><img :src="withBase('/generated/castrel.svg')" alt="" width="132" height="132">Castrel</h1>
         <p class="hero-line">Make 2D and 3D games in Rook</p>
-        <p class="hero-text">Castrel is a free, open source game engine. Change your game while it runs, then build it for desktop, Android and the web.</p>
+        <p class="hero-text">Castrel is a free game engine for people who like to write code. Change your game while it runs, then build it for desktop, Android and the web.</p>
         <div class="actions">
-          <a class="button" :href="withBase('/guide/')">Read the docs</a>
-          <a class="button quiet" :href="withBase('/samples/')">Browse the samples</a>
+          <button type="button" class="button" @click="grid.show('mercusuar')">Play a game</button>
+          <a class="button quiet" :href="withBase('/guide/installation.html')">Install</a>
         </div>
+        <p class="hero-version"><a :href="repo + '/blob/main/CHANGELOG.md'">Version {{ release }}</a>, open source under the MIT License</p>
       </div>
     </section>
 
     <section class="games">
       <div class="wrap">
-        <GameGrid />
+        <GameGrid ref="grid" />
         <p class="note">All of them run in your browser. Click one to play it here.</p>
       </div>
     </section>
 
-    <section class="targets">
-      <div class="wrap targets-row">
-        <div>
-          <h2>One game, four platforms</h2>
-          <p>Every build shares the same Rook source and the same runtime.</p>
+    <section class="devices">
+      <div class="wrap">
+        <div class="screens rise" role="img" aria-label="The painted valley of Gust in a desktop window and on a phone, where it shows more of the valley">
+          <div class="window"><i></i><img :src="withBase('/media/gust-desktop.webp')" width="1120" height="630" alt="" loading="lazy"></div>
+          <img class="phone" :src="withBase('/media/gust-phone.webp')" width="844" height="390" alt="" loading="lazy">
         </div>
-        <ul>
-          <li v-for="t in targets" :key="t.name">
-            <a :href="t.href"><i aria-hidden="true" v-html="t.icon"></i><strong>{{ t.name }}</strong><span>{{ t.text }}</span></a>
+        <div>
+          <h2>One game, every screen</h2>
+          <p>Gust is the same Rook source in a window and on a phone. No Android Studio, no Gradle and no C compiler are needed.</p>
+          <pre tabindex="0"><code>rook run gust
+rook run gust --target android
+rook build gust --target web</code></pre>
+          <ul>
+            <li v-for="t in targets" :key="t.name"><a :href="withBase(t.href)"><i aria-hidden="true" v-html="t.icon"></i>{{ t.name }}</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>What it does for you</h2>
+        <ul class="cards">
+          <li v-for="card in cards" :key="card.title" class="rise">
+            <video v-if="card.video" :src="withBase('/media/' + card.video + '.mp4')" :poster="withBase('/media/' + card.video + '.webp')" muted loop playsinline preload="none" :aria-label="card.alt"></video>
+            <img v-else :src="withBase('/media/' + card.image + '.webp')" width="640" height="360" :alt="card.alt" loading="lazy">
+            <h3>{{ card.title }}</h3>
+            <p>{{ card.text }}</p>
+            <a :href="withBase(card.link)">{{ card.action }}</a>
           </li>
         </ul>
       </div>
     </section>
 
-    <section class="band">
-      <div class="wrap">
-        <h2>On your phone in one command</h2>
-        <ol class="steps">
-          <li v-for="[name, text, command] in phone" :key="name"><strong>{{ name }}</strong><span>{{ text }}</span><pre tabindex="0"><code>{{ command }}</code></pre></li>
-        </ol>
-        <p class="note">New to phone games? <a :href="withBase('/guide/phone-game.html')">Build a tilting marble game</a> and follow it all the way to the store.</p>
-      </div>
-    </section>
-
     <section class="band tint">
       <div class="wrap">
-        <h2>Fast, even when the screen is full</h2>
-        <dl class="features claims">
-          <div v-for="[name, text] in claims" :key="name"><dt>{{ name }}</dt><dd>{{ text }}</dd></div>
-        </dl>
-        <p class="note">Moving 20,000 sprite nodes takes 2.9 ms of processor time per frame on a 2.1 GHz Intel Xeon, not counting the graphics driver. A frame at 60 Hz lasts 16.7 ms. Lentera, the first game above, ran at 54 to 60 frames per second on an entry-level phone with a PowerVR GE8320.</p>
-      </div>
-    </section>
-
-    <section class="band">
-      <div class="wrap">
-        <h2>A taste of Castrel</h2>
-        <p class="lead">This is a complete program. Run it and move the knight, then see <a :href="withBase('/samples/')">{{ more }} more like it</a>.</p>
+        <h2>A whole program</h2>
+        <p class="lead">Run it and move the knight. <a :href="withBase('/samples/')">{{ more }} more samples</a> show one thing each.</p>
         <div class="code-and-play">
           <div class="code-pane"><slot /></div>
           <DemoPlayer id="sprites" />
@@ -116,52 +127,9 @@ const toolkits = [
             <a :href="withBase('/samples/' + sample.id + '.html')">
               <img :src="withBase('/media/sample-' + sample.id + '.webp')" width="640" height="360" alt="" loading="lazy">
               <strong>{{ sample.title }}</strong>
-              <span>{{ sample.text }}</span>
             </a>
           </li>
         </ul>
-      </div>
-    </section>
-
-    <section class="band tint">
-      <div class="wrap">
-        <h2>Shaders you can read</h2>
-        <p class="lead">Write them in RKSL, which looks like Rook. One file runs on desktops, phones and in browsers. The compiler finds mistakes before the game starts.</p>
-        <div class="code-and-play">
-          <div class="code-pane"><slot name="shader" /></div>
-          <div class="shader-look">
-            <a :href="withBase('/playground.html#waves')"><img :src="withBase('/media/shader-waves.webp')" width="640" height="360" alt="Bands of color that flow into each other" loading="lazy"></a>
-            <p>Join shaders that do not know each other, give every object its own values, and test them without a graphics card. Kernels move a hundred thousand sparks at once.</p>
-            <div class="actions">
-              <a class="button" :href="withBase('/playground.html#waves')">Change it in your browser</a>
-              <a class="button quiet" :href="withBase('/guide/shaders.html')">Learn RKSL</a>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band">
-      <div class="wrap">
-        <h2>What you get</h2>
-        <dl class="features">
-          <div v-for="[name, text] in features" :key="name"><dt>{{ name }}</dt><dd>{{ text }}</dd></div>
-        </dl>
-      </div>
-    </section>
-
-    <section class="band tint">
-      <div class="wrap">
-        <h2>The API</h2>
-        <p class="lead">Import only the modules your game uses. Each one links to its types and signatures.</p>
-        <div class="toolkits">
-          <section v-for="kit in toolkits" :key="kit.name">
-            <h3><code>{{ kit.name }}</code>{{ kit.title }}</h3>
-            <ul>
-              <li v-for="m in kit.items" :key="m.name"><a :href="withBase(m.href)">{{ m.name.split('.')[1] }}</a><span>{{ m.summary }}</span></li>
-            </ul>
-          </section>
-        </div>
       </div>
     </section>
 
@@ -171,7 +139,7 @@ const toolkits = [
           <h2>Start your own game</h2>
           <p>The template gives you a window, a square you can move, and a test. Edit it while it runs.</p>
           <div class="actions">
-            <a class="button" :href="withBase('/guide/quick-start.html')">Install Castrel</a>
+            <a class="button" :href="withBase('/guide/quick-start.html')">Quick start</a>
             <a class="button quiet" :href="repo">View on GitHub</a>
           </div>
         </div>

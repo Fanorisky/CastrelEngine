@@ -93,6 +93,19 @@ async function phone() {
   await done(page)
 }
 
+async function home() {
+  const page = await open('')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) < 4500, 'The front page stays short')
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter(entry => /chunks\/editor/.test(entry.name)).length), 0, 'The editor loads only in the playground')
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.body.scrollHeight; y += 300) { scrollTo(0, y); await new Promise(done => setTimeout(done, 60)) }
+  })
+  await page.waitForFunction(() => !document.querySelector('.waiting'))
+  await page.click('.hero button')
+  await page.waitForSelector('.game-dialog[open] iframe')
+  await page.context().close()
+}
+
 // Every program with the button compiles in the playground.
 async function programs() {
   const page = await open('')
@@ -126,7 +139,7 @@ async function programs() {
   await done(page)
 }
 
-const results = await Promise.allSettled([desktop(), phone(), programs()])
+const results = await Promise.allSettled([desktop(), phone(), home(), programs()])
 await browser.close()
 server.close()
 const failures = results.filter(result => result.status === 'rejected')

@@ -2,13 +2,10 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { copyFile, mkdir, readdir } from 'node:fs/promises'
-import { guide } from './guide.mjs'
+import { guide, release } from './guide.mjs'
 import rookGrammar, { rksl } from './rook-grammar.mjs'
 
 const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/api-index.json'), 'utf8'))
-
-// The newest published release.
-const release = '0.3.0'
 
 const base = process.env.CASTREL_SITE_BASE || '/CastrelEngine/'
 const origin = process.env.CASTREL_SITE_ORIGIN || 'https://fanorisky.github.io'

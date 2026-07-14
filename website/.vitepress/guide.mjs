@@ -1,3 +1,6 @@
+// The newest published release.
+export const release = '0.3.0'
+
 export const guide = [
   { text: 'Start', collapsed: true, items: [
     { text: 'Overview', link: '/guide/' },
