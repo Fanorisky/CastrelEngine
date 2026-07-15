@@ -104,7 +104,7 @@ fn main() { run(Loading(), 320, 180, "Loading", 3) }
 
 The kinds are `TEXTURE`, `SOUND`, `MUSIC`, `FONT`, `JSON`, `MESH` and `SHADER`. Turn a finished ticket into a usable object with `texture()`, `sound()`, `music()`, `font(pixels)`, `json()`, `mesh()` or `shader()`. Calling one of these on an unfinished ticket waits for it.
 
-A broken file never becomes ready. Check `ticket.error()`, which is empty when all is well. In a browser, preloading works the same way but the decoding happens at once.
+A broken file never becomes ready. Check `ticket.error()`, which is empty when all is well. The terminal shows the error too. In a browser, preloading works the same way but the decoding happens at once.
 
 ## Release what a level used
 

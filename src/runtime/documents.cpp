@@ -1,6 +1,7 @@
 #include "documents.hpp"
 #include "files.hpp"
 #include <SDL3/SDL.h>
+#include <iostream>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -119,14 +120,22 @@ void Documents::close(int64_t handle) {
 
 bool Documents::load(int64_t handle) {
     auto& entry = writable(handle);
+    std::error_code error;
+    if (!fs::exists(entry.file, error)) return false;
     try {
         auto next = decode(entry.file);
-        if (!next->is_object()) return false;
+        if (!next->is_object()) throw std::runtime_error("expected an object");
         entry.data = std::move(next);
         return true;
-    } catch (const Json::exception&) {
-        return false;
-    } catch (const std::runtime_error&) {
+    } catch (const std::exception&) {
+        // The next save would replace the only copy.
+        auto copy = entry.file;
+        copy += ".damaged";
+        fs::copy_file(entry.file, copy, fs::copy_options::overwrite_existing, error);
+        const auto name = entry.file.filename().string();
+        std::cerr << "[castrel] the save " << name << " is damaged";
+        if (!error) std::cerr << ". A copy is in " << name << ".damaged";
+        std::cerr << std::endl;
         return false;
     }
 }

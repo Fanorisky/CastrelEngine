@@ -41,7 +41,8 @@ with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
         check.write_text('import game.save as save\nfn main() { window(4,4,"",1)\n'
                          'let slot = save.SaveData("demo","slot_1")\nslot.setInt("x", 4)\n'
                          'assert(!slot.load() && slot.getInt("x",0) == 4, "transactional read") }')
-        run(rook, "run", check, "--headless")
+        assert "slot_1.json is damaged. A copy is in" in run(rook, "run", check, "--headless").stderr
+        assert (base / "slot_1.json.damaged").read_text() == "{ broken"
         check.write_text('import game.save as save\nfn main() { window(4,4,"",1)\n'
                          'save.SaveData("demo","../escape") }')
         assert "save names" in run(rook, "run", check, "--headless", status=1).stderr

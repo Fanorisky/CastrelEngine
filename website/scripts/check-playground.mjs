@@ -160,7 +160,7 @@ async function reload() {
 async function editor() {
   const page = await open()
   await page.click('.pg-tabs button:has-text("main.rook")')
-  const type = async (text, at) => {
+  const type = async (text, first, at) => {
     const whole = `import game\nimport game.ui as ui\nclass Hero extends App {\n    var root: ui.Root = ui.Root()\n    override fn init() {\n        \n    }\n}\nfn main() { run(Hero(), 64, 48, "x", 1) }\n`
     await edit(page, whole)
     await until(page, 'Ready')
@@ -169,23 +169,24 @@ async function editor() {
       view.dispatch({ selection: { anchor: view.state.doc.line(6).to } })
     })
     await page.keyboard.type(text, { delay: 20 })
-    await page.waitForSelector('.cm-tooltip-autocomplete', { timeout: 15000 })
+    // The list of the word before stays until the compiler has answered.
+    await page.waitForFunction(first => document.querySelector('.cm-completionLabel')?.textContent === first, first, { timeout: 15000 })
     const labels = await page.locator('.cm-completionLabel').allInnerTexts()
     if (at) await shoot(page, at)
     return labels
   }
-  let labels = await type('this.', 'complete')
+  let labels = await type('this.', 'dispose', 'complete')
   assert.ok(labels.includes('root') && labels.includes('scene') && !labels.includes('while'), labels.join())
-  labels = await type('this.root.fo')
+  labels = await type('this.root.fo', 'focus')
   assert.equal(labels[0], 'focus')
-  labels = await type('let b = ui.But')
+  labels = await type('let b = ui.But', 'Button')
   assert.equal(labels[0], 'Button')
   await page.waitForTimeout(150)
   await page.keyboard.press('Enter')
   assert.match(await code(page), /let b = ui\.Button\n/)
-  labels = await type('if down("poi')
+  labels = await type('if down("poi', 'pointer')
   assert.equal(labels[0], 'pointer')
-  labels = await type('texture("shi')
+  labels = await type('texture("shi', 'ship.png')
   assert.ok(labels.includes('ship.png'), labels.join())
 
   await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    if down("spcae") { print("no") }\n}\n')

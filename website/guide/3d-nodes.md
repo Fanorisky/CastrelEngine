@@ -8,7 +8,7 @@ Everything in a `World` is a `Node3D`. A node has a position, a rotation and a s
 | --- | --- |
 | `position` | Place relative to the parent |
 | `rotation` | Angles around X, Y and Z in radians, applied in this order |
-| `scale` | Size along each axis. `Vec3(1, 1, 1)` is normal |
+| `scale` | Size along each axis. `Vec3(1, 1, 1)` is normal, and 0 shows nothing |
 | `visible` | `false` hides the node and its children |
 | `active` | `false` stops `update` for the node and its children |
 | `wireframe` | Draw edges only |

@@ -39,7 +39,6 @@ def world():
     for calls, expected in [
         ("let node=scene.Node3D(); node.addChild(node)", "cycle"),
         ("let w=scene.World(); for i in 0..17 { w.addLight(Light3D()) }\nw.draw()", "16 local"),
-        ("let n=mesh.cube(); n.scale.x=0; let w=scene.World(); w.addChild(n); w.draw()", "non-singular"),
         ("mesh.sphere(2,4)", "subdivisions"),
         ("let w=scene.World(); w.camera.orthographicHeight=-2; w.draw()", "orthographic height"),
     ]:

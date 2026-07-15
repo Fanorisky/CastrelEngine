@@ -231,7 +231,7 @@ float Scene::push(const Pose& pose) {
     if (transforms.size() >= 256) throw std::runtime_error("node hierarchy too deep");
     auto matrix = Matrix::transform(pose.position, pose.rotation, pose.scale);
     if (const auto& parent = current(); transforms.size() > 1) matrix = parent * matrix;
-    matrix.validate();
+    matrix.affine();
     transforms.push_back(matrix);
     return (matrix.point({}) - frame.camera.eye).length();
 }
@@ -286,7 +286,8 @@ void Scene::illuminate(const Light& light) {
 void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matrix& transform,
                   const Material& material) {
     material.validate();
-    transform.validate();
+    transform.affine();
+    if (transform.flat()) return;
     if (material.shader && device) device->shading->require(material.shader, rksl::Kind::Surface);
     // The software renderer cannot place the copies.
     if (copies && !device) return;
@@ -368,7 +369,8 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
                 if (frame.draws.size() > before) first = before;
                 continue;
             }
-            transform.validate();
+            transform.affine();
+            if (transform.flat()) continue;
             const Sphere bounds{transform.point(mesh.bounds.center),
                                 mesh.bounds.radius * transform.radiusScale()};
             const bool visible = cameraVolume->visible(bounds);

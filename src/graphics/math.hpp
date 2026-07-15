@@ -69,13 +69,20 @@ struct Matrix {
         float xy = std::abs(x.dot(y)), xz = std::abs(x.dot(z)), yz = std::abs(y.dot(z));
         return std::sqrt(std::max({x.dot(x) + xy + xz, y.dot(y) + xy + yz, z.dot(z) + xz + yz}));
     }
-    void validate() const {
+    // A scale of zero leaves nothing to draw.
+    bool flat() const {
+        Vec3 x{v[0], v[1], v[2]}, y{v[4], v[5], v[6]}, z{v[8], v[9], v[10]};
+        return std::abs(x.cross(y).dot(z)) < 1.e-16f;
+    }
+    void affine() const {
         for (float value : v)
             if (!(std::abs(value) <= 1e6f)) throw std::runtime_error("invalid mesh transform");
-        Vec3 x{v[0], v[1], v[2]}, y{v[4], v[5], v[6]}, z{v[8], v[9], v[10]};
-        if (v[3] != 0 || v[7] != 0 || v[11] != 0 || v[15] != 1 ||
-            std::abs(x.cross(y).dot(z)) < 1.e-16f)
-            throw std::runtime_error("expected a non-singular affine transform");
+        if (v[3] != 0 || v[7] != 0 || v[11] != 0 || v[15] != 1)
+            throw std::runtime_error("expected an affine transform");
+    }
+    void validate() const {
+        affine();
+        if (flat()) throw std::runtime_error("expected a non-singular affine transform");
     }
     static Matrix transform(Vec3 p, Vec3 angles, Vec3 scale) {
         float cx = 1, sx = 0, cy = 1, sy = 0, cz = 1, sz = 0;

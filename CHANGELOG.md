@@ -25,6 +25,9 @@
 - The Playground has a new editor. It completes names, explains them, marks mistakes while you type and
   folds code. Changed Rook code reaches the running game, which goes on from the same place. Your
   programs are kept in a list and can be downloaded as a project.
+- A 3D node with a scale of zero draws nothing. It used to stop the game.
+- The terminal names files that `preload` could not read, and a damaged save is copied before the game
+  replaces it.
 - Slow scrolling with a touchpad or a precise wheel counts. Small steps used to be lost.
 - `debug.tune("gravity", 900, 0, 2000)` gives a number a slider while the game runs. F1 or a tap with
   three fingers opens the panel, which copies changed values as code. `debug.command` adds commands

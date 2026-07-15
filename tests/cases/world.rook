@@ -87,6 +87,12 @@ fn main() {
         item.dispose()
     }
     plane.dispose()
+    // Nothing is left of these, and they do not stop the game.
+    let flat = world.addChild(mesh.cube())
+    flat.position = Vec3(0, 0, 1)
+    flat.scale = Vec3(0, 0, 0)
+    let part = flat.addChild(mesh.cube())
+    part.scale = Vec3(2, 0, 2)
     world.draw()
     present()
     world.dispose()

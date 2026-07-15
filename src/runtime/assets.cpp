@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <deque>
 #include <future>
+#include <iostream>
 #include <map>
 #include <ostream>
 #include <thread>
@@ -252,6 +253,9 @@ struct Assets::Storage {
                 publish(record, record.task.get());
             } catch (const std::exception& e) {
                 record.error = e.what();
+                std::cerr << "[castrel] cannot load "
+                          << record.key.second.lexically_relative(root).generic_string() << ": "
+                          << record.error << std::endl;
             }
         }
         return record.handle != 0;

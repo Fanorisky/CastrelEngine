@@ -921,6 +921,13 @@ def game():
     run(rook, "run", path, "--assets", game_dir / "assets", "--frames", 1)
     path = source('fn main() { window(16,16,"test",1); texture("../rook.json") }')
     assert "asset unavailable" in run(rook, "run", path, "--assets", game_dir / "assets", "--headless", code=1).stderr
+    Path("broken").mkdir()
+    Path("broken/bad.png").write_text("no picture")
+    path = source('import game.assets as assets\nfn main() { window(8, 8, "", 1)\nlet files = assets.AssetManager()\n'
+                  'let ticket = files.preload(assets.TEXTURE, "bad.png")\n'
+                  'while ticket.error() == "" { present() }\nprint(files.ready()) }')
+    result = run(rook, "run", path, "--assets", "broken", "--headless", "--frames", "100000")
+    assert result.stdout == "false\n" and result.stderr.count("cannot load bad.png: ") == 1, result.stderr
 
 
 def runner():

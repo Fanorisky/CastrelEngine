@@ -70,7 +70,7 @@ fn main() {
 
 | Method | Effect |
 | --- | --- |
-| `load()` | Read the file. Returns `false` if it is missing or damaged, and keeps the current values |
+| `load()` | Read the file. Returns `false` if it is missing or damaged, and keeps the current values. A damaged file is copied to `name.json.damaged` |
 | `save()` | Write the file. Returns `false` on failure |
 | `setInt`, `setFloat`, `setBool`, `setString` | Store a value under a name |
 | `getInt`, `getFloat`, `getBool`, `getString` | Read a value, with a fallback |
