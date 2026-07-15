@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CASTREL_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-GAME_INPUT="${1:-${CASTREL_ROOT}/examples/platformer}"
+GAME_INPUT="${1:-${CASTREL_ROOT}/examples/chess}"
 BUILD_DIR="${BUILD_DIR:-/tmp/castrel-web-build}"
 
 if [[ -z "${EMSDK:-}" && -f "$HOME/.cache/castrel-toolchains/emsdk/emsdk_env.sh" ]]; then
@@ -76,6 +76,14 @@ echo "==> Building Castrel Web/WASM bundle"
 cmake --build "${BUILD_DIR}" --target castrel_web -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 
 node "${SCRIPT_DIR}/pack.mjs" "$GAME_RBC" "$ASSETS_DIR" "${BUILD_DIR}/dist/game.data"
+node - "${BUILD_DIR}/dist" <<'JS'
+const fs = require('node:fs');
+const [dist] = process.argv.slice(2);
+const size = (name) => [name, fs.statSync(`${dist}/${name}`).size];
+const sizes = JSON.stringify(Object.fromEntries(['index.wasm', 'index.compat.wasm', 'game.data'].map(size)));
+const page = fs.readFileSync(`${dist}/index.html`, 'utf8');
+fs.writeFileSync(`${dist}/index.html`, page.replace('</title>', `</title>\n<script>var castrelSizes = ${sizes}</script>`));
+JS
 
 echo "==> Web bundle ready: ${BUILD_DIR}/dist/index.html"
 ls -lh "${BUILD_DIR}/dist/"

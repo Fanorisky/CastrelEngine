@@ -99,6 +99,8 @@ def main(root):
 
     out = game / "out/web"
     assert run("build", {"title": "Tom & <Jerry>", "icon": "icon.png"}).strip() == str(out)
+    sizes = json.loads((out / "index.html").read_text().split("castrelSizes = ")[1].split("</script>")[0])
+    assert sizes == {name: (out / name).stat().st_size for name in ("index.wasm", "game.data")}
     files = unpack(out / "game.data")
     look = json.loads(files.pop("assets/look.rksl"))
     assert look["name"] == "Look" and list(look["modules"]) == ["assets/lib/tone.rksl"]

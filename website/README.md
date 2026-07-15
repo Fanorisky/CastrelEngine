@@ -34,7 +34,7 @@ python3 tests/site_guides.py build/rook sprites tiles
 ROOK_BIN=/path/to/castrel/bin/rook website/scripts/build-play.sh
 ```
 
-`public/play/engine-revision.txt` records the engine commit used. `node scripts/check-play.mjs` checks that every demo has its pack and images, and that each pack matches its sample source.
+`public/play/engine-revision.txt` records the engine commit used. `node scripts/check-play.mjs` checks that every demo has its pack and images, and that each pack matches its sample source. `node scripts/check-loading.mjs` watches the loading bar with a slow server and needs Playwright.
 
 ## Playground
 

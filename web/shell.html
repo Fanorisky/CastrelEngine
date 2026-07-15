@@ -91,13 +91,25 @@
       return getContext.call(this, type, { ...attributes, alpha: false, powerPreference: 'high-performance' });
     };
 
+    const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly &&
+      !new URLSearchParams(location.search).has('compat');
+    // The build writes the sizes of the files before this script.
+    const sizes = globalThis.castrelSizes;
     var Module = Object.assign(globalThis.Module || {}, {
       canvas,
       print(text) { console.log('[castrel]', text); },
       printErr(text) { console.warn('[castrel]', text); },
+      castrelSizes: sizes && { wasm: sizes[jspi ? 'index.wasm' : 'index.compat.wasm'], data: sizes['game.data'] },
       setStatus(text) {
-        const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '');
-        if (part) bar.firstElementChild.style.transform = 'scaleX(' + Math.min(1, part[1] / part[2]) + ')';
+        const [, received, total, amount] = /^Downloading\.\.\. (?:\((\d+)\/(\d+)\)|(.+))/.exec(text || '') || [];
+        if (amount) {
+          bar.hidden = true;
+          label.textContent = 'Loading ' + amount;
+        } else if (total) {
+          const share = received / total;
+          bar.firstElementChild.style.transform = 'scaleX(' + share + ')';
+          label.textContent = share < 1 ? 'Loading ' + Math.floor(share * 100) + '%' : 'Starting';
+        }
       },
       onCastrelFrame(info) {
         if (info.frame === 1) {
@@ -113,8 +125,6 @@
     window.addEventListener('error', (event) => fail(event.message || event.error || 'Uncaught script error'));
     window.addEventListener('unhandledrejection', (event) => fail(event.reason || 'Unhandled promise rejection'));
 
-    const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly &&
-      !new URLSearchParams(location.search).has('compat');
     const script = document.createElement('script');
     script.src = jspi ? 'index.js' : 'index.compat.js';
     script.onerror = () => fail('The game could not be downloaded.');

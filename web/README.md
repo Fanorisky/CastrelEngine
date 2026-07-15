@@ -85,6 +85,8 @@ The canvas covers the page and is drawn at the resolution of the screen. Scaling
 
 A page of your own needs `<canvas id="canvas">` with a CSS size and `Module.canvas` before `index.js` loads. See [shell.html](shell.html).
 
+`Module.setStatus` receives `Downloading... (RECEIVED/TOTAL)` in bytes while the runtime and the game arrive. A build writes the sizes into `index.html` as `castrelSizes`, since hosts that compress files hide them. Pass them on as `Module.castrelSizes = { wasm, data }`. Without them the text is `Downloading... 1.2 MB`.
+
 Frames follow the display and never exceed `targetFPS`. A hidden tab runs four frames a second.
 
 ## Saves

@@ -36,17 +36,6 @@ rook run examples/lentera
 
 Press **Esc** to switch the effects off one by one and see what each one costs. Press **F1** or tap with three fingers to [change the jump, the gravity and the reach of the lamp](/guide/debugging#tune-values-while-you-play). [Light and shadow in 2D](/guide/lighting-2d) explains the technique. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/lentera).
 
-## Bottle
-
-A glass bottle that is half full. Drag it, turn it with two fingers, or tilt and shake the phone.
-
-```sh
-rook run examples/bottle
-rook run examples/bottle --target android
-```
-
-One shader traces the light through glass and liquid, and the waves are a small simulation in Rook. It is the best place to see `game.motion`, `quality.Adaptive` and a canvas that fills phones of every shape. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/bottle).
-
 ## Bestiary
 
 A picture book of creatures. Everything about them, even how they look, comes from one file of the CastleDB editor.

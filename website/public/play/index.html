@@ -53,6 +53,10 @@ globalThis.castrelKey = (code, down) => {
   }))
 }
 
+const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly && !query.has('compat')
+// pack-play.mjs writes the sizes of runtime.wasm and runtime.compat.wasm.
+const sizes = [4335204, 5968330]
+let title = 'the game'
 let next
 let taken
 var Module = {
@@ -69,8 +73,11 @@ var Module = {
   set castrelNext(code) {},
   locateFile: file => file.endsWith('.data') ? id + '.data' : file.replace('index', 'runtime'),
   setStatus(text) {
-    const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '')
-    if (part) bar.firstElementChild.style.width = 100 * part[1] / part[2] + '%'
+    const [, received, total] = /^Downloading\.\.\. \((\d+)\/(\d+)\)/.exec(text || '') || []
+    if (!total) return
+    const share = received / total
+    bar.firstElementChild.style.width = 100 * share + '%'
+    label.textContent = share < 1 ? `Loading ${title} ${Math.floor(share * 100)}%` : 'Starting ' + title
   },
   onCastrelFrame(info) {
     if (info.frame === 1) {
@@ -99,15 +106,16 @@ async function start() {
         if (data.castrel === 'write') Module.castrelWrite?.(data.name, data.text)
       })
     })
+    Module.castrelSizes = { wasm: sizes[+!jspi], data: 0 }
     tell('ready')
   } else {
     const packs = await (await fetch('packs.json')).json()
     if (!Object.hasOwn(packs, id)) throw new Error('Unknown demo: ' + id)
-    document.title = packs[id].title
-    label.textContent = 'Loading ' + packs[id].title
+    document.title = title = packs[id].title
+    label.textContent = 'Loading ' + title
+    Module.castrelSizes = { wasm: sizes[+!jspi], data: packs[id].size }
   }
   const script = document.createElement('script')
-  const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly
   script.src = jspi ? 'runtime.js' : 'runtime.compat.js'
   script.onerror = () => fail(script.src + ' failed to load')
   document.body.append(script)

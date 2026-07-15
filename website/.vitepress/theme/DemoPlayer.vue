@@ -6,7 +6,6 @@ import { games, samples } from './games.mjs'
 const props = defineProps({ id: { type: String, required: true }, autostart: Boolean })
 const demo = computed(() => games[props.id] || samples[props.id])
 const poster = computed(() => withBase('/media/' + (samples[props.id] ? 'sample-' : '') + props.id + '.webp'))
-const tall = computed(() => parseInt(demo.value.ratio) < 10)
 const playing = ref(false)
 const run = ref(0)
 const canExpand = ref(false)
@@ -45,7 +44,7 @@ onBeforeUnmount(() => window.removeEventListener('castrel-play', yieldTo))
 </script>
 
 <template>
-  <div ref="player" class="player" :class="{ tall }">
+  <div ref="player" class="player">
     <div class="player-screen" :style="{ aspectRatio: demo.ratio || '16 / 9' }">
       <iframe
         v-if="playing" ref="frame" :key="run"

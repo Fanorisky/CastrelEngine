@@ -41,7 +41,6 @@ pack form "Form" "$games/form" "$games/form/assets/."
 pack lentera "Lentera" "$games/lentera" "$games/lentera/assets/."
 pack mercusuar "Mercusuar" "$games/mercusuar" "$games/mercusuar/assets/."
 pack gust "Gust" "$games/gust" "$games/gust/assets/."
-pack bottle "Bottle" "$games/bottle" "$games/bottle/assets/."
 pack village "Village" "$games/village" "$games/village/assets/."
 pack swarm "Swarm" "$games/swarm" "$games/swarm/assets/."
 for source in "$site"/samples/*.rook; do

@@ -101,9 +101,34 @@ async function home() {
     for (let y = 0; y < document.body.scrollHeight; y += 300) { scrollTo(0, y); await new Promise(done => setTimeout(done, 60)) }
   })
   await page.waitForFunction(() => !document.querySelector('.waiting'))
+  await shoot(page, 'home')
   await page.click('.hero button')
   await page.waitForSelector('.game-dialog[open] iframe')
   await page.context().close()
+}
+
+// The menu fits at every width where it is shown, which includes phones that ask for desktop pages.
+async function menu() {
+  const wrong = []
+  await Promise.all(['', 'guide/', 'api/', 'samples/', 'playground.html'].map(async address => {
+    const page = await open(address)
+    for (const width of [768, 800, 860, 959, 960, 980, 1024, 1099, 1100, 1151, 1279, 1280, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 860 })
+      await page.waitForTimeout(80)
+      const problem = await page.evaluate(() => {
+        const parts = [...document.querySelectorAll('.VPNavBarTitle .title, .VPNavBarSearch button, .VPNavBarMenu > *, .VPNavBarExtra, .VPNavBarAppearance, .VPNavBarSocialLinks')]
+          .map(part => part.getBoundingClientRect()).filter(box => box.width).sort((a, b) => a.left - b.left)
+        if (document.documentElement.scrollWidth > innerWidth) return 'the page scrolls sideways'
+        if (parts.length < 9) return 'only ' + parts.length + ' parts'
+        if (parts.at(-1).right > innerWidth) return 'cut off by ' + Math.round(parts.at(-1).right - innerWidth)
+        if (parts.some((box, i) => i && box.left < parts[i - 1].right - 1)) return 'parts overlap'
+      })
+      if (problem) wrong.push(`${address || 'home'} at ${width}: ${problem}`)
+      if (width === 980) await shoot(page, 'menu-' + (address.replace(/\W/g, '') || 'home'))
+    }
+    await done(page)
+  }))
+  assert.deepEqual(wrong.sort(), [])
 }
 
 // Every program with the button compiles in the playground.
@@ -139,7 +164,7 @@ async function programs() {
   await done(page)
 }
 
-const results = await Promise.allSettled([desktop(), phone(), home(), programs()])
+const results = await Promise.allSettled([desktop(), phone(), home(), menu(), programs()])
 await browser.close()
 server.close()
 const failures = results.filter(result => result.status === 'rejected')

@@ -113,6 +113,13 @@ fs::path package(const Json& project, const fs::path& stage) {
 
     // An invalid shader must not leave half a build.
     pack(project, stage / "game.rbc", stage / "game.data");
+    Json sizes;
+    for (const auto& name : {"index.wasm", "index.compat.wasm"})
+        if (fs::exists(source / name)) sizes[name] = fs::file_size(source / name);
+    sizes["game.data"] = fs::file_size(stage / "game.data");
+    page.insert(page.find("</title>") + 8,
+                "\n<script>var castrelSizes = " + sizes.dump() + "</script>");
+
     fs::create_directories(output);
     for (auto& item : fs::directory_iterator(source)) {
         const auto name = item.path().filename();

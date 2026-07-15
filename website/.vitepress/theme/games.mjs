@@ -28,14 +28,6 @@ export const games = {
     keys: [],
     run: 'rook run examples/mercusuar', source: tree + 'mercusuar'
   },
-  bottle: {
-    title: 'Bottle', kind: 'Glass and liquid', ratio: '9 / 16',
-    text: 'Shake it, tip it over or turn it with two fingers. One shader traces the light through glass and liquid, and the picture adapts its sharpness to the device.',
-    alt: 'A glass bottle half full of glowing amber liquid that sways',
-    help: 'Drag it, turn it with Q and E',
-    keys: [['KeyQ', '↺', 'Turn left'], ['KeyE', '↻', 'Turn right']],
-    run: 'rook run examples/bottle', source: tree + 'bottle'
-  },
   swarm: {
     title: 'Swarm', kind: '100,000 sparks on the GPU', ratio: '16 / 9',
     text: 'A hundred thousand sparks chase the pointer. The graphics card moves and draws them all.',

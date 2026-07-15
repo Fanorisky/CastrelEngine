@@ -18,4 +18,7 @@ for (const id of (await readdir(path.join(work, 'packs'))).sort()) {
       .sort()
   }
 }
+const page = path.join(out, 'index.html')
+const sizes = await Promise.all(['runtime.wasm', 'runtime.compat.wasm'].map(async file => (await stat(path.join(out, file))).size))
+await writeFile(page, (await readFile(page, 'utf8')).replace(/^const sizes = .*$/m, `const sizes = [${sizes.join(', ')}]`))
 await writeFile(path.join(out, 'packs.json'), JSON.stringify(packs) + '\n')

@@ -1,6 +1,9 @@
 // Unpacks game.data into /game before main() starts. src/runtime/pack.hpp describes the format.
 // A page can set Module.castrelData to the bytes of such a file, or a promise of them. It can change
 // an asset of the running game with Module.castrelWrite(name, text).
+// Module.setStatus gets "Downloading... (RECEIVED/TOTAL)" in bytes, for the runtime and the game
+// together. The total comes from Module.castrelSizes = { wasm, data }, because hosts that compress
+// files hide their size. Without it the text is "Downloading... 1.2 MB".
 const castrelFail = (message) => {
   globalThis.__castrelError = message;
   Module['onCastrelError']?.(message);
@@ -10,26 +13,42 @@ if (location.protocol === 'file:') {
   Module['instantiateWasm'] = () => ({});
   castrelFail('This game needs a web server. Start it with `rook run --target web`.');
 }
+const castrelReceived = { wasm: 0, data: 0 };
+// Counts a copy, because browsers keep compiled code only for responses that nobody changed.
+const castrelFetch = async (file, part) => {
+  const response = await fetch(file);
+  if (!response.ok) throw new Error('Cannot load ' + file + ' (HTTP ' + response.status + ')');
+  const sizes = Module['castrelSizes'];
+  const total = sizes ? sizes['data'] + sizes['wasm'] : 0;
+  const count = async () => {
+    for (const reader = response.clone().body.getReader();;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      castrelReceived[part] += value.length;
+      const received = castrelReceived['wasm'] + castrelReceived['data'];
+      Module['setStatus']?.('Downloading... ' + (total ? `(${Math.min(received, total)}/${total})`
+        : (received / 1e6).toFixed(1) + ' MB'));
+    }
+  };
+  count().catch(() => {});
+  return response;
+};
+Module['instantiateWasm'] ??= (imports, done) => {
+  castrelFetch(findWasmBinary(), 'wasm')
+    .then(async (response) => response.headers.get('Content-Type')?.startsWith('application/wasm')
+      ? WebAssembly.instantiateStreaming(response, imports)
+      : WebAssembly.instantiate(await response.arrayBuffer(), imports))
+    .then(({ instance, module }) => done(instance, module))
+    .catch((error) => castrelFail(error.message));
+  return {};
+};
 Module['preRun'] = [].concat(Module['preRun'] || [], () => {
   addRunDependency('castrel-game');
   Module['castrelWrite'] = (name, text) => FS.writeFile('/game/assets/' + name, text);
   const download = async () => {
     const name = 'game.data';
-    const response = await fetch(Module['locateFile']?.(name, '') ?? name);
-    if (!response.ok) throw new Error('Cannot load game.data (HTTP ' + response.status + ')');
-    // The size is unknown to the page when the host compresses the file.
-    const total = response.headers.get('Content-Encoding') ? 0
-      : Number(response.headers.get('Content-Length'));
-    const chunks = [];
-    let received = 0;
-    for (const reader = response.body.getReader();;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      if (total) Module['setStatus']?.(`Downloading data... (${received}/${total})`);
-    }
-    return new Uint8Array(await new Blob(chunks).arrayBuffer());
+    const response = await castrelFetch(Module['locateFile']?.(name, '') ?? name, 'data');
+    return new Uint8Array(await response.arrayBuffer());
   };
   const load = async () => {
     const bytes = await (Module['castrelData'] ?? download());

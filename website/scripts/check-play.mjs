@@ -27,5 +27,7 @@ for (const id of Object.keys(games)) {
   for (const type of ['.webp', '.mp4']) await access(path.join(media, id + type))
 }
 for (const file of ['js', 'wasm', 'compat.js', 'compat.wasm']) await access(path.join(play, 'runtime.' + file))
+const sizes = await Promise.all(['runtime.wasm', 'runtime.compat.wasm'].map(async file => (await stat(path.join(play, file))).size))
+assert.ok((await readFile(path.join(play, 'index.html'), 'utf8')).includes(`const sizes = [${sizes.join(', ')}]`), 'The loading bar needs the sizes of the runtime')
 for (const file of ['js', 'wasm']) await access(path.join(play, 'compiler.' + file))
 console.log('Demo checks passed: ' + ids.length + ' packs')

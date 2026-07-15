@@ -58,11 +58,11 @@
 .castrel :focus-visible, .game-dialog :focus-visible, .site-footer :focus-visible { outline: 3px solid var(--castrel-ember); outline-offset: 2px; }
 .castrel .lead { max-width: 660px; margin-top: 12px; color: var(--castrel-soft); font-size: 18px; }
 
-.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 6px; background: var(--castrel-ember); color: #2a1520; font-size: 17px; font-weight: 650; }
-.button:hover { background: #ffb48f; }
-.button.quiet { background: #2b1b45; color: #fff; }
+.castrel .button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 6px; background: var(--castrel-ember); color: #2a1520; font-size: 17px; font-weight: 650; }
+.castrel .button:hover { background: #ffb48f; }
+.castrel .button.quiet { background: #2b1b45; color: #fff; }
 .castrel .start .quiet { background: #46307a; }
-.button.quiet:hover, .castrel .start .quiet:hover { background: #41296a; }
+.castrel .button.quiet:hover, .castrel .start .quiet:hover { background: #41296a; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 
 .hero, .start { background: #38215f center bottom / cover no-repeat; color: #fff; }
@@ -76,11 +76,10 @@
 .games { margin-top: calc(-1 * clamp(110px, 13vw, 200px)); padding-bottom: 36px; }
 .game-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
 .game-grid li { grid-column: span 4; }
-.game-grid li:nth-child(1) { grid-column: span 8; grid-row: span 2; }
-.game-grid li:nth-child(2) { grid-column: 9 / -1; grid-row: span 3; }
+.game-grid li:first-child { grid-column: 1 / -1; }
 .game-grid button { display: flex; flex-direction: column; height: 100%; width: 100%; border-radius: 6px; overflow: hidden; background: #1d162a; color: #fff; text-align: left; }
 .game-grid video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-.game-grid li:nth-child(2) video { flex: 1 1 auto; height: 0; aspect-ratio: auto; }
+.game-grid li:first-child video { aspect-ratio: 21 / 9; }
 .game-name { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; font-size: 15px; }
 .game-name strong { flex-shrink: 0; font: 660 19px/1.2 var(--castrel-head); }
 .game-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cabddd; }
@@ -114,7 +113,6 @@
 .castrel .cards a { color: var(--vp-c-brand-1); font-size: 16px; font-weight: 550; text-decoration: underline; text-underline-offset: 3px; }
 
 .band { padding: clamp(42px, 4vw, 54px) 0; }
-.tint { background: var(--castrel-tint); }
 .code-and-play { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: start; margin-top: 30px; }
 .code-pane div[class*='language-'] { margin: 0; position: relative; border-radius: 6px; background: #1d162a; }
 .code-pane pre { margin: 0; max-height: 360px; padding: 18px 20px; overflow: auto; font: 14px/1.6 var(--vp-font-family-mono); }
@@ -148,13 +146,10 @@
 .live-sample .player-run { background: var(--castrel-ember); color: #2a1520; font-weight: 650; }
 .live-sample .player-run:hover { background: #ffb48f; }
 .live-sample figcaption { margin-top: 10px; color: var(--castrel-soft); font-size: 15px; }
-.player.tall { width: min(100%, 420px, 48vh); margin-inline: auto; }
 .player:fullscreen { width: 100%; display: flex; flex-direction: column; border-radius: 0; }
 .player:fullscreen .player-screen { flex: 1; aspect-ratio: auto !important; }
 
 .game-dialog { width: min(1060px, 100% - 24px, 145vh); max-width: none; max-height: calc(100% - 24px); margin: auto; padding: 0; border: 0; border-radius: 8px; background: #1d162a; color: #fff; }
-.game-dialog.tall { width: min(440px, 100% - 24px, 41vh); }
-.game-dialog.tall .player { width: 100%; }
 .game-dialog::backdrop { background: #100a1ad9; }
 .game-dialog-top { display: flex; align-items: center; gap: 16px; padding: 10px 12px 10px 18px; }
 .game-dialog-top h2 { flex: 1; font-size: 22px; }
@@ -215,14 +210,13 @@
   .castrel .wrap, .site-footer .wrap, .sample-tabs .wrap { width: calc(100% - 32px); }
   .game-grid { grid-template-columns: repeat(2, 1fr); }
   .game-grid li { grid-column: span 1; }
-  .game-grid li:nth-child(1) { grid-column: span 2; grid-row: auto; }
-  .game-grid li:nth-child(2) { grid-column: span 1; grid-row: span 2; }
-  .game-grid li:not(:first-child) .game-name span { display: none; }
-  .game-grid li:not(:first-child) .game-name { justify-content: space-between; padding-left: 12px; }
+  .game-grid li:last-child { grid-column: 1 / -1; }
+  .game-grid li:first-child video { aspect-ratio: 16 / 9; }
+  .game-grid li:not(:first-child):not(:last-child) .game-name span { display: none; }
+  .game-grid li:not(:first-child):not(:last-child) .game-name { justify-content: space-between; padding-left: 12px; }
   .cards { gap: 26px; }
   .cards li, .cards li:nth-child(1), .cards li:nth-child(2) { grid-column: 1 / -1; }
   .cards img, .cards li:nth-child(2) img { height: auto; aspect-ratio: 2; }
-  .sample-grid.taste { grid-template-columns: repeat(2, 1fr); gap: 20px 12px; }
   .code-pane pre { margin: 0; max-height: 240px; font-size: 13px; }
 }
 
@@ -406,7 +400,12 @@
 
 /* Navigation and tools of the docs */
 .nav-icon { display: inline-block; width: 16px; height: 16px; margin: -3px 7px 0 0; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-@media (max-width: 1150px) { .VPNavBarMenu .nav-icon { display: none; } }
+@media (max-width: 1279px) { .VPNavBarMenu .nav-icon { display: none; } }
+@media (max-width: 1099px) {
+  .VPNavBarMenu .VPNavBarMenuLink { padding: 0 8px; }
+  .VPNavBarMenu .VPNavBarMenuLink[href$="CHANGELOG.md"] { display: none; }
+}
+@media (min-width: 768px) and (max-width: 959px) { .VPNavBarSearch .DocSearch-Button-Placeholder, .VPNavBarSearch .DocSearch-Button-Keys { display: none; } }
 .VPNavBarMenu .VPNavBarMenuLink[href$="CHANGELOG.md"] { color: var(--vp-c-text-3); font-variant-numeric: tabular-nums; }
 .guide-filter { padding: 20px 0 4px; }
 .guide-filter input { width: 100%; min-height: 38px; padding: 0 12px; border: 1px solid var(--vp-c-divider); border-radius: 6px; background: var(--vp-c-bg); font: 14px var(--vp-font-family-base); }
