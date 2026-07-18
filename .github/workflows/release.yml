@@ -3,9 +3,6 @@ name: Castrel release
 # On another branch it builds and tests everything without a draft.
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 permissions:
   contents: write
 jobs:
@@ -85,13 +82,8 @@ jobs:
           -DCASTREL_TEST_VIDEO_DRIVER=offscreen -DCASTREL_PORTABLE=ON
           "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/sdl" "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
           "-DCASTREL_ANDROID_RUNTIME=$RUNNER_TEMP/android-runtime"
-      - name: Check tag version
-        run: |
-          tag="v$(<build/castrel-version.txt)"
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            test "$tag" = "$GITHUB_REF_NAME"
-          fi
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Read the version
+        run: echo "TAG=v$(<build/castrel-version.txt)" >> "$GITHUB_ENV"
       - name: Build
         run: cmake --build build -j "$(nproc)"
       - name: Test
@@ -180,7 +172,7 @@ jobs:
             nlohmann-json3-dev libgl-dev libpng-dev libfreetype-dev libsndfile1-dev
           bash dist/check-linux-sdk.sh dist --native
   draft:
-    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    if: github.ref == 'refs/heads/main'
     needs: [clean-system, windows-sdk]
     runs-on: ubuntu-24.04
     steps:
