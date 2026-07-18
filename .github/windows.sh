@@ -12,7 +12,7 @@ export CMAKE_PREFIX_PATH="$work/json-sdk${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
   -DCASTREL_TEST_VIDEO_DRIVER=offscreen
-cmake --build build -j 3
+cmake --build build -j "$(nproc)"
 test "$(./build/rook.exe host-target)" = "x86_64-windows-gnu"
 export SDL_VIDEO_DRIVER=dummy
 export SDL_AUDIO_DRIVER=dummy

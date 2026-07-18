@@ -1,5 +1,6 @@
 name: Castrel release
 # Run it by hand on main to draft a release. Publishing the draft creates the tag.
+# On another branch it builds and tests everything without a draft.
 on:
   workflow_dispatch:
   push:
@@ -10,8 +11,34 @@ permissions:
 jobs:
   android-runtime:
     uses: ./.github/workflows/android-runtime.yml
+  web-runtime:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Identify the source
+        id: source
+        run: echo "key=$(git ls-tree -r HEAD | grep -vP '\t(docs|tests|website|\.github)/|\.md$' | sha256sum | cut -c1-40)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: runtime
+        with:
+          path: ${{ runner.temp }}/web-runtime
+          key: web-runtime-${{ steps.source.outputs.key }}
+      - name: Build the web runtime
+        if: steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
+          tools/web-runtime.sh "$RUNNER_TEMP/web-runtime"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-runtime
+          path: ${{ runner.temp }}/web-runtime
+          retention-days: 7
+          if-no-files-found: error
   linux-sdk:
-    needs: android-runtime
+    needs: [android-runtime, web-runtime]
     # The oldest supported system, because binaries need at least its glibc.
     runs-on: ubuntu-24.04
     steps:
@@ -34,12 +61,18 @@ jobs:
             libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev \
             libgbm-dev libgles-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - uses: actions/cache@v4
+        id: sdl
+        with:
+          path: ${{ runner.temp }}/sdl
+          key: sdl-ubuntu-24.04-${{ hashFiles('tools/linux-sdl.sh') }}
       - name: Build SDL3
+        if: steps.sdl.outputs.cache-hit != 'true'
         run: tools/linux-sdl.sh "$RUNNER_TEMP/sdl"
-      - name: Build the web runtime
-        run: |
-          source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
-          tools/web-runtime.sh "$RUNNER_TEMP/web-runtime"
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-runtime
+          path: ${{ runner.temp }}/web-runtime
       - uses: actions/download-artifact@v4
         with:
           name: android-runtime
@@ -55,14 +88,12 @@ jobs:
           tag="v$(<build/castrel-version.txt)"
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             test "$tag" = "$GITHUB_REF_NAME"
-          else
-            test "$GITHUB_REF" = refs/heads/main
           fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Build
-        run: cmake --build build -j 2
+        run: cmake --build build -j "$(nproc)"
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j 2
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
       - name: Package Linux SDK and source
         run: tools/package.sh build dist
       - name: Collect the release notes
@@ -81,14 +112,8 @@ jobs:
           path: dist
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-runtime
-          path: ${{ runner.temp }}/web-runtime
-          retention-days: 7
-          if-no-files-found: error
   windows-sdk:
-    needs: linux-sdk
+    needs: [android-runtime, web-runtime]
     runs-on: windows-latest
     steps:
       - run: git config --global core.autocrlf input
@@ -153,6 +178,7 @@ jobs:
             nlohmann-json3-dev libgl-dev libpng-dev libfreetype-dev libsndfile1-dev
           bash dist/check-linux-sdk.sh dist --native
   draft:
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     needs: [clean-system, windows-sdk]
     runs-on: ubuntu-24.04
     steps:
