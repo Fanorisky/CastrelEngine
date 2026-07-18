@@ -13,6 +13,7 @@ jobs:
             cxx: g++
             config: Release
             sanitize: 'OFF'
+            release-sdl: true
           - cc: clang
             cxx: clang++
             config: Debug
@@ -23,6 +24,16 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libegl-mesa0 libgl1-mesa-dri python3-pil pkg-config libsndfile1-dev vorbis-tools nlohmann-json3-dev
+      - name: Build the SDL3 of releases
+        if: matrix.release-sdl
+        run: |
+          sudo apt-get install -y libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev \
+            libgbm-dev libgles-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+          sudo apt-get remove -y libsdl3-dev
+          tools/linux-sdl.sh "$RUNNER_TEMP/sdl"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/sdl" >> "$GITHUB_ENV"
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja

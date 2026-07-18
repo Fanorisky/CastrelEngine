@@ -25,6 +25,8 @@ bool knownKey(const std::string& given) {
     const auto name = keyName(given);
     if (name == "back" || name == "enter" || name == "shift" || name == "ctrl" || name == "alt")
         return true;
+    // Only newer SDL versions know this key of old Sun keyboards.
+    if (name == "front" || name == "key.front") return false;
     if (name.starts_with("mouse"))
         return name.size() > 5 && name.find_first_not_of("0123456789", 5) == name.npos;
     if (name.starts_with("key."))
