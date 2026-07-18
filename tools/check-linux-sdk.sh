@@ -31,7 +31,11 @@ check_binary() {
     while read -r name; do
         [[ $name =~ $allowed ]] || fail "$file needs $name"
     done < <(readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
-    ! readelf -d "$file" | grep -E '\((RPATH|RUNPATH)\)' || fail "$file has a library path"
+    # `rook bundle` lets a game find libraries in its own folder, and nowhere else.
+    local own='^$'
+    [[ $file != "$sdk"/games/* ]] || own='\[\$ORIGIN/lib\]$'
+    ! readelf -d "$file" | grep -E '\((RPATH|RUNPATH)\)' | grep -vE "$own" ||
+        fail "$file has a library path"
     ! ldd "$file" | grep 'not found' || fail "$file does not load"
 }
 count=0

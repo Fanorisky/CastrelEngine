@@ -60,6 +60,8 @@ for project in platformer runner towers.rook form gltf-scene; do
     fi
     ROOK_HOME="$prefix" "$prefix/bin/rook" bundle "$prefix/examples/$project" -o "$prefix/games/$game"
     strip "$prefix/games/$game/$game"
+    # The SDK takes these libraries from the system, as THIRD_PARTY_NOTICES.md says.
+    rm -rf "$prefix/games/$game/lib"
 done
 
 tar -C "$temp" -czf "$dest/$sdk.tar.gz" "$sdk"
