@@ -5,6 +5,7 @@
 #include "../../deps/cgltf/cgltf.h"
 #include <cctype>
 #include <map>
+#include <span>
 #include <tuple>
 
 namespace castrel {
@@ -31,6 +32,7 @@ struct Resources {
 
     fs::path relative(std::string uri) {
         uri.resize(cgltf_decode_uri(uri.data()));
+        if (root.empty()) throw std::runtime_error("a model from bytes cannot read other files");
         if (uri.empty() || uri.find('\0') != std::string::npos ||
             uri.find(':') != std::string::npos || fs::path(uri).is_absolute())
             throw std::runtime_error("expected a relative glTF resource path");
@@ -95,6 +97,34 @@ std::array<float, 4> attribute(const cgltf_accessor* accessor, size_t index) {
     if (accessor && !cgltf_accessor_read_float(accessor, index, values.data(), values.size()))
         throw std::runtime_error("cannot read glTF attribute");
     return values;
+}
+std::vector<Influence> influences(const cgltf_primitive& prim, size_t count, size_t joints) {
+    auto* indices = cgltf_find_accessor(&prim, cgltf_attribute_type_joints, 0);
+    auto* weights = cgltf_find_accessor(&prim, cgltf_attribute_type_weights, 0);
+    if (cgltf_find_accessor(&prim, cgltf_attribute_type_joints, 1))
+        throw std::runtime_error("glTF supports up to four joints for each vertex");
+    if (!indices || !weights || indices->type != cgltf_type_vec4 || indices->count != count ||
+        weights->type != cgltf_type_vec4 || weights->count != count)
+        throw std::runtime_error("invalid glTF joints or weights");
+    std::vector<Influence> result(count);
+    for (size_t i = 0; i < count; ++i) {
+        cgltf_uint joint[4]{};
+        if (!cgltf_accessor_read_uint(indices, i, joint, 4))
+            throw std::runtime_error("cannot read glTF joints");
+        const auto weight = attribute(weights, i);
+        float sum = 0;
+        for (float value : weight) {
+            if (!(value >= 0 && value <= 1e3f)) throw std::runtime_error("invalid glTF weight");
+            sum += value;
+        }
+        for (size_t j = 0; j < 4; ++j) {
+            const float value = sum > 0 ? weight[j] / sum : j == 0 ? 1.f : 0.f;
+            if (value > 0 && joint[j] >= joints) throw std::runtime_error("glTF joint out of range");
+            result[i].joints[j] = value > 0 ? uint16_t(joint[j]) : uint16_t(0);
+            result[i].weights[j] = value;
+        }
+    }
+    return result;
 }
 Geometry primitive(const cgltf_primitive& prim) {
     if (prim.type != cgltf_primitive_type_triangles &&
@@ -282,19 +312,21 @@ void loadBuffers(cgltf_data& data, Resources& files, std::vector<std::vector<uin
 }
 
 struct Import {
-    using Shape = std::tuple<int, size_t, size_t, size_t, size_t>;
+    using Shape = std::tuple<int, size_t, size_t, size_t, size_t, size_t, size_t>;
     const cgltf_data& data;
     ModelData& result;
     Resources& files;
     std::vector<int64_t> images;
     std::map<Shape, size_t> geometry;
     std::vector<bool> visited;
+    // Where the nodes of the document are in the model.
+    std::vector<size_t> places;
 
     Import(const cgltf_data& data, ModelData& result, Resources& files)
         : data(data), result(result), files(files), images(data.images_count),
-          visited(data.nodes_count) {}
+          visited(data.nodes_count), places(data.nodes_count, SIZE_MAX) {}
 
-    size_t shape(const cgltf_primitive& source) {
+    size_t shape(const cgltf_primitive& source, const cgltf_skin* skin) {
         if (source.targets_count || source.has_draco_mesh_compression)
             throw std::runtime_error("morph targets and Draco-compressed meshes are unsupported");
         auto index = [&](const cgltf_accessor* p) {
@@ -303,13 +335,22 @@ struct Import {
         Shape key{int(source.type), index(source.indices),
                   index(cgltf_find_accessor(&source, cgltf_attribute_type_position, 0)),
                   index(cgltf_find_accessor(&source, cgltf_attribute_type_normal, 0)),
-                  index(cgltf_find_accessor(&source, cgltf_attribute_type_texcoord, 0))};
+                  index(cgltf_find_accessor(&source, cgltf_attribute_type_texcoord, 0)),
+                  skin ? index(cgltf_find_accessor(&source, cgltf_attribute_type_joints, 0)) : 0,
+                  skin ? index(cgltf_find_accessor(&source, cgltf_attribute_type_weights, 0)) : 0};
         auto [it, added] = geometry.try_emplace(key, result.meshes.size());
         if (added) {
             if (geometry.size() > 4096) throw std::runtime_error("glTF primitive limit exceeded");
             auto g = primitive(source);
-            files.consume(g.vertices.size() * sizeof(Vertex) + g.indices.size() * sizeof(uint32_t));
+            if (skin) g.influences = influences(source, g.vertices.size(), skin->joints_count);
+            files.consume(g.vertices.size() * sizeof(Vertex) + g.indices.size() * sizeof(uint32_t) +
+                          g.influences.size() * sizeof(Influence));
             result.meshes.push_back(std::move(g));
+        } else if (skin) {
+            for (auto& item : result.meshes[it->second].influences)
+                for (size_t i = 0; i < 4; ++i)
+                    if (item.joints[i] >= skin->joints_count)
+                        throw std::runtime_error("glTF joint out of range");
         }
         return it->second;
     }
@@ -319,15 +360,23 @@ struct Import {
         if (depth >= 256 || visited.at(index))
             throw std::runtime_error("invalid or deeply nested glTF hierarchy");
         visited[index] = true;
-        if (node->skin || node->has_mesh_gpu_instancing)
-            throw std::runtime_error(
-                "expected static glTF nodes without skins or instancing extensions");
+        if (node->has_mesh_gpu_instancing)
+            throw std::runtime_error("glTF instancing extensions are unsupported");
         ModelNode copy;
         copy.name = node->name ? node->name : "";
         copy.parent = parent;
         cgltf_node_transform_local(node, copy.local.v.data());
         copy.local.validate();
+        if (!node->has_matrix) {
+            if (node->has_translation) copy.place.position = triple(node->translation);
+            if (node->has_rotation) {
+                std::copy_n(node->rotation, 4, copy.place.rotation.begin());
+                turn(copy.place.rotation);
+            }
+            if (node->has_scale) copy.place.scale = triple(node->scale);
+        }
         auto current = result.nodes.size();
+        places[index] = current;
         result.nodes.push_back(std::move(copy));
         if (node->mesh) {
             for (size_t i = 0; i < node->mesh->primitives_count; ++i) {
@@ -335,8 +384,11 @@ struct Import {
                     throw std::runtime_error("glTF mesh part limit exceeded");
                 const auto& source = node->mesh->primitives[i];
                 Part part;
-                part.geometry = shape(source);
+                part.geometry = shape(source, node->skin);
                 part.node = current;
+                part.name = node->mesh->name ? node->mesh->name : "";
+                if (node->skin) part.skin = size_t(node->skin - data.skins);
+                if (source.material) part.look = size_t(source.material - data.materials);
                 part.material = material(source.material, data, images, result, files);
                 result.parts.push_back(part);
             }
@@ -344,7 +396,133 @@ struct Import {
         for (size_t i = 0; i < node->children_count; ++i)
             visit(node->children[i], int(current), depth + 1);
     }
+
+    static Vec3 triple(const float* v) { return {v[0], v[1], v[2]}; }
+    static void turn(std::span<float, 4> q) {
+        const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        if (!(length > 1e-6f)) throw std::runtime_error("invalid glTF rotation");
+        for (auto& value : q)
+            value /= length;
+    }
+    std::vector<float> numbers(const cgltf_accessor& source, size_t width) {
+        std::vector<float> values(source.count * width);
+        files.consume(values.size() * sizeof(float));
+        for (size_t i = 0; i < source.count; ++i)
+            if (!cgltf_accessor_read_float(&source, i, &values[i * width], width))
+                throw std::runtime_error("cannot read glTF numbers");
+        for (float value : values)
+            if (!(std::abs(value) <= 1e6f)) throw std::runtime_error("invalid glTF number");
+        return values;
+    }
+    Skin skin(const cgltf_skin& source) {
+        Skin result;
+        if (!source.joints_count || source.joints_count > 65535)
+            throw std::runtime_error("invalid glTF skin");
+        for (size_t i = 0; i < source.joints_count; ++i) {
+            const auto place = places.at(size_t(source.joints[i] - data.nodes));
+            if (place == SIZE_MAX) throw std::runtime_error("a glTF skin leaves its scene");
+            result.joints.push_back(place);
+        }
+        result.inverse.assign(source.joints_count, Matrix::identity());
+        if (const auto* matrices = source.inverse_bind_matrices) {
+            if (matrices->type != cgltf_type_mat4 || matrices->count < source.joints_count)
+                throw std::runtime_error("invalid glTF skin matrices");
+            const auto values = numbers(*matrices, 16);
+            for (size_t i = 0; i < source.joints_count; ++i) {
+                std::copy_n(&values[i * 16], 16, result.inverse[i].v.begin());
+                result.inverse[i].affine();
+            }
+        }
+        return result;
+    }
+    Clip clip(const cgltf_animation& source, size_t index) {
+        Clip result;
+        result.name = source.name && *source.name ? source.name : "clip" + std::to_string(index);
+        for (size_t i = 0; i < source.channels_count; ++i) {
+            const auto& from = source.channels[i];
+            if (!from.target_node || from.target_path == cgltf_animation_path_type_weights) continue;
+            const auto place = places.at(size_t(from.target_node - data.nodes));
+            if (place == SIZE_MAX) continue;
+            if (from.target_node->has_matrix)
+                throw std::runtime_error("an animated glTF node cannot have a matrix");
+            Channel channel;
+            channel.node = place;
+            channel.target = from.target_path == cgltf_animation_path_type_translation ? Channel::Position
+                             : from.target_path == cgltf_animation_path_type_rotation  ? Channel::Rotation
+                             : from.target_path == cgltf_animation_path_type_scale
+                                 ? Channel::Scale
+                                 : throw std::runtime_error("unsupported glTF animation");
+            const auto& sampler = *from.sampler;
+            channel.curve = sampler.interpolation == cgltf_interpolation_type_step     ? Channel::Step
+                            : sampler.interpolation == cgltf_interpolation_type_linear ? Channel::Linear
+                                                                                       : Channel::Cubic;
+            const bool turns = channel.target == Channel::Rotation;
+            const size_t width = turns ? 4 : 3, group = channel.curve == Channel::Cubic ? 3 : 1;
+            if (!sampler.input || !sampler.output || sampler.input->type != cgltf_type_scalar ||
+                sampler.output->type != (turns ? cgltf_type_vec4 : cgltf_type_vec3) ||
+                sampler.output->count != sampler.input->count * group)
+                throw std::runtime_error("invalid glTF animation");
+            channel.times = numbers(*sampler.input, 1);
+            channel.values = numbers(*sampler.output, width);
+            for (size_t j = 0; j < channel.times.size(); ++j)
+                if (channel.times[j] < 0 || (j && channel.times[j] < channel.times[j - 1]))
+                    throw std::runtime_error("glTF animation times must not go back");
+            if (turns)
+                for (size_t j = 0; j < channel.times.size(); ++j)
+                    turn(std::span<float, 4>(&channel.values[(j * group + group / 2) * 4], 4));
+            result.duration = std::max(result.duration, channel.times.back());
+            result.channels.push_back(std::move(channel));
+        }
+        return result;
+    }
+    void motion() {
+        auto& motion = result.motion;
+        for (size_t i = 0; i < data.materials_count; ++i)
+            motion.looks.push_back(data.materials[i].name ? data.materials[i].name : "");
+        // Skins that no visible mesh uses may leave the scene.
+        motion.skins.resize(data.skins_count);
+        for (const auto& part : result.parts)
+            if (part.skin != SIZE_MAX && motion.skins[part.skin].joints.empty())
+                motion.skins[part.skin] = skin(data.skins[part.skin]);
+        for (size_t i = 0; i < data.animations_count; ++i)
+            motion.clips.push_back(clip(data.animations[i], i));
+    }
 };
+void parse(std::vector<uint8_t> document, Resources& files, const std::string& name) {
+    auto& result = files.model;
+    files.consume(document.size());
+    std::vector<std::vector<uint8_t>> storage;
+    cgltf_options options{};
+    Parsed parsed;
+    if (cgltf_parse(&options, document.data(), document.size(), &parsed.data) !=
+        cgltf_result_success)
+        throw std::runtime_error("invalid glTF or GLB document: " + name);
+    auto& data = *parsed.data;
+    if (!data.asset.version || std::string_view(data.asset.version) != "2.0")
+        throw std::runtime_error("glTF 2.0 is required");
+    if (data.nodes_count > 65536 || data.animations_count > 4096 ||
+        data.skins_count > 4096 || data.materials_count > 65536 || data.images_count > 1024 || data.buffers_count > 4096)
+        throw std::runtime_error("glTF resource limit exceeded");
+    for (size_t i = 0; i < data.extensions_required_count; ++i) {
+        std::string_view extension(data.extensions_required[i]);
+        if (extension != "KHR_materials_unlit" && extension != "KHR_materials_emissive_strength" &&
+            extension != "KHR_mesh_quantization")
+            throw std::runtime_error("unsupported required glTF extension: " +
+                                     std::string(extension));
+    }
+    loadBuffers(data, files, storage);
+    Import loader(data, result, files);
+    auto* scene = data.scene ? data.scene : data.scenes;
+    if (scene && data.scenes_count) {
+        for (size_t i = 0; i < scene->nodes_count; ++i)
+            loader.visit(scene->nodes[i]);
+    } else {
+        for (size_t i = 0; i < data.nodes_count; ++i)
+            if (!data.nodes[i].parent) loader.visit(&data.nodes[i]);
+    }
+    if (result.parts.empty()) throw std::runtime_error("glTF scene has no meshes");
+    loader.motion();
+}
 } // namespace
 
 ModelData readModel(const fs::path& name, const fs::path& directory,
@@ -365,37 +543,14 @@ ModelData readModel(const fs::path& name, const fs::path& directory,
         return result;
     }
     Resources files{root, path.parent_path(), result, visit};
-    auto document = fileBytes(path, maxBytes);
-    files.consume(document.size());
-    std::vector<std::vector<uint8_t>> storage;
-    cgltf_options options{};
-    Parsed parsed;
-    if (cgltf_parse(&options, document.data(), document.size(), &parsed.data) !=
-        cgltf_result_success)
-        throw std::runtime_error("invalid glTF or GLB document: " + path.filename().string());
-    auto& data = *parsed.data;
-    if (!data.asset.version || std::string_view(data.asset.version) != "2.0")
-        throw std::runtime_error("glTF 2.0 is required");
-    if (data.nodes_count > 65536 || data.images_count > 1024 || data.buffers_count > 4096)
-        throw std::runtime_error("glTF resource limit exceeded");
-    for (size_t i = 0; i < data.extensions_required_count; ++i) {
-        std::string_view extension(data.extensions_required[i]);
-        if (extension != "KHR_materials_unlit" && extension != "KHR_materials_emissive_strength" &&
-            extension != "KHR_mesh_quantization")
-            throw std::runtime_error("unsupported required glTF extension: " +
-                                     std::string(extension));
-    }
-    loadBuffers(data, files, storage);
-    Import loader(data, result, files);
-    auto* scene = data.scene ? data.scene : data.scenes;
-    if (scene && data.scenes_count) {
-        for (size_t i = 0; i < scene->nodes_count; ++i)
-            loader.visit(scene->nodes[i]);
-    } else {
-        for (size_t i = 0; i < data.nodes_count; ++i)
-            if (!data.nodes[i].parent) loader.visit(&data.nodes[i]);
-    }
-    if (result.parts.empty()) throw std::runtime_error("glTF scene has no static meshes");
+    parse(fileBytes(path, maxBytes), files, path.filename().string());
+    return result;
+}
+ModelData parseModel(std::vector<uint8_t> document) {
+    ModelData result;
+    const std::function<void(const fs::path&)> visit;
+    Resources files{{}, {}, result, visit};
+    parse(std::move(document), files, "data");
     return result;
 }
 } // namespace castrel

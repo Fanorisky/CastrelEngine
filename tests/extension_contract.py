@@ -12,6 +12,7 @@ ROOK_ARGUMENT_TAGS = {
     "Float": "f",
     "Bool": "b",
     "String": "s",
+    "Bytes": "y",
 }
 ROOK_RETURN_TAGS = {
     "Void": "CV_VOID",
@@ -20,6 +21,7 @@ ROOK_RETURN_TAGS = {
     "Float32": "CV_FLOAT32",
     "Bool": "CV_BOOL",
     "String": "CV_STRING",
+    "Bytes": "CV_BYTES",
 }
 EXTENSION_ARGUMENT_TYPES = {
     "i": "Int",
@@ -27,6 +29,7 @@ EXTENSION_ARGUMENT_TYPES = {
     "b": "Bool",
     "s": "String",
     "a": "Array",
+    "y": "Bytes",
 }
 EXTENSION_RETURN_TYPES = {
     "CV_VOID": "Void",
@@ -35,6 +38,7 @@ EXTENSION_RETURN_TYPES = {
     "CV_FLOAT32": "Float32",
     "CV_BOOL": "Bool",
     "CV_STRING": "String",
+    "CV_BYTES": "Bytes",
     "CV_ARRAY": "Array",
     "CV_OBJECT": "Object",
 }

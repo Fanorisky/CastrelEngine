@@ -121,7 +121,7 @@ class AssetManager {
     fn preload(kind: Int, path: String) -> Ticket { return this.request(kind, path, true) }
     @asset()
     fn load(kind: Int, path: String) -> Ticket { return this.request(kind, path, false) }
-    @asset("png", "jpg", "jpeg")
+    @asset("png", "jpg", "jpeg", "aseprite", "ase")
     fn texture(path: String) -> Texture2D { return this.load(TEXTURE, path).texture() }
     @asset("wav", "ogg")
     fn sound(path: String) -> audio.Sound { return this.load(SOUND, path).sound() }

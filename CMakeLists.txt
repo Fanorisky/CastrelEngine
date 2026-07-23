@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelEngine VERSION 0.4.0 LANGUAGES C CXX)
+project(CastrelEngine VERSION 0.5.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")
@@ -40,9 +40,9 @@ set(CASTREL_RKSL_SOURCES src/rksl/parse.cpp src/rksl/check.cpp src/rksl/evaluate
     src/rksl/optimize.cpp src/rksl/emit.cpp src/rksl/library.cpp src/rksl/artifact.cpp)
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
-    src/runtime/documents.cpp src/runtime/files.cpp src/runtime/panel.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
+    src/runtime/documents.cpp src/runtime/files.cpp src/runtime/panel.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/aseprite.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
-    src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp
+    src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/animation.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp
     src/graphics/compute.cpp src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
 if(WIN32)
     target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)

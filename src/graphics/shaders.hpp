@@ -111,6 +111,19 @@ uniform vec4 lightColor[16];
 uniform vec4 lightDirection[16];
 uniform float lightInner[16];
 )glsl"
+#define CASTREL_BUMP R"glsl(        vec3 dp1 = dFdx(world), dp2 = dFdy(world);
+        vec2 duv1 = dFdx(texcoord), duv2 = dFdy(texcoord);
+        vec3 tangent = dp1 * duv2.y - dp2 * duv1.y;
+        vec3 bitangent = -dp1 * duv2.x + dp2 * duv1.x;
+        float determinant = duv1.x * duv2.y - duv1.y * duv2.x;
+        if (abs(determinant) > 1e-12 && min(length(tangent), length(bitangent)) > 1e-10) {
+            tangent = normalize(tangent) * sign(determinant);
+            bitangent = normalize(bitangent) * sign(determinant);
+            vec3 sampleNormal = texture(normalMap,texcoord).xyz * 2.0 - 1.0;
+            sampleNormal.xy *= materialSettings.y;
+            n = normalize(mat3(tangent,bitangent,n) * sampleNormal);
+        }
+)glsl"
 #define CASTREL_FRAGMENT_MAIN R"glsl(
 #ifndef CASTREL_DEPTH_STAGE
 float visibility(float cosine) {
@@ -170,19 +183,7 @@ void main() {
     }
     vec3 n = direction * inversesqrt(max(dot(direction, direction), 1e-8));
     if (normalMapEnabled) {
-        vec3 dp1 = dFdx(world), dp2 = dFdy(world);
-        vec2 duv1 = dFdx(texcoord), duv2 = dFdy(texcoord);
-        vec3 tangent = dp1 * duv2.y - dp2 * duv1.y;
-        vec3 bitangent = -dp1 * duv2.x + dp2 * duv1.x;
-        float determinant = duv1.x * duv2.y - duv1.y * duv2.x;
-        if (abs(determinant) > 1e-12 && min(length(tangent), length(bitangent)) > 1e-10) {
-            tangent = normalize(tangent) * sign(determinant);
-            bitangent = normalize(bitangent) * sign(determinant);
-            vec3 sampleNormal = texture(normalMap,texcoord).xyz * 2.0 - 1.0;
-            sampleNormal.xy *= materialSettings.y;
-            n = normalize(mat3(tangent,bitangent,n) * sampleNormal);
-        }
-    }
+)glsl" CASTREL_BUMP R"glsl(    }
     vec3 emission = emissiveOpacity.rgb;
     if (emissionMapEnabled) emission *= pow(texture(emissiveMap,texcoord).rgb, vec3(2.2));
 #ifdef CASTREL_FRAGMENT_STAGE
@@ -240,6 +241,47 @@ void main() {
 constexpr auto surfaceFragmentInputs = CASTREL_FRAGMENT_INPUTS;
 constexpr auto surfaceFragmentMain = CASTREL_FRAGMENT_MAIN;
 constexpr auto fragment = CASTREL_FRAG_HEADER CASTREL_FRAGMENT_INPUTS CASTREL_FRAGMENT_MAIN;
+
+// Data instead of colors: 1 albedo, 2 normal, 3 depth, 4 material.
+constexpr auto extract = CASTREL_FRAG_HEADER R"glsl(
+in vec3 world;
+in vec3 direction;
+in vec2 texcoord;
+flat in vec4 tint;
+flat in vec4 emissiveOpacity;
+flat in vec3 materialSettings;
+out vec4 pixel;
+uniform sampler2D baseMap;
+uniform sampler2D normalMap;
+uniform bool textured;
+uniform bool normalMapEnabled;
+uniform int alphaMode;
+uniform mat4 view;
+uniform int kind;
+uniform vec2 range;
+vec4 whole(float number) {
+    uint bits = uint(number);
+    return vec4(float(bits >> 16u), float((bits >> 8u) & 255u), float(bits & 255u), 255.0) / 255.0;
+}
+void main() {
+    vec4 texel = textured ? texture(baseMap, texcoord) : vec4(1.0);
+    if (alphaMode != 0 && texel.a * emissiveOpacity.a < (alphaMode == 1 ? materialSettings.x : 0.5)) discard;
+    if (kind == 1) {
+        pixel = vec4(texel.rgb * tint.rgb, 1.0);
+    } else if (kind == 2) {
+        vec3 n = direction * inversesqrt(max(dot(direction, direction), 1e-8));
+        if (normalMapEnabled) {
+)glsl" CASTREL_BUMP R"glsl(        }
+        // Red points right, green up and blue at the camera.
+        pixel = vec4((mat3(view) * n) * vec3(0.5, 0.5, -0.5) + 0.5, 1.0);
+    } else if (kind == 3) {
+        float depth = (view * vec4(world, 1.0)).z;
+        pixel = whole(clamp((depth - range.x) / (range.y - range.x), 0.0, 1.0) * 16777215.0);
+    } else {
+        pixel = whole(tint.a);
+    }
+}
+)glsl";
 
 #define CASTREL_SCREEN_MAIN R"glsl(
 out vec2 screen;

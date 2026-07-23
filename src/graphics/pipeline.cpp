@@ -20,6 +20,10 @@ void vector(GLint location, const Vec3& v) {
 }
 } // namespace
 
+void GpuMesh::update(const std::vector<Vertex>& data) const {
+    glBindBuffer(GL_ARRAY_BUFFER, vertices);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(Vertex)), data.data(), GL_DYNAMIC_DRAW);
+}
 GpuMesh::GpuMesh(const Geometry& g, GLuint instances, GLuint own) : count(GLsizei(g.indices.size())) {
     static_assert(sizeof(Vec3) == 3 * sizeof(float));
     static_assert(offsetof(Instance, emission) == offsetof(Instance, albedo) + sizeof(Vec3));
@@ -105,10 +109,12 @@ Pipeline::Pipeline(Device& d)
       usePanorama(sky.uniform("usePanorama")) {
     sky.use();
     glUniform1i(sky.uniform("panorama"), 0);
-    glSamplerParameteri(tile, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glSamplerParameteri(tile, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glSamplerParameteri(tile, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glSamplerParameteri(tile, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    for (const auto& [sampler, filter] : {std::pair{GLuint(tile), GL_LINEAR}, {GLuint(crisp), GL_NEAREST}}) {
+        glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, filter);
+        glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, filter);
+        glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    }
     checkGL("creating the scene pipeline");
     device.state.forget();
 }
@@ -120,6 +126,30 @@ std::unique_ptr<GpuMesh> Pipeline::upload(const Geometry& data) {
     device.stats.uploadBytes +=
         data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
     return mesh;
+}
+
+void Pipeline::update(const GpuMesh& mesh, const std::vector<Vertex>& data) {
+    mesh.update(data);
+    ++device.stats.uploads;
+    device.stats.uploadBytes += data.size() * sizeof(Vertex);
+}
+Pipeline::Extract::Extract()
+    : program(shader::vertex, shader::extract), pass(program, true), view(program.uniform("view")),
+      kind(program.uniform("kind")), range(program.uniform("range")),
+      normalMapEnabled(program.uniform("normalMapEnabled")) {
+    glUniform1i(program.uniform("normalMap"), 3);
+}
+const Pipeline::Pass& Pipeline::select(const View& frame) {
+    if (!extract) {
+        extract.emplace();
+        device.state.forget();
+    }
+    device.state.use(extract->program);
+    matrix(extract->pass.matrix, frame.projection * frame.view);
+    matrix(extract->view, frame.view);
+    glUniform1i(extract->kind, int(frame.pass));
+    glUniform2f(extract->range, frame.camera.nearPlane, frame.camera.farPlane);
+    return extract->pass;
 }
 
 void Pipeline::setupShadow(int size) {
@@ -152,14 +182,13 @@ void Pipeline::setupShadow(int size) {
 void Pipeline::batches(const View& frame, bool casting) {
     auto& state = device.state;
     const Lit* material = nullptr;
-    const Pass* pass = nullptr;
-    int64_t shader = -1;
+    const bool plain = !casting && frame.pass != castrel::Pass::Color;
+    const Pass* pass = plain ? &select(frame) : nullptr;
+    int64_t shader = plain ? 0 : -1;
     glBindBuffer(GL_ARRAY_BUFFER, instances);
-    state.sampler(0, tile);
     // A shader decides about visibility from every map.
-    if (!casting || std::ranges::any_of(frame.draws, [](const Draw& d) { return d.maps.shader != 0; }))
-        for (unsigned i = 2; i <= 5; ++i)
-            state.sampler(i, tile);
+    const bool every =
+        !casting || std::ranges::any_of(frame.draws, [](const Draw& d) { return d.maps.shader != 0; });
     // Consecutive batches usually share their material switches.
     std::array<int, 7> switches;
     switches.fill(-1);
@@ -189,6 +218,11 @@ void Pipeline::batches(const View& frame, bool casting) {
             if (!material) state.use(depth);
             switches.fill(-1);
         }
+        const GLuint sampler = first.maps.nearest ? crisp : tile;
+        state.sampler(0, sampler);
+        if (every)
+            for (unsigned j = 2; j <= 5; ++j)
+                state.sampler(j, sampler);
         state.bind(mesh.layout);
         if (!ownStaging.empty()) {
             glBindBuffer(GL_ARRAY_BUFFER, own);
@@ -212,7 +246,10 @@ void Pipeline::batches(const View& frame, bool casting) {
             }
             set(6, material->unlit, first.maps.unlit);
         }
-        if (!casting) {
+        if (plain) {
+            set(2, extract->normalMapEnabled, first.maps.normal != 0);
+            state.texture(3, first.maps.normal ? device.texture(first.maps.normal) : 0);
+        } else if (!casting) {
             state.blend(first.maps.alphaMode == Blend ? 1 : 0);
             state.depthMask(first.maps.alphaMode != Blend);
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)

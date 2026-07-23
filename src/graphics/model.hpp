@@ -18,6 +18,7 @@ struct Material {
     float normalScale = 1, occlusionStrength = 1;
     bool wireframe = false, unlit = false;
     int64_t shader = 0;
+    bool nearest = false;
     void validate() const;
 };
 
@@ -25,14 +26,53 @@ struct Part {
     size_t geometry = 0;
     Matrix transform = Matrix::identity();
     Material material{};
-    size_t node = SIZE_MAX;
+    size_t node = SIZE_MAX, skin = SIZE_MAX, look = SIZE_MAX;
+    // The mesh before a skin moves it.
+    size_t rest = SIZE_MAX;
+    std::string name;
+    bool visible = true;
+};
+
+struct Transform {
+    Vec3 position{};
+    std::array<float, 4> rotation{0, 0, 0, 1};
+    Vec3 scale{1, 1, 1};
+    Matrix matrix() const;
+    Transform mix(const Transform& other, float amount) const;
 };
 
 struct ModelNode {
     std::string name;
     int parent = -1;
     Matrix local;
+    Transform place;
 };
+
+struct Skin {
+    std::vector<size_t> joints;
+    std::vector<Matrix> inverse;
+};
+struct Channel {
+    enum Target { Position, Rotation, Scale } target;
+    enum Curve { Step, Linear, Cubic } curve;
+    size_t node;
+    std::vector<float> times, values;
+    void apply(float time, Transform& to) const;
+};
+struct Clip {
+    std::string name;
+    float duration = 0;
+    std::vector<Channel> channels;
+};
+// What the copies of a model share.
+struct Motion {
+    std::vector<Skin> skins;
+    std::vector<Clip> clips;
+    std::vector<std::string> looks;
+    const Clip& clip(const std::string& name) const;
+};
+// Moves the vertices of `rest` into `result`, which already has their texture coordinates.
+Sphere deform(const Geometry& rest, const std::vector<Matrix>& joints, std::vector<Vertex>& result);
 
 // CPU-only interchange. Imported texture indices start at one until publication.
 struct ModelData {
@@ -40,9 +80,12 @@ struct ModelData {
     std::vector<Bitmap> images;
     std::vector<Part> parts;
     std::vector<ModelNode> nodes;
+    Motion motion;
     std::vector<std::filesystem::path> dependencies;
 };
 // Calls `visit` before reading each resource, also when the read fails.
 ModelData readModel(const std::filesystem::path& path, const std::filesystem::path& root,
                     const std::function<void(const std::filesystem::path&)>& visit = {});
+// A glTF or GLB document that holds all of its data.
+ModelData parseModel(std::vector<uint8_t> document);
 } // namespace castrel

@@ -612,7 +612,7 @@ void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, 
     commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues});
 }
 
-void Device::clear(uint32_t rgb) {
+void Device::clear(uint32_t rgb, float alpha) {
     // A full clear supersedes unsubmitted work and resets the 3D depth test.
     batch.clear();
     commands.clear();
@@ -620,7 +620,7 @@ void Device::clear(uint32_t rgb) {
         for (auto& values : own->values)
             values.clear();
     auto c = rgba(rgb);
-    glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f);
+    glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, std::clamp(alpha, 0.f, 1.f));
     state.depthMask(true);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!target) deep = stale = false;

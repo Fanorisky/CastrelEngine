@@ -174,6 +174,21 @@ std::pair<int, int> Effects::size(int64_t id) {
     const auto& target = get(id);
     return {target.width, target.height};
 }
+std::vector<uint8_t> Effects::pixels(int64_t id) {
+    const auto& target = get(id);
+    device.flush();
+    glBindFramebuffer(GL_FRAMEBUFFER, target.frame);
+    const size_t stride = size_t(target.width) * 4;
+    std::vector<uint8_t> data(stride * size_t(target.height));
+    glReadPixels(0, 0, target.width, target.height, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+    device.bindCanvas();
+    checkGL("reading a render target");
+    ++device.stats.readbacks;
+    for (size_t top = 0, bottom = size_t(target.height) - 1; top < bottom; ++top, --bottom)
+        std::swap_ranges(data.begin() + ptrdiff_t(top * stride), data.begin() + ptrdiff_t((top + 1) * stride),
+                         data.begin() + ptrdiff_t(bottom * stride));
+    return data;
+}
 void Effects::publish(int64_t id, int64_t image) {
     device.flush();
     auto& target = get(id);

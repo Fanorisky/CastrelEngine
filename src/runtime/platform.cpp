@@ -8,6 +8,7 @@
 #include "device.hpp"
 #include "documents.hpp"
 #include "font.hpp"
+#include "images.hpp"
 #include "input.hpp"
 #include "panel.hpp"
 #include "presenter.hpp"
@@ -120,7 +121,6 @@ EM_JS(void, castrelWebDownload, (const char* name, const void* data, int size), 
 #endif
 #include <fstream>
 #include <iostream>
-#include <png.h>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -195,11 +195,6 @@ struct OffscreenDevice {
         if (changed) SDL_ResetHint(hint);
 #endif
     }
-};
-struct Image {
-    png_image img{};
-    Image() { img.version = PNG_IMAGE_VERSION; }
-    ~Image() { png_image_free(&img); }
 };
 struct Game final : Platform {
     const Options& opts;
@@ -998,8 +993,8 @@ struct Game final : Platform {
             preserveEdges = false;
         }
         if (watch && Clock::now() >= nextRefresh) {
-            refreshAssets();
-            nextRefresh = Clock::now() + std::chrono::milliseconds(250);
+            assets.refresh(&std::cerr, true);
+            nextRefresh = Clock::now() + std::chrono::milliseconds(125);
         }
     }
     bool wantsCompute = false;
@@ -1019,6 +1014,67 @@ struct Game final : Platform {
         bitmap.height = dim(h, 1, 8192);
         bitmap.pixels.resize(size_t(w) * size_t(h) * 4);
         return drawing.upload(std::move(bitmap));
+    }
+    CvValue encodeImage(CvContext* ctx, const CvValue* a) {
+        const auto file = castrel::encodePng(int(a[0].i), int(a[1].i), picture(a));
+        return cv_bytes(ctx, file.size(), file.data());
+    }
+    // A width, a height and as many pixels.
+    static const uint8_t* picture(const CvValue* a) {
+        const auto need = size_t(dim(a[0].i, 1, 8192)) * size_t(dim(a[1].i, 1, 8192)) * 4;
+        if (cv_bytes_size(a[2]) != need) throw std::runtime_error("an image needs four bytes for each pixel");
+        return cv_bytes_data(a[2]);
+    }
+    int64_t pictureImage(const CvValue* a, int64_t replace) {
+        const auto* pixels = picture(a);
+        castrel::Bitmap bitmap{int(a[0].i), int(a[1].i), {pixels, pixels + cv_bytes_size(a[2])}};
+        return drawing.upload(std::move(bitmap), replace);
+    }
+    // The size as two numbers and the pixels, or only the problem.
+    static CvValue decodeImage(CvContext* ctx, CvValue data) {
+        std::vector<uint8_t> reply;
+        try {
+            const auto image = castrel::decodeImage({cv_bytes_data(data), cv_bytes_size(data)});
+            for (const int side : {image.width, image.height})
+                for (int shift = 0; shift < 32; shift += 8)
+                    reply.push_back(uint8_t(side >> shift));
+            reply.insert(reply.end(), image.pixels.begin(), image.pixels.end());
+        } catch (const std::exception& error) {
+            const std::string_view text = error.what();
+            reply.assign(4, 0);
+            reply.insert(reply.end(), text.begin(), text.end());
+        }
+        return cv_bytes(ctx, reply.size(), reply.data());
+    }
+    CvValue targetPixels(CvContext* ctx, int64_t id) {
+        const auto pixels = filters().pixels(id);
+        return cv_bytes(ctx, pixels.size(), pixels.data());
+    }
+    int64_t modelBytes(CvValue data) {
+        const auto* bytes = cv_bytes_data(data);
+        return scene().upload(castrel::parseModel({bytes, bytes + cv_bytes_size(data)}));
+    }
+    size_t part(int64_t id, int64_t index) {
+        if (index < 0 || size_t(index) >= scene().model(id).parts.size())
+            throw std::runtime_error("invalid model part");
+        return size_t(index);
+    }
+    CvValue partBounds(CvContext* ctx, int64_t id, int64_t index) {
+        const auto b = scene().partBounds(id, part(id, index));
+        return floats(ctx, std::array{b.center.x, b.center.y, b.center.z, b.radius});
+    }
+    std::string look(int64_t id, int64_t index) {
+        const auto& looks = scene().model(id).motion->looks;
+        return index >= 0 && size_t(index) < looks.size() ? looks[size_t(index)] : "";
+    }
+    const castrel::Clip& clip(int64_t id, int64_t index) {
+        const auto& clips = scene().model(id).motion->clips;
+        if (index < 0 || size_t(index) >= clips.size()) throw std::runtime_error("invalid animation clip");
+        return clips[size_t(index)];
+    }
+    CvValue nodePlace(CvContext* ctx, int64_t id, int64_t index) {
+        modelNode(id, index);
+        return floats(ctx, scene().model(id).places[size_t(index)].v);
     }
     int64_t targetImage(int64_t id) {
         if (!filters().image(id)) {
@@ -1231,28 +1287,9 @@ struct Game final : Platform {
         poll();
     }
     std::vector<uint8_t> canvasPNG() {
-        Image png;
-        auto& img = png.img;
-        img.width = width;
-        img.height = height;
-        img.format = PNG_FORMAT_RGBA;
-        std::vector<uint8_t> pixels;
-        if (gpu)
-            pixels = gpu->pixels();
-        else
-            sdlCheck(SDL_FlushRenderer(render.get()));
-        auto* data = gpu ? pixels.data() : canvas->pixels;
-        const int pitch = gpu ? width * 4 : canvas->pitch;
-        std::vector<uint8_t> file;
-        png_alloc_size_t size = 0;
-        if (png_image_write_to_memory(&img, nullptr, &size, 0, data, pitch, nullptr)) {
-            file.resize(size);
-            if (png_image_write_to_memory(&img, file.data(), &size, 0, data, pitch, nullptr)) {
-                file.resize(size);
-                return file;
-            }
-        }
-        throw std::runtime_error(std::string("cannot encode screenshot: ") + img.message);
+        if (gpu) return castrel::encodePng(width, height, gpu->pixels().data());
+        sdlCheck(SDL_FlushRenderer(render.get()));
+        return castrel::encodePng(width, height, static_cast<const uint8_t*>(canvas->pixels), canvas->pitch);
     }
     bool screenshot(const char* path) {
         requireScreen();
@@ -1521,6 +1558,7 @@ struct Signature {
                                     : c == 's' ? CV_STRING
                                     : c == 'f' ? CV_FLOAT
                                     : c == 'a' ? CV_ARRAY
+                                    : c == 'y' ? CV_BYTES
                                                : throw "unknown type";
     }
 };

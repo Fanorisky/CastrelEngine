@@ -46,30 +46,44 @@ struct Instance {
     float opacity;
     float cutoff, normalScale, occlusionStrength;
 };
+enum class Pass { Color, Albedo, Normal, Depth, MaterialId };
 struct GpuMesh {
     Layout layout;
     Buffer vertices, indices;
     GLsizei count;
     GpuMesh(const Geometry&, GLuint instances, GLuint own);
+    void update(const std::vector<Vertex>&) const;
 };
 struct Mesh {
     Sphere bounds;
     std::unique_ptr<GpuMesh> gpu;
     std::unique_ptr<Geometry> cpu;
 };
+// Two clips that blend into each other. Without a clip, a model rests.
+struct Stance {
+    std::string clip, other;
+    float time = 0, otherTime = 0, amount = 0;
+};
 struct Model {
     uint64_t references = 1;
-    std::vector<Mesh> meshes;
+    std::vector<std::shared_ptr<Mesh>> meshes;
     std::vector<int64_t> textures;
     std::vector<Part> parts;
     std::vector<ModelNode> nodes;
+    std::shared_ptr<const Motion> motion;
+    // The transform of every node inside the model.
+    std::vector<Matrix> places;
     Sphere bounds;
+    // The model whose meshes and textures this copy uses, or zero.
+    int64_t source = 0;
+    Stance stance;
+    bool moved = false;
 };
 struct Maps {
     int64_t shader;
     int64_t base, surface, normal, emission, occlusion;
     int alphaMode;
-    bool wireframe, unlit;
+    bool wireframe, unlit, nearest;
     auto operator<=>(const Maps&) const = default;
 };
 struct Draw {
@@ -93,6 +107,8 @@ struct View {
     int count = 0;
     std::vector<Draw> draws;
     std::vector<std::array<float, 16>> own;
+    Pass pass = Pass::Color;
+    bool nearest = false;
 };
 
 class Pipeline;
@@ -117,6 +133,12 @@ class Scene {
     void queue(int64_t handle, size_t part, const Mesh&, const Matrix&, const Material&);
     void clearTextures(Model&);
     void store(Mesh&, Geometry);
+    // The first number of the materials that the next objects show in Pass::MaterialId.
+    int64_t look = 0;
+    Model& find(int64_t handle);
+    void separate(Model&);
+    void settle(Model&);
+    Model copy(int64_t handle);
 
   public:
     void retarget(SDL_Surface* pixels, SDL_Renderer* software) {
@@ -130,7 +152,15 @@ class Scene {
     int64_t upload(Geometry, int64_t replace = 0);
     int64_t upload(ModelData, int64_t replace = 0);
     int64_t primitive(int64_t kind, int64_t segments, int64_t rings, double radius);
-    const Model& model(int64_t handle) const;
+    const Model& model(int64_t handle);
+    // A copy with its own pose. It keeps the original alive.
+    int64_t rig(int64_t handle);
+    void pose(int64_t handle, Stance);
+    Sphere partBounds(int64_t handle, size_t part);
+    void show(int64_t handle, size_t part, bool visible);
+    void filter(int64_t handle, bool nearest);
+    void only(Pass, bool nearest);
+    void number(int64_t first) { look = first; }
     void retain(int64_t handle);
     void release(int64_t handle);
     bool drawing() const { return active; }

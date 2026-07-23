@@ -1,0 +1,201 @@
+//! Turns an animated 3D model into a sprite sheet.
+namespace bake
+import collections
+import core
+import game.image as image
+import game.math as gamemath
+import math
+import pixelkit
+import strings
+import three
+import three.animation as animation
+import three.effects as effects
+import three.scene as scene
+
+struct Options {
+    /// The largest width and height of a sprite.
+    var size: Int = 64
+    var fps: Float = 10
+    /// The clips to draw. Without any, every clip of the model.
+    var clips: [String] = []
+    /// Clips that do not repeat.
+    var once: [String] = []
+    /// 1 for the front, 4 or 8 for a game that shows characters from above.
+    var directions: Int = 1
+    /// Degrees that the model turns to its right, and that the camera looks down.
+    var turn: Float = 0
+    var pitch: Float = 0
+    /// Where the light comes from: x to the right, y up and z toward the viewer.
+    var light: (Float, Float, Float) = (-0.5, 0.7, 0.6)
+    /// The brightness of each step of light.
+    var bands: [Float] = [0.6, 0.85, 1.1]
+    /// The most colors of the whole sheet. 0 keeps them all.
+    var colors: Int = 32
+    var dither: Float = 0
+    /// Colors of the line around the figure and of the lines inside it. -1 draws none.
+    var outline: Int = 0x1a1026
+    var crease: Int = -1
+}
+
+struct Sheet {
+    var atlas: pixelkit.Atlas
+    var clips: [pixelkit.Clip]
+    /// Where the origin of the model lies, as a part of each picture.
+    var pivotX: Float
+    var pivotY: Float
+
+    fn png() -> Bytes {
+        let picture = this.atlas.picture
+        return image.encodePng(picture.width, picture.height, picture.pixels)
+    }
+    /// For the `sheets` package. `name` is the PNG file.
+    fn json(name: String) -> String { return this.atlas.describe(name, this.clips, this.pivotX, this.pivotY) }
+}
+
+private struct Shot { var clip: String; var time: Float; var turn: Float }
+private struct Frame { var x: Float; var y: Float; var height: Float }
+
+private fn endings(count: Int) -> [String] {
+    return match count {
+        1 => [""]
+        4 => ["_down", "_left", "_up", "_right"]
+        _ => ["_down", "_down_left", "_left", "_up_left", "_up", "_up_right", "_right", "_down_right"]
+    }
+}
+
+private class Studio {
+    private var world: scene.World = scene.World()
+    private var node: scene.Node3D
+    private var rig: animation.Rig
+    private var up: Vec3
+    private var back: Vec3
+    constructor(rig: animation.Rig, pitch: Float) {
+        this.rig = rig
+        this.node = this.world.addChild(rig.node())
+        // glTF counts x the other way, so a model shows as in a mirror without this.
+        this.node.scale.x = -1
+        let angle = gamemath.radians(pitch)
+        this.up = Vec3(0, cos(angle), -sin(angle))
+        this.back = Vec3(0, sin(angle), cos(angle))
+    }
+    // Shows a frame of the plane that the camera looks at. Its x points to the right.
+    fn aim(frame: Frame, distance: Float) {
+        let camera = this.world.camera
+        camera.target = Vec3(-frame.x, 0, 0) + this.up * frame.y
+        camera.eye = camera.target + this.back * distance
+        camera.orthographicHeight = frame.height
+        camera.nearPlane = 0.01 * distance
+        camera.farPlane = 2 * distance
+    }
+    fn pose(shot: Shot) {
+        this.rig.setPose(shot.clip, shot.time)
+        this.node.rotation.y = shot.turn
+    }
+    fn draw(pass: Int, target: effects.RenderTarget, size: Int) -> pixelkit.Picture {
+        target.begin()
+        target.clear(0, 0)
+        this.world.drawPass(pass)
+        target.end()
+        return pixelkit.Picture(size, size, Some(target.pixels()))
+    }
+}
+
+private fn shots(rig: animation.Rig, options: Options, clips: [pixelkit.Clip]) -> core.Result<[Shot], String> {
+    let result: [Shot] = []
+    let names = match options.clips.length { 0 => rig.clips(), _ => options.clips }
+    if names.length == 0 { return Err("the model has no animations") }
+    for name in collections.concat(names, options.once) {
+        if !rig.hasClip(name) { return Err("the model has no clip ${name}, only ${strings.join(rig.clips(), ", ")}") }
+    }
+    let ends = endings(options.directions)
+    for name in names {
+        let once = collections.contains(options.once, name)
+        let count = math.maxInt(1, int(rig.duration(name) * options.fps + 0.5))
+        for direction in 0..ends.length {
+            let turn = gamemath.radians(options.turn) + direction * gamemath.TAU / ends.length
+            clips.push(pixelkit.Clip(name + ends[direction], result.length, result.length + count - 1,
+                int(rig.duration(name) * 1000 / count + 0.5), !once))
+            for i in 0..count {
+                // A clip that repeats ends where it starts, so its last pose is left out.
+                let part = match once { true => i / max(1, count - 1), false => i * 1.0 / count }
+                result.push(Shot(name, part * rig.duration(name), turn))
+            }
+        }
+    }
+    return Ok(result)
+}
+
+/// Draws every clip of a model. Needs the OpenGL renderer.
+fn bake(rig: animation.Rig, options: Options = Options()) -> core.Result<Sheet, String> {
+    if options.size < 8 || options.size > 1024 { return Err("the size must be from 8 to 1024") }
+    if options.fps <= 0 || options.fps > 120 { return Err("the frames per second must be from 1 to 120") }
+    if !collections.contains([1, 4, 8], options.directions) { return Err("there must be 1, 4 or 8 directions") }
+    if abs(options.pitch) > 89 { return Err("the pitch must be from -89 to 89") }
+    if options.colors < 0 { return Err("the number of colors must not be negative") }
+    let clips: [pixelkit.Clip] = []
+    let list = shots(rig, options, clips)?
+    let studio = Studio(rig, options.pitch)
+
+    // A sphere that holds every pose, whatever its direction.
+    var reach = 0.0
+    for shot in list {
+        rig.setPose(shot.clip, shot.time)
+        let bounds = rig.bounds()
+        reach = max(reach, Vec3(bounds[0], bounds[1], bounds[2]).length() + bounds[3])
+    }
+    if reach <= 0 { return Err("the model has nothing to draw") }
+    let distance = reach * 2
+
+    // Small pictures show how much of the sphere the figure needs.
+    let rough = 256
+    let test = effects.RenderTarget(rough, rough)
+    var left = rough
+    var top = rough
+    var right = 0
+    var bottom = 0
+    studio.aim(Frame(0, 0, reach * 2), distance)
+    for shot in list {
+        studio.pose(shot)
+        match studio.draw(scene.ALBEDO, test, rough).bounds() {
+            Some((x, y, width, height)) => {
+                left = math.minInt(left, x)
+                top = math.minInt(top, y)
+                right = math.maxInt(right, x + width)
+                bottom = math.maxInt(bottom, y + height)
+            }
+            None => {}
+        }
+    }
+    test.dispose()
+    if right <= left { return Err("the model has nothing to draw") }
+    let unit = reach * 2 / rough
+    // One pixel on each side stays free for the outline, and one for rounding.
+    let height = math.maxInt(right - left + 2, bottom - top + 2) * unit * options.size / (options.size - 4)
+    let frame = Frame(((left + right) / 2.0 - rough / 2) * unit, (rough / 2 - (top + bottom) / 2.0) * unit, height)
+    studio.aim(frame, distance)
+
+    let target = effects.RenderTarget(options.size, options.size)
+    let pictures: [pixelkit.Picture] = []
+    for shot in list {
+        studio.pose(shot)
+        let colors = studio.draw(scene.ALBEDO, target, options.size)
+        let normals = studio.draw(scene.NORMAL, target, options.size)
+        var picture = pixelkit.toon(colors, normals, options.light, options.bands)
+        if options.crease >= 0 {
+            let depth = studio.draw(scene.DEPTH, target, options.size)
+            let ids = studio.draw(scene.MATERIAL_ID, target, options.size)
+            picture = pixelkit.creases(picture, ids, depth, options.crease)
+        }
+        pictures.push(picture)
+    }
+    target.dispose()
+    if options.colors > 0 {
+        let palette = pixelkit.findPalette(pictures, options.colors)
+        for i in 0..pictures.length { pictures[i] = pixelkit.recolor(pictures[i], palette, options.dither) }
+    }
+    if options.outline >= 0 {
+        for i in 0..pictures.length { pictures[i] = pixelkit.outline(pictures[i], options.outline) }
+    }
+    let atlas = pixelkit.pack(pictures)?
+    return Ok(Sheet(atlas, clips, 0.5 - frame.x / height, 0.5 + frame.y / height))
+}

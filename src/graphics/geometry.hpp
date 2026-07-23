@@ -1,5 +1,6 @@
 #pragma once
 #include "math.hpp"
+#include <array>
 #include <filesystem>
 #include <vector>
 
@@ -9,11 +10,17 @@ struct Vertex {
     Vec3 normal;
     float u, v;
 };
+// The joints that move a vertex. The weights add up to one.
+struct Influence {
+    std::array<uint16_t, 4> joints;
+    std::array<float, 4> weights;
+};
 struct Geometry {
     static constexpr size_t maxVertices = 1000000;
     static constexpr size_t maxIndices = 3000000;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<Influence> influences;
     Sphere validate();
 };
 

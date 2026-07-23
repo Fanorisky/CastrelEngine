@@ -64,6 +64,7 @@ Bitmap decodeImage(std::span<const uint8_t> bytes) {
         file.read(bytes);
         return std::move(file.result);
     }
+    if (isAseprite(bytes)) return decodeAseprite(bytes);
     Png file;
     auto& img = file.image;
     if (!png_image_begin_read_from_memory(&img, bytes.data(), bytes.size()))
@@ -75,6 +76,23 @@ Bitmap decodeImage(std::span<const uint8_t> bytes) {
     if (!png_image_finish_read(&img, nullptr, data.pixels.data(), 0, nullptr))
         throw std::runtime_error("invalid PNG");
     return data;
+}
+std::vector<uint8_t> encodePng(int width, int height, const uint8_t* pixels, int pitch) {
+    Png file;
+    auto& img = file.image;
+    img.width = png_uint_32(width);
+    img.height = png_uint_32(height);
+    img.format = PNG_FORMAT_RGBA;
+    std::vector<uint8_t> bytes;
+    png_alloc_size_t size = 0;
+    if (png_image_write_to_memory(&img, nullptr, &size, 0, pixels, pitch, nullptr)) {
+        bytes.resize(size);
+        if (png_image_write_to_memory(&img, bytes.data(), &size, 0, pixels, pitch, nullptr)) {
+            bytes.resize(size);
+            return bytes;
+        }
+    }
+    throw std::runtime_error(std::string("cannot encode a PNG: ") + img.message);
 }
 Bitmap readImage(const std::filesystem::path& path) {
     const auto size = files::size(path);

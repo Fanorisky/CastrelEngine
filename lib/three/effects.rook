@@ -4,6 +4,8 @@ import game
 extern fn castrelTarget(width: Int, height: Int) -> Int
 extern fn castrelTargetBegin(id: Int)
 extern fn castrelTargetEnd()
+extern fn castrelTargetClear(rgb: Int, alpha: Float)
+extern fn castrelTargetPixels(id: Int) -> Bytes
 extern fn castrelTargetDraw(id: Int, x: Int, y: Int, width: Int, height: Int)
 extern fn castrelTargetImage(id: Int) -> Int
 extern fn castrelTargetFree(id: Int)
@@ -32,6 +34,13 @@ class RenderTarget {
         castrelTargetEnd()
         this.active = false
     }
+    // Between begin() and end(). An alpha of 0 leaves the picture transparent.
+    fn clear(rgb: Int, alpha: Float = 1) {
+        assert(this.active, "begin the render target first")
+        castrelTargetClear(rgb, alpha)
+    }
+    // Red, green, blue and alpha of each pixel, from the top left. The game waits for the GPU.
+    fn pixels() -> Bytes { return castrelTargetPixels(this.handle) }
     fn draw(x: Int, y: Int) { this.drawScaled(x, y, this.width, this.height) }
     fn drawScaled(x: Int, y: Int, width: Int, height: Int) {
         castrelTargetDraw(this.handle, x, y, width, height)

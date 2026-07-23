@@ -1,0 +1,46 @@
+// Pictures as numbers: red, green, blue and alpha of each pixel, from the top left.
+namespace game.image
+import bytes
+import core
+import game
+
+extern fn castrelImageEncode(width: Int, height: Int, pixels: Bytes) -> Bytes
+extern fn castrelImageDecode(data: Bytes) -> Bytes
+extern fn castrelImageCreate(width: Int, height: Int, pixels: Bytes) -> Int
+extern fn castrelImageReplace(width: Int, height: Int, pixels: Bytes, image: Int)
+
+struct Picture {
+    var width: Int
+    var height: Int
+    var pixels: Bytes
+
+    // A texture for blit(), sprites and materials.
+    fn texture() -> Int { return create(this.width, this.height, this.pixels) }
+    fn png() -> Bytes { return encodePng(this.width, this.height, this.pixels) }
+}
+
+private fn number(data: Bytes, at: Int) -> Int {
+    return bytes.get(data, at) + bytes.get(data, at + 1) * 256 + bytes.get(data, at + 2) * 65536
+}
+
+fn encodePng(width: Int, height: Int, pixels: Bytes) -> Bytes {
+    return castrelImageEncode(width, height, pixels)
+}
+// Reads a PNG, JPEG or Aseprite file.
+fn decode(data: Bytes) -> core.Result<Picture, String> {
+    let reply = castrelImageDecode(data)
+    let width = number(reply, 0)
+    if width == 0 {
+        return match bytes.decodeUtf8(bytes.slice(reply, 4, reply.length - 4)) {
+            Ok(problem) => Err(problem)
+            Err(problem) => Err(problem)
+        }
+    }
+    return Ok(Picture(width, number(reply, 4), bytes.slice(reply, 8, reply.length - 8)))
+}
+// The handle works like the one of texture().
+fn create(width: Int, height: Int, pixels: Bytes) -> Int { return castrelImageCreate(width, height, pixels) }
+// Give a texture new pixels. The size may change.
+fn replace(image: Int, width: Int, height: Int, pixels: Bytes) {
+    castrelImageReplace(width, height, pixels, image)
+}

@@ -31,7 +31,8 @@ class Assets {
     void release(int64_t id);
     bool reload(int64_t id);
     // Reload assets whose files changed. Each failed version is tried and logged once.
-    int refresh(std::ostream* log = nullptr);
+    // With `settle`, a changed file waits until two calls in a row find the same version.
+    int refresh(std::ostream* log = nullptr, bool settle = false);
     size_t count() const;
     double loadTime(int64_t id) const;
 

@@ -1,0 +1,133 @@
+namespace three.animation
+import game
+import three
+import three.math as math
+import three.scene as scene
+
+extern fn castrelRig(handle: Int) -> Int
+extern fn castrelPose(handle: Int, clip: String, time: Float, other: String, otherTime: Float, amount: Float)
+extern fn castrelClipCount(handle: Int) -> Int
+extern fn castrelClipName(handle: Int, clip: Int) -> String
+extern fn castrelClipDuration(handle: Int, clip: Int) -> Float
+extern fn castrelNodePlace(handle: Int, node: Int) -> [Float]
+
+// A copy of a model with a pose of its own. Copies share textures and everything that stays still.
+class Rig extends Mesh3DModel {
+    constructor(model: Mesh3DModel) { this.handle = castrelRig(model.handle) }
+
+    // The names of the animations in the file.
+    fn clips() -> [String] {
+        var names: [String] = []
+        for i in 0..castrelClipCount(this.handle) { names.push(castrelClipName(this.handle, i)) }
+        return names
+    }
+    fn hasClip(clip: String) -> Bool {
+        for name in this.clips() { if name == clip { return true } }
+        return false
+    }
+    // Seconds.
+    fn duration(clip: String) -> Float {
+        for i in 0..castrelClipCount(this.handle) {
+            if castrelClipName(this.handle, i) == clip { return castrelClipDuration(this.handle, i) }
+        }
+        assert(false, "unknown animation clip: ${clip}")
+        return 0
+    }
+    // Take the pose of a clip at a time in seconds. The same call always gives the same pose.
+    fn setPose(clip: String, time: Float) { castrelPose(this.handle, clip, time, "", 0, 0) }
+    // Mix two poses. An amount of 0 shows the first one and 1 the second one.
+    fn blendPose(clip: String, time: Float, other: String, otherTime: Float, amount: Float) {
+        castrelPose(this.handle, clip, time, other, otherTime, clamp(amount, 0, 1))
+    }
+    // Back to the pose of the file.
+    fn rest() { castrelPose(this.handle, "", 0, "", 0, 0) }
+
+    // The index of a bone or another node, or -1.
+    fn find(name: String) -> Int {
+        for i in 0..this.nodeCount() { if this.nodeName(i) == name { return i } }
+        return -1
+    }
+    // Where a node is in the current pose, inside the model.
+    fn nodeTransform(index: Int) -> math.Matrix4 { return math.Matrix4(castrelNodePlace(this.handle, index)) }
+    fn nodePosition(index: Int) -> Vec3 {
+        let place = castrelNodePlace(this.handle, index)
+        return Vec3(place[12], place[13], place[14])
+    }
+    // An object for a World that shows this rig with the materials of the file.
+    fn node() -> scene.Node3D {
+        let node = scene.Node3D()
+        node.mesh = this
+        node.imported = true
+        return node
+    }
+}
+
+// Plays the clips of a rig and fades from one to the next.
+class Player {
+    var rig: Rig
+    var speed: Float = 1
+    var clip: String = ""
+    var time: Float = 0
+    var playing: Bool = false
+    private var length: Float = 0
+    private var loop: Bool = true
+    private var before: String = ""
+    private var beforeTime: Float = 0
+    private var beforeLength: Float = 0
+    private var beforeLoop: Bool = true
+    private var fade: Float = 0
+    private var faded: Float = 0
+
+    constructor(rig: Rig) { this.rig = rig }
+
+    // A clip that already plays goes on.
+    fn play(clip: String, loop: Bool = true, fade: Float = 0.2) {
+        if this.playing && this.clip == clip && this.loop == loop { return }
+        this.start(clip, loop, fade)
+    }
+    fn restart(clip: String, loop: Bool = true, fade: Float = 0) { this.start(clip, loop, fade) }
+    private fn start(clip: String, loop: Bool, fade: Float) {
+        let length = this.rig.duration(clip)
+        this.fade = 0
+        if this.clip != "" && fade > 0 {
+            this.before = this.clip
+            this.beforeTime = this.time
+            this.beforeLength = this.length
+            this.beforeLoop = this.loop
+            this.fade = fade
+        }
+        this.faded = 0
+        this.clip = clip
+        this.length = length
+        this.loop = loop
+        this.time = 0
+        this.playing = true
+        this.show()
+    }
+    fn stop() { this.playing = false }
+    // True after the last frame of a clip that does not repeat.
+    fn finished() -> Bool { return !this.loop && this.clip != "" && this.time >= this.length }
+    fn update(dt: Float) {
+        if !this.playing { return }
+        this.time = advance(this.time, dt * this.speed, this.length, this.loop)
+        if this.fade > 0 {
+            this.beforeTime = advance(this.beforeTime, dt * this.speed, this.beforeLength, this.beforeLoop)
+            this.faded += dt
+            if this.faded >= this.fade { this.fade = 0 }
+        }
+        this.show()
+        if this.finished() && this.fade == 0 { this.playing = false }
+    }
+    private fn show() {
+        if this.fade > 0 {
+            this.rig.blendPose(this.before, this.beforeTime, this.clip, this.time, this.faded / this.fade)
+        } else { this.rig.setPose(this.clip, this.time) }
+    }
+}
+
+private fn advance(time: Float, step: Float, length: Float, loop: Bool) -> Float {
+    let next = time + step
+    if !loop { return clamp(next, 0, length) }
+    if length <= 0 { return 0 }
+    return next - floor(next / length) * length
+}

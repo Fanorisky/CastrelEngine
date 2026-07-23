@@ -99,6 +99,13 @@ int main() {
     check(log.str() == "[castrel] reloaded config.json\n" && assets.error(a).empty() &&
               docs.get<int64_t>(id, "/levels/0/hp", 0) == 25,
           "recover from a failed refresh");
+    log.str("");
+    write(file, "");
+    check(!assets.refresh(&log, true), "file in the middle of a save");
+    write(file, R"({"levels":[{"hp":3}]})");
+    check(!assets.refresh(&log, true) && assets.refresh(&log, true) == 1 &&
+              !assets.refresh(&log, true) && log.str() == "[castrel] reloaded config.json\n",
+          "load a file once it has settled");
     fs::rename(file, root.path / "moved.json");
     log.str("");
     check(!assets.refresh(&log) && !assets.refresh(&log) && lines() == 1, "missing file");

@@ -158,6 +158,8 @@ struct Record {
     // The last file versions tried, including versions that failed to load.
     Stamp source;
     Stamps dependencies;
+    // The changed versions that the last check found.
+    Stamps pending;
     Clock::time_point start;
     double millis = 0;
 };
@@ -401,16 +403,20 @@ bool Assets::reload(int64_t id) {
         return false;
     }
 }
-int Assets::refresh(std::ostream* log) {
+int Assets::refresh(std::ostream* log, bool settle) {
     int changed = 0;
     for (auto& [id, record] : store->assets) {
         if (record.task.valid() && !ready(id)) continue;
-        bool dirty = stamp(record.key.second) != record.source;
-        for (const auto& [path, previous] : record.dependencies) {
-            if (dirty) break;
-            dirty = stamp(path) != previous;
-        }
-        if (!dirty) continue;
+        Stamps changes;
+        if (auto now = stamp(record.key.second); now != record.source)
+            changes.emplace(record.key.second, now);
+        for (const auto& [path, previous] : record.dependencies)
+            if (auto now = stamp(path); now != previous) changes.emplace(path, now);
+        // A program that saves a file empties it first.
+        const bool settled = !settle || changes == record.pending;
+        record.pending = std::move(changes);
+        if (record.pending.empty() || !settled) continue;
+        record.pending.clear();
         const bool loaded = reload(id);
         if (loaded) ++changed;
         if (!log) continue;

@@ -47,6 +47,8 @@ endfunction()
 add_graphics_test(opengl opengl.py)
 add_graphics_test(render_api render_api.py)
 add_graphics_test(gltf_api gltf.py)
+add_graphics_test(animation animation.py)
+add_graphics_test(spritebake spritebake.py)
 add_graphics_test(world_api world.py)
 add_graphics_test(effects_api effects.py)
 add_graphics_test(shader shader.py $<TARGET_FILE:rkslc>)
@@ -79,6 +81,9 @@ add_executable(asset_tests assets.cpp)
 target_include_directories(asset_tests PRIVATE ../src/runtime "${vm_root}/include")
 target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3
     nlohmann_json::nlohmann_json)
+add_test(NAME aseprite COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/aseprite.py $<TARGET_FILE:rook>)
+set_tests_properties(aseprite PROPERTIES TIMEOUT 300 ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 add_test(NAME asset_reload COMMAND asset_tests)
 
 add_executable(mixer_tests audio.cpp)

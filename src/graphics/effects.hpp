@@ -45,6 +45,7 @@ class Effects {
     bool drawing() const { return active != 0; }
     void blit(int64_t id, int x, int y, int width, int height);
     void release(int64_t id);
+    std::vector<uint8_t> pixels(int64_t id);
     std::pair<int, int> size(int64_t id);
     int64_t image(int64_t id) { return get(id).image; }
     void publish(int64_t id, int64_t image);

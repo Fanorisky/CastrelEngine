@@ -8,13 +8,24 @@ class Region {
     var y: Int
     var width: Int
     var height: Int
+    // Where the region sits in a larger picture, if a tool cut off the empty edges. A size of 0 means no edges.
+    var left: Int = 0
+    var top: Int = 0
+    var fullWidth: Int = 0
+    var fullHeight: Int = 0
 
+    // The size of the whole picture.
+    fn outerWidth() -> Int { return match this.fullWidth { 0 => this.width, _ => this.fullWidth } }
+    fn outerHeight() -> Int { return match this.fullHeight { 0 => this.height, _ => this.fullHeight } }
     fn draw(x: Float, y: Float) {
-        blit(this.image, this.x, this.y, this.width, this.height, x, y, 1, false)
+        blit(this.image, this.x, this.y, this.width, this.height, x + this.left, y + this.top, 1, false)
     }
     fn stretch(x: Float, y: Float, w: Float, h: Float, color: gfx.Color) {
+        let across = w / this.outerWidth()
+        let along = h / this.outerHeight()
         gfx.castrelSprite(this.image, this.x, this.y, this.width, this.height,
-                          x, y, w, h, 0, 0, 0, false, false, color.rgb, color.alpha)
+                          x + this.left * across, y + this.top * along, this.width * across, this.height * along,
+                          0, 0, 0, false, false, color.rgb, color.alpha)
     }
 }
 
@@ -63,7 +74,10 @@ class Sprite2D extends Node2D {
 
     override fn draw() {
         let r = this.region
-        gfx.castrelSprite(r.image, r.x, r.y, r.width, r.height, 0, 0,
+        let left = match this.flipX { true => r.outerWidth() - r.width - r.left, false => r.left }
+        let top = match this.flipY { true => r.outerHeight() - r.height - r.top, false => r.top }
+        gfx.castrelSprite(r.image, r.x, r.y, r.width, r.height,
+                          left - this.pivot.x * (r.outerWidth() - r.width), top - this.pivot.y * (r.outerHeight() - r.height),
                           r.width, r.height, 0, this.pivot.x, this.pivot.y,
                           this.flipX, this.flipY, this.tint.rgb, this.tint.alpha)
     }
@@ -169,6 +183,25 @@ class Clip {
     var frames: [Region]
     var fps: Float
     var loop: Bool = true
+    // Seconds of each frame. Without them, all frames follow fps.
+    var durations: [Float] = []
+
+    fn duration() -> Float {
+        if this.durations.length == 0 { return this.frames.length / this.fps }
+        var total = 0.0
+        for seconds in this.durations { total += seconds }
+        return total
+    }
+    // The index of the frame at a time from 0 to duration().
+    fn frameAt(time: Float) -> Int {
+        if this.durations.length == 0 { return int(time * this.fps) }
+        var end = 0.0
+        for i in 0..this.durations.length {
+            end += this.durations[i]
+            if time < end { return i }
+        }
+        return this.durations.length
+    }
 }
 
 class Animator {
@@ -182,6 +215,10 @@ class Animator {
 
     fn add(clip: Clip) {
         assert(clip.fps > 0 && clip.frames.length > 0, "invalid sprite animation")
+        if clip.durations.length > 0 {
+            assert(clip.durations.length == clip.frames.length, "a sprite animation needs one duration for each frame")
+            for seconds in clip.durations { assert(seconds > 0, "invalid sprite animation") }
+        }
         this.clips.push(clip)
     }
 
@@ -204,7 +241,11 @@ class Animator {
         assert(this.selected >= 0 && dt >= 0 && this.speed >= 0, "invalid animation state")
         let clip = this.clips[this.selected]
         this.elapsed += dt * this.speed
-        this.index = int(this.elapsed * clip.fps)
+        if clip.durations.length > 0 {
+            let whole = clip.duration()
+            if clip.loop { this.elapsed -= floor(this.elapsed / whole) * whole }
+        }
+        this.index = clip.frameAt(this.elapsed)
         if clip.loop { this.index = this.index % clip.frames.length }
         else if this.index >= clip.frames.length {
             this.index = clip.frames.length - 1

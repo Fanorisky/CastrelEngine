@@ -1,0 +1,106 @@
+import bake
+import collections
+import core
+import env
+import fs
+import strings
+import three
+import three.animation as animation
+
+private fn help() -> String {
+    return strings.join([
+        "Usage: rook run examples/spritebake --renderer gl -- MODEL.glb -o NAME [options]",
+        "",
+        "Writes NAME.png and NAME.json. Read them with the sheets package.",
+        "",
+        "  --clips A,B        Draw only these clips",
+        "  --once A,B         These clips do not repeat",
+        "  --size 64          The largest width and height of a sprite",
+        "  --fps 10           Pictures for each second of a clip",
+        "  --directions 1     1, 4 or 8",
+        "  --turn 0           Degrees that the model turns",
+        "  --pitch 0          Degrees that the camera looks down",
+        "  --colors 32        The most colors, or 0 for all",
+        "  --dither 0         Mix colors, from 0 to 1",
+        "  --outline 1a1026   The color around the figure, or none",
+        "  --crease none      The color of lines inside the figure, or none",
+        "  --bands .6,.85,1.1 The brightness of each step of light"
+    ], "\n")
+}
+
+private fn number(name: String, text: String) -> core.Result<Float, String> {
+    return match strings.parseFloat(text) { Some(value) => Ok(value), None => Err("${name} needs a number, not ${text}") }
+}
+private fn color(name: String, text: String) -> core.Result<Int, String> {
+    if text == "none" { return Ok(-1) }
+    let digits = "0123456789abcdef"
+    var value = 0
+    for char in strings.chars(strings.lower(text)) {
+        match strings.indexOf(digits, char) {
+            Some(digit) => { value = value * 16 + digit }
+            None => { return Err("${name} needs a color such as 1a1026, or none") }
+        }
+    }
+    if text.length != 6 { return Err("${name} needs a color such as 1a1026, or none") }
+    return Ok(value)
+}
+
+private struct Job { var model: String = ""; var output: String = ""; var options: bake.Options = bake.Options() }
+
+private fn read(words: [String]) -> core.Result<Job, String> {
+    var job = Job()
+    var i = 0
+    while i < words.length {
+        let name = words[i]
+        if !strings.startsWith(name, "-") {
+            if job.model != "" { return Err("there is more than one model") }
+            job.model = name
+            i += 1
+            continue
+        }
+        if i + 1 >= words.length { return Err("${name} needs a value") }
+        let value = words[i + 1]
+        match name {
+            "-o" => { job.output = value }
+            "--clips" => { job.options.clips = strings.split(value, ",") }
+            "--once" => { job.options.once = strings.split(value, ",") }
+            "--size" => { job.options.size = int(number(name, value)?) }
+            "--fps" => { job.options.fps = number(name, value)? }
+            "--directions" => { job.options.directions = int(number(name, value)?) }
+            "--turn" => { job.options.turn = number(name, value)? }
+            "--pitch" => { job.options.pitch = number(name, value)? }
+            "--colors" => { job.options.colors = int(number(name, value)?) }
+            "--dither" => { job.options.dither = number(name, value)? }
+            "--outline" => { job.options.outline = color(name, value)? }
+            "--crease" => { job.options.crease = color(name, value)? }
+            "--bands" => {
+                let bands: [Float] = []
+                for part in strings.split(value, ",") { bands.push(number(name, part)?) }
+                job.options.bands = bands
+            }
+            _ => { return Err("unknown option ${name}") }
+        }
+        i += 2
+    }
+    if job.model == "" || job.output == "" { return Err("name a model and an output with -o") }
+    return Ok(job)
+}
+
+private fn work() -> core.Result<String, String> {
+    let job = read(env.args())?
+    let data = fs.readBytes(job.model)?
+    window(64, 64, "Sprite bake", 1)
+    let model = Mesh3DModel()
+    model.loadBytes(data)
+    let sheet = bake.bake(animation.Rig(model), job.options)?
+    let parts = strings.split(strings.replace(job.output, "\\", "/"), "/")
+    fs.writeBytes(job.output + ".png", sheet.png())?
+    fs.writeText(job.output + ".json", sheet.json(parts[parts.length - 1] + ".png"))?
+    let picture = sheet.atlas.picture
+    return Ok("${job.output}.png: ${sheet.atlas.places.length} frames in ${picture.width} x ${picture.height} pixels")
+}
+
+fn main() {
+    if env.args().length == 0 { print(help()); return }
+    print(core.expect(work()))
+}

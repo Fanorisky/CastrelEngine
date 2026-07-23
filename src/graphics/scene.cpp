@@ -16,13 +16,6 @@ uint8_t channel(float value) {
 uint32_t packed(Vec3 c) {
     return (uint32_t(channel(c.x)) << 16) | (uint32_t(channel(c.y)) << 8) | channel(c.z);
 }
-Matrix nodeTransform(const Model& model, int index, int depth = 0) {
-    if (index < 0) return Matrix::identity();
-    if (depth >= 256 || size_t(index) >= model.nodes.size())
-        throw std::runtime_error("invalid or deeply nested model node");
-    auto& node = model.nodes[index];
-    return nodeTransform(model, node.parent, depth + 1) * node.local;
-}
 } // namespace
 
 Scene::Scene(Device* gpu, SDL_Surface* surface, SDL_Renderer* software, rook::Raster& depth,
@@ -40,8 +33,10 @@ Scene::~Scene() {
 }
 
 void Scene::store(Mesh& mesh, Geometry geometry) {
-    if (pipeline) mesh.gpu = pipeline->upload(geometry);
-    if (!pipeline || device->recoverable)
+    // Geometry with joints only serves as the start of a pose.
+    const bool rest = !geometry.influences.empty();
+    if (pipeline && !rest) mesh.gpu = pipeline->upload(geometry);
+    if (!pipeline || device->recoverable || rest)
         mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
 }
 
@@ -51,13 +46,13 @@ void Scene::restore() {
         pipeline.reset();
         for (auto& [id, model] : models)
             for (auto& mesh : model.meshes)
-                mesh.gpu.reset();
+                mesh->gpu.reset();
         if (particle) particle->gpu.reset();
     }
     pipeline = std::make_unique<Pipeline>(*device);
     for (auto& [id, model] : models)
         for (auto& mesh : model.meshes)
-            mesh.gpu = pipeline->upload(*mesh.cpu);
+            if (!mesh->gpu && mesh->cpu->influences.empty()) mesh->gpu = pipeline->upload(*mesh->cpu);
     if (particle) particle->gpu = pipeline->upload(*particle->cpu);
 }
 
@@ -76,6 +71,7 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
         throw std::runtime_error("model needs 1..65536 mesh parts");
     Model model;
     model.nodes = std::move(source.nodes);
+    model.motion = std::make_shared<Motion>(std::move(source.motion));
     model.parts = std::move(source.parts);
     model.meshes.reserve(source.meshes.size());
     model.textures.reserve(source.images.size());
@@ -85,7 +81,8 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
             model.textures.push_back(handle);
         }
         for (auto& geometry : source.meshes) {
-            Mesh mesh;
+            auto stored = std::make_shared<Mesh>();
+            auto& mesh = *stored;
             mesh.bounds = geometry.validate();
             if (!pipeline) {
                 ++previewStats.uploads;
@@ -93,7 +90,7 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
                                             geometry.indices.size() * sizeof(uint32_t);
             }
             store(mesh, std::move(geometry));
-            model.meshes.push_back(std::move(mesh));
+            model.meshes.push_back(std::move(stored));
         }
         for (auto& part : model.parts) {
             if (part.geometry >= source.meshes.size() ||
@@ -113,20 +110,13 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
             mapTexture(part.material.emissiveMap);
             mapTexture(part.material.occlusionMap);
         }
-        for (auto& part : model.parts) {
-            Matrix transform = part.transform;
-            if (part.node != std::numeric_limits<size_t>::max())
-                transform = nodeTransform(model, int(part.node)) * transform;
-            transform.validate();
-            part.transform = transform;
-            auto center = transform.point(model.meshes[part.geometry].bounds.center);
-            float radius = model.meshes[part.geometry].bounds.radius * transform.radiusScale();
-            float distance = (center - Vec3{}).length() + radius;
-            if (model.parts.size() == 1)
-                model.bounds = {center, radius};
-            else
-                model.bounds.radius = std::max(model.bounds.radius, distance);
-        }
+        for (size_t i = 0; i < model.nodes.size(); ++i)
+            if (model.nodes[i].parent >= int64_t(i))
+                throw std::runtime_error("a model node comes before its parent");
+        separate(model);
+        settle(model);
+        for (const auto& part : model.parts)
+            part.transform.validate();
     } catch (...) {
         clearTextures(model);
         throw;
@@ -135,6 +125,25 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
         auto old = std::move(models.at(replace));
         model.references = old.references;
         models.at(replace) = std::move(model);
+        for (auto& [id, other] : models) {
+            if (other.source != replace) continue;
+            auto fresh = copy(replace);
+            fresh.references = other.references;
+            if (fresh.parts.size() == other.parts.size())
+                for (size_t i = 0; i < fresh.parts.size(); ++i)
+                    fresh.parts[i].visible = other.parts[i].visible;
+            fresh.stance = std::move(other.stance);
+            fresh.moved = true;
+            try {
+                settle(fresh);
+            } catch (const std::exception& error) {
+                SDL_Log("Castrel resets a pose: %s", error.what());
+                fresh.stance = {};
+                fresh.moved = true;
+                settle(fresh);
+            }
+            other = std::move(fresh);
+        }
         for (auto texture : old.textures)
             canvas.release(texture);
         return replace;
@@ -152,10 +161,141 @@ int64_t Scene::primitive(int64_t kind, int64_t segments, int64_t rings, double r
     if (kind == 4) return upload(torus(int(segments), int(rings), float(radius)));
     throw std::runtime_error("unknown mesh primitive");
 }
-const Model& Scene::model(int64_t handle) const {
+Model& Scene::find(int64_t handle) {
     auto found = models.find(handle);
     if (found == models.end()) throw std::runtime_error("invalid mesh handle");
     return found->second;
+}
+const Model& Scene::model(int64_t handle) {
+    auto& found = find(handle);
+    settle(found);
+    return found;
+}
+// Gives every part with a skin its own vertices to move.
+void Scene::separate(Model& model) {
+    for (auto& part : model.parts) {
+        if (part.skin == SIZE_MAX) continue;
+        if (part.skin >= model.motion->skins.size()) throw std::runtime_error("invalid model skin");
+        if (part.rest == SIZE_MAX) part.rest = part.geometry;
+        auto geometry = *model.meshes[part.rest]->cpu;
+        if (geometry.influences.empty()) throw std::runtime_error("invalid model skin");
+        geometry.influences.clear();
+        auto mesh = std::make_shared<Mesh>();
+        if (pipeline) mesh->gpu = pipeline->upload(geometry);
+        mesh->cpu = std::make_unique<Geometry>(std::move(geometry));
+        part.geometry = model.meshes.size();
+        model.meshes.push_back(std::move(mesh));
+    }
+    model.moved = true;
+}
+void Scene::settle(Model& model) {
+    if (!model.moved) return;
+    const auto& motion = *model.motion;
+    std::vector<Matrix> local;
+    local.reserve(model.nodes.size());
+    for (const auto& node : model.nodes)
+        local.push_back(node.local);
+    if (!model.stance.clip.empty()) {
+        const auto& stance = model.stance;
+        std::vector<Transform> from;
+        std::vector<bool> changed(model.nodes.size());
+        for (const auto& node : model.nodes)
+            from.push_back(node.place);
+        const auto take = [&](const std::string& name, float time, std::vector<Transform>& to) {
+            for (const auto& channel : motion.clip(name).channels) {
+                channel.apply(time, to[channel.node]);
+                changed[channel.node] = true;
+            }
+        };
+        auto to = from;
+        take(stance.clip, stance.time, from);
+        if (stance.amount > 0) take(stance.other, stance.otherTime, to);
+        for (size_t i = 0; i < local.size(); ++i)
+            if (changed[i]) local[i] = (stance.amount > 0 ? from[i].mix(to[i], stance.amount) : from[i]).matrix();
+    }
+    std::vector<Matrix> places;
+    places.reserve(local.size());
+    for (size_t i = 0; i < local.size(); ++i) {
+        const int parent = model.nodes[i].parent;
+        places.push_back((parent < 0 ? Matrix::identity() : places[size_t(parent)]) * local[i]);
+        places.back().affine();
+    }
+    std::vector<std::vector<Matrix>> joints(motion.skins.size());
+    for (const auto& part : model.parts) {
+        if (part.skin == SIZE_MAX || !joints[part.skin].empty()) continue;
+        const auto& skin = motion.skins[part.skin];
+        for (size_t i = 0; i < skin.joints.size(); ++i)
+            joints[part.skin].push_back(places.at(skin.joints[i]) * skin.inverse[i]);
+    }
+    for (auto& part : model.parts) {
+        if (part.skin == SIZE_MAX) {
+            if (part.node != SIZE_MAX) part.transform = places[part.node];
+            continue;
+        }
+        auto& mesh = *model.meshes[part.geometry];
+        mesh.bounds = deform(*model.meshes[part.rest]->cpu, joints[part.skin], mesh.cpu->vertices);
+        if (mesh.gpu) pipeline->update(*mesh.gpu, mesh.cpu->vertices);
+    }
+    model.bounds = {};
+    for (const auto& part : model.parts) {
+        const auto& bounds = model.meshes[part.geometry]->bounds;
+        const auto center = part.transform.point(bounds.center);
+        const float radius = bounds.radius * part.transform.radiusScale();
+        if (model.parts.size() == 1)
+            model.bounds = {center, radius};
+        else
+            model.bounds.radius = std::max(model.bounds.radius, (center - Vec3{}).length() + radius);
+    }
+    model.places = std::move(places);
+    model.moved = false;
+}
+Model Scene::copy(int64_t handle) {
+    const auto& from = find(handle);
+    Model model;
+    model.meshes.assign(from.meshes.begin(), from.meshes.end());
+    model.parts = from.parts;
+    model.nodes = from.nodes;
+    model.motion = from.motion;
+    model.source = handle;
+    separate(model);
+    return model;
+}
+int64_t Scene::rig(int64_t handle) {
+    if (active) throw std::runtime_error("finish the scene before copying a model");
+    if (models.size() >= 65536) throw std::runtime_error("mesh limit exceeded");
+    if (const auto source = find(handle).source) handle = source;
+    auto model = copy(handle);
+    retain(handle);
+    models.emplace(++next, std::move(model));
+    return next;
+}
+void Scene::pose(int64_t handle, Stance stance) {
+    if (active) throw std::runtime_error("finish the scene before changing a pose");
+    auto& model = find(handle);
+    if (!model.source) throw std::runtime_error("only a rig has a pose");
+    if (!stance.clip.empty()) model.motion->clip(stance.clip);
+    if (stance.amount > 0) model.motion->clip(stance.other);
+    model.stance = std::move(stance);
+    model.moved = true;
+}
+Sphere Scene::partBounds(int64_t handle, size_t index) {
+    const auto& loaded = model(handle);
+    const auto& part = loaded.parts.at(index);
+    const auto& bounds = loaded.meshes[part.geometry]->bounds;
+    return {part.transform.point(bounds.center), bounds.radius * part.transform.radiusScale()};
+}
+void Scene::show(int64_t handle, size_t part, bool visible) {
+    find(handle).parts.at(part).visible = visible;
+}
+void Scene::filter(int64_t handle, bool nearest) {
+    for (auto& part : find(handle).parts)
+        part.material.nearest = nearest;
+}
+void Scene::only(Pass pass, bool nearest) {
+    requirePass();
+    if (!device) throw std::runtime_error("render passes need the OpenGL renderer");
+    frame.pass = pass;
+    frame.nearest = nearest;
 }
 void Scene::clearTextures(Model& model) {
     for (auto handle : model.textures)
@@ -172,7 +312,9 @@ void Scene::release(int64_t handle) {
     if (found == models.end()) throw std::runtime_error("invalid mesh handle");
     if (--found->second.references) return;
     clearTextures(found->second);
+    const auto source = found->second.source;
     models.erase(found);
+    if (source) release(source);
 }
 
 void Scene::begin(const Camera& camera, const Sky& sky) {
@@ -206,6 +348,9 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     transforms.push_back(Matrix::identity());
     frame.draws.clear();
     frame.own.clear();
+    frame.pass = Pass::Color;
+    frame.nearest = false;
+    look = 0;
     frame.view = Matrix::view(camera.eye, camera.target - camera.eye);
     frame.projection = camera.orthoHeight > 0
                            ? Matrix::orthographic(camera.orthoHeight, float(width) / height,
@@ -254,7 +399,8 @@ void Scene::billboard(Vec3 position, float size, const Material& material) {
                        {{.5f, .5f, 0}, {0, 0, -1}, 1, 0},
                        {{.5f, -.5f, 0}, {0, 0, -1}, 1, 1},
                        {{-.5f, -.5f, 0}, {0, 0, -1}, 0, 1}},
-                      {0, 1, 2, 0, 2, 3}};
+                      {0, 1, 2, 0, 2, 3},
+                      {}};
         Mesh mesh;
         mesh.bounds = quad.validate();
         store(mesh, std::move(quad));
@@ -288,6 +434,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     material.validate();
     transform.affine();
     if (transform.flat()) return;
+    // The other passes cannot run a shader, so nothing would place its copies.
+    if (copies && frame.pass != Pass::Color) return;
     if (material.shader && device) device->shading->require(material.shader, rksl::Kind::Surface);
     // The software renderer cannot place the copies.
     if (copies && !device) return;
@@ -303,10 +451,10 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
-    Maps maps{material.shader, material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
-              material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit};
+    Maps maps{frame.pass == Pass::Color ? material.shader : 0, material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
+              material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit, material.nearest || frame.nearest};
     int own = -1;
-    if (material.shader && device)
+    if (maps.shader && device)
         if (const auto extra = device->shading->own(material.shader); extra.vectors) {
             own = int(frame.own.size());
             frame.own.push_back(extra.values);
@@ -330,10 +478,13 @@ void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMat
     const auto& loaded = model(handle);
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
+        if (!part.visible) continue;
         auto transform = loaded.nodes.empty() ? root : root * part.transform;
         auto material = overrideMaterial ? *overrideMaterial : part.material;
         material.wireframe = material.wireframe || wireframe;
-        queue(handle, part.geometry, loaded.meshes[part.geometry], transform, material);
+        if (frame.pass == Pass::MaterialId)
+            material.emission = float(look + (overrideMaterial || part.look == SIZE_MAX ? 1 : int64_t(part.look) + 1));
+        queue(handle, part.geometry, *loaded.meshes[part.geometry], transform, material);
     }
 }
 void Scene::each(int64_t handle, std::span<const double> items, const Material& material) {
@@ -346,6 +497,7 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
     frame.draws.reserve(std::max(frame.draws.capacity(), frame.draws.size() + count));
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
+        if (!part.visible) continue;
         // Only what differs between the copies is calculated again.
         size_t first = SIZE_MAX;
         for (size_t j = 0; j < items.size(); j += copyStride) {
@@ -360,10 +512,11 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             const auto tint = rgb(uint32_t(p[9]));
             const Vec3 albedo{material.albedo.x * tint.x, material.albedo.y * tint.y,
                               material.albedo.z * tint.z};
-            const auto& mesh = loaded.meshes[part.geometry];
+            const auto& mesh = *loaded.meshes[part.geometry];
             if (first == SIZE_MAX || material.shader || copies) {
                 auto own = material;
                 own.albedo = albedo;
+                if (frame.pass == Pass::MaterialId) own.emission = float(look + 1);
                 const auto before = frame.draws.size();
                 queue(handle, part.geometry, mesh, transform, own);
                 if (frame.draws.size() > before) first = before;

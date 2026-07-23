@@ -4,6 +4,15 @@ import game.shader as shaders
 import three
 import three.math as math
 
+extern fn castrelScenePass(pass: Int, nearest: Bool)
+extern fn castrelSceneNumber(first: Int)
+
+// What World.drawPass() draws instead of the lit picture.
+const ALBEDO = 1
+const NORMAL = 2
+const DEPTH = 3
+const MATERIAL_ID = 4
+
 private class Level {
     var distance: Float
     var model: Mesh3DModel
@@ -25,6 +34,8 @@ class Node3D {
     var active: Bool = true
     var wireframe: Bool = false
     var maxDistance: Float = 0
+    // Added to the numbers of its materials in the MATERIAL_ID pass.
+    var materialOffset: Int = 0
     private var levels: [Level] = []
     private var instanceValues: [InstanceValue] = []
     private var parent: [Node3D] = []
@@ -125,6 +136,7 @@ class Node3D {
         if this.maxDistance <= 0 || distance <= this.maxDistance {
             let model = this.modelAt(distance)
             if model.handle != 0 {
+                castrelSceneNumber(this.materialOffset)
                 if this.imported { castrelImported(model.handle, this.wireframe) }
                 else { this.submit(model) }
             }
@@ -170,6 +182,18 @@ class World extends Scene {
         this.pass.begin()
         for light in this.lights { this.pass.light(light) }
         for spot in this.spotlights { this.pass.spotlight(spot) }
+        this.root.drawTree()
+        this.pass.end()
+    }
+    // Draw plain data for tools and effects, without light, fog, sky, blending or shaders of materials.
+    // Pixels without an object keep what they had. Needs OpenGL.
+    fn drawPass(pass: Int, nearest: Bool = false) {
+        this.pass.camera = this.camera
+        this.pass.sky = Sky3D()
+        this.pass.sky.background = false
+        this.pass.sky.shadowSize = 0
+        this.pass.begin()
+        castrelScenePass(pass, nearest)
         this.root.drawTree()
         this.pass.end()
     }

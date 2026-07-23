@@ -113,6 +113,16 @@ extern fn castrelPartCount(handle: Int) -> Int
 extern fn castrelNodeName(handle: Int, node: Int) -> String
 extern fn castrelNodeParent(handle: Int, node: Int) -> Int
 extern fn castrelNodeMatrix(handle: Int, node: Int) -> [Float]
+extern fn castrelModelBytes(data: Bytes) -> Int
+extern fn castrelModelNearest(handle: Int, nearest: Bool)
+extern fn castrelPartName(handle: Int, part: Int) -> String
+extern fn castrelPartNode(handle: Int, part: Int) -> Int
+extern fn castrelPartMaterial(handle: Int, part: Int) -> Int
+extern fn castrelPartBounds(handle: Int, part: Int) -> [Float]
+extern fn castrelPartVisible(handle: Int, part: Int) -> Bool
+extern fn castrelPartShow(handle: Int, part: Int, visible: Bool)
+extern fn castrelMaterialCount(handle: Int) -> Int
+extern fn castrelMaterialName(handle: Int, material: Int) -> String
 extern fn castrelPrimitive(kind: Int, segments: Int, rings: Int, radius: Float) -> Int
 extern fn castrelScene(ex: Float, ey: Float, ez: Float, tx: Float, ty: Float, tz: Float,
                        fov: Float, nearPlane: Float, farPlane: Float, zenith: Int, horizon: Int,
@@ -154,6 +164,12 @@ class Mesh3DModel {
         this.release()
         this.handle = loaded
     }
+    // A GLB or glTF file that holds all of its data, from outside the assets.
+    fn loadBytes(data: Bytes) {
+        let loaded = castrelModelBytes(data)
+        this.release()
+        this.handle = loaded
+    }
     fn loadPrimitive(kind: Int, segments: Int, rings: Int, radius: Float) {
         this.release()
         this.handle = castrelPrimitive(kind, segments, rings, radius)
@@ -171,7 +187,20 @@ class Mesh3DModel {
     fn nodeName(index: Int) -> String { return castrelNodeName(this.handle, index) }
     fn parentIndex(index: Int) -> Int { return castrelNodeParent(this.handle, index) }
     fn localMatrix(index: Int) -> [Float] { return castrelNodeMatrix(this.handle, index) }
+    // The center and the radius of a sphere around the model.
     fn bounds() -> [Float] { return castrelModelBounds(this.handle) }
+    // A part is a mesh with one material.
+    fn partName(part: Int) -> String { return castrelPartName(this.handle, part) }
+    fn partNode(part: Int) -> Int { return castrelPartNode(this.handle, part) }
+    // The index of its material, or -1.
+    fn partMaterial(part: Int) -> Int { return castrelPartMaterial(this.handle, part) }
+    fn partBounds(part: Int) -> [Float] { return castrelPartBounds(this.handle, part) }
+    fn partVisible(part: Int) -> Bool { return castrelPartVisible(this.handle, part) }
+    fn showPart(part: Int, visible: Bool) { castrelPartShow(this.handle, part, visible) }
+    fn materialCount() -> Int { return castrelMaterialCount(this.handle) }
+    fn materialName(material: Int) -> String { return castrelMaterialName(this.handle, material) }
+    // Show the pixels of its textures as they are, without smoothing.
+    fn nearest(on: Bool = true) { castrelModelNearest(this.handle, on) }
     fn release() { if this.handle != 0 { meshFree(this.handle); this.handle = 0 } }
 }
 

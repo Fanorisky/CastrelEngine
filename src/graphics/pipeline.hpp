@@ -7,7 +7,7 @@ namespace castrel {
 class Pipeline {
     Device& device;
     Buffer instances, own;
-    Name<glGenSamplers, glDeleteSamplers> tile;
+    Name<glGenSamplers, glDeleteSamplers> tile, crisp;
     Layout fullscreen;
     Framebuffer target;
     Texture shadow;
@@ -48,10 +48,20 @@ class Pipeline {
     void illuminate(const Lit&, const View&, const Matrix&) const;
     const Lit& select(int64_t shader, const View&, bool shadowPass);
     void batches(const View& frame, bool shadowPass);
+    // What a scene draws instead of its colors, compiled with the first use.
+    struct Extract {
+        Program program;
+        Pass pass;
+        GLint view, kind, range, normalMapEnabled;
+        Extract();
+    };
+    std::optional<Extract> extract;
+    const Pass& select(const View&);
 
   public:
     explicit Pipeline(Device&);
     std::unique_ptr<GpuMesh> upload(const Geometry& data);
+    void update(const GpuMesh&, const std::vector<Vertex>&);
     void render(const View& frame);
 };
 } // namespace castrel

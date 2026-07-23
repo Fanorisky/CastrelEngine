@@ -1,0 +1,7 @@
+{
+  "name": "spritebake",
+  "entry": "src/main.rook",
+  "dependencies": {
+    "pixelkit": "github:Fanorisky/RookLang#pixelkit@478621f1c12044ee9c06e9ac90f45cc1388f06d4"
+  }
+}

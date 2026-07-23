@@ -1,0 +1,20 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "pixelkit": {
+      "id": "github:fanorisky/rooklang#pixelkit",
+      "spec": "github:Fanorisky/RookLang#pixelkit@478621f1c12044ee9c06e9ac90f45cc1388f06d4"
+    }
+  },
+  "packages": [
+    {
+      "id": "github:fanorisky/rooklang#pixelkit",
+      "source": "github:Fanorisky/RookLang#pixelkit",
+      "version": "1.0.0",
+      "rev": "478621f1c12044ee9c06e9ac90f45cc1388f06d4",
+      "commit": "478621f1c12044ee9c06e9ac90f45cc1388f06d4",
+      "integrity": "sha256:37ea7c1b097ff861d6d98c10e7d22934ab93cb75721b4f21539e35621b1a4843",
+      "dependencies": {}
+    }
+  ]
+}

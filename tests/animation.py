@@ -1,0 +1,436 @@
+"""Compare poses, skins and render passes with values that this file calculates on its own."""
+import json
+import math
+import os
+from pathlib import Path
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image
+
+rook, vm = map(str, sys.argv[1:])
+
+
+def run(*args, status=0):
+    result = subprocess.run(list(map(str, args)), text=True, capture_output=True, timeout=240)
+    if result.returncode != status:
+        raise AssertionError(f"{args}\n{result.stdout}\n{result.stderr}")
+    return result
+
+
+class Glb:
+    def __init__(self):
+        self.blob = b""
+        self.views, self.accessors = [], []
+
+    def add(self, form, kind, rows, normalized=False):
+        width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[kind]
+        rows = [row if isinstance(row, (tuple, list)) else (row,) for row in rows]
+        data = b"".join(struct.pack(f"<{width}{form}", *row) for row in rows)
+        self.views.append({"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(data)})
+        entry = {"bufferView": len(self.views) - 1, "count": len(rows), "type": kind,
+                 "componentType": {"f": 5126, "H": 5123, "B": 5121, "I": 5125}[form]}
+        if form == "f" and kind in ("VEC3", "SCALAR"):
+            entry["min"] = [min(row[i] for row in rows) for i in range(width)]
+            entry["max"] = [max(row[i] for row in rows) for i in range(width)]
+        if normalized:
+            entry["normalized"] = True
+        self.accessors.append(entry)
+        self.blob += data + b"\0" * (-len(data) % 4)
+        return len(self.accessors) - 1
+
+    def save(self, path, **doc):
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(self.blob)}],
+               "bufferViews": self.views, "accessors": self.accessors, **doc}
+        text = json.dumps(doc).encode()
+        text += b" " * (-len(text) % 4)
+        path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(text) + len(self.blob)) +
+                         struct.pack("<II", len(text), 0x4E4F534A) + text +
+                         struct.pack("<II", len(self.blob), 0x004E4942) + self.blob)
+        return doc
+
+
+def multiply(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def unit(v):
+    length = math.sqrt(sum(x * x for x in v))
+    return [x / length for x in v]
+
+
+def matrix(place):
+    (x, y, z, w), (tx, ty, tz), s = place["rotation"], place["translation"], place["scale"]
+    turn = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+    return [[turn[i][j] * s[j] for j in range(3)] + [(tx, ty, tz)[i]] for i in range(3)] + [[0, 0, 0, 1]]
+
+
+def slerp(a, b, t):
+    cosine = sum(p * q for p, q in zip(a, b))
+    if cosine < 0:
+        b, cosine = [-q for q in b], -cosine
+    angle = math.acos(min(1, cosine))
+    if angle < 1e-3:
+        return unit([p * (1 - t) + q * t for p, q in zip(a, b)])
+    return [(p * math.sin((1 - t) * angle) + q * math.sin(t * angle)) / math.sin(angle) for p, q in zip(a, b)]
+
+
+def sample(path, curve, times, values, t):
+    step = 3 if curve == "CUBICSPLINE" else 1
+    value = (lambda i: values[i * step + step // 2])
+    if t <= times[0]:
+        return value(0)
+    if t >= times[-1]:
+        return value(len(times) - 1)
+    a = max(i for i, at in enumerate(times) if at <= t)
+    span = times[a + 1] - times[a]
+    u = (t - times[a]) / span
+    if curve == "STEP":
+        return value(a)
+    if curve == "LINEAR":
+        return slerp(value(a), value(a + 1), u) if path == "rotation" else \
+            [p * (1 - u) + q * u for p, q in zip(value(a), value(a + 1))]
+    out, into = values[a * 3 + 2], values[a * 3 + 3]
+    result = [(2 * u**3 - 3 * u**2 + 1) * p + (u**3 - 2 * u**2 + u) * span * m +
+              (3 * u**2 - 2 * u**3) * q + (u**3 - u**2) * span * n
+              for p, m, q, n in zip(value(a), out, value(a + 1), into)]
+    return unit(result) if path == "rotation" else result
+
+
+def about(axis, angle):
+    return [x * math.sin(angle / 2) for x in unit(axis)] + [math.cos(angle / 2)]
+
+
+REST = {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}
+NODES = [{"name": "root", "translation": [.1, -.8, .2], "rotation": about([0, 1, 0], .3), "children": [1, 3, 4]},
+         {"name": "hip", "translation": [0, .1, 0], "children": [2]},
+         {"name": "knee", "translation": [0, .7, 0], "rotation": about([1, 0, 0], .1)},
+         {"name": "body", "translation": [5, 5, 5], "mesh": 0, "skin": 0},
+         {"name": "ball", "translation": [.5, .5, 0], "mesh": 1}]
+PARENTS = {1: 0, 2: 1, 3: 0, 4: 0}
+CLIPS = {
+    "bend": [(1, "rotation", "LINEAR", [0, .5, 1], [about([0, 0, 1], a) for a in (0, .9, -.4)]),
+             (2, "rotation", "CUBICSPLINE", [.25, 1], [[0, 0, 0, 0], about([1, 0, 0], .1), [.4, 0, .1, 0],
+                                                    [0, .3, 0, 0], about([1, 1, 0], 1.3), [0, 0, 0, 0]])],
+    "hop": [(1, "translation", "CUBICSPLINE", [0, .4, 2], [[0, 0, 0], [0, .1, 0], [0, 2, 0], [0, 1, 0], [.2, .6, 0],
+                                                         [1, 0, 0], [0, -1, 0], [0, .1, 0], [0, 0, 0]]),
+            (2, "scale", "STEP", [0, 1, 1.5], [[1, 1, 1], [2, 1, .5], [1, 3, 1]]),
+            (4, "translation", "LINEAR", [0, 2], [[.5, .5, 0], [.5, 1.5, .5]])],
+}
+
+
+def body():
+    rows = 9
+    points, normals, joints, weights, indices = [], [], [], [], []
+    for row in range(rows):
+        y = -.7 + 1.6 * row / (rows - 1)
+        for i in range(6):
+            angle = i * math.pi / 3
+            points.append([.2 * math.cos(angle), y, .2 * math.sin(angle)])
+            normals.append([math.cos(angle), 0, math.sin(angle)])
+            upper = min(1, max(0, y / .4 + .5))
+            joints.append([0, 1, 0, 0])
+            weights.append([1 - upper, upper, 0, 0])
+            if row:
+                a, b = row * 6 + i, row * 6 + (i + 1) % 6
+                indices += [a, b, a - 6, b, b - 6, a - 6]
+    return points, normals, joints, weights, indices
+
+
+def globals_of(places):
+    result = {}
+    for i in range(len(NODES)):
+        local = matrix(places[i])
+        result[i] = multiply(result[PARENTS[i]], local) if i in PARENTS else local
+    return result
+
+
+def places_at(clip, t):
+    places = [{**REST, **{k: v for k, v in node.items() if k in REST}} for node in NODES]
+    for node, path, curve, times, values in CLIPS.get(clip, []):
+        places[node][path] = sample(path, curve, times, values, t)
+    return places
+
+
+def inverse_of_rest():
+    # The skin was bound with straight bones.
+    return [[[1, 0, 0, 0], [0, 1, 0, .7], [0, 0, 1, 0], [0, 0, 0, 1]],
+            [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]]
+
+
+def skinned(points, joints, weights, places):
+    world = globals_of(places)
+    move = [multiply(world[node], inverse) for node, inverse in zip((1, 2), inverse_of_rest())]
+    result = []
+    for p, js, ws in zip(points, joints, weights):
+        result.append([sum(w * sum(move[j][axis][k] * (*p, 1)[k] for k in range(4)) for j, w in zip(js, ws) if w)
+                       for axis in range(3)])
+    return result
+
+
+def sphere(points):
+    low = [min(p[i] for p in points) for i in range(3)]
+    high = [max(p[i] for p in points) for i in range(3)]
+    center = [(a + b) / 2 for a, b in zip(low, high)]
+    return [*center, max(math.dist(p, center) for p in points)]
+
+
+def build(path):
+    glb = Glb()
+    points, normals, joints, weights, indices = body()
+    attributes = {"POSITION": glb.add("f", "VEC3", points), "NORMAL": glb.add("f", "VEC3", normals),
+                  "JOINTS_0": glb.add("B", "VEC4", joints), "WEIGHTS_0": glb.add("f", "VEC4", weights)}
+    shape = {"attributes": attributes, "indices": glb.add("H", "SCALAR", indices), "material": 1}
+    corners = [(-.2, -.2, 0), (.2, -.2, 0), (.2, .2, 0), (-.2, .2, 0)]
+    flat = {"attributes": {"POSITION": glb.add("f", "VEC3", corners),
+                           "NORMAL": glb.add("f", "VEC3", [(0, 0, -1)] * 4)},
+            "indices": glb.add("H", "SCALAR", [0, 1, 2, 0, 2, 3]), "material": 0}
+    skin = glb.add("f", "MAT4", [[m[r][c] for c in range(4) for r in range(4)] for m in inverse_of_rest()])
+    animations = []
+    for name, channels in CLIPS.items():
+        samplers = []
+        for _, target, curve, times, values in channels:
+            samplers.append({"input": glb.add("f", "SCALAR", times), "interpolation": curve,
+                             "output": glb.add("f", "VEC4" if target == "rotation" else "VEC3", values)})
+        animations.append({"name": name, "samplers": samplers, "channels": [
+            {"sampler": i, "target": {"node": c[0], "path": c[1]}} for i, c in enumerate(channels)]})
+    return glb, glb.save(path, nodes=NODES, scenes=[{"nodes": [0]}], scene=0, animations=animations,
+                         skins=[{"joints": [1, 2], "inverseBindMatrices": skin}],
+                         materials=[{"name": "ball", "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1]}},
+                                    {"name": "cloth", "pbrMetallicRoughness": {"baseColorFactor": [0, 1, 0, 1]}}],
+                         meshes=[{"name": "tube", "primitives": [shape]}, {"name": "quad", "primitives": [flat]}])
+
+
+POSE = '''import game
+import game.image as image
+import fs
+import three
+import three.animation as animation
+import three.effects as effects
+import three.scene as scene
+
+fn row(values: [Float]) {
+    var text = ""
+    for value in values { text += " ${value}" }
+    print(text)
+}
+fn show(rig: animation.Rig) {
+    for i in 0..rig.nodeCount() { row(rig.nodeTransform(i).values) }
+    for i in 0..rig.partCount() { row(rig.partBounds(i)) }
+}
+fn main() {
+    window(32, 32, "pose", 1)
+    let file = Mesh3DModel()
+    match fs.readBytes("assets/rig.glb") { Ok(data) => file.loadBytes(data), Err(e) => assert(false, e) }
+    let still = animation.Rig(file)
+    let rig = animation.Rig(file)
+    for name in rig.clips() { print(name) }
+    print("${rig.duration("bend")} ${rig.duration("hop")}")
+    print("${rig.partName(0)} ${rig.partName(1)} ${rig.materialName(rig.partMaterial(0))} ${rig.partNode(1)}")
+    file.release()
+    show(rig)
+    TIMES
+    rig.blendPose("bend", 0.3, "hop", 1.2, 0.25)
+    show(rig)
+    rig.rest()
+    show(rig)
+    show(still)
+}
+'''
+
+
+def close(actual, expected, where):
+    assert len(actual) == len(expected) and all(abs(a - b) < 2e-4 for a, b in zip(actual, expected)), \
+        (where, actual, expected)
+
+
+def poses(work):
+    times = [("bend", t) for t in (0, .1, .25, .5, .6, 1, 7)] + [("hop", t) for t in (0, .2, .4, 1, 1.2, 1.5, 2)]
+    code = "\n    ".join(f'rig.setPose("{clip}", {float(t)})\n    show(rig)' for clip, t in times)
+    source = work / "pose.rook"
+    source.write_text(POSE.replace("TIMES", code))
+    outputs = []
+    run(rook, "build", source, "-o", work / "pose.rbc")
+    run(rook, "build", source, "--native", "-o", work / "pose")
+    for command in ((rook, "run", source), (vm, work / "pose.rbc"), (work / "pose",)):
+        for renderer in ("software", "gl"):
+            outputs.append(run(*command, "--headless", "--renderer", renderer, "--assets", work / "assets").stdout)
+    assert all(output == outputs[0] for output in outputs)
+    lines = outputs[0].splitlines()
+    assert lines[:4] == ['bend', 'hop', '1 2', 'tube quad cloth 4'], lines[:4]
+    points, _, joints, weights, _ = body()
+
+    def check(rows, places, where):
+        world = globals_of(places)
+        for i in range(5):
+            close([*map(float, rows[i].split())], [world[i][r][c] for c in range(4) for r in range(4)], (where, NODES[i]["name"]))
+        close([*map(float, rows[5].split())], sphere(skinned(points, joints, weights, places)), (where, "tube"))
+    at = 4
+    rest = places_at("", 0)
+    first, second = places_at("bend", .3), places_at("hop", 1.2)
+    mixed = [{key: (slerp(a[key], b[key], .25) if key == "rotation" else
+                    [p * .75 + q * .25 for p, q in zip(a[key], b[key])]) for key in REST}
+             for a, b in zip(first, second)]
+    for where, places in [("rest", rest), *((time, places_at(*time)) for time in times),
+                          ("mix", mixed), ("rest again", rest), ("other rig", rest)]:
+        check(lines[at:at + 7], places, where)
+        at += 7
+    assert at == len(lines)
+
+
+PASSES = '''import bytes
+import core
+import env
+import fs
+import game
+import game.image as image
+import three
+import three.animation as animation
+import three.effects as effects
+import three.scene as scene
+
+fn main() {
+    window(16, 16, "passes", 1)
+    let file = Mesh3DModel()
+    file.load("rig.glb")
+    let rig = animation.Rig(file)
+    rig.setPose("bend", 0.4)
+    let world = scene.World()
+    world.camera.eye = Vec3(0, 0, -5)
+    world.camera.target = Vec3()
+    world.camera.nearPlane = 1
+    world.camera.farPlane = 9
+    world.camera.orthographicHeight = 3
+    world.addChild(rig.node())
+    let target = effects.RenderTarget(100, 100)
+    let folder = env.args()[0]
+    for pass in [scene.ALBEDO, scene.NORMAL, scene.DEPTH, scene.MATERIAL_ID] {
+        target.begin()
+        target.clear(0, 0)
+        world.drawPass(pass)
+        target.end()
+        let pixels = target.pixels()
+        let png = image.encodePng(100, 100, pixels)
+        core.expect(fs.writeBytes("${folder}/${pass}.png", png))
+        assert(core.expect(image.decode(png)).pixels == pixels, "round trip")
+    }
+    rig.showPart(0, false)
+    target.begin()
+    target.clear(0x102030, 0.5)
+    world.drawPass(scene.ALBEDO)
+    target.end()
+    core.expect(fs.writeBytes("${folder}/5.png", image.encodePng(100, 100, target.pixels())))
+}
+'''
+
+
+def passes(work):
+    source = work / "passes.rook"
+    source.write_text(PASSES)
+    run(rook, "build", source, "-o", work / "passes.rbc")
+    run(rook, "build", source, "--native", "-o", work / "passes")
+    results = []
+    commands = [(rook, "run", source), (rook, "run", source), (vm, work / "passes.rbc"), (work / "passes",),
+                (work / "passes", "--limit", 100000000)]
+    for i, command in enumerate(commands):
+        folder = work / f"out{i}"
+        folder.mkdir()
+        run(*command, "--headless", "--renderer", "gl", "--assets", work / "assets", "--", folder)
+        results.append([(folder / f"{n}.png").read_bytes() for n in range(1, 6)])
+    assert all(result == results[0] for result in results)
+    albedo, normal, depth, number, hidden = (Image.open(work / f"out0/{n}.png").convert("RGBA") for n in range(1, 6))
+    assert albedo.size == (100, 100)
+    kinds = {color for _, color in albedo.getcolors()}
+    assert kinds == {(0, 0, 0, 0), (0, 255, 0, 255), (255, 0, 0, 255)}, kinds
+    places = places_at("bend", .4)
+    world = globals_of(places)
+    ball = [row[3] for row in world[4][:3]]
+    x, y = round(50 + ball[0] / 3 * 100), round(50 - ball[1] / 3 * 100)
+    assert albedo.getpixel((x, y)) == (255, 0, 0, 255)
+    facing = unit([-row[2] for row in world[4][:3]])
+    expected = [(facing[0] * .5 + .5) * 255, (facing[1] * .5 + .5) * 255, (.5 - facing[2] * .5) * 255]
+    assert all(abs(a - b) <= 1 for a, b in zip(normal.getpixel((x, y)), expected)), (normal.getpixel((x, y)), expected)
+    r, g, b, a = depth.getpixel((x, y))
+    far = (r * 65536 + g * 256 + b) / 16777215 * 8 + 1
+    slope = .3 * 3 / 100 * 2
+    assert a == 255 and abs(far - (5 + ball[2])) < slope, (far, ball)
+    assert number.getpixel((x, y)) == (0, 0, 1, 255)
+    for px in range(100):
+        for py in range(100):
+            if albedo.getpixel((px, py)) == (0, 255, 0, 255):
+                assert number.getpixel((px, py)) == (0, 0, 2, 255)
+    assert {color for _, color in hidden.getcolors()} == {(16, 32, 48, 128), (255, 0, 0, 255)}
+    error = run(rook, "run", source, "--headless", "--renderer", "software", "--assets", work / "assets", "--",
+                work, status=1).stderr
+    assert "OpenGL" in error, error
+
+
+def rejects(work):
+    glb, doc = build(work / "assets/other.glb")
+
+    def fails(message, code="", **changes):
+        glb.save(work / "assets/other.glb", **{k: v for k, v in {**doc, **changes}.items()
+                                               if k not in ("asset", "buffers", "bufferViews", "accessors")})
+        source = work / "bad.rook"
+        source.write_text('import three\nimport three.animation as animation\nfn main() {\nwindow(8, 8, "", 1)\n'
+                          'let file = Mesh3DModel()\nfile.load("other.glb")\nlet rig = animation.Rig(file)\n'
+                          + code + "\n}\n")
+        error = run(rook, "run", source, "--headless", "--assets", work / "assets", status=1).stderr
+        assert message in error, (message, error)
+    fails("unknown animation clip: run. The model has bend, hop", 'rig.setPose("run", 0)')
+    fails("finish the scene before changing a pose",
+          'let scene = GpuScene3D()\nscene.begin()\nrig.setPose("bend", 0)')
+    fails("invalid model part", "rig.showPart(2, false)")
+    fails("joint out of range", skins=[{"joints": [1]}])
+    broken = json.loads(json.dumps(doc["animations"]))
+    broken[0]["samplers"][0]["output"] = broken[0]["samplers"][0]["input"]
+    fails("glTF", animations=broken)
+    primitive = json.loads(json.dumps(doc["meshes"]))
+    primitive[0]["primitives"][0]["attributes"].pop("WEIGHTS_0")
+    fails("glTF", meshes=primitive)
+
+
+def damaged(work):
+    """Damaged files give an error or a model, but never a crash."""
+    data = (work / "assets/rig.glb").read_bytes()
+    source = work / "damaged.rook"
+    source.write_text("""import core
+import env
+import fs
+import three
+import three.animation as animation
+fn main() {
+    window(8, 8, "", 1)
+    let file = Mesh3DModel()
+    file.loadBytes(core.expect(fs.readBytes(env.args()[0])))
+    let rig = animation.Rig(file)
+    for clip in rig.clips() { rig.setPose(clip, 0.5) }
+}
+""")
+    rng = random.Random(7)
+    for i in range(80):
+        broken = bytearray(data)
+        for _ in range(rng.randrange(1, 4)):
+            broken[rng.randrange(12, len(data))] = rng.randrange(256)
+        if i % 5 == 0:
+            broken = broken[:rng.randrange(20, len(data))]
+        path = work / f"broken{i}.glb"
+        path.write_bytes(broken)
+        result = subprocess.run([rook, "run", source, "--headless", "--", path], text=True, capture_output=True, timeout=60)
+        assert result.returncode in (0, 1) and "Sanitizer" not in result.stderr, (i, result.returncode, result.stderr)
+
+
+with tempfile.TemporaryDirectory(prefix="castrel-animation-") as temp:
+    work = Path(temp)
+    (work / "assets").mkdir()
+    build(work / "assets/rig.glb")
+    os.chdir(work)
+    poses(work)
+    passes(work)
+    rejects(work)
+    damaged(work)

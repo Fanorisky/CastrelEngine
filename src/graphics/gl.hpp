@@ -306,7 +306,7 @@ class Device {
     void keepDepth();
     void resize(int width, int height);
     void flush();
-    void clear(uint32_t rgb);
+    void clear(uint32_t rgb, float alpha = 1);
     void rectangle(int x, int y, int w, int h, uint32_t rgb);
     void line(int x, int y, int x2, int y2, uint32_t rgb);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
