@@ -13,7 +13,8 @@
   <a href="docs/game.md">Engine guide</a> ·
   <a href="SDK.md">Linux SDK</a> ·
   <a href="CONTRIBUTING.md">Development</a> ·
-  <a href="CHANGELOG.md">Release notes</a>
+  <a href="CHANGELOG.md">Release notes</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 <p align="center">
