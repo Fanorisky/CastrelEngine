@@ -122,16 +122,22 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
         throw;
     }
     if (replace) {
+        const auto keep = [](const Model& before, Model& after) {
+            for (auto& part : after.parts)
+                part.material.nearest = before.parts.front().material.nearest;
+            if (after.parts.size() == before.parts.size())
+                for (size_t i = 0; i < after.parts.size(); ++i)
+                    after.parts[i].visible = before.parts[i].visible;
+        };
         auto old = std::move(models.at(replace));
+        keep(old, model);
         model.references = old.references;
         models.at(replace) = std::move(model);
         for (auto& [id, other] : models) {
             if (other.source != replace) continue;
             auto fresh = copy(replace);
             fresh.references = other.references;
-            if (fresh.parts.size() == other.parts.size())
-                for (size_t i = 0; i < fresh.parts.size(); ++i)
-                    fresh.parts[i].visible = other.parts[i].visible;
+            keep(other, fresh);
             fresh.stance = std::move(other.stance);
             fresh.moved = true;
             try {

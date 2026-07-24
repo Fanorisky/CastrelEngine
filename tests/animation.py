@@ -429,6 +429,48 @@ def nearest(work):
     run(rook, "run", source, "--headless", "--renderer", "gl")
 
 
+RELOAD = """import game
+import game.assets as assets
+import three.animation as animation
+import fs
+import core
+
+fn main() {
+    window(8, 8, "reload", 1)
+    let files = assets.AssetManager()
+    let model = files.mesh("changing.glb")
+    let rig = animation.Rig(model)
+    let clip = rig.clips()[0]
+    rig.setPose(clip, 0.25)
+    rig.showPart(0, false)
+    model.showPart(0, false)
+    core.expect(fs.writeText("assets/changing.glb", "broken"))
+    assert(files.reloadChanged() == 0 && rig.hasClip(clip) && !rig.partVisible(0), "a broken file changes nothing")
+    core.expect(fs.writeBytes("assets/changing.glb", core.expect(fs.readBytes("assets/next.glb"))))
+    assert(files.reloadChanged() == 1, "reloaded")
+    assert(!rig.hasClip(clip) && !rig.partVisible(0) && !model.partVisible(0), "clips change and hidden parts stay")
+    rig.rest()
+    assert(rig.bounds()[3] > 0, "bounds")
+}
+"""
+
+
+def reload(work):
+    data = (work / "assets/rig.glb").read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    model = json.loads(data[20:20 + size])
+    model["animations"][0]["name"] = "renamed"
+    text = json.dumps(model).encode()
+    text += b" " * (-len(text) % 4)
+    rest = data[20 + size:]
+    (work / "assets/next.glb").write_bytes(struct.pack("<5I", 0x46546C67, 2, 20 + len(text) + len(rest),
+                                                       len(text), 0x4E4F534A) + text + rest)
+    (work / "assets/changing.glb").write_bytes(data)
+    source = work / "reload.rook"
+    source.write_text(RELOAD)
+    run(rook, "run", source, "--headless")
+
+
 def rejects(work):
     glb, doc = build(work / "assets/other.glb")
 
@@ -492,5 +534,6 @@ with tempfile.TemporaryDirectory(prefix="castrel-animation-") as temp:
     poses(work)
     passes(work)
     nearest(work)
+    reload(work)
     rejects(work)
     damaged(work)
