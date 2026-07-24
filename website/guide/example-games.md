@@ -46,6 +46,16 @@ rook run examples/bestiary --watch
 
 Change a color, the number of eyes or a trait in `assets/bestiary.cdb` while it runs, and the page follows. [Data tables](/guide/tables#edit-the-data-in-castledb) explains how. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/bestiary).
 
+## Spritebake
+
+Not a game but a tool. It draws the animations of a 3D model as pixel art and packs them into a sprite sheet.
+
+```sh
+rook run examples/spritebake --renderer gl -- examples/spritebake/assets/hero.glb -o hero --once slash
+```
+
+`bake.rook` is a library that other tools can use, and `main.rook` the command. [Passes and pixels](/guide/passes) explains the parts of the engine behind it. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/spritebake).
+
 ## Shader Gallery
 
 A field of 400 dancing blocks with effects for the whole screen. Keys 1 to 3 switch the effects, and **G** the glow of the blocks.

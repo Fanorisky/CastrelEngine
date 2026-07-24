@@ -63,7 +63,7 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 ### Assets, audio, and saves
 
-`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to reload files whose timestamp or size changed. It tries each failed version once. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
+`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, Aseprite, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to reload files whose timestamp or size changed. It tries each failed version once. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
 
 `Texture2D` and sprite regions are borrowed views. Keep a live ticket or manager reference for as long as they are used, and treat their integer handles as runtime-local values that expire when the resource is released.
 

@@ -212,6 +212,16 @@ export const sampleGroups = [
         help: 'Drag to turn, W for wireframe', keys: [['KeyW', 'Wireframe', 'Wireframe']],
         modules: ['three.mesh', 'three.camera']
       },
+      'animated-model': {
+        title: 'Animated model', text: 'Play the clips of a rigged model and fade between them.',
+        help: 'Drag to turn, Space to slash', keys: [['Space', 'Slash', 'Slash']],
+        modules: ['three.animation', 'three.scene']
+      },
+      passes: {
+        title: 'Render passes', text: 'See the colors, directions, depth and materials of a model as pictures.',
+        help: 'Runs by itself', keys: [],
+        modules: ['three.scene', 'three.effects']
+      },
       instances: {
         title: 'Instances', text: 'Share one mesh between 484 moving blocks.',
         help: 'Runs by itself', keys: [],

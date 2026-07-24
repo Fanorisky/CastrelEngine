@@ -114,6 +114,7 @@ extern fn castrelNodeName(handle: Int, node: Int) -> String
 extern fn castrelNodeParent(handle: Int, node: Int) -> Int
 extern fn castrelNodeMatrix(handle: Int, node: Int) -> [Float]
 extern fn castrelModelBytes(data: Bytes) -> Int
+extern fn castrelSurfaceNearest()
 extern fn castrelModelNearest(handle: Int, nearest: Bool)
 extern fn castrelPartName(handle: Int, part: Int) -> String
 extern fn castrelPartNode(handle: Int, part: Int) -> Int
@@ -264,10 +265,13 @@ class Material3D {
     var occlusionStrength: Float = 1
     var wireframe: Bool = false
     var unlit: Bool = false
+    // Show the pixels of its textures as they are, without smoothing.
+    var nearest: Bool = false
     // The handle of a surface shader from game.shader.
     var shader: Int = 0
 
     fn submit(handle: Int, wireframe: Bool) {
+        if this.nearest { castrelSurfaceNearest() }
         if this.shader != 0 {
             castrelShadedSurface(handle, this.color, this.emission, this.roughness, this.metallic,
                                  this.repeat, this.texture, this.castsShadow, this.surfaceMap,
@@ -333,6 +337,7 @@ class MeshBatch3D {
     // Between begin() and end() of a scene.
     fn draw() {
         let m = this.material
+        if m.nearest { castrelSurfaceNearest() }
         castrelSurfaces(this.items, this.mesh.handle, m.color, m.emission, m.roughness, m.metallic,
                         m.repeat, m.texture, m.castsShadow, m.surfaceMap, m.normalMap, m.emissiveMap,
                         m.occlusionMap, m.emissive, m.emissiveStrength, m.opacity, m.alphaCutoff,

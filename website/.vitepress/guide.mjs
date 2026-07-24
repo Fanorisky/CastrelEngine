@@ -62,6 +62,7 @@ export const guide = [
     { text: '3D cameras', link: '/guide/3d-cameras' },
     { text: '3D particles', link: '/guide/3d-particles' },
     { text: 'Effects and render targets', link: '/guide/effects' },
+    { text: 'Passes and pixels', link: '/guide/passes' },
     { text: '3D math', link: '/guide/3d-math' },
     { text: '3D without a scene', link: '/guide/3d-low-level' }
   ] },

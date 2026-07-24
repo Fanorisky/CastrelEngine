@@ -56,6 +56,37 @@ fn main() { run(Hero(), 320, 180, "Clips", 3) }
 
 `play` starts a clip from its first frame. Call it only when the animation changes, as the `running` field does here. Calling it in every step would freeze the first frame.
 
+## Clips from a file
+
+The `sheets` package takes the frames, times and names from the file that you draw. Add it with `rook add registry:sheets`, and give the names a file of their own:
+
+```rook ignore
+import sheets
+
+@generate sheets.aseprite("hero.aseprite")
+```
+
+Every tag becomes a field. A name that does not exist is an error while compiling:
+
+```rook ignore
+import game.sprites as sprites
+import hero as hero
+import sheets
+
+fn clip(name: String, source: sheets.Animation, image: Int) -> sprites.Clip {
+    let frames: [sprites.Region] = []
+    for r in source.frames {
+        frames.push(sprites.Region(image, r.x, r.y, r.width, r.height, r.left, r.top, r.fullWidth, r.fullHeight))
+    }
+    return sprites.Clip(name, frames, 1, source.loop, source.durations)
+}
+
+let image = texture(hero.image)
+animator.add(clip("walk", hero.animations().walk, image))
+```
+
+`durations` holds the seconds of each frame. Without it, a clip shows all frames equally long at its `fps`. `sheets.json("hero.json")` reads the files that Aseprite, TexturePacker and [spritebake](/guide/passes#sprites-from-a-3d-model) export. The [Rook guide](https://fanorisky.github.io/RookLang/docs/generators.html#sprite-sheets) lists everything in the package.
+
 ## Play once
 
 The fourth argument of `Clip` turns looping off. The animator stops on the last frame, and `playing` becomes `false`.

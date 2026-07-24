@@ -59,12 +59,107 @@ A glTF model brings its own materials and textures. `setMaterial` replaces them 
 
 | Supported | Not supported |
 | --- | --- |
-| Node hierarchy, any number of meshes | Skeletal and node animation |
-| Base color, surface, normal, emissive and occlusion maps | Morph targets |
-| Opaque, masked and transparent materials | Draco and other mesh compression |
-| Unlit and emissive strength extensions | Cameras and lights in the file |
+| Node hierarchy, any number of meshes | Morph targets (shape keys) |
+| Skins with four bones for each vertex, and animations of nodes | Draco and other mesh compression |
+| Base color, surface, normal, emissive and occlusion maps | GPU instancing in the file |
+| Opaque, masked and transparent materials | Cameras and lights in the file |
+| Unlit and emissive strength extensions | |
 
-A file with a skin (armature) or GPU instancing is refused with an error, so apply the armature modifier and export a plain mesh. Animations are ignored. In Blender, export as **glTF Binary (.glb)**, apply modifiers and leave compression off. Castrel shows Blender's up direction correctly with the default export settings.
+In Blender, export as **glTF Binary (.glb)** and leave compression off. Castrel shows Blender's up direction correctly with the default export settings.
+
+glTF counts x from right to left when you look along z, and Castrel from left to right. A model therefore appears as in a mirror. Set `node.scale.x = -1` if it has text on it, or if it matters which hand holds the sword.
+
+## Animated models
+
+An `animation.Rig` is a copy of a model with a pose of its own. An `animation.Player` plays the clips of the file on it.
+
+<LiveSample id="animated-model" />
+
+```rook
+import game
+import three
+import three.animation as animation
+import three.mesh as mesh
+import three.scene as scene
+
+class Walk extends App {
+    var world: scene.World = scene.World()
+    var hero: [animation.Player] = []
+
+    override fn init() {
+        let rig = animation.Rig(mesh.load("hero.glb").mesh)
+        let node = this.world.addChild(rig.node())
+        node.rotation.y = 0.5
+        this.hero = [animation.Player(rig)]
+        this.world.camera.eye = Vec3(0, 1.2, 3)
+        this.world.camera.target = Vec3(0, 0.75, 0)
+    }
+
+    override fn update(dt: Float) {
+        // Goes on if this clip already plays, and fades over 0.2 seconds if it does not.
+        this.hero[0].play(match down("space") { true => "run", false => "idle" })
+        this.hero[0].update(dt)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Walk(), 640, 360, "Walk", 2) }
+```
+
+| `Player` | Effect |
+| --- | --- |
+| `play(clip, loop, fade)` | Start a clip, or go on with it. It repeats and fades for 0.2 seconds unless you say otherwise |
+| `restart(clip, loop, fade)` | Start it again, even if it plays |
+| `update(dt)` | Move on in time |
+| `speed`, `time`, `stop()` | Change the pace, jump, or hold the pose |
+| `finished()` | A clip that does not repeat has reached its end |
+
+| `Rig` | Effect |
+| --- | --- |
+| `clips()`, `hasClip(clip)`, `duration(clip)` | The clips of the file and their length in seconds |
+| `setPose(clip, time)` | Show one moment. The same call always gives the same pose |
+| `blendPose(clip, time, other, otherTime, amount)` | Mix two poses |
+| `rest()` | Go back to the pose of the file |
+| `find(name)`, `nodePosition(index)`, `nodeTransform(index)` | Where a bone is inside the model, for example to put a hat on a head |
+
+A rig needs no skin. Doors, wheels and other nodes with animations work the same way. Animated models cast shadows, take [materials](/guide/materials) and [shaders](/guide/shaders), and work with both renderers.
+
+Each rig is moved by the processor and drawn on its own, so the [cost](/guide/performance#animated-models) grows with the number of characters and their vertices.
+
+## Parts of a model
+
+A part is a mesh with one material. Hide parts to change the clothes of a character, or find the part that you need by its name.
+
+```rook
+import game
+import three
+import three.mesh as mesh
+
+fn main() {
+    window(64, 64, "Parts", 1)
+    let hero = mesh.load("hero.glb").mesh
+    for part in 0..hero.partCount() {
+        let material = hero.materialName(hero.partMaterial(part))
+        print("${hero.partName(part)} of ${material}, radius ${hero.partBounds(part)[3]}")
+        if material == "steel" { hero.showPart(part, false) }
+    }
+}
+```
+
+`mesh.nearest()` shows the pixels of the textures without smoothing, for models with pixel art. For materials that you create yourself, set `material.nearest`.
+
+## Models from elsewhere
+
+`loadBytes` reads a `.glb` file that is not in `assets`, such as one that the player chose or a server sent. All of its data must be in the file.
+
+```rook ignore
+let model = Mesh3DModel()
+model.loadBytes(core.expect(fs.readBytes(path)))
+```
 
 ## Many copies
 

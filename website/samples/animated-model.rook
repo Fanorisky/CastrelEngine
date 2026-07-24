@@ -1,0 +1,67 @@
+import game
+import three
+import three.animation as animation
+import three.camera as camera
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Stage extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var players: [animation.Player] = []
+    var last: Vec2 = Vec2()
+    var time: Float = 0
+
+    override fn init() {
+        let ground = this.world.addChild(mesh.cylinder(48))
+        ground.scale = Vec3(5, 0.1, 5)
+        ground.position.y = -0.05
+        ground.setMaterial(material.pbr(0x4d6b57, 0.9, 0))
+        let model = mesh.load("hero.glb").mesh
+        // Every rig has a pose of its own.
+        for i in 0..3 {
+            let rig = animation.Rig(model)
+            let node = this.world.addChild(rig.node())
+            node.scale.x = -1
+            node.position = Vec3(i * 1.4 - 1.4, 0, 0)
+            let player = animation.Player(rig)
+            player.play("idle")
+            player.time = i * 0.4
+            this.players.push(player)
+        }
+        this.world.sky.sun = Vec3(0.5, 0.8, 0.7)
+        this.view.target = Vec3(0, 0.75, 0)
+        this.view.distance = 4.4
+        this.view.fov = 42
+        this.view.orbit(3.3, 0.1)
+        this.world.camera = this.view
+    }
+
+    override fn update(dt: Float) {
+        let pointer = Vec2(mouseX(), mouseY())
+        if down("pointer") && !pressed("pointer") { this.view.orbit((pointer.x - this.last.x) * 0.008, 0) }
+        this.last = pointer
+        // Walk, then run, then stand again. The poses fade into each other.
+        this.time += dt
+        for i in 0..this.players.length {
+            let player = this.players[i]
+            let step = int(this.time * 2 + i) % 18
+            if pressed("space") { player.restart("slash", false, 0.1) }
+            if player.clip != "slash" || player.finished() {
+                if step < 6 { player.play("idle") }
+                else if step < 12 { player.play("walk") }
+                else { player.play("run") }
+            }
+            player.update(dt)
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        text("DRAG TO TURN   SPACE: SLASH", 14, 14, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Stage(), 640, 360, "Animated model", 2) }

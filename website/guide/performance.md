@@ -40,6 +40,18 @@ fn main() {
 }
 ```
 
+## Animated models
+
+The processor moves the vertices of each [rig](/guide/models#animated-models). This is the time for one frame of `hero.glb`, with 1844 vertices and 11 bones, on one core of a 2.3 GHz server processor:
+
+| Characters | Milliseconds |
+| --- | --- |
+| 1 | 0.04 |
+| 10 | 0.4 |
+| 50 | 2.4 |
+
+A phone takes several times longer. Update distant characters only every second or third frame, and hide those that are off screen.
+
 ## Sharpness that adapts
 
 Heavy shaders cost as much as the pixels they fill. Draw them into a smaller [render target](/guide/effects#render-to-a-texture) and let `quality.Adaptive` choose its size. It counts late frames, so a single slow one changes nothing, and it tries a sharper picture again after a while.

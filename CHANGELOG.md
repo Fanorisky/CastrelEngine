@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- Update to [Rook 0.5](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with the packages
+  `sheets`, `csv` and `pixelkit`.
+- Animated glTF models. `animation.Rig` gives each copy of a model its own pose, and `animation.Player`
+  plays its clips and fades between them. Skins, bones and moving nodes work with both renderers.
+- `World.drawPass()` draws the colors, directions, depth or materials of a world as plain data.
+- `RenderTarget.pixels()` and `clear()`, and the new module `game.image`, which turns pixels into PNG
+  files and textures and back.
+- `texture()` reads `.aseprite` files, with every frame and all visible layers.
+- Sprite clips can give each frame its own time, and regions can say where they were in a larger picture.
+- Models list their parts and materials, hide parts, load from memory with `loadBytes()`, and can show
+  their textures without smoothing.
+- `examples/spritebake` turns the animations of a 3D model into a pixel art sheet.
+- A file that another program is still writing is read again once it is complete, instead of reporting an
+  error during `rook run --watch`.
+
 ## 0.4.0
 
 - Update to [Rook 0.4](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with

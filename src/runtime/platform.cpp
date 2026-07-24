@@ -358,7 +358,7 @@ struct Game final : Platform {
     static castrel::Pose pose(const CvValue* a) {
         return {vector(a), vector(a + 3), vector(a + 6)};
     }
-    static castrel::Material surface(const CvValue* a) {
+    castrel::Material surface(const CvValue* a) {
         castrel::Material material{castrel::rgb(uint32_t(a[0].i)),
                                    float(a[1].f),
                                    float(a[2].f),
@@ -378,8 +378,11 @@ struct Game final : Platform {
         material.occlusionStrength = float(a[17].f);
         material.wireframe = a[18].i;
         material.unlit = a[19].i;
+        material.nearest = std::exchange(crisp, false);
         return material;
     }
+    // Holds for the next material.
+    bool crisp = false;
     void drawSurface(const CvValue* a, int64_t shader = 0) {
         auto material = surface(a + 1);
         material.shader = shader;

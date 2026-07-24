@@ -4,7 +4,7 @@ Put images, sounds, fonts and models in the project's `assets` folder and refer 
 
 | Kind | Formats |
 | --- | --- |
-| Images | PNG and JPEG, up to 8192 pixels per side |
+| Images | PNG, JPEG and [Aseprite](/guide/sprites#aseprite-files), up to 8192 pixels per side |
 | Sound and music | WAV and Ogg Vorbis, mono or stereo |
 | Fonts | TrueType and OpenType |
 | Models | OBJ, glTF 2.0 and GLB |
@@ -18,6 +18,7 @@ The programs in this documentation use files from the example games. To run them
 | File | Folder |
 | --- | --- |
 | `cube.obj` | `examples/gpu-scene/assets` |
+| `hero.glb` | `examples/spritebake/assets` |
 
 Or change the file name in the program to one of yours.
 

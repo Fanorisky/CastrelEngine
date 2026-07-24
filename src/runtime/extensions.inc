@@ -152,6 +152,7 @@ EXT(castrelRig, "i", CV_INT, cv_int(g.scene().rig(a[0].i)))
 EXT(castrelPose, "isfsff", CV_VOID, (g.scene().pose(a[0].i,{cv_chars(a[1]),cv_chars(a[3]),float(a[2].f),float(a[4].f),float(a[5].f)}),cv_void()))
 EXT(castrelNodePlace, "ii", CV_ARRAY, g.nodePlace(c,a[0].i,a[1].i), "result:[Float]")
 EXT(castrelScenePass, "ib", CV_VOID, (g.scene().only(castrel::Pass(dim(a[0].i,1,4)),a[1].i),cv_void()))
+EXT(castrelSurfaceNearest, "", CV_VOID, (g.crisp=true,cv_void()))
 EXT(castrelSceneNumber, "i", CV_VOID, (g.scene().number(dim(a[0].i,0,16000000)),cv_void()))
 
 EXT(castrelBillboard, "ffffifi", CV_VOID, (g.billboard(a),cv_void()))

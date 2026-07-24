@@ -370,6 +370,65 @@ def passes(work):
     assert "OpenGL" in error, error
 
 
+NEAREST = """import bytes
+import core
+import game
+import game.image as image
+import three
+import three.effects as effects
+import three.mesh as mesh
+import three.scene as scene
+
+fn colors(world: scene.World, target: effects.RenderTarget, pass: Int, nearest: Bool) -> [Int] {
+    target.begin()
+    target.clear(0, 0)
+    if pass == 0 { world.draw() } else { world.drawPass(pass, nearest) }
+    target.end()
+    let pixels = target.pixels()
+    let found: [Int] = []
+    for i in 0..pixels.length / 4 {
+        if bytes.get(pixels, i * 4 + 3) == 0 { continue }
+        let color = bytes.get(pixels, i * 4) * 65536 + bytes.get(pixels, i * 4 + 1) * 256 + bytes.get(pixels, i * 4 + 2)
+        var known = false
+        for other in found { if other == color { known = true } }
+        if !known { found.push(color) }
+    }
+    return found
+}
+fn main() {
+    window(16, 16, "nearest", 1)
+    let texture = image.create(2, 1, core.expect(bytes.fromArray([255, 0, 0, 255, 0, 0, 255, 255])))
+    let world = scene.World()
+    let plane = world.addChild(mesh.plane())
+    plane.material.texture = texture
+    plane.material.unlit = true
+    world.camera.eye = Vec3(0, 5, 0.001)
+    world.camera.target = Vec3()
+    world.camera.orthographicHeight = 1.5
+    world.sky.background = false
+    let target = effects.RenderTarget(60, 60)
+    let smooth = colors(world, target, scene.ALBEDO, false).length
+    let crisp = colors(world, target, scene.ALBEDO, true).length
+    let lit = colors(world, target, 0, false).length
+    plane.material.nearest = true
+    assert(smooth > 10 && crisp == 2 && colors(world, target, scene.ALBEDO, false).length == 2, "${smooth} ${crisp}")
+    assert(lit > 10 && colors(world, target, 0, false).length < 4, "${lit}")
+    plane.materialOffset = 70000
+    let ids = colors(world, target, scene.MATERIAL_ID, false)
+    assert(ids.length == 1 && ids[0] == 70001, "ids ${ids[0]}")
+    image.replace(texture, 1, 1, core.expect(bytes.fromArray([1, 2, 3, 255])))
+    let changed = colors(world, target, scene.ALBEDO, false)
+    assert(changed.length == 1 && changed[0] == 0x010203, "replaced")
+}
+"""
+
+
+def nearest(work):
+    source = work / "nearest.rook"
+    source.write_text(NEAREST)
+    run(rook, "run", source, "--headless", "--renderer", "gl")
+
+
 def rejects(work):
     glb, doc = build(work / "assets/other.glb")
 
@@ -432,5 +491,6 @@ with tempfile.TemporaryDirectory(prefix="castrel-animation-") as temp:
     os.chdir(work)
     poses(work)
     passes(work)
+    nearest(work)
     rejects(work)
     damaged(work)

@@ -29,6 +29,12 @@ fn main() { run(Game(), 320, 180, "Blit", 3) }
 
 The arguments are the image, the source rectangle (`x`, `y`, `width`, `height`), the target position, a whole-number scale from 1 to 32, and whether to mirror left and right.
 
+## Aseprite files
+
+`texture("hero.aseprite")` loads the file of the Aseprite editor without an export. Castrel joins the visible layers, and [hot reload](/guide/debugging) shows the picture again after you save. Several frames lie side by side in `ceil(sqrt(count))` columns: nine frames give three rows of three, and frame 4 is in the middle.
+
+Layers need the blend mode *Normal*. Tilemap layers and other blend modes stop with an error that names the layer. The [sheets package](/guide/animation#clips-from-a-file) reads the tags and slices of the same file.
+
 ## A simple animated sprite
 
 `Sprite` remembers its position and plays frames that lie side by side in one row of the sheet.
@@ -91,6 +97,8 @@ class Items extends App {
 
 fn main() { run(Items(), 320, 180, "Atlas", 3) }
 ```
+
+Some tools cut off the empty edges of each picture. Tell the region where it was with `Region(image, x, y, width, height, left, top, fullWidth, fullHeight)`. It then draws as if the edges were still there.
 
 `stretch` draws a region at any size and multiplies its pixels with a color. White leaves them as they are.
 
