@@ -114,9 +114,9 @@ class Inflate {
             value -= 257;
             if (value >= 29) fail("damaged compression");
             size_t length = lengthBase[value] + bits(lengthMore[value]);
-            const int far = symbol(distances);
-            if (far >= 30) fail("damaged compression");
-            const size_t distance = farBase[far] + bits(farMore[far]);
+            const int reach = symbol(distances);
+            if (reach >= 30) fail("damaged compression");
+            const size_t distance = farBase[reach] + bits(farMore[reach]);
             if (distance > out.size()) fail("damaged compression");
             while (length--)
                 put(out[out.size() - distance]);
