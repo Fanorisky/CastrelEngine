@@ -13,7 +13,7 @@ temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 prefix="$temp/$name"
 cmake --install "$build" --prefix "$prefix" --strip
-git archive HEAD examples docs templates CHANGELOG.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md |
+git archive HEAD examples docs templates CHANGELOG.md ROADMAP.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md |
     tar -xf - -C "$prefix"
 cp SDK.md "$prefix/README.md"
 licenses="$prefix/share/licenses"

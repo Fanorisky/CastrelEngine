@@ -17,7 +17,7 @@ mkdir "$source_tree"
 
 # Ship only project files from a checkout. The fallback also permits running
 # this script in a freshly extracted source archive without Git installed.
-files=(.gitmodules CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md
+files=(.gitmodules CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md ROADMAP.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md
        .gitignore .editorconfig .clang-format .github android cmake deps docs examples extensions templates lib src tests tools web website)
 if [[ -e .git ]] && command -v git >/dev/null; then
     git ls-files --cached --recurse-submodules -z -- "${files[@]}" |
@@ -37,7 +37,7 @@ for path in deps/RookLang/registry/index.json deps/RookLang/deps/CastleVM/CMakeL
     fi
 done
 cmake --install "$build" --prefix "$prefix" --strip
-cp -R "$source_tree"/{examples,docs,src,tests,tools,CONTRIBUTING.md,CHANGELOG.md} "$prefix/"
+cp -R "$source_tree"/{examples,docs,src,tests,tools,CONTRIBUTING.md,CHANGELOG.md,ROADMAP.md} "$prefix/"
 mkdir -p "$prefix/lib" "$prefix/deps"
 cp -R "$source_tree/deps/cgltf" "$prefix/deps/"
 cp -R "$source_tree/lib/." "$prefix/lib/"
