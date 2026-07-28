@@ -9,7 +9,11 @@ class Intro extends App {
     var reveal: animation.Tween = animation.Tween(0, 1, 0.4)
     var leave: animation.Tween = animation.Tween(0, 180, 0.5)
 
-    override fn init() { this.play() }
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.play()
+    }
 
     fn play() {
         this.drop = animation.Tween(-40, 90, 0.7)

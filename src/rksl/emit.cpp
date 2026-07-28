@@ -681,6 +681,7 @@ in vec2 texcoord;
 in vec4 color;
 in vec2 place;
 uniform sampler2D atlas;
+uniform int castrelMixing;
 out vec4 result;
 )glsl";
 constexpr auto spriteFragmentMain = R"glsl(
@@ -691,6 +692,8 @@ void main() {
     vec4 pixel = vec4(0.0);
 #endif
     result = fn_main(SpriteInput(texcoord, color, place, pixel));
+    if (castrelMixing == 1) result.rgb *= result.a;
+    else if (castrelMixing == 2) result.rgb = mix(vec3(1.0), result.rgb, result.a);
 }
 )glsl";
 constexpr auto screenFragmentInputs = R"glsl(

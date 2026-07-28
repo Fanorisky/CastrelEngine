@@ -7,19 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.3: Sharp 2D
-
-- A canvas mode that draws shapes, text and 3D at the resolution of the screen, while the game keeps its own coordinates
-- Smooth edges as a setting for the whole canvas
-- Curves, ellipses, arcs and pies, outlines, and fills with gradients or images
-- Layers and sorting by height for `Node2D`, with opacity, tint and blending that children inherit
-- Rotation, viewports and several cameras for `Camera2D`
-- More blend modes, such as screen, erase, lighten and darken
-- Letter spacing, line spacing, shadows and a typing effect for text
-- Cursors made from images
-
-Done when `circle()` on a 320×180 canvas is smooth on a 1080p screen without changes to the coordinates of the game, and a pixel art game that keeps the current mode is identical in every pixel.
-
 ## 2.4: 3D foundations
 
 - High dynamic range with tone mapping, so that bright light keeps its color and bloom has more to work with

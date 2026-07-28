@@ -9,6 +9,8 @@ class Page extends App {
     var story: String = "Castrel lays out TrueType text with kerning, line breaks and alignment. Drag the edge to change the column. Accents work too: façade, žluť, Ærø."
 
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.title = fonts.load("DejaVuSans.ttf", 40)
         this.body = fonts.Font(this.title.handle, 17)
     }

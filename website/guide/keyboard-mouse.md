@@ -114,6 +114,8 @@ On a touch screen, the first finger moves the pointer and presses `"pointer"`. G
 
 ## Hide or capture the pointer
 
+`input.cursorImage(region, pointX, pointY, scale)` uses a [region](/guide/sprites) of an image as the pointer, up to 256 by 256 pixels. The point is the pixel that clicks. `input.cursorDefault()` returns to the normal one.
+
 `input.cursor(visible, relative)` controls the pointer. Relative mode locks it in the window and is meant for first-person cameras. Read the movement with `mouseDeltaX()` and `mouseDeltaY()`.
 
 ```rook

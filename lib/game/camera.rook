@@ -8,6 +8,12 @@ class Camera2D {
     var width: Float
     var height: Float
     var zoom: Float = 1
+    // Turns the picture clockwise around the center, in radians.
+    var rotation: Float = 0
+    // The place of the picture on the canvas, and whether it hides what lies outside.
+    var x: Float = 0
+    var y: Float = 0
+    var clip: Bool = false
     private var shakeOffset: Vec2 = Vec2()
     private var strength: Float = 0
     private var remaining: Float = 0
@@ -18,6 +24,25 @@ class Camera2D {
         this.height = height
         assert(width > 0 && height > 0, "invalid viewport")
         this.center = Vec2(width * 0.5, height * 0.5)
+    }
+
+    // Shows this camera in a part of the canvas only, as for a split screen or a small map.
+    fn viewport(x: Float, y: Float, width: Float, height: Float) {
+        assert(width > 0 && height > 0, "invalid viewport")
+        this.x = x
+        this.y = y
+        this.width = width
+        this.height = height
+        this.clip = true
+    }
+    private fn middle() -> Vec2 {
+        return Vec2(this.x + this.width / 2, this.y + this.height / 2) + this.shakeOffset
+    }
+    private fn turned(p: Vec2, angle: Float) -> Vec2 {
+        if angle == 0 { return p }
+        let c = cos(angle)
+        let s = sin(angle)
+        return Vec2(p.x * c - p.y * s, p.x * s + p.y * c)
     }
 
     fn follow(target: Vec2, response: Float, dt: Float) {
@@ -39,19 +64,28 @@ class Camera2D {
     }
     fn worldToScreen(p: Vec2) -> Vec2 {
         assert(this.zoom > 0, "camera zoom must be positive")
-        return (p - this.center) * this.zoom + Vec2(this.width / 2, this.height / 2) + this.shakeOffset
+        return this.turned((p - this.center) * this.zoom, this.rotation) + this.middle()
     }
     fn screenToWorld(p: Vec2) -> Vec2 {
         assert(this.zoom > 0, "camera zoom must be positive")
-        return (p - this.shakeOffset - Vec2(this.width / 2, this.height / 2)) / this.zoom + this.center
+        return this.turned(p - this.middle(), -this.rotation) / this.zoom + this.center
     }
     fn view() -> Box {
-        let origin = this.screenToWorld(Vec2())
+        if this.rotation != 0 {
+            let c = abs(cos(this.rotation))
+            let s = abs(sin(this.rotation))
+            let w = (this.width * c + this.height * s) / this.zoom
+            let h = (this.width * s + this.height * c) / this.zoom
+            let middle = this.screenToWorld(Vec2(this.x + this.width / 2, this.y + this.height / 2))
+            return Box(middle.x - w / 2, middle.y - h / 2, w, h)
+        }
+        let origin = this.screenToWorld(Vec2(this.x, this.y))
         return Box(origin.x, origin.y, this.width / this.zoom, this.height / this.zoom)
     }
     fn begin() {
         let origin = this.worldToScreen(Vec2())
-        gfx.transform(origin.x, origin.y, 0, this.zoom, this.zoom)
+        gfx.transform(origin.x, origin.y, this.rotation, this.zoom, this.zoom)
+        if this.clip { gfx.clip(this.x, this.y, this.width, this.height) }
     }
     fn end() { gfx.pop() }
 }

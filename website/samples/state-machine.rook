@@ -12,6 +12,8 @@ class Guard extends App {
     var time: Float = 0
 
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.brain.changed.connect(fn(mood: Mood) {
             match mood {
                 Chase => tone(660, 0.1)

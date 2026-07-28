@@ -27,6 +27,8 @@ using Fn_glBindSampler = void(APIENTRY*)(GLuint unit, GLuint sampler);
 Fn_glBindSampler pfn_glBindSampler = nullptr;
 using Fn_glBindVertexArray = void(APIENTRY*)(GLuint array);
 Fn_glBindVertexArray pfn_glBindVertexArray = nullptr;
+using Fn_glBlendEquationSeparate = void(APIENTRY*)(GLenum modeRGB, GLenum modeAlpha);
+Fn_glBlendEquationSeparate pfn_glBlendEquationSeparate = nullptr;
 using Fn_glBlendFuncSeparate = void(APIENTRY*)(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
 Fn_glBlendFuncSeparate pfn_glBlendFuncSeparate = nullptr;
 using Fn_glBlitFramebuffer = void(APIENTRY*)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter);
@@ -89,6 +91,8 @@ using Fn_glGetUniformLocation = GLint(APIENTRY*)(GLuint program, const GLchar* n
 Fn_glGetUniformLocation pfn_glGetUniformLocation = nullptr;
 using Fn_glLinkProgram = void(APIENTRY*)(GLuint program);
 Fn_glLinkProgram pfn_glLinkProgram = nullptr;
+using Fn_glRenderbufferStorageMultisample = void(APIENTRY*)(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height);
+Fn_glRenderbufferStorageMultisample pfn_glRenderbufferStorageMultisample = nullptr;
 using Fn_glRenderbufferStorage = void(APIENTRY*)(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
 Fn_glRenderbufferStorage pfn_glRenderbufferStorage = nullptr;
 using Fn_glSamplerParameteri = void(APIENTRY*)(GLuint sampler, GLenum pname, GLint param);
@@ -161,6 +165,7 @@ void castrelLoadGL() {
     pfn_glBindRenderbuffer = reinterpret_cast<Fn_glBindRenderbuffer>(requireProc("glBindRenderbuffer"));
     pfn_glBindSampler = reinterpret_cast<Fn_glBindSampler>(requireProc("glBindSampler"));
     pfn_glBindVertexArray = reinterpret_cast<Fn_glBindVertexArray>(requireProc("glBindVertexArray"));
+    pfn_glBlendEquationSeparate = reinterpret_cast<Fn_glBlendEquationSeparate>(requireProc("glBlendEquationSeparate"));
     pfn_glBlendFuncSeparate = reinterpret_cast<Fn_glBlendFuncSeparate>(requireProc("glBlendFuncSeparate"));
     pfn_glBlitFramebuffer = reinterpret_cast<Fn_glBlitFramebuffer>(requireProc("glBlitFramebuffer"));
     pfn_glBufferData = reinterpret_cast<Fn_glBufferData>(requireProc("glBufferData"));
@@ -192,6 +197,7 @@ void castrelLoadGL() {
     pfn_glGetShaderiv = reinterpret_cast<Fn_glGetShaderiv>(requireProc("glGetShaderiv"));
     pfn_glGetUniformLocation = reinterpret_cast<Fn_glGetUniformLocation>(requireProc("glGetUniformLocation"));
     pfn_glLinkProgram = reinterpret_cast<Fn_glLinkProgram>(requireProc("glLinkProgram"));
+    pfn_glRenderbufferStorageMultisample = reinterpret_cast<Fn_glRenderbufferStorageMultisample>(requireProc("glRenderbufferStorageMultisample"));
     pfn_glRenderbufferStorage = reinterpret_cast<Fn_glRenderbufferStorage>(requireProc("glRenderbufferStorage"));
     pfn_glSamplerParameteri = reinterpret_cast<Fn_glSamplerParameteri>(requireProc("glSamplerParameteri"));
     pfn_glShaderSource = reinterpret_cast<Fn_glShaderSource>(requireProc("glShaderSource"));
@@ -229,6 +235,7 @@ void APIENTRY castrel_glBindFramebuffer(GLenum target, GLuint framebuffer) { pfn
 void APIENTRY castrel_glBindRenderbuffer(GLenum target, GLuint renderbuffer) { pfn_glBindRenderbuffer(target, renderbuffer); }
 void APIENTRY castrel_glBindSampler(GLuint unit, GLuint sampler) { pfn_glBindSampler(unit, sampler); }
 void APIENTRY castrel_glBindVertexArray(GLuint array) { pfn_glBindVertexArray(array); }
+void APIENTRY castrel_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) { pfn_glBlendEquationSeparate(modeRGB, modeAlpha); }
 void APIENTRY castrel_glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha) { pfn_glBlendFuncSeparate(sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha); }
 void APIENTRY castrel_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) { pfn_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter); }
 void APIENTRY castrel_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) { pfn_glBufferData(target, size, data, usage); }
@@ -260,6 +267,7 @@ void APIENTRY castrel_glGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei
 void APIENTRY castrel_glGetShaderiv(GLuint shader, GLenum pname, GLint* params) { pfn_glGetShaderiv(shader, pname, params); }
 GLint APIENTRY castrel_glGetUniformLocation(GLuint program, const GLchar* name) { return pfn_glGetUniformLocation(program, name); }
 void APIENTRY castrel_glLinkProgram(GLuint program) { pfn_glLinkProgram(program); }
+void APIENTRY castrel_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height) { pfn_glRenderbufferStorageMultisample(target, samples, internalformat, width, height); }
 void APIENTRY castrel_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) { pfn_glRenderbufferStorage(target, internalformat, width, height); }
 void APIENTRY castrel_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param) { pfn_glSamplerParameteri(sampler, pname, param); }
 void APIENTRY castrel_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length) { pfn_glShaderSource(shader, count, string, length); }

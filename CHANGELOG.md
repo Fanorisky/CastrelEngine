@@ -2,6 +2,18 @@
 
 ## 0.5.0
 
+- `gfx.sharp()` draws shapes, fonts and 3D with the pixels of the screen, while the game keeps its canvas
+  size and coordinates. `gfx.antialias()` smooths the edges. Both are also fields of `GameConfig`. Games
+  that use neither look the same as before.
+- New shapes in `game.graphics`: `ellipse`, `pie`, `arc`, `ring`, `outline` and `lines`. A `Path` has
+  curves and holes. `fillWith` and `strokeWith` paint with gradients and repeated images.
+- New blend modes: `SCREEN`, `ERASE`, `LIGHTEN`, `DARKEN` and `SUBTRACT`, with both renderers.
+- `Node2D` has `treeOpacity`, `treeColor` and `treeBlend`, which its children inherit. `drawLayer` and
+  `sortByY` choose what covers what.
+- `Camera2D` can turn, and `viewport()` shows it in a part of the canvas, for split screens and small maps.
+- Fonts have `spacing`, `lineSpacing` and a `shadow`. `text.Typewriter` shows a text letter by letter.
+- `input.cursorImage()` turns part of an image into the mouse cursor.
+
 - Update to [Rook 0.5](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with the packages
   `sheets`, `csv` and `pixelkit`.
 - Animated glTF models. `animation.Rig` gives each copy of a model its own pose, and `animation.Player`

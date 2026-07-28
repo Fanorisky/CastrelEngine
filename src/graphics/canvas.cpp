@@ -65,6 +65,8 @@ void Canvas::restore() {
         if (images[i].width)
             gpu->restore(int64_t(i + 1), images[i].width, images[i].height,
                          images[i].pixels.data());
+    for (const auto& known : gradients)
+        gpu->smooth(known.image);
 }
 
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
@@ -141,8 +143,20 @@ void Canvas::clip(double x, double y, double w, double h) {
     SDL_Rect parent = state.clip.w >= 0 ? state.clip : SDL_Rect{0, 0, width, height};
     if (!SDL_GetRectIntersection(&parent, &next, &state.clip)) state.clip = {0, 0, 0, 0};
 }
+void Canvas::inherit(double alpha, uint32_t rgb, int64_t mode) {
+    if (mode) blend(mode);
+    state.opacity *= std::clamp(alpha, 0., 1.);
+    state.color = dye(rgb);
+}
+uint32_t Canvas::dye(uint32_t rgb) const {
+    if (state.color == 0xffffff) return rgb & 0xffffff;
+    uint32_t result = 0;
+    for (int shift = 0; shift < 24; shift += 8)
+        result |= (((rgb >> shift) & 255) * ((state.color >> shift) & 255) + 127) / 255 << shift;
+    return result;
+}
 void Canvas::blend(int64_t mode) {
-    if (mode < 1 || mode > 4) throw std::runtime_error("invalid blend mode");
+    if (mode < 1 || mode > 9) throw std::runtime_error("invalid blend mode");
     state.blend = int(mode);
 }
 void Canvas::opacity(double alpha) {
@@ -154,6 +168,7 @@ SDL_Vertex Canvas::vertex(Point2 point, SDL_FColor color, float u, float v) cons
     return {{coordinate(p.x - cameraX), coordinate(p.y - cameraY)}, color, {u, v}};
 }
 SDL_FColor Canvas::tint(uint32_t rgb, double alpha) const {
+    rgb = dye(rgb);
     return {float((rgb >> 16) & 255) / 255.f, float((rgb >> 8) & 255) / 255.f,
             float(rgb & 255) / 255.f, float(state.opacity * std::clamp(alpha, 0., 1.))};
 }
@@ -170,6 +185,7 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
                                               SDL_BLENDMODE_ADD, SDL_BLENDMODE_MUL,
                                               SDL_BLENDMODE_NONE};
     auto* texture = handle ? image(handle).texture.get() : nullptr;
+    if (state.blend > 4) return mix(vertices, texture);
     if (state.clip.w >= 0) check(SDL_SetRenderClipRect(renderer, &state.clip));
     if (texture)
         check(SDL_SetTextureBlendMode(texture, modes[state.blend]));
@@ -191,6 +207,7 @@ void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alp
              c = vertex(corners[2], ink, u1, v1), d = vertex(corners[3], ink, u0, v1);
         return triangles(std::array{a, b, c, a, c, d}, handle);
     }
+    rgb = dye(rgb);
     const float opaque = ink.a * 255;
     const int whole = int(opaque);
     castrel::Quad quad{{},
@@ -217,7 +234,7 @@ void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb
     auto center = vertex({x + w / 2, y + h / 2}, ink);
     auto first = vertex({x + w - r, y}, ink);
     auto previous = first;
-    int segments = int(std::clamp(std::ceil(std::sqrt(r) * 1.5), 3., 32.));
+    int segments = int(std::clamp(std::ceil(std::sqrt(r * density()) * 1.5), 3., 64.));
     buffer.clear();
     for (int corner = 0; corner < 4; ++corner) {
         auto p = corners[corner];
@@ -247,7 +264,7 @@ void Canvas::tiles(TileWindow& window, const TileGrid& grid, double x, double y)
     const float alpha = std::round(float(state.opacity) * 255) / 255;
     gpu->activate();
     gpu->tiles(window, grid, {origin.x, origin.y, float(t.a), float(t.b), float(t.c), float(t.d)},
-               alpha, state.blend, state.clip);
+               alpha, state.color, state.blend, state.clip);
 }
 
 void Canvas::many(int64_t shader, int64_t handle, int count, double w, double h, uint32_t rgb,
@@ -386,7 +403,7 @@ void Canvas::sprites(int64_t handle, std::span<const double> items,
                          y = t.b * p[0] + t.d * p[1] + t.y - cameraY - px * rightY - py * downY;
             valid &= std::abs(x) + std::abs(rightX) + std::abs(downX) <= 1e7;
             valid &= std::abs(y) + std::abs(rightY) + std::abs(downY) <= 1e7;
-            const auto rgb = uint32_t(p[6]);
+            const auto rgb = dye(uint32_t(p[6]));
             const auto alpha = uint8_t(state.opacity * std::clamp(p[7], 0., 1.) * 255 + 0.5);
             const std::array<uint8_t, 4> color{uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb),
                                                alpha};

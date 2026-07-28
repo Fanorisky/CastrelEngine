@@ -16,6 +16,11 @@ class Puzzle extends App {
     var held: Int = -1
     var grip: Vec2 = Vec2()
 
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+    }
+
     fn under(point: Vec2) -> Int {
         for i in 0..this.pieces.length {
             let index = this.pieces.length - 1 - i

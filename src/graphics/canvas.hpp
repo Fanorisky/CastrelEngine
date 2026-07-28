@@ -31,6 +31,7 @@ class Canvas {
         SDL_Rect clip{-1, -1, -1, -1};
         int blend = 1;
         double opacity = 1;
+        uint32_t color = 0xffffff;
         int64_t shader = 0;
     };
     State state;
@@ -40,6 +41,22 @@ class Canvas {
     SDL_Renderer* renderer = nullptr;
     int width = 0, height = 0;
     std::vector<SDL_Vertex> buffer;
+    struct Gradient {
+        std::vector<double> key;
+        int64_t image = 0;
+        uint64_t used = 0;
+    };
+    std::vector<Gradient> gradients;
+    uint64_t gradientClock = 0;
+    int64_t gradient(bool round, std::span<const double> stops);
+    // What fills a shape: texture coordinates for each place, and where to look them up.
+    struct Fill {
+        int kind;
+        double u0, ux, uy, v0, vx, vy;
+        int64_t image;
+    };
+    void mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, const Fill* fill = nullptr);
+    uint32_t dye(uint32_t rgb) const;
     SoftwareTexture createTexture(SDL_Renderer* software, const Sprite& sprite) const;
     SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
     SDL_FColor tint(uint32_t rgb, double alpha) const;
@@ -59,7 +76,7 @@ class Canvas {
     const Sprite& image(int64_t handle) const;
     bool active() const {
         return !stack.empty() || state.blend != 1 || state.opacity != 1 || state.clip.w >= 0 ||
-               state.shader;
+               state.shader || state.color != 0xffffff;
     }
     // Draws on top of the screen, whatever the game has set or left on the stack.
     template <typename Draw> void overlay(Draw draw) {
@@ -77,11 +94,18 @@ class Canvas {
     void clip(double x, double y, double w, double h);
     void blend(int64_t mode);
     void opacity(double alpha);
+    // Adds to what is set already, unlike opacity() and blend(). Mode zero keeps the current one.
+    void inherit(double alpha, uint32_t rgb, int64_t mode);
     void shader(int64_t instance) { state.shader = instance; }
     int64_t shader() const { return state.shader; }
+    // Pixels for each unit of the canvas.
+    double density() const { return gpu ? gpu->density() : 1; }
     void quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle = 0,
               float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0);
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
+    // Commands: 0 move, 1 line, 2 and 3 curves, 4 arc, 5 close. A thickness of zero fills.
+    void path(std::span<const double> commands, double thickness, uint32_t rgb, double alpha,
+              std::span<const double> paint);
     void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
     // One local unit is one tile pixel, starting at the given position.
     void tiles(TileWindow& window, const TileGrid& grid, double x, double y);

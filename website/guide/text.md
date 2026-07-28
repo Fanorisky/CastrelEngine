@@ -31,7 +31,7 @@ class Letter extends App {
 fn main() { run(Letter(), 400, 225, "Letter", 2) }
 ```
 
-The position is the top-left corner of the text. Letters are drawn at canvas resolution, so small canvases give rough letters. Use a larger canvas for text-heavy games.
+The position is the top-left corner of the text. Letters are drawn at canvas resolution, so small canvases give rough letters. Use a larger canvas for text-heavy games, or [sharp drawing](/guide/window#sharp-or-pixelated).
 
 ## Align and measure
 
@@ -68,9 +68,49 @@ fn main() { run(Card(), 400, 225, "Card", 2) }
 
 `\n` starts a new line. Letters that the font file lacks cannot be shown, so choose a font that covers the languages of your game.
 
+## Spacing and shadow
+
+| Field of a font | Effect |
+| --- | --- |
+| `spacing` | Extra pixels between letters |
+| `lineSpacing` | Extra pixels between lines. Negative values move them closer |
+| `shadow` | A second copy behind the text, moved by this `Vec2` |
+| `shadowColor` | Its color. Black with an alpha of 0.6 by default |
+
+`width`, `height` and `lines` include the spacing. To use one file with several styles, make another `Font` from the same `handle`.
+
 ## Typewriter effect
 
-Show a growing part of the text. `length` and `substring` count letters, so accents stay whole. Draw text with accents with a loaded font.
+`Typewriter` shows a text letter by letter. Lines break as in the whole text, so words do not jump to the next line while they appear.
+
+```rook
+import game
+import game.graphics as gfx
+import game.text as fonts
+
+class Story extends App {
+    var font: fonts.Font = fonts.Font(0, 14)
+    var line: fonts.Typewriter = fonts.Typewriter("The lamp went out. Someone was in the hall.", 25)
+
+    override fn init() { this.font = fonts.load("DejaVuSans.ttf", 14) }
+
+    override fn update(dt: Float) {
+        this.line.update(dt)
+        if pressed("space") {
+            if this.line.done() { this.line.start("Then the door closed.") } else { this.line.finish() }
+        }
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        this.line.draw(this.font, 40, 80, 200, fonts.LEFT, gfx.Color(0xffffff))
+    }
+}
+
+fn main() { run(Story(), 320, 180, "Story", 3) }
+```
+
+For the built-in letters, draw a growing part of the text. `length` and `substring` count letters, so accents stay whole.
 
 ```rook
 import game

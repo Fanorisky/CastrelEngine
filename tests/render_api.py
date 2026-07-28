@@ -93,6 +93,80 @@ def batches():
             assert message in result.stderr, (renderer, result.stderr)
 
 
+def shapes():
+    folder = Path("shapes-assets")
+    folder.mkdir()
+    shutil.copy("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", folder / "test.ttf")
+    stripes = Image.new("RGB", (8, 8), (255, 255, 0))
+    stripes.paste((200, 0, 200), (0, 0, 4, 8))
+    stripes.save(folder / "stripes.png")
+    for renderer, image, stats in compare("shapes", folder):
+        def near(place, color, slack=4):
+            found = image.getpixel(place)
+            assert max(abs(a - b) for a, b in zip(found, color)) <= slack, (renderer, place, found, color)
+        red, blue, black = (255, 48, 32), (48, 96, 255), (0, 0, 0)
+        near((30, 20), red), near((8, 10), black), near((50, 20), red)
+        near((85, 25), blue), near((75, 25), black), near((85, 15), black)
+        near((120, 20), black), near((134, 20), red)
+        near((155, 20), black), near((155, 7), blue), near((140, 6), black)
+        near((195, 21), black), near((185, 21), red)
+        # One value along the whole line, also where its parts meet.
+        parts = {image.getpixel((x, y))[0] for x in range(214, 244) for y in range(1, 37)}
+        assert max(parts) <= 128, (renderer, parts)
+        near((5, 50), (250, 52, 32), 8), near((54, 50), (0, 253, 2), 8), near((102, 50), (47, 99, 250), 8)
+        near((130, 60), (247, 247, 247), 9), near((112, 42), (32, 32, 32)), near((148, 78), (32, 32, 32))
+        for x in range(156, 204):
+            near((x, 60), (200, 0, 200) if (x - 156) % 16 < 8 else (255, 255, 0))
+        base, (r, g, b), a = 128, (255, 64, 32), 191 / 255
+        mixed = lambda f: tuple(round(min(255, max(0, f(c / 255 * a, c / 255)) * 255)) for c in (r, g, b))
+        d = base / 255
+        for mode, blend in enumerate((
+                lambda s, c: s + d * (1 - a), lambda s, c: s + d, lambda s, c: d * c + d * (1 - a),
+                lambda s, c: c, lambda s, c: s + d * (1 - s), lambda s, c: d * (1 - a),
+                lambda s, c: max(d, s), lambda s, c: min(d, 1 - a + s), lambda s, c: d - s)):
+            near((9 + mode * 20, 100), mixed(blend), 2)
+        # Children by height, then the higher layer, and what a parent hands on.
+        near((252, 15), (255, 0, 0)), near((252, 25), (0, 255, 0)), near((264, 14), (0, 0, 255))
+        near((300, 20), (0, 64, 64), 2)
+        assert image.crop((0, 120, 60, 140)).getextrema()[0][1] == 255
+
+
+def sharp():
+    for renderer, image, _ in compare("sharp", Path.cwd()):
+        zoom = image.width // 320
+        assert image.size == ((1920, 1080) if renderer == "gl" else (320, 180))
+        def at(x, y):
+            return image.getpixel((int(x * zoom), int(y * zoom)))
+        assert at(220, 35) == (64, 192, 128) and at(198, 35) == (0, 0, 0)
+        # Two cameras in their own parts of the canvas. The first one is turned.
+        assert at(230.5, 150) == (255, 0, 0) and at(210, 130.5) == (32, 32, 64)
+        assert at(310, 130.5) == (255, 0, 0) and at(290.5, 150) == (32, 32, 64)
+        assert at(199, 130) == (0, 0, 0) and at(255, 99) == (0, 0, 0)
+        if renderer != "gl":
+            continue
+        assert at(285, 15) == (0, 0, 255) and at(285, 25) == (0, 255, 0) and at(301, 20) == (0, 0, 0)
+        # The edge of the circle follows the pixels of the screen, with grays in between.
+        grays = 0
+        for y in range(int(45 * zoom), int(136 * zoom), 7):
+            row = [image.getpixel((x, y))[0] for x in range(81 * zoom)]
+            edge = next(x for x, v in enumerate(row) if v > 127)
+            ideal = 80.5 * zoom - (max(0, (50.5 * zoom) ** 2 - (y + 0.5 - 90.5 * zoom) ** 2)) ** 0.5
+            assert abs(edge - ideal) < 1.6, (y, edge, ideal)
+            grays += any(0 < v < 255 for v in row)
+        assert grays > 40, grays
+    # Turning both off again leaves the pixels of the canvas.
+    body = ('window(64, 48, "test", 2); SETUP clear(0x112233); circle(20, 20, 9, 0xff8800); '
+            'line(3, 38, 56, 30, 0xff2200); text("a", 40, 8, 0xffffff, 1); present()')
+    pictures = []
+    for setup in ("", "gfx.sharp(); gfx.antialias(8); gfx.sharp(1); gfx.antialias(1);"):
+        Path("off.rook").write_text("import game\nimport game.graphics as gfx\nfn main() { " +
+                                    body.replace("SETUP", setup).replace("; ", "\n") + " }\n")
+        run(rook, "run", "off.rook", "--headless", "--renderer", "gl", "--frames", 1,
+            "--screenshot", "off.png")
+        pictures.append(Path("off.png").read_bytes())
+    assert pictures[0] == pictures[1]
+
+
 def resources():
     folder = Path.cwd() / "assets"
     folder.mkdir()
@@ -117,6 +191,8 @@ if __name__ == "__main__":
         canvas()
         batches()
         resources()
+        shapes()
+        sharp()
         replay = repo / "tests/cases/edit.input"
         for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
             assert image.getpixel((22, 18)) != (24, 34, 54), "selection highlight"

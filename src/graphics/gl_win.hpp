@@ -18,6 +18,8 @@ void APIENTRY castrel_glBindSampler(GLuint unit, GLuint sampler);
 #define glBindSampler castrel_glBindSampler
 void APIENTRY castrel_glBindVertexArray(GLuint array);
 #define glBindVertexArray castrel_glBindVertexArray
+void APIENTRY castrel_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha);
+#define glBlendEquationSeparate castrel_glBlendEquationSeparate
 void APIENTRY castrel_glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
 #define glBlendFuncSeparate castrel_glBlendFuncSeparate
 void APIENTRY castrel_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter);
@@ -80,6 +82,8 @@ GLint APIENTRY castrel_glGetUniformLocation(GLuint program, const GLchar* name);
 #define glGetUniformLocation castrel_glGetUniformLocation
 void APIENTRY castrel_glLinkProgram(GLuint program);
 #define glLinkProgram castrel_glLinkProgram
+void APIENTRY castrel_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height);
+#define glRenderbufferStorageMultisample castrel_glRenderbufferStorageMultisample
 void APIENTRY castrel_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
 #define glRenderbufferStorage castrel_glRenderbufferStorage
 void APIENTRY castrel_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param);

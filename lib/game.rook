@@ -126,6 +126,7 @@ extern fn castrelTiles(cells: [Int], cols: Int, rows: Int, image: Int, tileWidth
                        tileHeight: Int, imageCols: Int, x: Float, y: Float,
                        viewX: Float, viewY: Float, viewWidth: Float, viewHeight: Float) -> Int
 extern fn castrelConfigure(fps: Int, hz: Int, fullscreen: Bool, vsync: Bool, resizable: Bool)
+extern fn castrelSharpen(limit: Float, samples: Int)
 extern fn castrelSteps(paused: Bool) -> Int
 extern fn castrelConsume()
 extern fn castrelUnfocused() -> Bool
@@ -153,10 +154,16 @@ class GameConfig {
     var resizable: Bool = false
     var pauseOnBlur: Bool = true
     var quitOnEscape: Bool = true
+    // Pixels of the screen for each unit of the canvas, at most. 1 keeps the pixels of the canvas.
+    var sharpness: Float = 1
+    // Samples for smooth edges: 1, 2, 4 or 8.
+    var antialias: Int = 1
 }
 
 extern fn castrelPush(a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float)
 extern fn castrelPop()
+extern fn castrelInherit(alpha: Float, rgb: Int, blend: Int)
+extern fn castrelOrder(layers: [Int], heights: [Float]) -> [Int]
 
 class Transform2D {
     var a: Float = 1
@@ -194,6 +201,14 @@ class Node2D {
     var scale: Vec2 = Vec2(1, 1)
     var visible: Bool = true
     var active: Bool = true
+    // Children draw with these too. A blend of 0 keeps the one of the parent.
+    var treeOpacity: Float = 1
+    var treeColor: Int = 0xffffff
+    var treeBlend: Int = 0
+    // Siblings on a higher layer cover the others.
+    var drawLayer: Int = 0
+    // Whether children further down cover those above them on the same layer.
+    var sortByY: Bool = false
     private var parent: [Node2D] = []
     private var children: [Node2D] = []
 
@@ -245,6 +260,22 @@ class Node2D {
     }
     fn update(dt: Float) {}
     fn draw() {}
+    // The height that sortByY of the parent compares.
+    fn sortHeight() -> Float { return this.position.y }
+    private fn childrenToDraw() -> [Node2D] {
+        var sorted = this.sortByY
+        if !sorted { for item in this.children { if item.drawLayer != 0 { sorted = true; break } } }
+        if !sorted { return this.children }
+        let layers: [Int] = []
+        let heights: [Float] = []
+        for item in this.children {
+            layers.push(item.drawLayer)
+            if this.sortByY { heights.push(item.sortHeight()) }
+        }
+        let result: [Node2D] = []
+        for index in castrelOrder(layers, heights) { result.push(this.children[index]) }
+        return result
+    }
     fn updateTree(dt: Float) {
         if !this.active { return }
         this.update(dt)
@@ -255,8 +286,11 @@ class Node2D {
     fn drawTree() {
         if !this.visible { return }
         this.localTransform().push()
+        if this.treeOpacity != 1 || this.treeColor != 0xffffff || this.treeBlend != 0 {
+            castrelInherit(this.treeOpacity, this.treeColor, this.treeBlend)
+        }
         this.draw()
-        for item in this.children {
+        for item in this.childrenToDraw() {
             if item.attached() && item.parent[0] == this { item.drawTree() }
         }
         castrelPop()
@@ -308,6 +342,7 @@ fn runWithConfig(app: App, config: GameConfig) {
     window(config.width, config.height, config.title, config.scale)
     castrelConfigure(config.targetFPS, config.fixedHz, config.fullscreen,
                      config.vsync, config.resizable)
+    if config.sharpness != 1 || config.antialias != 1 { castrelSharpen(config.sharpness, config.antialias) }
     app.init()
     var paused = false
     var width = 0

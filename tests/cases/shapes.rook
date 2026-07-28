@@ -1,0 +1,83 @@
+import game
+import game.graphics as gfx
+import game.math as math
+import game.text as text
+
+fn stripes() -> Int { return texture("stripes.png") }
+
+class Block extends Node2D {
+    var size: Float
+    constructor(x: Float, y: Float, size: Float, color: Int) {
+        super()
+        this.position = Vec2(x, y)
+        this.size = size
+        this.treeColor = color
+    }
+    override fn draw() { gfx.rectangle(0, 0, this.size, this.size, gfx.Color()) }
+}
+
+fn main() {
+    window(320, 200, "Shapes", 1)
+    let red = gfx.Color(0xff3020)
+    let blue = gfx.Color(0x3060ff)
+    let half = gfx.Color(0xffffff, 0.5)
+    let image = stripes()
+    let font = text.load("test.ttf", 14)
+    font.spacing = 3
+    font.shadow = Vec2(2, 2)
+    font.shadowColor = gfx.Color(0xff0000)
+    let plain = text.load("test.ttf", 14)
+    assert(font.width("Wide") == plain.width("Wide") + 9, "letter spacing")
+    font.lineSpacing = 4
+    assert(font.height("a\nb", 0) == plain.height("a\nb", 0) + 8, "line spacing")
+    let typed = text.Typewriter("one two three", 10)
+    typed.update(0.35)
+
+    let root = Node2D()
+    root.position = Vec2(250, 10)
+    root.sortByY = true
+    root.addChild(Block(0, 10, 20, 0x00ff00))
+    root.addChild(Block(0, 0, 20, 0xff0000))
+    let top = Block(10, 0, 8, 0x0000ff)
+    top.drawLayer = 1
+    root.addChild(top)
+    let faded = Node2D()
+    faded.position = Vec2(290, 10)
+    faded.treeOpacity = 0.5
+    faded.treeColor = 0x00ffff
+    let inner = Block(0, 0, 20, 0xffffff)
+    inner.treeOpacity = 0.5
+    faded.addChild(inner)
+
+    while running() {
+        clear(0x000000)
+        gfx.ellipse(30, 20, 24, 12, red)
+        gfx.pie(80, 20, 16, 0, math.PI / 2, blue)
+        gfx.ring(120, 20, 14, 4, red)
+        gfx.outline(140, 6, 30, 28, 3, blue, 6)
+        // A hole, and lines that do not cover themselves.
+        gfx.Path().rectangle(180, 6, 30, 30).rectangle(190, 16, 10, 10).fill(red)
+        gfx.lines([Vec2(216, 34), Vec2(228, 8), Vec2(240, 34)], 6, half)
+        gfx.Path().rectangle(4, 44, 100, 20).fillWith(
+            gfx.linear(4, 0, 104, 0).add(0, red).add(0.5, gfx.Color(0x00ff00)).add(1, blue))
+        gfx.Path().rectangle(110, 40, 40, 40).fillWith(
+            gfx.radial(130, 60, 16).add(0, gfx.Color(0xffffff)).add(1, gfx.Color(0x202020)))
+        gfx.Path().rectangle(156, 40, 48, 40).fillWith(gfx.pattern(image, 156, 40, 16, 16))
+        gfx.Path().moveTo(210, 80).curveTo(225, 20, 240, 80).cubicTo(238, 60, 212, 60, 210, 80).fill(blue)
+        // One mode after another over the same gray.
+        rect(4, 90, 200, 20, 0x808080)
+        for mode in 1..10 {
+            gfx.push()
+            gfx.blend(mode)
+            gfx.rectangle(4 + (mode - 1) * 20, 95, 10, 10, gfx.Color(0xff4020, 0.75))
+            gfx.pop()
+        }
+        root.drawTree()
+        faded.drawTree()
+        font.draw("Wide", 4, 120, gfx.Color())
+        typed.draw(font, 80, 120, 0, text.LEFT, gfx.Color())
+        assert(typed.visible() == 3 && !typed.done(), "typed letters")
+        print("ok")
+        present()
+    }
+}

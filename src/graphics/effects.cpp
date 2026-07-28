@@ -162,12 +162,14 @@ void Effects::begin(int64_t id) {
     auto& target = get(id);
     screenWidth = device.width;
     screenHeight = device.height;
-    device.setTarget(target.frame, target.width, target.height);
+    screenWide = device.wide;
+    screenHigh = device.high;
+    device.setTarget(target.frame, target.width, target.height, target.width, target.height);
     active = id;
 }
 void Effects::end() {
     if (!active) throw std::runtime_error("no active render target");
-    device.setTarget(0, screenWidth, screenHeight);
+    device.setTarget(0, screenWidth, screenHeight, screenWide, screenHigh);
     if (auto& target = get(std::exchange(active, 0)); target.image) publish(target);
 }
 std::pair<int, int> Effects::size(int64_t id) {
@@ -216,6 +218,11 @@ void Effects::blit(int64_t id, int x, int y, int w, int h) {
     auto& target = get(id);
     if (active == id) throw std::runtime_error("cannot read the active render target");
     device.flush();
+    // Only shapes can go to several samples or between the pixels of a canvas.
+    if (device.smooth()) {
+        device.picture(target.color, x, y, w, h);
+        return;
+    }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.frame);
     glBlitFramebuffer(0, 0, target.width, target.height, x, device.height - y - h, x + w,
                       device.height - y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
@@ -229,14 +236,15 @@ void Effects::release(int64_t id) {
     targets.erase(id);
 }
 void Effects::copyCanvas(bool flipped) {
-    const int w = device.width, h = device.height;
+    const int w = device.wide, h = device.high;
     if (!copy || copy->width != w || copy->height != h) {
         copy = std::make_unique<Target>(w, h, false);
         bright.reset();
         blur.reset();
         device.state.forget();
     }
-    device.bindCanvas();
+    device.state.toggle(GL_SCISSOR_TEST, false);
+    device.readCanvas();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy->frame);
     glBlitFramebuffer(0, 0, w, h, 0, flipped ? h : 0, w, flipped ? 0 : h, GL_COLOR_BUFFER_BIT,
                       GL_NEAREST);
@@ -276,10 +284,10 @@ void Effects::apply(const Grade& settings) {
         state.forget();
     }
     auto& pass = *filter;
-    int w = device.width, h = device.height;
+    int w = device.wide, h = device.high;
     copyCanvas(false);
     if (settings.bloom > 0 && !bright) {
-        int bw = (w + 1) / 2, bh = (h + 1) / 2;
+        int bw = (device.width + 1) / 2, bh = (device.height + 1) / 2;
         bright = std::make_unique<Target>(bw, bh, false);
         blur = std::make_unique<Target>(bw, bh, false);
         state.forget();

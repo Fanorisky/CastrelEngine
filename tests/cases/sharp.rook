@@ -1,0 +1,57 @@
+import game
+import game.camera as camera2d
+import game.graphics as gfx
+import game.input as input
+import game.sprites as sprites
+import three.effects as fx
+
+fn main() {
+    window(320, 180, "Sharp", 6)
+    gfx.sharp()
+    gfx.antialias()
+    let left = camera2d.Camera2D(1, 1)
+    left.viewport(200, 100, 60, 60)
+    left.center = Vec2(50, 20)
+    left.rotation = 1.5707963267948966
+    left.zoom = 2
+    let right = camera2d.Camera2D(1, 1)
+    right.viewport(260, 100, 60, 60)
+    right.center = Vec2(50, 20)
+    let there = left.worldToScreen(Vec2(55, 20))
+    assert(abs(there.x - 230) < 0.001 && abs(there.y - 140) < 0.001, "turned camera")
+    let back = left.screenToWorld(there)
+    assert(abs(back.x - 55) < 0.001 && abs(back.y - 20) < 0.001, "way back")
+    let seen = left.view()
+    assert(abs(seen.w - 30) < 0.001 && abs(seen.h - 30) < 0.001 && abs(seen.x - 35) < 0.001, "view")
+    while running() {
+        clear(0x000000)
+        circle(80, 90, 50, 0xffffff)
+        rect(200, 20, 40, 30, 0x40c080)
+        line(150, 10, 190, 90, 0xffffff)
+        for view in [left, right] {
+            view.begin()
+            gfx.rectangle(-500, -500, 1000, 1000, gfx.Color(0x202040))
+            gfx.rectangle(50, 18, 200, 4, gfx.Color(0xff0000))
+            view.end()
+        }
+        if fx.supported() {
+            assert(gfx.sharpness() == 6, "sharpness")
+            let target = fx.RenderTarget(20, 20)
+            target.begin()
+            assert(canvasWidth() == 20, "a target keeps its size")
+            clear(0x00ff00)
+            rect(0, 0, 20, 10, 0x0000ff)
+            target.end()
+            target.draw(280, 10)
+            let filters = fx.PostProcess()
+            filters.saturation = 1
+            filters.contrast = 1
+            assert(filters.apply(), "post-processing")
+            input.cursorImage(sprites.full(target.image()), 2, 2)
+            input.cursorDefault()
+            target.dispose()
+        }
+        print("ok")
+        present()
+    }
+}

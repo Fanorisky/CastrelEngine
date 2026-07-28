@@ -1,9 +1,12 @@
 namespace game.input
 import game
+import game.sprites as sprites
 
 extern fn castrelMouseDX() -> Int
 extern fn castrelMouseDY() -> Int
 extern fn castrelCursor(visible: Bool, relative: Bool)
+extern fn castrelCursorImage(image: Int, x: Int, y: Int, width: Int, height: Int, pointX: Int, pointY: Int,
+                             scale: Int)
 extern fn castrelTextInput() -> String
 extern fn castrelTextStart()
 extern fn castrelTextStop()
@@ -31,6 +34,12 @@ fn rumble(index: Int, low: Float, high: Float, seconds: Float) -> Bool {
 fn mouseDeltaX() -> Int { return castrelMouseDX() }
 fn mouseDeltaY() -> Int { return castrelMouseDY() }
 fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }
+// Uses a part of an image as the mouse cursor. The point is the pixel that clicks.
+fn cursorImage(region: sprites.Region, pointX: Int = 0, pointY: Int = 0, scale: Int = 1) {
+    castrelCursorImage(region.image, region.x, region.y, region.width, region.height, pointX, pointY, scale)
+}
+// Returns to the cursor of the system.
+fn cursorDefault() { castrelCursorImage(0, 0, 0, 0, 0, 0, 0, 1) }
 fn typedText() -> String { return castrelTextInput() }
 // Text input starts with the window unless that would open an on-screen keyboard.
 fn startTextInput() { castrelTextStart() }

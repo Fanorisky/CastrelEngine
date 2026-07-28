@@ -145,21 +145,28 @@ void Fonts::release(int64_t id) {
 
 Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, double wrap,
                             bool draw, double x, double y, int64_t align, uint32_t rgb,
-                            double alpha) {
+                            double alpha, Spacing spacing, int64_t visible) {
     auto it = fonts.find(id);
     if (it == fonts.end()) throw std::runtime_error("invalid font handle");
     auto& font = *it->second;
     if (size < 1 || size > 256 || wrap < 0 || align < 0 || align > 2 ||
         FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(size)))
         throw std::runtime_error("invalid text size or alignment");
-    const double height = std::max(1., font.face->size->metrics.height / 64.);
+    if (!(std::abs(spacing.letters) <= 1024 && std::abs(spacing.lines) <= 1024))
+        throw std::runtime_error("invalid text spacing");
+    const double height = std::max(1., font.face->size->metrics.height / 64. + spacing.lines);
     const double ascent = font.face->size->metrics.ascender / 64.;
     struct Item {
         const Glyph* glyph;
         bool space;
+        const Glyph* fine = nullptr;
+        uint32_t code = 0;
+        int64_t place = 0;
     };
     std::vector<Item> items;
+    int64_t place = -1;
     for (size_t cursor = 0; cursor < text.size();) {
+        ++place;
         auto cp = decodePoint(text, cursor);
         if (cp == '\r') continue;
         if (cp == '\n') {
@@ -169,9 +176,19 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
         int n = cp == '\t' ? 4 : 1;
         auto& glyph = font.glyph(size, cp == '\t' ? ' ' : cp);
         for (int j = 0; j < n; ++j)
-            items.push_back({&glyph, cp == ' ' || cp == '\t'});
+            items.push_back({&glyph, cp == ' ' || cp == '\t', nullptr, cp == '\t' ? ' ' : cp, place});
     }
+    // Finer pictures of the letters, at the places that the coarse ones have.
+    const double density = canvas.density();
+    const auto fineSize = std::clamp<int64_t>(std::llround(double(size) * density), size, 256);
+    const double shrink = double(size) / double(fineSize);
     if (draw) {
+        if (fineSize != size) {
+            FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(fineSize));
+            for (auto& item : items)
+                if (item.glyph) item.fine = &font.glyph(fineSize, item.code);
+            FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(size));
+        }
         for (auto& page : font.pages) {
             if (!page.dirty.w) continue;
             if (page.handle)
@@ -198,7 +215,8 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
                 lastSpace = end;
                 beforeSpace = width;
             }
-            auto add = font.kern(prev, g.index) + g.advance;
+            const double gap = end == start ? 0 : spacing.letters;
+            auto add = font.kern(prev, g.index) + g.advance + gap;
             if (wrap > 0 && end != start && width + add > wrap) {
                 if (lastSpace != start) {
                     end = lastSpace;
@@ -221,11 +239,15 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
             prev = 0;
             for (size_t i = start; i < end; ++i) {
                 auto& g = *items[i].glyph;
-                pen += font.kern(prev, g.index);
-                if (g.w && g.h) {
-                    auto handle = font.pages[g.page].handle;
-                    canvas.sprite(handle, {g.x, g.y, g.w, g.h}, pen + g.bearingX, base - g.bearingY,
-                                  g.w, g.h, 0, 0, 0, false, false, rgb, alpha);
+                pen += font.kern(prev, g.index) + (i == start ? 0 : spacing.letters);
+                if (visible >= 0 && items[i].place >= visible) break;
+                const auto& picture = fineSize == size ? g : *items[i].fine;
+                if (picture.w && picture.h) {
+                    auto handle = font.pages[picture.page].handle;
+                    canvas.sprite(handle, {picture.x, picture.y, picture.w, picture.h},
+                                  pen + picture.bearingX * shrink, base - picture.bearingY * shrink,
+                                  picture.w * shrink, picture.h * shrink, 0, 0, 0, false, false,
+                                  rgb, alpha);
                 }
                 pen += g.advance;
                 prev = g.index;

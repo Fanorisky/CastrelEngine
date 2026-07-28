@@ -121,6 +121,7 @@ EM_JS(void, castrelWebDownload, (const char* name, const void* data, int size), 
 #endif
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -445,7 +446,7 @@ struct Game final : Platform {
             throw std::runtime_error("sprite outside texture");
         SDL_Rect target{pixel(left - camX), pixel(top - camY), source.w * zoom, source.h * zoom};
         if (target.w > 8192 || target.h > 8192) throw std::runtime_error("scaled sprite too large");
-        if (drawing.active())
+        if (drawing.active() || fine())
             return drawing.sprite(id, source, left, top, target.w, target.h, 0, 0, 0, flip, false,
                                   0xffffff, 1);
         if (gpu) return gpu->sprite(id, w, h, source, target, flip);
@@ -552,11 +553,11 @@ struct Game final : Platform {
         const castrel::TileGrid grid{int(left), int(top), int(right - left), int(bottom - top), image,
                                      tileW, tileH, imageCols};
         const double startX = offsetX + double(left * tileW), startY = offsetY + double(top * tileH);
-        if (drawing.active())
+        if (drawing.active() || fine())
             drawing.tiles(window, grid, startX, startY);
         else
             gpu->tiles(window, grid, {float(pixel(startX - camX)), float(pixel(startY - camY)), 1, 0, 0, 1},
-                       1, 1, {-1, -1, -1, -1});
+                       1, 0xffffff, 1, {-1, -1, -1, -1});
         return count;
     }
     // Particles are stored as position, velocity, lifetime and age in one array.
@@ -813,12 +814,46 @@ struct Game final : Platform {
         software.reset(SDL_CreateSoftwareRenderer(surface.get()));
         sdlCheck(software != nullptr);
     }
+    // How many pixels one unit of the canvas may take, and samples for each pixel.
+    double sharpness = 1;
+    int wantedSamples = 1, madeSamples = 1;
+    SDL_Point finePixels(SDL_Point size) {
+        if (sharpness <= 1 || !gpu) return size;
+        int w = size.x * scale, h = size.y * scale;
+        if (!opts.headless) {
+            SDL_GetWindowSizeInPixels(win.get(), &w, &h);
+            const auto view = viewport(size.x, size.y, w, h, input.scaleMode);
+            w = view.w;
+            h = view.h;
+        }
+        const double most = std::min(
+            {sharpness, 8192. / size.x, 8192. / size.y,
+             std::max(1., std::max(double(w) / size.x, double(h) / size.y))});
+        return {std::clamp(w, size.x, int(std::lround(size.x * most))),
+                std::clamp(h, size.y, int(std::lround(size.y * most)))};
+    }
+    void sharpen(double limit, int64_t samples) {
+        requireScreen();
+        // Zero keeps the current value.
+        if (!limit) limit = sharpness;
+        if (!samples) samples = wantedSamples;
+        if (!(limit >= 1 && limit <= 16)) throw std::runtime_error("sharpness must be 1 to 16");
+        if (samples != 1 && samples != 2 && samples != 4 && samples != 8)
+            throw std::runtime_error("smooth edges need 1, 2, 4 or 8 samples");
+        sharpness = limit;
+        wantedSamples = int(samples);
+        fitCanvas();
+    }
     void fitCanvas() {
         const auto size = input.canvasFor(baseWidth, baseHeight);
-        if (size.x == width && size.y == height) return;
+        const auto fine = finePixels(size);
+        if (size.x == width && size.y == height &&
+            (!gpu || (gpu->wide == fine.x && gpu->high == fine.y && wantedSamples == madeSamples)))
+            return;
         requireScreen();
         if (gpu) {
-            gpu->resize(size.x, size.y);
+            gpu->resize(size.x, size.y, fine.x, fine.y, wantedSamples);
+            madeSamples = wantedSamples;
             drawing.resize(nullptr, size.x, size.y);
         } else {
             Surface surface{nullptr, SDL_DestroySurface};
@@ -910,14 +945,76 @@ struct Game final : Platform {
         sdlCheck(visible ? SDL_ShowCursor() : SDL_HideCursor());
     }
     double measure(const CvValue* a) {
-        auto result = fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f);
+        auto result = fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f, false, 0, 0, 0, 0, 1,
+                                   {a[5].f, a[6].f});
         if (a[4].i == 0) return result.width;
         if (a[4].i == 1) return result.height;
         return result.lines;
     }
     void typeset(const CvValue* a) {
         fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f, true, a[4].f, a[5].f, a[6].i,
-                     uint32_t(a[7].i), a[8].f);
+                     uint32_t(a[7].i), a[8].f, {a[9].f, a[10].f}, a[11].i);
+    }
+    void path(const CvValue* a) {
+        const auto commands = rook::elements<double>(a[0]);
+        const auto paint = rook::elements<double>(a[4]);
+        if (!(a[1].f >= 0 && a[1].f <= 1.e6)) throw std::runtime_error("invalid line thickness");
+        drawing.path(commands, a[1].f, uint32_t(a[2].i), a[3].f, paint);
+    }
+    // The places of children, by layer and then by height for those that ask.
+    CvValue order(CvContext* ctx, const CvValue* a) {
+        const auto layers = rook::elements<int64_t>(a[0]);
+        const auto heights = rook::elements<double>(a[1]);
+        std::vector<int64_t> places(layers.size());
+        std::iota(places.begin(), places.end(), 0);
+        std::ranges::stable_sort(places, [&](int64_t x, int64_t y) {
+            const auto i = size_t(x), j = size_t(y);
+            if (layers[i] != layers[j]) return layers[i] < layers[j];
+            return i < heights.size() && j < heights.size() && heights[i] < heights[j];
+        });
+        std::vector<CvValue> values;
+        for (const auto place : places)
+            values.push_back(cv_int(place));
+        return cv_array(ctx, int(values.size()), values.data());
+    }
+    std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> pointer{nullptr, SDL_DestroyCursor};
+    void cursorImage(const CvValue* a) {
+        requireScreen();
+        if (!a[0].i) {
+            if (!pointer) return;
+            SDL_SetCursor(SDL_GetDefaultCursor());
+            pointer.reset();
+            return;
+        }
+        const auto& image = drawing.image(a[0].i);
+        const SDL_Rect from{dim(a[1].i, 0, 8192), dim(a[2].i, 0, 8192), dim(a[3].i, 1, 256),
+                            dim(a[4].i, 1, 256)};
+        const int zoom = dim(a[7].i, 1, 16);
+        if (from.x + from.w > image.width || from.y + from.h > image.height)
+            throw std::runtime_error("cursor outside image");
+        if (from.w * zoom > 256 || from.h * zoom > 256)
+            throw std::runtime_error("a cursor can have up to 256 x 256 pixels");
+        if (a[5].i < 0 || a[6].i < 0 || a[5].i >= from.w || a[6].i >= from.h)
+            throw std::runtime_error("the point of a cursor lies outside its image");
+        if (opts.headless || !opts.input.empty()) return;
+        const auto pixels = image.pixels.empty() ? gpu->read(a[0].i, image.width, image.height)
+                                                 : image.pixels;
+        Surface picture{SDL_CreateSurface(from.w * zoom, from.h * zoom, SDL_PIXELFORMAT_RGBA32),
+                        SDL_DestroySurface};
+        sdlCheck(picture != nullptr);
+        for (int y = 0; y < picture->h; ++y)
+            for (int x = 0; x < picture->w; ++x) {
+                const size_t at = (size_t(from.y + y / zoom) * size_t(image.width) + size_t(from.x + x / zoom)) * 4;
+                std::copy_n(&pixels[at], 4,
+                            static_cast<uint8_t*>(picture->pixels) + y * picture->pitch + x * 4);
+            }
+        decltype(pointer) next{SDL_CreateColorCursor(picture.get(), int(a[5].i) * zoom + zoom / 2,
+                                                     int(a[6].i) * zoom + zoom / 2),
+                               SDL_DestroyCursor};
+        // Some systems have no pointer.
+        if (!next) return;
+        SDL_SetCursor(next.get());
+        pointer = std::move(next);
     }
     void polygon(CvValue coords, uint32_t rgb, double alpha) {
         const auto values = rook::elements<double>(coords);
@@ -1290,7 +1387,10 @@ struct Game final : Platform {
         poll();
     }
     std::vector<uint8_t> canvasPNG() {
-        if (gpu) return castrel::encodePng(width, height, gpu->pixels().data());
+        if (gpu) {
+            const auto pixels = gpu->pixels();
+            return castrel::encodePng(gpu->wide, gpu->high, pixels.data());
+        }
         sdlCheck(SDL_FlushRenderer(render.get()));
         return castrel::encodePng(width, height, static_cast<const uint8_t*>(canvas->pixels), canvas->pitch);
     }
@@ -1336,9 +1436,10 @@ struct Game final : Platform {
         SDL_SetRenderDrawColor(render.get(), Uint8(value >> 16), Uint8(value >> 8), Uint8(value),
                                255);
     }
+    bool fine() const { return gpu && gpu->smooth(); }
     void box(int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        if (drawing.active()) return drawing.rect(x + camX, y + camY, w, h, 0, ink, 1);
+        if (drawing.active() || fine()) return drawing.rect(x + camX, y + camY, w, h, 0, ink, 1);
         if (gpu) return gpu->rectangle(x, y, w, h, ink);
         ++software.draws;
         SDL_FRect dst{float(x), float(y), float(w), float(h)};
@@ -1421,7 +1522,7 @@ struct Game final : Platform {
             SDL_RenderClear(render.get());
             break;
         case CV_Pixel:
-            if (drawing.active()) {
+            if (drawing.active() || fine()) {
                 drawing.rect(a[0].f, a[1].f, 1, 1, 0, a[2].i, 1);
                 break;
             }
@@ -1434,7 +1535,7 @@ struct Game final : Platform {
             }
             break;
         case CV_Rect:
-            if (drawing.active()) {
+            if (drawing.active() || fine()) {
                 drawing.rect(a[0].f, a[1].f, a[2].f, a[3].f, 0, a[4].i, 1);
                 break;
             }
@@ -1444,6 +1545,14 @@ struct Game final : Platform {
         case CV_Line:
             if (drawing.active()) {
                 drawing.segment({a[0].f, a[1].f}, {a[2].f, a[3].f}, 1, a[4].i, 1);
+                break;
+            }
+            if (fine()) {
+                // Both ends belong to the line, as on a coarse canvas.
+                const double dx = a[2].f - a[0].f, dy = a[3].f - a[1].f, reach = std::hypot(dx, dy);
+                const double ex = reach ? dx / reach / 2 : 0.5, ey = reach ? dy / reach / 2 : 0;
+                drawing.segment({a[0].f + 0.5 - ex, a[1].f + 0.5 - ey},
+                                {a[2].f + 0.5 + ex, a[3].f + 0.5 + ey}, 1, a[4].i, 1);
                 break;
             }
             color(a[4].i);
@@ -1458,6 +1567,12 @@ struct Game final : Platform {
             if (drawing.active()) {
                 double r = a[2].f;
                 drawing.rect(a[0].f - r, a[1].f - r, 2 * r, 2 * r, r, a[3].i, 1);
+                break;
+            }
+            if (fine()) {
+                // The same area as the rows of pixels below.
+                const double r = a[2].f, size = 2 * r + 1;
+                drawing.rect(a[0].f - r, a[1].f - r, size, size, size / 2, a[3].i, 1);
                 break;
             }
             color(a[3].i);

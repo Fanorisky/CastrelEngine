@@ -43,8 +43,10 @@ The camera's `center` is the world point in the middle of the screen. Everything
 | --- | --- |
 | `center` | World position in the middle of the view. Set it to jump |
 | `zoom` | 1 is normal, 2 shows things twice as large |
+| `rotation` | Turns the picture clockwise around the middle, in radians |
+| `viewport(x, y, width, height)` | Show the camera in a part of the canvas |
 | `shake(pixels, seconds)` | Shake the view. `update(dt)` must be called |
-| `view()` | The visible part of the world as a `Box` |
+| `view()` | The visible part of the world as a `Box`. A turned camera returns the box around it |
 | `worldToScreen(point)`, `screenToWorld(point)` | Convert positions |
 
 ## Click on the world
@@ -63,6 +65,48 @@ test "a click finds the right place" {
     assert(place == Vec2(1000, 500), "the middle of the screen")
     assert(view.view().w == 160, "zoomed in")
 }
+```
+
+## Several cameras
+
+Give each camera its own part of the canvas with `viewport`, and draw the world once for each. Nothing leaves its part.
+
+```rook
+import game
+import game.camera as camera
+
+class Split extends App {
+    var left: camera.Camera2D = camera.Camera2D(320, 180)
+    var map: camera.Camera2D = camera.Camera2D(320, 180)
+    var player: Vec2 = Vec2(0, 0)
+
+    override fn init() {
+        this.map.viewport(230, 10, 80, 60)
+        this.map.zoom = 0.2
+    }
+
+    override fn update(dt: Float) {
+        if down("left") { this.player.x -= 140 * dt }
+        if down("right") { this.player.x += 140 * dt }
+        this.left.follow(this.player, 5, dt)
+    }
+
+    fn world() {
+        for i in -20..20 { rect(i * 60, 20, 30, 10, 0x4c5a96) }
+        circle(this.player.x, this.player.y, 9, 0xffc766)
+    }
+
+    override fn draw() {
+        clear(0x151a35)
+        for view in [this.left, this.map] {
+            view.begin()
+            this.world()
+            view.end()
+        }
+    }
+}
+
+fn main() { run(Split(), 320, 180, "Map", 3) }
 ```
 
 ## Stay inside the level

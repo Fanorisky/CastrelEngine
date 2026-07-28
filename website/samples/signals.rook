@@ -1,5 +1,6 @@
 import game
 import game.events as events
+import game.graphics as gfx
 
 class Doors extends App {
     var lever: events.Signal<Bool> = events.Signal<Bool>()
@@ -12,6 +13,8 @@ class Doors extends App {
 
     // The lever does not know who listens to it.
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.lever.connect(fn(on: Bool) { this.target = match on { true => 1, false => 0 } })
         this.lever.connect(fn(on: Bool) { this.bulb = on })
         this.lever.connect(fn(on: Bool) { this.count += 1 })

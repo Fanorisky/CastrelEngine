@@ -14,11 +14,19 @@ extern fn castrelImageWidth(handle: Int) -> Int
 extern fn castrelImageHeight(handle: Int) -> Int
 extern fn castrelScaleMode(mode: String)
 extern fn castrelRestored() -> Bool
+extern fn castrelSharpness() -> Float
+extern fn castrelPath(commands: [Float], thickness: Float, rgb: Int, alpha: Float, paint: [Float])
 
 const ALPHA = 1
 const ADD = 2
 const MULTIPLY = 3
 const OPAQUE = 4
+const SCREEN = 5
+const ERASE = 6
+const LIGHTEN = 7
+const DARKEN = 8
+const SUBTRACT = 9
+private const PI = 3.141592653589793
 
 class Color {
     var rgb: Int = 0xffffff
@@ -57,6 +65,13 @@ fn opacity(alpha: Float) { castrelOpacity(alpha) }
 fn restored() -> Bool { return castrelRestored() }
 // Place the canvas in the window: "fit" (default), "integer", "stretch" or "expand".
 fn scaleMode(mode: String) { castrelScaleMode(mode) }
+// Draws with the pixels of the screen, up to `limit` for each unit of the canvas. Coordinates stay
+// the same. Needs a graphics card. A limit of 1 returns to the pixels of the canvas.
+fn sharp(limit: Float = 16) { castrelSharpen(limit, 0) }
+// Smooth edges from 2, 4 or 8 samples for each pixel. 1 turns them off.
+fn antialias(samples: Int = 4) { castrelSharpen(0, samples) }
+// How many pixels of the screen one unit of the canvas takes now.
+fn sharpness() -> Float { return castrelSharpness() }
 fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {
     castrelRect(x, y, w, h, 0, color.rgb, color.alpha)
 }
@@ -74,5 +89,103 @@ fn polygon(points: [Vec2], color: Color) {
     for p in points { coords.push(p.x); coords.push(p.y) }
     castrelPolygon(coords, color.rgb, color.alpha)
 }
+
+// Colors along a line or from a center, or an image that repeats.
+class Paint {
+    private var data: [Float]
+
+    constructor(data: [Float]) { this.data = data }
+
+    // Adds a color at a place from 0 to 1. Add them in order.
+    fn add(place: Float, color: Color) -> Paint {
+        assert(this.data[0] != 3, "an image has no colors to add")
+        this.data.push(place)
+        this.data.push(color.rgb)
+        this.data.push(color.alpha)
+        return this
+    }
+    fn values() -> [Float] { return this.data }
+}
+
+fn linear(x: Float, y: Float, x2: Float, y2: Float) -> Paint { return Paint([1, x, y, x2, y2]) }
+fn radial(x: Float, y: Float, radius: Float) -> Paint { return Paint([2, x, y, radius, radius]) }
+// One copy covers the given area, and more follow on all sides.
+fn pattern(image: Int, x: Float, y: Float, width: Float, height: Float) -> Paint {
+    return Paint([3, x, y, width, height, image])
+}
+
+// Lines and curves to fill or to draw. An outline inside another one is a hole.
+class Path {
+    private var commands: [Float] = []
+
+    private fn put(values: [Float]) -> Path {
+        for value in values { this.commands.push(value) }
+        return this
+    }
+    fn moveTo(x: Float, y: Float) -> Path { return this.put([0, x, y]) }
+    fn lineTo(x: Float, y: Float) -> Path { return this.put([1, x, y]) }
+    fn curveTo(controlX: Float, controlY: Float, x: Float, y: Float) -> Path {
+        return this.put([2, controlX, controlY, x, y])
+    }
+    fn cubicTo(ax: Float, ay: Float, bx: Float, by: Float, x: Float, y: Float) -> Path {
+        return this.put([3, ax, ay, bx, by, x, y])
+    }
+    // Angles are in radians and grow clockwise from the right.
+    fn arc(x: Float, y: Float, radius: Float, start: Float, stop: Float) -> Path {
+        return this.put([4, x, y, radius, radius, start, stop])
+    }
+    fn ellipse(x: Float, y: Float, radiusX: Float, radiusY: Float) -> Path {
+        return this.put([0, x + radiusX, y, 4, x, y, radiusX, radiusY, 0, 2 * PI, 5])
+    }
+    fn rectangle(x: Float, y: Float, w: Float, h: Float, radius: Float = 0) -> Path {
+        let r = clamp(radius, 0, min(w, h) / 2)
+        if r == 0 { return this.put([0, x, y, 1, x + w, y, 1, x + w, y + h, 1, x, y + h, 5]) }
+        return this.put([0, x + r, y, 1, x + w - r, y, 4, x + w - r, y + r, r, r, -PI / 2, 0,
+                         1, x + w, y + h - r, 4, x + w - r, y + h - r, r, r, 0, PI / 2,
+                         1, x + r, y + h, 4, x + r, y + h - r, r, r, PI / 2, PI,
+                         1, x, y + r, 4, x + r, y + r, r, r, PI, PI * 1.5, 5])
+    }
+    fn close() -> Path { return this.put([5]) }
+    fn clear() { this.commands.clear() }
+    fn fill(color: Color) { castrelPath(this.commands, 0, color.rgb, color.alpha, []) }
+    fn stroke(thickness: Float, color: Color) {
+        if thickness > 0 { castrelPath(this.commands, thickness, color.rgb, color.alpha, []) }
+    }
+    fn fillWith(paint: Paint, alpha: Float = 1) {
+        castrelPath(this.commands, 0, 0xffffff, alpha, paint.values())
+    }
+    fn strokeWith(thickness: Float, paint: Paint, alpha: Float = 1) {
+        if thickness > 0 { castrelPath(this.commands, thickness, 0xffffff, alpha, paint.values()) }
+    }
+}
+
+fn ellipse(x: Float, y: Float, radiusX: Float, radiusY: Float, color: Color) {
+    Path().ellipse(x, y, radiusX, radiusY).fill(color)
+}
+// Part of a disk between two angles.
+fn pie(x: Float, y: Float, radius: Float, start: Float, stop: Float, color: Color) {
+    Path().moveTo(x, y).arc(x, y, radius, start, stop).close().fill(color)
+}
+// A curved line. The radius reaches its middle.
+fn arc(x: Float, y: Float, radius: Float, start: Float, stop: Float, thickness: Float, color: Color) {
+    Path().arc(x, y, radius, start, stop).stroke(thickness, color)
+}
+fn ring(x: Float, y: Float, radius: Float, thickness: Float, color: Color) {
+    Path().ellipse(x, y, radius, radius).stroke(thickness, color)
+}
+// The line stays inside the rectangle.
+fn outline(x: Float, y: Float, w: Float, h: Float, thickness: Float, color: Color, radius: Float = 0) {
+    let half = thickness / 2
+    Path().rectangle(x + half, y + half, w - thickness, h - thickness, max(0, radius - half))
+          .stroke(thickness, color)
+}
+fn lines(points: [Vec2], thickness: Float, color: Color, closed: Bool = false) {
+    if points.length < 2 { return }
+    let path = Path().moveTo(points[0].x, points[0].y)
+    for i in 1..points.length { path.lineTo(points[i].x, points[i].y) }
+    if closed { path.close() }
+    path.stroke(thickness, color)
+}
+
 fn imageWidth(handle: Int) -> Int { return castrelImageWidth(handle) }
 fn imageHeight(handle: Int) -> Int { return castrelImageHeight(handle) }

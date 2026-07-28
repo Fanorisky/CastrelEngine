@@ -7,6 +7,11 @@ class Blending extends App {
     var paper: [Int] = [0x39406b, 0x10122a, 0xf2ecdf]
     var time: Float = 0
 
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+    }
+
     override fn update(dt: Float) { this.time += dt }
 
     override fn draw() {

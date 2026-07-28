@@ -17,7 +17,7 @@ class Shading {
         std::vector<GLint> locations{};
         GLint area = -1; // The canvas scale of sprites or the canvas size of screens.
         GLint time = -1, delta = -1, canvas = -1;
-        GLint many = -1, origin = -1, axes = -1, size = -1;
+        GLint many = -1, origin = -1, axes = -1, size = -1, mixing = -1;
         // The image and the length of every buffer.
         std::vector<std::pair<GLint, GLint>> buffers{};
         // Whose values the GL program holds.

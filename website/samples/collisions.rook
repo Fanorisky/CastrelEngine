@@ -1,5 +1,6 @@
 import game
 import game.debug as debug
+import game.graphics as gfx
 
 class Crates extends App {
     var player: Box = Box(150, 30, 18, 18)
@@ -8,6 +9,11 @@ class Crates extends App {
                         Box(130, 140, 24, 24), Box(0, 0, 6, 180), Box(314, 0, 6, 180)]
     var grounded: Bool = false
     var time: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+    }
 
     fn hits() -> [Box] {
         let list: [Box] = []

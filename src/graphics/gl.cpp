@@ -21,6 +21,11 @@ constexpr float solid = -1;
 #else
 #define CASTREL_GLSL_HEADER "#version 330 core"
 #endif
+// Fixed blending cannot multiply a color by its own alpha.
+#define CASTREL_MIXING "uniform int mixing;\n"
+#define CASTREL_MIX                                                                                \
+    "    if (mixing == 1) result.rgb *= result.a;\n"                                               \
+    "    else if (mixing == 2) result.rgb = mix(vec3(1.0), result.rgb, result.a);\n}\n"
 constexpr auto vertexSource = CASTREL_GLSL_HEADER R"glsl(
 layout(location=0) in vec3 position;
 layout(location=1) in vec2 uv;
@@ -41,7 +46,7 @@ void main() {
     color = tint;
 }
 )glsl";
-constexpr auto fragmentSource = CASTREL_GLSL_HEADER R"glsl(
+constexpr auto fragmentSource = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
 in vec2 texcoord;
 in mediump vec4 color;
 uniform sampler2D atlas;
@@ -49,8 +54,7 @@ out mediump vec4 result;
 void main() {
     mediump vec4 texel = texture(atlas, texcoord);
     result = texcoord.x < -0.5 ? color : texel * color;
-}
-)glsl";
+)glsl" CASTREL_MIX;
 constexpr auto tileVertex = CASTREL_GLSL_HEADER R"glsl(
 uniform vec2 scale;
 uniform vec2 origin;
@@ -63,7 +67,7 @@ void main() {
     gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }
 )glsl";
-constexpr auto tileFragment = CASTREL_GLSL_HEADER R"glsl(
+constexpr auto tileFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
 in vec2 place;
 uniform sampler2D atlas;
 uniform usampler2D cells;
@@ -71,7 +75,7 @@ uniform vec2 first;
 uniform vec2 size;
 uniform vec2 tile;
 uniform int columns;
-uniform mediump float opacity;
+uniform mediump vec4 dye;
 out mediump vec4 result;
 void main() {
     ivec2 step = ivec2(tile);
@@ -79,9 +83,8 @@ void main() {
     int id = int(texelFetch(cells, ivec2(first) + at / step, 0).r) - 1;
     if (id < 0) discard;
     result = texelFetch(atlas, ivec2(id % columns, id / columns) * step + at % step, 0);
-    result.a *= opacity;
-}
-)glsl";
+    result *= dye;
+)glsl" CASTREL_MIX;
 // One quad per cell leaves a single texture read per pixel, and none for empty cells.
 constexpr auto cellVertex = CASTREL_GLSL_HEADER R"glsl(
 uniform vec2 scale;
@@ -112,19 +115,23 @@ void main() {
     gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }
 )glsl";
-constexpr auto cellFragment = CASTREL_GLSL_HEADER R"glsl(
+constexpr auto cellFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
 in vec2 texel;
 uniform sampler2D atlas;
-uniform mediump float opacity;
+uniform mediump vec4 dye;
 out mediump vec4 result;
 void main() {
     result = texelFetch(atlas, ivec2(texel), 0);
-    result.a *= opacity;
-}
-)glsl";
+    result *= dye;
+)glsl" CASTREL_MIX;
 // Beyond this many cells a tile covers few pixels, and one quad for all of them is cheaper.
 constexpr int cellLimit = 16384;
 #undef CASTREL_GLSL_HEADER
+#undef CASTREL_MIXING
+#undef CASTREL_MIX
+
+// What fragments do with their alpha before blending.
+int mixingOf(int mode) { return mode == 5 || mode == 7 ? 1 : mode == 8 ? 2 : 0; }
 
 struct Shader {
     GLuint id;
@@ -254,13 +261,24 @@ void State::toggle(GLenum capability, bool on) {
     current = on;
 }
 void State::blend(int mode) {
-    const bool on = mode >= 1 && mode <= 3;
+    const bool on = mode && mode != 4;
     toggle(GL_BLEND, on);
     if (!on || mode == blending) return;
+    const auto equation = [](int m) -> GLenum {
+        return m == 7 ? GL_MAX : m == 8 ? GL_MIN : m == 9 ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD;
+    };
+    if (blending < 0 || equation(blending) != equation(mode))
+        glBlendEquationSeparate(equation(mode), GL_FUNC_ADD);
     if (mode == 2)
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
     else if (mode == 3)
         glBlendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    else if (mode == 5)
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
+    else if (mode == 6)
+        glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+    else if (mode > 6)
+        glBlendFuncSeparate(mode == 9 ? GL_SRC_ALPHA : GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
     else
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     blending = mode;
@@ -275,7 +293,7 @@ Device::TileProgram::TileProgram(const char* vertex, const char* fragment)
     : program(vertex, fragment), scale(program.uniform("scale")),
       origin(program.uniform("origin")), axes(program.uniform("axes")),
       first(program.uniform("first")), size(program.uniform("size")), tile(program.uniform("tile")),
-      columns(program.uniform("columns")), opacity(program.uniform("opacity")) {
+      columns(program.uniform("columns")), dye(program.uniform("dye")), mixing(program.uniform("mixing")) {
     program.use();
     glUniform1i(program.uniform("atlas"), 0);
     glUniform1i(program.uniform("cells"), 1);
@@ -370,7 +388,7 @@ void Device::bindTarget(GLuint unit, int64_t handle, int w, int h) {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, next);
         compute->storage(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-        sampling(GL_NEAREST);
+        castrel::sampling(GL_NEAREST);
         GLint before = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &before);
         {
@@ -429,9 +447,6 @@ Device::Own::Own(GLuint stream) {
 
 void Device::initialize() {
     glDisable(GL_DITHER);
-#ifdef GL_MULTISAMPLE
-    glDisable(GL_MULTISAMPLE);
-#endif
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     allocate();
@@ -439,11 +454,12 @@ void Device::initialize() {
     const std::array<uint8_t, 4> white{255, 255, 255, 255};
     glBindTexture(GL_TEXTURE_2D, blank);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white.data());
-    sampling(GL_NEAREST);
+    castrel::sampling(GL_NEAREST);
 
     basic.use();
     modeUniform = basic.uniform("spatial");
     scaleUniform = basic.uniform("scale");
+    mixUniform = basic.uniform("mixing");
     glUniform1i(basic.uniform("atlas"), 0);
     glUniform2f(scaleUniform, 2.f / width, 2.f / height);
     glDepthFunc(GL_LESS);
@@ -463,13 +479,14 @@ void Device::recover() {
     context.adopt();
     batch.clear();
     commands.clear();
-    spatial = -1;
+    spatial = mixing = -1;
     target = 0;
     {
         LostNames lost;
         canvas = Framebuffer();
         color = Texture();
         depth = Renderbuffer();
+        soft.reset();
         basic = Program(vertexSource, fragmentSource);
         layout = Layout();
         stream = Buffer();
@@ -495,12 +512,29 @@ void Device::allocate() {
     bindCanvas();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    sampling(GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, wide, high, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    castrel::sampling(GL_NEAREST);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+    depth = Renderbuffer();
     glBindRenderbuffer(GL_RENDERBUFFER, depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    if (samples > 1) {
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        checkTarget("canvas");
+        soft.emplace();
+        glBindFramebuffer(GL_FRAMEBUFFER, soft->frame);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, wide, high);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, soft->color);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, wide, high);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+                                  soft->color);
+    } else {
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, wide, high);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    }
+#ifdef GL_MULTISAMPLE
+    samples > 1 ? glEnable(GL_MULTISAMPLE) : glDisable(GL_MULTISAMPLE);
+#endif
     checkTarget("canvas");
     state.forget();
 }
@@ -520,29 +554,55 @@ std::string Device::driver() const {
 }
 
 void Device::bindCanvas() const {
-    glBindFramebuffer(GL_FRAMEBUFFER, target ? target : GLuint(canvas));
-    glViewport(0, 0, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, target ? target : GLuint(soft ? soft->frame : canvas));
+    glViewport(0, 0, wide, high);
+}
+void Device::readCanvas() {
+    if (!target && soft) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, soft->frame);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, canvas);
+        state.toggle(GL_SCISSOR_TEST, false);
+        glBlitFramebuffer(0, 0, wide, high, 0, 0, wide, high, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target ? target : GLuint(canvas));
 }
 
-void Device::setTarget(GLuint id, int w, int h) {
+void Device::setTarget(GLuint id, int w, int h, int pw, int ph) {
     flush();
     target = id;
     width = w;
     height = h;
+    wide = pw;
+    high = ph;
     bindCanvas();
     state.use(basic);
     glUniform2f(scaleUniform, 2.f / w, 2.f / h);
 }
-void Device::resize(int w, int h) {
+void Device::resize(int w, int h, int pw, int ph, int count) {
     activate();
-    setTarget(0, w, h);
+    flush();
+    if (count > 1) {
+        GLint most = 1;
+        glGetIntegerv(GL_MAX_SAMPLES, &most);
+        count = std::min(count, int(most));
+    }
+    soft.reset();
+    samples = std::max(1, count);
+    setTarget(0, w, h, pw, ph);
     allocate();
+    bindCanvas();
     clear(0);
     checkGL("resizing the canvas");
 }
 void Device::scissor(const SDL_Rect& clip) {
     state.toggle(GL_SCISSOR_TEST, clip.w >= 0);
-    if (clip.w >= 0) glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+    if (clip.w < 0) return;
+    if (wide == width && high == height)
+        return glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+    const auto across = [&](int x) { return int(std::lround(double(x) * wide / width)); };
+    const auto up = [&](int y) { return int(std::lround(double(height - y) * high / height)); };
+    const int left = across(clip.x), bottom = up(clip.y + clip.h);
+    glScissor(left, bottom, across(clip.x + clip.w) - left, up(clip.y) - bottom);
 }
 void Device::flush() {
     if (commands.empty()) return;
@@ -567,9 +627,13 @@ void Device::flush() {
         const size_t end = i + 1 < commands.size() ? commands[i + 1].first : batch.size();
         state.bind(command.own ? own->layout : layout);
         if (command.shader) {
-            glUniform2f(shading->bind(command.shader).main.area, 2.f / width, 2.f / height);
+            const auto& program = shading->bind(command.shader).main;
+            glUniform2f(program.area, 2.f / width, 2.f / height);
+            glUniform1i(program.mixing, mixingOf(command.blend));
         } else {
             state.use(basic);
+            if (std::exchange(mixing, mixingOf(command.blend)) != mixing)
+                glUniform1i(mixUniform, mixing);
         }
         if (!command.shader && spatial != int(command.spatial)) {
             spatial = command.spatial;
@@ -646,6 +710,16 @@ void Device::quad(int x, int y, int w, int h, uint32_t rgb, GLuint textureId, fl
     std::ranges::copy(std::array{a, b, e, a, e, d}, batch.add(6));
 }
 
+void Device::picture(GLuint texture, int x, int y, int w, int h) {
+    prepare(false, texture, 4);
+    const auto c = rgba(0xffffff);
+    const float l = float(x), t = float(y), r = float(x + w), b = float(y + h);
+    const Vertex first{l, t, 0, 0, 1, c}, last{r, b, 0, 1, 0, c};
+    std::ranges::copy(std::array{first, Vertex{r, t, 0, 1, 1, c}, last, first, last,
+                                 Vertex{l, b, 0, 0, 0, c}},
+                      batch.add(6));
+    flush();
+}
 void Device::rectangle(int x, int y, int w, int h, uint32_t rgb) {
     quad(x, y, w, h, rgb, 0, solid, 0, solid, 0);
 }
@@ -731,9 +805,26 @@ void Device::fill(GLuint name, int w, int h, const unsigned char* pixels) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, name);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    sampling(GL_NEAREST);
+    castrel::sampling(GL_NEAREST);
     checkGL("uploading the texture");
     state.forget();
+}
+
+void Device::smooth(int64_t handle) {
+    state.edit(texture(handle));
+    castrel::sampling(GL_LINEAR);
+}
+std::vector<uint8_t> Device::read(int64_t handle, int w, int h) {
+    std::vector<uint8_t> pixels(size_t(w) * size_t(h) * 4);
+    const Framebuffer frame;
+    glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture(handle), 0);
+    checkTarget("reading an image");
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    bindCanvas();
+    checkGL("reading an image");
+    ++stats.readbacks;
+    return pixels;
 }
 
 void Device::restore(int64_t handle, int w, int h, const unsigned char* pixels) {
@@ -776,7 +867,7 @@ TileWindow& Device::tileWindow(const void* map) {
     return found->second;
 }
 void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity,
-                   int mode, SDL_Rect clip) {
+                   uint32_t color, int mode, SDL_Rect clip) {
     const auto atlas = texture(grid.image);
     flush();
     if (!tileProgram) {
@@ -790,7 +881,7 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
         state.select(1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, window.columns, window.rows, 0, GL_RED_INTEGER,
                      GL_UNSIGNED_INT, window.cells.data());
-        sampling(GL_NEAREST);
+        castrel::sampling(GL_NEAREST);
         window.changed = false;
         ++stats.uploads;
         stats.uploadBytes += window.cells.size() * sizeof(window.cells[0]);
@@ -816,7 +907,9 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
                 float(grid.rows * grid.tileHeight));
     glUniform2f(pass.tile, float(grid.tileWidth), float(grid.tileHeight));
     glUniform1i(pass.columns, grid.imageColumns);
-    glUniform1f(pass.opacity, opacity);
+    const auto c = rgba(color);
+    glUniform4f(pass.dye, c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, opacity);
+    glUniform1i(pass.mixing, mixingOf(mode));
     scissor(clip);
     if (each)
         glDrawArrays(GL_TRIANGLES, 0, count * 6);
@@ -856,6 +949,7 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
     state.bind(extra.vectors ? own->layout : layout);
     glUniform2f(program.area, 2.f / width, 2.f / height);
     glUniform1i(program.many, count);
+    glUniform1i(program.mixing, mixingOf(mode));
     glUniform2f(program.origin, at.x, at.y);
     const GLfloat axes[]{at.ax, at.ay, at.bx, at.by};
     glUniform4fv(program.axes, 1, axes);
@@ -902,10 +996,10 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
 #ifdef __EMSCRIPTEN__
 // The browser scales the page anyway. A canvas that fills it can stay small, which saves phones
 // from filling the whole screen twice. Bars and a shrunk picture need the pixels of the window.
-static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height) {
+static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height, int wide,
+                    int high) {
     const auto view = rook::viewport(width, height, w, h, mode);
-    if (view.w > width && view.h > height && w - view.w <= 2 && h - view.h <= 2)
-        w = width, h = height;
+    if (view.w > wide && view.h > high && w - view.w <= 2 && h - view.h <= 2) w = wide, h = high;
     EM_ASM({
         const canvas = Module.canvas;
         if (canvas.width == $0 && canvas.height == $1) return;
@@ -934,8 +1028,9 @@ void Device::present(bool visible, rook::ScaleMode mode) {
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
 #ifdef __EMSCRIPTEN__
-        fitPage(w, h, mode, width, height);
+        fitPage(w, h, mode, width, height, wide, high);
 #endif
+        readCanvas();
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         const auto view = rook::viewport(width, height, w, h, mode);
         // Swapped buffers keep stale or undefined contents under the bars.
@@ -944,8 +1039,9 @@ void Device::present(bool visible, rook::ScaleMode mode) {
             glClear(GL_COLOR_BUFFER_BIT);
         }
         const int bottom = h - view.y - view.h;
-        glBlitFramebuffer(0, 0, width, height, view.x, bottom, view.x + view.w, bottom + view.h,
-                          GL_COLOR_BUFFER_BIT, view.w < width ? GL_LINEAR : GL_NEAREST);
+        const bool fine = wide != width && view.w != wide;
+        glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h,
+                          GL_COLOR_BUFFER_BIT, view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
         SDL_GL_SwapWindow(context.window);
         // Android can pause and resume the game inside the swap.
         if (recoverable && lost()) return;
@@ -957,14 +1053,16 @@ void Device::present(bool visible, rook::ScaleMode mode) {
 
 std::vector<uint8_t> Device::pixels() {
     flush();
-    size_t stride = size_t(width) * 4;
-    std::vector<uint8_t> data(stride * height);
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+    size_t stride = size_t(wide) * 4;
+    std::vector<uint8_t> data(stride * high);
+    readCanvas();
+    glReadPixels(0, 0, wide, high, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+    bindCanvas();
     checkGL("reading the canvas");
     ++stats.readbacks;
-    for (int y = 0; y < height / 2; ++y)
+    for (int y = 0; y < high / 2; ++y)
         std::swap_ranges(data.begin() + y * stride, data.begin() + (y + 1) * stride,
-                         data.begin() + (height - 1 - y) * stride);
+                         data.begin() + (high - 1 - y) * stride);
     return data;
 }
 std::vector<uint8_t> Device::pixels(int64_t image, int w, int h) {

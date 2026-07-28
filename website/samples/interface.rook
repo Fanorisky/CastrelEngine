@@ -10,6 +10,8 @@ class Panel extends App {
     var next: Int = 0
 
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.root.width = 320
         this.root.height = 180
         this.size.minimum = 10

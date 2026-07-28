@@ -78,6 +78,11 @@ The rectangle is in canvas pixels and ignores the camera and transforms. A clip 
 | `gfx.ADD` | Adds light. Overlaps get brighter | Fire, lasers, glow |
 | `gfx.MULTIPLY` | Darkens what is below | Shadows, tinted glass |
 | `gfx.OPAQUE` | Ignores transparency | Solid copies |
+| `gfx.SCREEN` | Brightens softly and never burns out | Fog, reflections, soft light |
+| `gfx.LIGHTEN` | Keeps the brighter of both colors | Overlapping glows |
+| `gfx.DARKEN` | Keeps the darker of both colors | Overlapping shadows |
+| `gfx.SUBTRACT` | Takes the color away | Dark magic, inverted light |
+| `gfx.ERASE` | Removes what is below | Holes in a [render target](/guide/effects). Turns the canvas black |
 
 ```rook
 import game

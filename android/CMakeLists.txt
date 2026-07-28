@@ -47,6 +47,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/runtime/assets.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/gl.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/canvas.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/shapes.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/effects.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/geometry.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/animation.cpp"

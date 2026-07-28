@@ -72,6 +72,7 @@ void Shading::link(Program& p) const {
         to.many = find("castrelMany");
         to.origin = find("castrelOrigin");
         to.axes = find("castrelAxes");
+        to.mixing = find("castrelMixing");
         to.size = find("castrelSize");
         to.area = find(p.info.kind == rksl::Kind::Sprite ? "scale" : "canvasSize");
         to.time = find("castrelTime");

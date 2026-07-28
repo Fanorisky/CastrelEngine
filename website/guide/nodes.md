@@ -56,6 +56,9 @@ Inside `draw`, the point (0, 0) is the node's own position. The lower arm sits a
 | `rotation` | Angle in radians. Positive values turn clockwise on screen |
 | `visible` | `false` hides the node and its children |
 | `active` | `false` stops updates of the node and its children |
+| `treeOpacity`, `treeColor`, `treeBlend` | Fade, tint or [blend](/guide/transforms) the node with its children |
+| `drawLayer` | Children on a higher layer cover the others. 0 by default |
+| `sortByY` | `true` draws children further down over those above them |
 | `addChild(node)` | Attach a node. A node that already has a parent moves |
 | `removeChild(node)`, `detach()` | Take a node out of the tree |
 | `childCount()`, `childAt(i)`, `parentNode()` | Walk the tree |
@@ -63,6 +66,36 @@ Inside `draw`, the point (0, 0) is the node's own position. The lower arm sits a
 | `dispose()` | Detach the node and dispose its children |
 
 Nodes may add or remove children during `updateTree`. A child that a node adds to itself in `update` is updated in the same step.
+
+## Fade and sort
+
+`treeOpacity` and `treeColor` multiply with those of the parents, so a ship and all its parts fade out with one field. `treeBlend` takes a mode such as `gfx.ADD`, and 0 keeps the one of the parent. Inside `draw`, `gfx.opacity` and `gfx.blend` still replace what the nodes set.
+
+For a view from above, set `sortByY` on the node that holds the characters. Those further down then stand in front. Override `sortHeight()` when the feet are not at `position.y`.
+
+```rook
+import game
+
+class Tree extends Node2D {
+    constructor(x: Float, y: Float) { super(); this.position = Vec2(x, y) }
+    override fn draw() { rect(0, 0, 12, 40, 0x38b86b) }
+    override fn sortHeight() -> Float { return this.position.y + 40 }
+}
+
+fn main() {
+    let forest = Node2D()
+    forest.sortByY = true
+    forest.treeOpacity = 0.5
+    forest.addChild(Tree(100, 60))
+    forest.addChild(Tree(106, 50))
+    window(320, 180, "Forest", 3)
+    while running() {
+        clear(0x171633)
+        forest.drawTree()
+        present()
+    }
+}
+```
 
 ## Find where a part is
 

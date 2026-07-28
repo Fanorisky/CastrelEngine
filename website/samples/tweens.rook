@@ -1,5 +1,6 @@
 import game
 import game.animation as animation
+import game.graphics as gfx
 
 class Easing extends App {
     var names: [String] = ["linear", "out quad", "smooth", "out cubic",
@@ -9,7 +10,11 @@ class Easing extends App {
     var tweens: [animation.Tween] = []
     var wait: Float = 0
 
-    override fn init() { this.start(104, 276) }
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.start(104, 276)
+    }
 
     fn start(from: Float, to: Float) {
         this.wait = 0

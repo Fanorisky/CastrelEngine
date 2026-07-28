@@ -207,7 +207,7 @@ class Device {
 
     struct TileProgram {
         Program program;
-        GLint scale, origin, axes, first, size, tile, columns, opacity;
+        GLint scale, origin, axes, first, size, tile, columns, dye, mixing;
         TileProgram(const char* vertex, const char* fragment);
     };
 
@@ -215,6 +215,13 @@ class Device {
     Framebuffer canvas;
     Texture color;
     Renderbuffer depth;
+    // Several samples for each pixel, averaged into the canvas before anything reads it.
+    struct Samples {
+        Framebuffer frame;
+        Renderbuffer color;
+    };
+    std::optional<Samples> soft;
+    int samples = 1;
     Program basic;
     Layout layout;
     Buffer stream;
@@ -222,7 +229,7 @@ class Device {
     // The textures that compute shaders can write.
     std::set<int64_t> writable;
     Texture blank;
-    GLint modeUniform, scaleUniform;
+    GLint modeUniform, scaleUniform, mixUniform;
     // Keeps its memory, and hands out room without filling it first.
     class Batch {
         std::unique_ptr<Vertex[]> vertices;
@@ -251,7 +258,7 @@ class Device {
     };
     std::optional<Own> own;
     std::vector<Command> commands;
-    int spatial = -1;
+    int spatial = -1, mixing = -1;
     std::optional<TileProgram> tileProgram, cellProgram;
     std::optional<Layout> corners;
     std::unordered_map<const void*, TileWindow> tileWindows;
@@ -272,7 +279,9 @@ class Device {
               float u1, float v1);
 
   public:
+    // The size that drawing uses, and the pixels behind it.
     int width, height;
+    int wide = width, high = height;
     // Whether owners keep CPU copies of what they upload, to survive a lost context.
     const bool recoverable;
     // The functions that OpenGL 4.3 and ES 3.1 add, for games that ask for them.
@@ -301,14 +310,25 @@ class Device {
     void loseContext();
     std::string driver() const;
     void bindCanvas() const;
-    void setTarget(GLuint id, int width, int height);
+    // Binds the finished pixels of the canvas for reading.
+    void readCanvas();
+    void setTarget(GLuint id, int width, int height, int wide, int high);
+    float density() const { return float(wide) / float(width); }
+    bool smooth() const { return !target && (samples > 1 || wide != width || high != height); }
+    int sampling() const { return samples; }
     // Call before testing against the depth of the canvas.
     void keepDepth();
-    void resize(int width, int height);
+    void resize(int width, int height, int wide, int high, int samples);
+    // Draws a texture whose first row is at the bottom.
+    void picture(GLuint texture, int x, int y, int w, int h);
     void flush();
     void clear(uint32_t rgb, float alpha = 1);
     void rectangle(int x, int y, int w, int h, uint32_t rgb);
     void line(int x, int y, int x2, int y2, uint32_t rgb);
+    // Filters an image that is drawn larger or smaller.
+    void smooth(int64_t handle);
+    // The pixels of an image, from its first row.
+    std::vector<uint8_t> read(int64_t handle, int width, int height);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
@@ -319,7 +339,7 @@ class Device {
                   int64_t shader = 0);
     TileWindow& tileWindow(const void* map);
     // Draws a whole grid as one quad. The fragment shader looks up the tiles.
-    void tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
+    void tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity, uint32_t color, int mode, SDL_Rect clip);
     // Draws a quad many times with a shader that places the copies. The corners start at the
     // origin of the placement.
     void many(int64_t shader, int64_t handle, int count, float w, float h,

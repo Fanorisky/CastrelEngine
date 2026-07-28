@@ -1,11 +1,17 @@
 import game
 import game.camera as camera
+import game.graphics as gfx
 import game.math as math
 
 class Chase extends App {
     var view: camera.Camera2D = camera.Camera2D(320, 180)
     var ship: Vec2 = Vec2(0, 0)
     var angle: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+    }
 
     fn heading() -> Vec2 { return Vec2(cos(this.angle), sin(this.angle)) }
 

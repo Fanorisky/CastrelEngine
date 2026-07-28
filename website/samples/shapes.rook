@@ -1,8 +1,14 @@
 import game
 import game.graphics as gfx
+import game.math as math
 
 class Shapes extends App {
     var time: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+    }
 
     override fn update(dt: Float) { this.time += dt }
 
@@ -10,7 +16,7 @@ class Shapes extends App {
         let shape: [Vec2] = []
         for i in 0..points * 2 {
             let radius = match i % 2 == 0 { true => outer, false => inner }
-            let angle = i * 3.14159 / points
+            let angle = i * math.PI / points
             shape.push(Vec2(cos(angle) * radius, sin(angle) * radius))
         }
         return shape
@@ -18,26 +24,32 @@ class Shapes extends App {
 
     override fn draw() {
         clear(0x20284a)
-        rect(24, 24, 56, 40, 0xff7a59)
-        gfx.roundedRect(104, 24, 56, 40, 12, gfx.Color(0xffd27a))
-        circle(212, 44, 21, 0x53d3c0)
-        gfx.disk(268, 44, 21, gfx.Color(0xb9a0ff, 0.5))
-        gfx.disk(282, 44, 21, gfx.Color(0xff5fa2, 0.5))
+        let white = gfx.Color(0xffffff)
+        rect(20, 20, 50, 36, 0xff7a59)
+        gfx.roundedRect(84, 20, 50, 36, 12, gfx.Color(0xffd27a))
+        circle(170, 38, 18, 0x53d3c0)
+        gfx.disk(216, 38, 18, gfx.Color(0xb9a0ff, 0.5))
+        gfx.disk(228, 38, 18, gfx.Color(0xff5fa2, 0.5))
+        gfx.ellipse(280, 38, 24, 13, gfx.Color(0x5f8bff))
 
-        line(24, 96, 80, 152, 0xffffff)
-        gfx.thickLine(24, 152, 80, 96, 5, gfx.Color(0x5f8bff))
-
-        gfx.transform(132, 124, this.time, 1, 1)
-        gfx.polygon([Vec2(-26, 18), Vec2(0, -28), Vec2(26, 18)], gfx.Color(0x9be564))
+        gfx.transform(45, 98, this.time, 1, 1)
+        gfx.polygon(this.star(5, 24, 11), gfx.Color(0xfff1b8))
         gfx.pop()
+        gfx.outline(84, 80, 50, 36, 3, white, 10)
+        let turn = (sin(this.time) + 1) * math.PI
+        gfx.ring(170, 98, 17, 5, gfx.Color(0x36406e))
+        gfx.arc(170, 98, 17, -math.PI / 2, turn - math.PI / 2, 5, gfx.Color(0x9be564))
+        gfx.pie(222, 98, 20, 0.6, math.TAU - 0.6, gfx.Color(0xffd27a))
+        let sun = gfx.radial(276, 92, 26).add(0, gfx.Color(0xfff1b8)).add(1, gfx.Color(0xe0573e))
+        gfx.Path().ellipse(280, 98, 20, 20).fillWith(sun)
 
-        // Split the star into triangles, because polygon() fills convex shapes.
-        let star = this.star(5, 34, 15)
-        gfx.transform(232, 124, -this.time * 0.6, 1, 1)
-        for i in 0..star.length {
-            gfx.polygon([Vec2(), star[i], star[(i + 1) % star.length]], gfx.Color(0xfff1b8))
+        let sky = gfx.linear(20, 0, 300, 0).add(0, gfx.Color(0xff5fa2)).add(1, gfx.Color(0x53d3c0))
+        let wave = gfx.Path().moveTo(20, 150)
+        for i in 0..7 {
+            let up = sin(this.time * 2 + i) * 16
+            wave.curveTo(40 + i * 40, 150 + up, 60 + i * 40, 150)
         }
-        gfx.pop()
+        wave.strokeWith(5, sky)
     }
 }
 

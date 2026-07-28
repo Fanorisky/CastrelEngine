@@ -1,4 +1,5 @@
 namespace game.text
+import game
 import game.graphics as gfx
 
 const LEFT = 0
@@ -6,28 +7,46 @@ const CENTER = 1
 const RIGHT = 2
 
 extern fn castrelFont(path: String) -> Int
-extern fn castrelMeasure(handle: Int, pixels: Int, value: String, wrap: Float, metric: Int) -> Float
+extern fn castrelMeasure(handle: Int, pixels: Int, value: String, wrap: Float, metric: Int,
+                          spacing: Float, lineSpacing: Float) -> Float
 extern fn castrelTypeset(handle: Int, pixels: Int, value: String, wrap: Float, x: Float, y: Float,
-                         align: Int, color: Int, alpha: Float)
+                         align: Int, color: Int, alpha: Float, spacing: Float, lineSpacing: Float,
+                         visible: Int)
 extern fn castrelBackspace(value: String) -> String
 extern fn castrelBoundary(value: String, cursor: Int, direction: Int) -> Int
 
 class Font {
     var handle: Int
     var pixels: Int
+    // Extra pixels between letters and between lines.
+    var spacing: Float = 0
+    var lineSpacing: Float = 0
+    // Drawn behind the text at this distance, if it is not (0, 0).
+    var shadow: Vec2 = Vec2()
+    var shadowColor: gfx.Color = gfx.Color(0, 0.6)
 
-    fn width(value: String) -> Float { return castrelMeasure(this.handle, this.pixels, value, 0, 0) }
+    private fn measure(value: String, wrap: Float, metric: Int) -> Float {
+        return castrelMeasure(this.handle, this.pixels, value, wrap, metric, this.spacing, this.lineSpacing)
+    }
+    fn width(value: String) -> Float { return this.measure(value, 0, 0) }
     fn height(value: String, wrap: Float) -> Float {
-        return castrelMeasure(this.handle, this.pixels, value, wrap, 1)
+        return this.measure(value, wrap, 1)
     }
     fn lines(value: String, wrap: Float) -> Int {
-        return int(castrelMeasure(this.handle, this.pixels, value, wrap, 2))
+        return int(this.measure(value, wrap, 2))
     }
     fn draw(value: String, x: Float, y: Float, color: gfx.Color) {
         this.drawBox(value, x, y, 0, LEFT, color)
     }
-    fn drawBox(value: String, x: Float, y: Float, wrap: Float, align: Int, color: gfx.Color) {
-        castrelTypeset(this.handle, this.pixels, value, wrap, x, y, align, color.rgb, color.alpha)
+    fn drawBox(value: String, x: Float, y: Float, wrap: Float, align: Int, color: gfx.Color,
+               visible: Int = -1) {
+        if this.shadow.x != 0 || this.shadow.y != 0 {
+            castrelTypeset(this.handle, this.pixels, value, wrap, x + this.shadow.x, y + this.shadow.y, align,
+                           this.shadowColor.rgb, this.shadowColor.alpha * color.alpha, this.spacing,
+                           this.lineSpacing, visible)
+        }
+        castrelTypeset(this.handle, this.pixels, value, wrap, x, y, align, color.rgb, color.alpha,
+                       this.spacing, this.lineSpacing, visible)
     }
 }
 
@@ -37,4 +56,29 @@ fn backspace(value: String) -> String { return castrelBackspace(value) }
 // String offsets count Unicode scalar values. A zero direction clamps to the text.
 fn boundary(value: String, cursor: Int, direction: Int) -> Int {
     return castrelBoundary(value, cursor, direction)
+}
+
+// Shows a text letter by letter. Lines break as in the whole text, so that words stay in place.
+class Typewriter {
+    var speed: Float = 30
+    private var value: String = ""
+    private var total: Int = 0
+    private var shown: Float = 0
+
+    constructor(value: String = "", speed: Float = 30) {
+        this.speed = speed
+        this.start(value)
+    }
+    fn start(value: String) {
+        this.value = value
+        this.total = value.length
+        this.shown = 0
+    }
+    fn update(dt: Float) { this.shown = min(this.total, this.shown + this.speed * dt) }
+    fn finish() { this.shown = this.total }
+    fn done() -> Bool { return this.shown >= this.total }
+    fn visible() -> Int { return int(this.shown) }
+    fn draw(font: Font, x: Float, y: Float, wrap: Float, align: Int, color: gfx.Color) {
+        font.drawBox(this.value, x, y, wrap, align, color, this.visible())
+    }
 }
