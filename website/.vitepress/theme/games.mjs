@@ -237,6 +237,11 @@ export const sampleGroups = [
         help: 'Runs by itself', keys: [],
         modules: ['three.effects', 'three.camera']
       },
+      picking: {
+        title: 'Picking', text: 'Click blocks in a 3D scene, turn the camera and zoom.',
+        help: 'Click a block, drag to turn, scroll or pinch to zoom', keys: [],
+        modules: ['three.ray', 'three.lines', 'three.camera']
+      },
       guides: {
         title: 'Debug guides', text: 'Draw a grid, axes and bounds over a scene.',
         help: 'Space or click for wireframe', keys: [],
@@ -266,6 +271,11 @@ export const sampleGroups = [
         title: 'Spotlights', text: 'Sweep three colored cones across a dark stage.',
         help: 'Runs by itself', keys: [],
         modules: ['three.light']
+      },
+      'tone-mapping': {
+        title: 'Tone mapping', text: 'Neon rings with a high dynamic range, a glow and three tone curves.',
+        help: 'Click for the next curve', keys: [],
+        modules: ['three.environment', 'three.material']
       },
       fog: {
         title: 'Fog', text: 'Walk through a forest as the fog clears and returns.',

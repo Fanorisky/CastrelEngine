@@ -6,6 +6,28 @@
 namespace castrel {
 enum AlphaMode { Opaque, Mask, Blend };
 
+// How a surface meets what is already in the picture. The comparisons are the ones of `compared`.
+struct Rules {
+    int order = 0;
+    // Which faces to leave out: none, the back or the front.
+    int cull = 0;
+    int depthTest = 0;
+    bool depthWrite = true, paint = true;
+    int stencilTest = 0, stencilValue = 0, stencilPass = 0;
+    auto operator<=>(const Rules&) const = default;
+};
+enum Comparison { Usual, Always, Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };
+template <class T> bool compared(int how, T value, T stored) {
+    switch (how) {
+    case Equal: return value == stored;
+    case NotEqual: return value != stored;
+    case Less: return value < stored;
+    case LessEqual: return value <= stored;
+    case Greater: return value > stored;
+    case GreaterEqual: return value >= stored;
+    default: return true;
+    }
+}
 struct Material {
     Vec3 albedo{1, 1, 1};
     float emission = 0, roughness = 0.65f, metallic = 0, repeat = 1;
@@ -19,6 +41,7 @@ struct Material {
     bool wireframe = false, unlit = false;
     int64_t shader = 0;
     bool nearest = false;
+    Rules rules{};
     void validate() const;
 };
 

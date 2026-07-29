@@ -6,6 +6,28 @@ const OPAQUE = 0
 const MASK = 1
 const BLEND = 2
 
+// Faces to leave out.
+const NONE = 0
+const BACK = 1
+const FRONT = 2
+
+// Comparisons for depthTest and stencilTest. 0 is the usual depth test, or no stencil test.
+const ALWAYS = 1
+const EQUAL = 2
+const NOT_EQUAL = 3
+const LESS = 4
+const LESS_EQUAL = 5
+const GREATER = 6
+const GREATER_EQUAL = 7
+
+// What a visible pixel does to the stencil.
+const KEEP = 0
+const REPLACE = 1
+const INCREASE = 2
+const DECREASE = 3
+const INVERT = 4
+const CLEAR = 5
+
 class Material extends Material3D {
     fn tint(rgb: Int) -> Material { this.color = rgb; return this }
     fn baseMap(image: Int) -> Material { this.texture = image; return this }
@@ -24,6 +46,25 @@ class Material extends Material3D {
         this.alphaMode = BLEND
         this.opacity = alpha
         this.castsShadow = false
+        return this
+    }
+    // Leaves out the faces that point away from the camera.
+    fn singleSided() -> Material { this.cull = BACK; return this }
+    // Draws in front of everything that was drawn before.
+    fn onTop() -> Material { this.depthTest = ALWAYS; this.order = 1000; return this }
+    // Marks the pixels of this object with a number from 1 to 255.
+    fn writeStencil(value: Int) -> Material {
+        this.stencilTest = ALWAYS
+        this.stencilValue = value
+        this.stencilPass = REPLACE
+        return this
+    }
+    // Draws only where the stencil compares like this. Give it a higher order than what it reads.
+    fn readStencil(test: Int, value: Int) -> Material {
+        this.stencilTest = test
+        this.stencilValue = value
+        this.stencilPass = KEEP
+        if this.order == 0 { this.order = 1 }
         return this
     }
     fn mask(cutoff: Float) -> Material {

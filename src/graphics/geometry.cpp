@@ -32,6 +32,23 @@ Sphere Geometry::validate() {
     return {center, std::sqrt(radius)};
 }
 
+void Geometry::complete() {
+    const auto missing = [](const Vertex& v) { return v.normal.dot(v.normal) < 1e-16f; };
+    if (std::ranges::none_of(vertices, missing)) return;
+    std::vector<Vec3> sums(vertices.size());
+    for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const auto a = indices[i], b = indices[i + 1], c = indices[i + 2];
+        if (std::max({a, b, c}) >= vertices.size()) throw std::runtime_error("mesh index out of range");
+        const auto origin = vertices[a].position;
+        const auto face = (vertices[b].position - origin).cross(vertices[c].position - origin);
+        for (const auto corner : {a, b, c})
+            sums[corner] = sums[corner] + face;
+    }
+    for (size_t i = 0; i < vertices.size(); ++i)
+        if (missing(vertices[i]))
+            vertices[i].normal = sums[i].length() > 1e-12f ? sums[i].unit() : Vec3{0, 1, 0};
+}
+
 namespace {
 void subdivisions(int n, int low = 3) {
     if (n < low || n > 512) throw std::runtime_error("invalid mesh subdivisions");

@@ -96,6 +96,8 @@ inline void checkFrame([[maybe_unused]] const char* operation) {
 #endif
 }
 void checkTarget(const char* name);
+// Filters and clamps the texture in the active unit.
+void sampling(GLint filter);
 
 // Skips redundant state changes, which are expensive to validate in WebGL.
 // Names can be reused after a deletion, so call forget() after creating GL objects.
@@ -106,6 +108,8 @@ class State {
     std::array<GLuint, units> textures, cubes, samplers;
     std::array<int, 4> toggles;
     int blending, depthWrites;
+    // How the next objects treat depth, stencil and color, and which faces they leave out.
+    std::array<int, 8> rules;
 
   public:
     State() { forget(); }
@@ -121,6 +125,8 @@ class State {
     void toggle(GLenum capability, bool on);
     void blend(int mode);
     void depthMask(bool on);
+    void apply(int depthTest, int cull, bool mirrored, bool paint, int stencilTest, int value, int pass);
+    void usual() { apply(0, 0, false, true, 0, 0, 0); }
 };
 
 struct RenderStats {
@@ -228,6 +234,8 @@ class Device {
     std::vector<std::optional<Texture>> textures;
     // The textures that compute shaders can write.
     std::set<int64_t> writable;
+    // The textures with smaller versions of their pixels.
+    std::set<int64_t> shrunk;
     Texture blank;
     GLint modeUniform, scaleUniform, mixUniform;
     // Keeps its memory, and hands out room without filling it first.
@@ -345,6 +353,9 @@ class Device {
     void many(int64_t shader, int64_t handle, int count, float w, float h,
               std::array<uint8_t, 4> color, const Placement& at, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
+    // A texture with smaller versions of its pixels, made at the first use after a change.
+    GLuint mipmapped(int64_t handle);
+    void changed(int64_t handle) { shrunk.erase(handle); }
     // Lets the program in use write an image as rgba8. Its pixels stay.
     void bindTarget(GLuint unit, int64_t handle, int w, int h);
     void dispatch(std::array<int, 3> groups);

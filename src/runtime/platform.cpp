@@ -380,10 +380,46 @@ struct Game final : Platform {
         material.wireframe = a[18].i;
         material.unlit = a[19].i;
         material.nearest = std::exchange(crisp, false);
+        material.rules = std::exchange(rules, {});
         return material;
     }
     // Holds for the next material.
     bool crisp = false;
+    castrel::Rules rules{};
+    // Hold for the next scene.
+    castrel::Lens lens{};
+    int filtering = 0;
+    static castrel::Matrix matrix(const CvValue& value) {
+        const auto numbers = rook::elements<double>(value);
+        if (numbers.size() != 16) throw std::runtime_error("a matrix has sixteen numbers");
+        castrel::Matrix result;
+        std::ranges::transform(numbers, result.v.begin(), [](double n) { return float(n); });
+        result.affine();
+        return result;
+    }
+    static CvValue hit(CvContext* ctx, const std::optional<castrel::RayHit>& found) {
+        if (!found) return cv_array(ctx, 0, nullptr);
+        const auto& [distance, p, n, u, v, part] = *found;
+        return floats(ctx, std::array{distance, p.x, p.y, p.z, n.x, n.y, n.z, u, v, float(part)});
+    }
+    int64_t makeMesh(const CvValue* a) {
+        const auto numbers = rook::elements<double>(a[0]);
+        const auto corners = rook::elements<int64_t>(a[1]);
+        if (numbers.size() % 8) throw std::runtime_error("a vertex has eight numbers");
+        castrel::Geometry geometry;
+        geometry.vertices.reserve(numbers.size() / 8);
+        for (size_t i = 0; i < numbers.size(); i += 8) {
+            const auto at = [&](size_t j) { return float(numbers[i + j]); };
+            geometry.vertices.push_back({{at(0), at(1), at(2)}, {at(3), at(4), at(5)}, at(6), at(7)});
+        }
+        geometry.indices.reserve(corners.size());
+        for (const auto corner : corners) {
+            if (corner < 0 || size_t(corner) >= geometry.vertices.size())
+                throw std::runtime_error("mesh index out of range");
+            geometry.indices.push_back(uint32_t(corner));
+        }
+        return scene().make(std::move(geometry), a[2].i);
+    }
     void drawSurface(const CvValue* a, int64_t shader = 0) {
         auto material = surface(a + 1);
         material.shader = shader;
@@ -419,6 +455,8 @@ struct Game final : Platform {
             sky.fogEnd = float(a[24].f);
             sky.shadowBias = float(a[25].f);
         }
+        sky.lens = std::exchange(lens, {});
+        sky.filtering = std::exchange(filtering, 0);
         scene().begin(view, sky);
     }
     const castrel::ModelNode& modelNode(int64_t id, int64_t index) {

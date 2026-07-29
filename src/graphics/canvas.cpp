@@ -163,6 +163,13 @@ void Canvas::opacity(double alpha) {
     state.opacity = std::clamp(alpha, 0., 1.);
 }
 
+// SDL 3.4 always blends a rectangle of one color with its alpha, so make the colors differ.
+std::span<const SDL_Vertex> Canvas::varied(std::span<const SDL_Vertex> vertices) {
+    softened.assign(vertices.begin(), vertices.end());
+    for (size_t i = 5; i < softened.size(); i += 6)
+        softened[i].color.a += softened[i].color.a > 0.5f ? -1e-6f : 1e-6f;
+    return softened;
+}
 SDL_Vertex Canvas::vertex(Point2 point, SDL_FColor color, float u, float v) const {
     auto p = state.transform.apply(point);
     return {{coordinate(p.x - cameraX), coordinate(p.y - cameraY)}, color, {u, v}};
@@ -191,6 +198,7 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
         check(SDL_SetTextureBlendMode(texture, modes[state.blend]));
     else
         check(SDL_SetRenderDrawBlendMode(renderer, modes[state.blend]));
+    if (state.blend != 1) vertices = varied(vertices);
     check(SDL_RenderGeometry(renderer, texture, vertices.data(), int(vertices.size()), nullptr, 0));
     if (texture)
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);

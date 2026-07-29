@@ -1,0 +1,93 @@
+namespace three.lines
+import game
+import game.math as math
+import three
+import three.scene as scene
+
+extern fn castrelLines3D(items: [Float], width: Float, alpha: Float, onTop: Bool)
+
+// Lines and outlines of shapes inside a scene. Objects in front hide them.
+class Lines extends scene.Node3D {
+    // In units of the canvas, at every distance.
+    var width: Float = 1
+    var opacity: Float = 1
+    // Shows the lines through everything.
+    var onTop: Bool = false
+    // The start, the end and the color of each line.
+    var items: [Float] = []
+
+    fn clear() { this.items.clear() }
+    fn count() -> Int { return this.items.length / 7 }
+    fn line(from: Vec3, to: Vec3, color: Int) {
+        this.items.push(from.x)
+        this.items.push(from.y)
+        this.items.push(from.z)
+        this.items.push(to.x)
+        this.items.push(to.y)
+        this.items.push(to.z)
+        this.items.push(color)
+    }
+    fn path(points: [Vec3], color: Int, closed: Bool = false) {
+        for i in 1..points.length { this.line(points[i - 1], points[i], color) }
+        if closed && points.length > 2 { this.line(points[points.length - 1], points[0], color) }
+    }
+    fn box(center: Vec3, size: Vec3, color: Int) {
+        let half = size * 0.5
+        let corners: [Vec3] = []
+        for i in 0..8 {
+            corners.push(center + Vec3(half.x * (i % 2 * 2 - 1), half.y * (i / 2 % 2 * 2 - 1),
+                                       half.z * (i / 4 * 2 - 1)))
+        }
+        let edges = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]
+        for i in 0..12 { this.line(corners[edges[i * 2]], corners[edges[i * 2 + 1]], color) }
+    }
+    // A circle around an axis.
+    fn circle(center: Vec3, axis: Vec3, radius: Float, color: Int, segments: Int = 48) {
+        assert(segments > 2, "a circle needs three segments")
+        let up = axis.unit()
+        var other = Vec3(0, 1, 0)
+        if abs(up.y) > 0.9 { other = Vec3(1, 0, 0) }
+        let side = up.cross(other).unit() * radius
+        let front = up.cross(side)
+        var last = center + side
+        for i in 1..segments + 1 {
+            let angle = math.TAU * i / segments
+            let next = center + side * cos(angle) + front * sin(angle)
+            this.line(last, next, color)
+            last = next
+        }
+    }
+    fn sphere(center: Vec3, radius: Float, color: Int) {
+        this.circle(center, Vec3(1, 0, 0), radius, color)
+        this.circle(center, Vec3(0, 1, 0), radius, color)
+        this.circle(center, Vec3(0, 0, 1), radius, color)
+    }
+    // Squares on the ground from -size to size cells.
+    fn grid(size: Int, spacing: Float, color: Int) {
+        assert(size > 0 && size <= 1024 && spacing > 0, "invalid grid")
+        let reach = size * spacing
+        for i in 0..size * 2 + 1 {
+            let at = (i - size) * spacing
+            this.line(Vec3(at, 0, -reach), Vec3(at, 0, reach), color)
+            this.line(Vec3(-reach, 0, at), Vec3(reach, 0, at), color)
+        }
+    }
+    fn arrow(from: Vec3, to: Vec3, color: Int, head: Float = 0.2) {
+        this.line(from, to, color)
+        let along = (to - from).unit()
+        var other = Vec3(0, 1, 0)
+        if abs(along.y) > 0.9 { other = Vec3(1, 0, 0) }
+        let side = along.cross(other).unit() * (head * 0.5)
+        let front = along.cross(side)
+        let back = to - along * head
+        for tip in [back + side, back - side, back + front, back - front] { this.line(to, tip, color) }
+    }
+    fn axes(length: Float) {
+        this.arrow(Vec3(), Vec3(length, 0, 0), 0xef5350, length * 0.12)
+        this.arrow(Vec3(), Vec3(0, length, 0), 0x58d692, length * 0.12)
+        this.arrow(Vec3(), Vec3(0, 0, length), 0x5fa4ff, length * 0.12)
+    }
+    override fn draw() {
+        if this.items.length > 0 { castrelLines3D(this.items, this.width, this.opacity, this.onTop) }
+    }
+}

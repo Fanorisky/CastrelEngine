@@ -1,0 +1,265 @@
+namespace three.ray
+import game
+import game.math as math
+import three
+import three.math as m
+import three.scene as scene
+
+extern fn castrelMeshRay(handle: Int, place: [Float], x: Float, y: Float, z: Float,
+                         dx: Float, dy: Float, dz: Float, limit: Float) -> [Float]
+extern fn castrelMeshTouch(handle: Int, place: [Float], x: Float, y: Float, z: Float,
+                           radius: Float) -> [Float]
+
+// Farther than any object of a scene.
+const FAR = 1000000.0
+
+// Where a ray or a ball meets something. The other fields only count when `found` is true.
+class Hit {
+    var found: Bool = false
+    var distance: Float = 0
+    var point: Vec3 = Vec3()
+    // The direction that the surface faces.
+    var normal: Vec3 = Vec3()
+    // The place in the texture of a mesh, and the number of its part.
+    var u: Float = 0
+    var v: Float = 0
+    var part: Int = 0
+    var node: scene.Node3D = scene.Node3D()
+}
+
+private fn read(data: [Float]) -> Hit {
+    if data.length == 0 { return Hit() }
+    return Hit(true, data[0], Vec3(data[1], data[2], data[3]), Vec3(data[4], data[5], data[6]),
+               data[7], data[8], int(data[9]))
+}
+// Distances of -1 mean that a ray misses.
+private fn hitAt(ray: Ray, distance: Float, normal: Vec3) -> Hit {
+    if distance < 0 { return Hit() }
+    return Hit(true, distance, ray.at(distance), normal)
+}
+
+class Ray {
+    var origin: Vec3
+    var direction: Vec3
+
+    // The direction can have any length.
+    constructor(origin: Vec3, direction: Vec3) {
+        this.origin = origin
+        this.direction = direction.unit()
+        assert(this.direction.length() > 0, "a ray needs a direction")
+    }
+    fn at(distance: Float) -> Vec3 { return this.origin + this.direction * distance }
+
+    fn sphere(center: Vec3, radius: Float) -> Hit {
+        let away = this.origin - center
+        let b = away.dot(this.direction)
+        let c = away.dot(away) - radius * radius
+        let root = b * b - c
+        if root < 0 { return Hit() }
+        var distance = -b - sqrt(root)
+        if distance < 0 { distance = -b + sqrt(root) }
+        if distance < 0 { return Hit() }
+        return hitAt(this, distance, (this.at(distance) - center).unit())
+    }
+    // An endless plane through a point.
+    fn plane(point: Vec3, normal: Vec3) -> Hit {
+        let slope = normal.dot(this.direction)
+        if abs(slope) < 1e-9 { return Hit() }
+        return hitAt(this, (point - this.origin).dot(normal) / slope, normal.unit())
+    }
+    // A box between two corners, along the axes of the world.
+    fn box(low: Vec3, high: Vec3) -> Hit {
+        let o = [this.origin.x, this.origin.y, this.origin.z]
+        let d = [this.direction.x, this.direction.y, this.direction.z]
+        let l = [low.x, low.y, low.z]
+        let h = [high.x, high.y, high.z]
+        var first = -FAR
+        var last = FAR
+        var side = 0
+        for i in 0..3 {
+            if abs(d[i]) < 1e-12 {
+                if o[i] < l[i] || o[i] > h[i] { return Hit() }
+                continue
+            }
+            let a = (l[i] - o[i]) / d[i]
+            let b = (h[i] - o[i]) / d[i]
+            if min(a, b) > first { first = min(a, b); side = i }
+            last = min(last, max(a, b))
+        }
+        if last < max(first, 0) { return Hit() }
+        // Inside, the ray meets the box at once.
+        if first < 0 { return hitAt(this, 0, -this.direction) }
+        let n = [0.0, 0.0, 0.0]
+        n[side] = -1
+        if d[side] < 0 { n[side] = 1 }
+        return hitAt(this, first, Vec3(n[0], n[1], n[2]))
+    }
+    // A pill: every place within the radius around the line between two points.
+    fn capsule(from: Vec3, to: Vec3, radius: Float) -> Hit {
+        let axis = to - from
+        let away = this.origin - from
+        let size = axis.dot(axis)
+        let along = axis.dot(this.direction)
+        let start = axis.dot(away)
+        let a = size - along * along
+        let b = size * away.dot(this.direction) - start * along
+        let c = size * (away.dot(away) - radius * radius) - start * start
+        let root = b * b - a * c
+        if a > 1e-12 && root >= 0 {
+            let distance = (-b - sqrt(root)) / a
+            let place = start + distance * along
+            if distance >= 0 && place > 0 && place < size {
+                return hitAt(this, distance, (this.at(distance) - from - axis * (place / size)).unit())
+            }
+        }
+        let first = this.sphere(from, radius)
+        let second = this.sphere(to, radius)
+        if !first.found || second.found && second.distance < first.distance { return second }
+        return first
+    }
+    // The mesh of a node, without its children.
+    fn node(node: scene.Node3D, limit: Float = FAR) -> Hit { return this.placed(node, node.globalTransform(), limit) }
+    private fn placed(node: scene.Node3D, place: m.Matrix4, limit: Float) -> Hit {
+        if node.mesh.handle == 0 { return Hit() }
+        let hit = read(castrelMeshRay(node.mesh.handle, place.values, this.origin.x, this.origin.y, this.origin.z,
+                                      this.direction.x, this.direction.y, this.direction.z, limit))
+        hit.node = node
+        return hit
+    }
+    // The nearest visible object among a node and everything below it.
+    fn cast(root: scene.Node3D, limit: Float = FAR) -> Hit {
+        var above = m.identity()
+        if root.attached() { above = root.parentNode().globalTransform() }
+        return this.below(root, above, limit)
+    }
+    private fn below(node: scene.Node3D, above: m.Matrix4, limit: Float) -> Hit {
+        if !node.visible { return Hit() }
+        let place = above.multiply(node.localTransform())
+        var best = this.placed(node, place, limit)
+        for i in 0..node.childCount() {
+            var reach = limit
+            if best.found { reach = best.distance }
+            let next = this.below(node.childAt(i), place, reach)
+            if next.found { best = next }
+        }
+        return best
+    }
+}
+
+private fn focal(camera: Camera3D) -> Float {
+    if camera.orthographicHeight > 0 { return canvasHeight() / camera.orthographicHeight }
+    let half = math.radians(camera.fov) * 0.5
+    return canvasHeight() * 0.5 * cos(half) / sin(half)
+}
+private fn upward(forward: Vec3) -> Vec3 {
+    if abs(forward.y) > 0.9999 { return Vec3(0, 0, -1) }
+    return Vec3(0, 1, 0)
+}
+
+// The ray from a camera through a place on the canvas.
+fn through(camera: Camera3D, x: Float, y: Float) -> Ray {
+    let forward = (camera.target - camera.eye).unit()
+    let right = upward(forward).cross(forward).unit()
+    let up = forward.cross(right)
+    let scale = focal(camera)
+    let side = right * ((x - canvasWidth() * 0.5) / scale) + up * ((canvasHeight() * 0.5 - y) / scale)
+    if camera.orthographicHeight > 0 { return Ray(camera.eye + side, forward) }
+    return Ray(camera.eye, forward + side)
+}
+fn pointer(camera: Camera3D) -> Ray { return through(camera, mouseX() + 0.5, mouseY() + 0.5) }
+
+// Where a place of the world is on the canvas. z is its distance in front of the camera.
+fn onCanvas(camera: Camera3D, place: Vec3) -> Vec3 {
+    let forward = (camera.target - camera.eye).unit()
+    let right = upward(forward).cross(forward).unit()
+    let up = forward.cross(right)
+    let away = place - camera.eye
+    let depth = away.dot(forward)
+    var scale = focal(camera)
+    if camera.orthographicHeight == 0 {
+        if depth <= 0 { return Vec3(-FAR, -FAR, depth) }
+        scale /= depth
+    }
+    return Vec3(canvasWidth() * 0.5 + away.dot(right) * scale, canvasHeight() * 0.5 - away.dot(up) * scale, depth)
+}
+
+// The nearest place on the mesh of a node within a radius.
+fn nearest(node: scene.Node3D, center: Vec3, radius: Float) -> Hit {
+    if node.mesh.handle == 0 { return Hit() }
+    let hit = read(castrelMeshTouch(node.mesh.handle, node.globalTransform().values, center.x, center.y,
+                                    center.z, radius))
+    hit.node = node
+    return hit
+}
+// Moves a ball out of the mesh of a node, and returns where it belongs. Call it after each step of a
+// player, for walls and floors alike.
+fn pushOut(node: scene.Node3D, center: Vec3, radius: Float) -> Vec3 {
+    var place = center
+    // A corner has several faces.
+    for i in 0..4 {
+        let hit = nearest(node, place, radius)
+        if !hit.found { break }
+        let away = place - hit.point
+        var direction = hit.normal
+        if hit.distance > 1e-6 && away.dot(hit.normal) >= 0 { direction = away.unit() }
+        place = hit.point + direction * (radius * 1.0001)
+    }
+    return place
+}
+
+fn spheresTouch(a: Vec3, radiusA: Float, b: Vec3, radiusB: Float) -> Bool {
+    let away = a - b
+    let reach = radiusA + radiusB
+    return away.dot(away) <= reach * reach
+}
+fn boxesTouch(lowA: Vec3, highA: Vec3, lowB: Vec3, highB: Vec3) -> Bool {
+    return lowA.x <= highB.x && highA.x >= lowB.x && lowA.y <= highB.y && highA.y >= lowB.y &&
+           lowA.z <= highB.z && highA.z >= lowB.z
+}
+fn sphereBoxTouch(center: Vec3, radius: Float, low: Vec3, high: Vec3) -> Bool {
+    let near = Vec3(clamp(center.x, low.x, high.x), clamp(center.y, low.y, high.y),
+                    clamp(center.z, low.z, high.z))
+    return spheresTouch(center, radius, near, 0)
+}
+
+// Tells which object of a world the pointer is over and which one it clicks.
+class Picker {
+    var world: scene.World
+    // The object under the pointer. Check `hover.found` first.
+    var hover: Hit = Hit()
+    // Whether the player clicked the object in this step.
+    var clicked: Bool = false
+    // Whether another object, or none, is under the pointer since this step.
+    var changed: Bool = false
+    // The object that was pressed, for as long as the pointer stays down.
+    var held: Hit = Hit()
+    private var ignored: [scene.Node3D] = []
+
+    constructor(world: scene.World) { this.world = world }
+
+    // Leaves out a node and everything below it, such as a floor.
+    fn ignore(node: scene.Node3D) { this.ignored.push(node) }
+
+    // Call it once in each step. Set the blocked argument while the pointer is over the interface.
+    fn update(blocked: Bool = false) {
+        let before = this.hover
+        if blocked { this.hover = Hit() } else { this.hover = this.look() }
+        this.changed = before.found != this.hover.found || before.found && before.node != this.hover.node
+        this.clicked = false
+        if pressed("pointer") { this.held = this.hover }
+        if released("pointer") {
+            this.clicked = this.held.found && this.hover.found && this.held.node == this.hover.node
+        }
+        if !down("pointer") { this.held = Hit() }
+    }
+    private fn look() -> Hit {
+        let shown: [Bool] = []
+        for node in this.ignored {
+            shown.push(node.visible)
+            node.visible = false
+        }
+        let hit = pointer(this.world.camera).cast(this.world.root)
+        for i in 0..this.ignored.length { this.ignored[i].visible = shown[i] }
+        return hit
+    }
+}

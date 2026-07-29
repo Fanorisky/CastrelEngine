@@ -1,0 +1,171 @@
+import game
+import three
+import three.camera as cam
+import three.environment as env
+import three.lines as lines
+import three.material as mat
+import three.mesh as mesh
+import three.ray as ray
+import three.scene as scene
+
+fn close(a: Vec3, b: Vec3) -> Bool { return (a - b).length() < 0.001 }
+
+fn rays(world: scene.World) {
+    let r = ray.Ray(Vec3(0, 0, -5), Vec3(0, 0, 2))
+    assert(close(r.sphere(Vec3(), 1).point, Vec3(0, 0, -1)), "sphere")
+    assert(!r.sphere(Vec3(3, 0, 0), 1).found && !r.sphere(Vec3(0, 0, -9), 1).found, "missed sphere")
+    assert(close(r.plane(Vec3(0, 0, 2), Vec3(0, 0, -1)).point, Vec3(0, 0, 2)), "plane")
+    let box = r.box(Vec3(-1, -1, -1), Vec3(1, 1, 1))
+    assert(box.distance == 4 && box.normal == Vec3(0, 0, -1), "box")
+    assert(!r.box(Vec3(2, 2, 2), Vec3(3, 3, 3)).found, "missed box")
+    let pill = r.capsule(Vec3(0, -2, 0), Vec3(0, 2, 0), 0.5)
+    assert(close(pill.point, Vec3(0, 0, -0.5)) && close(pill.normal, Vec3(0, 0, -1)), "capsule")
+    assert(close(ray.Ray(Vec3(0, 5, 0), Vec3(0, -1, 0)).capsule(Vec3(0, -2, 0), Vec3(0, 2, 0), 0.5).point,
+                 Vec3(0, 2.5, 0)), "end of a capsule")
+
+    let a = mesh.cube()
+    a.scale = Vec3(2, 2, 2)
+    a.rotation.y = 0.7853981633974483
+    let hit = r.node(a)
+    assert(hit.found && abs(hit.distance - (5 - sqrt(2))) < 0.01, "turned cube ${hit.distance}")
+    a.rotation.y = 0
+    assert(close(r.node(a).normal, Vec3(0, 0, -1)), "normal")
+    a.scale = Vec3(-2, 2, 2)
+    assert(close(r.node(a).normal, Vec3(0, 0, -1)), "normal of a mirrored mesh")
+    a.scale = Vec3(2, 2, 2)
+    let ball = mesh.sphere(64, 32)
+    ball.position = Vec3(0, 0, 0.8)
+    a.addChild(ball)
+    let nearest = r.cast(a)
+    assert(nearest.node == a, "nearest object")
+    a.visible = false
+    assert(!r.cast(a).found, "hidden object")
+    a.visible = true
+    assert(!r.cast(a, 3).found, "limit")
+    assert(close(ray.nearest(a, Vec3(0, 3, 0), 5).point, Vec3(0, 1, 0)), "nearest place")
+    assert(!ray.nearest(a, Vec3(0, 3, 0), 1).found, "nothing near")
+    assert(close(ray.pushOut(a, Vec3(0, 1.2, 0), 0.5), Vec3(0, 1.50005, 0)), "pushed out")
+    assert(close(ray.pushOut(a, Vec3(0, 0.9, 0), 0.5), Vec3(0, 1.50005, 0)), "pushed out from inside")
+    assert(ray.boxesTouch(Vec3(), Vec3(1, 1, 1), Vec3(1, 0, 0), Vec3(2, 1, 1)), "boxes")
+    assert(!ray.sphereBoxTouch(Vec3(3, 0, 0), 1, Vec3(), Vec3(1, 1, 1)), "ball and box")
+    a.dispose()
+
+    for height in [0.0, 6.0] {
+        let camera = Camera3D(Vec3(3, 4, -7), Vec3(0.5, 0, 1), 50, 0.1, 100, height)
+        let place = Vec3(1, 0.5, 2)
+        let shown = ray.onCanvas(camera, place)
+        let back = ray.through(camera, shown.x, shown.y)
+        assert(back.sphere(place, 0.01).found, "canvas and back")
+    }
+}
+
+fn picking(world: scene.World) {
+    let picker = ray.Picker(world)
+    picker.update()
+    assert(!picker.hover.found && !picker.clicked, "nothing under the pointer")
+}
+
+fn wheel(view: cam.Viewer) {
+    view.distance = 10
+    view.reset()
+    view.zoom(0.5)
+    view.turn(0.4, 0)
+    view.update(0.1)
+    assert(view.distance < 10 && view.distance > 5 && view.yaw > 0 && view.yaw < 0.4, "smooth")
+    for i in 0..60 { view.update(0.1) }
+    assert(abs(view.distance - 5) < 0.001 && abs(view.yaw - 0.4) < 0.001, "arrived")
+    view.panLimit = 2
+    view.pan(4000, 0)
+    view.smoothness = 0
+    view.update(0.1)
+    assert(abs(view.target.length() - 2) < 0.001, "pan limit")
+}
+
+fn main() {
+    window(240, 160, "Foundations", 1)
+    let world = scene.World()
+    rays(world)
+    picking(world)
+    wheel(cam.Viewer())
+    let sky = env.Environment()
+    sky.gradient(0x000000, 0x000000)
+    sky.noFog()
+    sky.shadowSize = 0
+    sky.background = false
+    world.sky = sky
+    let view = cam.Orthographic(8)
+    view.eye = Vec3(0, 0, -10)
+    world.setCamera(view)
+
+    // A quad of the game. Its back is only drawn without culling.
+    let builder = mesh.Builder()
+    for corner in [Vec2(-1, -1), Vec2(-1, 1), Vec2(1, 1), Vec2(1, -1)] { builder.vertex(corner.x, corner.y, 0) }
+    builder.quad(0, 1, 2, 3)
+    let front = world.addChild(builder.build())
+    front.position = Vec3(-5, 3, 0)
+    front.scale = Vec3(0.8, 0.8, 1)
+    front.setMaterial(mat.flat(0xff0000).singleSided())
+    let turned = world.addChild(mesh.instance(front.mesh))
+    turned.position = Vec3(-3, 3, 0)
+    turned.scale = Vec3(0.8, 0.8, 1)
+    turned.rotation.y = 3.141592653589793
+    turned.setMaterial(mat.flat(0xff0000).singleSided())
+    let mirrored = world.addChild(mesh.instance(front.mesh))
+    mirrored.position = Vec3(-1, 3, 0)
+    mirrored.scale = Vec3(-0.8, 0.8, 1)
+    mirrored.setMaterial(mat.flat(0x00ff00).singleSided())
+
+    // Behind a wall, but on top of it.
+    let wall = world.addChild(mesh.instance(front.mesh))
+    wall.position = Vec3(2, 3, -1)
+    wall.setMaterial(mat.flat(0x404040))
+    let marker = world.addChild(mesh.instance(front.mesh))
+    marker.position = Vec3(2, 3, 1)
+    marker.scale = Vec3(0.4, 0.4, 1)
+    marker.setMaterial(mat.flat(0x0000ff).onTop())
+
+    // Shows a picture only through a window that is itself invisible.
+    let hole = world.addChild(mesh.instance(front.mesh))
+    hole.position = Vec3(-4, 0, 0)
+    let cut = mat.flat(0xffffff).writeStencil(1)
+    cut.paint = false
+    cut.depthWrite = false
+    hole.setMaterial(cut)
+    let behind = world.addChild(mesh.instance(front.mesh))
+    behind.position = Vec3(-3, 0, 1)
+    behind.setMaterial(mat.flat(0xffff00).readStencil(mat.EQUAL, 1))
+
+    // A mesh that changes keeps its handle.
+    let shape = mesh.Builder()
+    for corner in [Vec2(-1, -1), Vec2(-1, 1), Vec2(1, 1)] { shape.vertex(corner.x, corner.y, 0) }
+    shape.triangle(0, 1, 2)
+    let changing = world.addChild(shape.build())
+    let handle = changing.mesh.handle
+    changing.position = Vec3(1, 0, 0)
+    changing.setMaterial(mat.flat(0x00ffff))
+    shape.move(1, -1, -1.0 / 1024, 0)
+    shape.apply(changing.mesh)
+    shape.vertex(1, -1, 0)
+    shape.triangle(0, 2, 3)
+    shape.apply(changing.mesh)
+    assert(changing.mesh.handle == handle, "same mesh")
+    assert(ray.Ray(Vec3(1.5, -0.5, -5), Vec3(0, 0, 1)).node(changing).found, "ray and changed mesh")
+
+    let drawing = lines.Lines()
+    drawing.width = 4
+    drawing.line(Vec3(-5.5, -3, 0), Vec3(5.5, -3, 0), 0xff00ff)
+    world.addChild(drawing)
+    let cover = world.addChild(mesh.instance(front.mesh))
+    cover.position = Vec3(0, -3, -1)
+    cover.setMaterial(mat.flat(0x202020))
+    let over = lines.Lines()
+    over.width = 2
+    over.onTop = true
+    over.line(Vec3(-0.5, -3, 0), Vec3(0.5, -3, 0), 0xffffff)
+    world.addChild(over)
+    clear(0)
+    world.draw()
+    present()
+    world.dispose()
+    print("ok")
+}

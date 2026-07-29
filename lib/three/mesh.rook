@@ -3,6 +3,56 @@ import three
 import three.scene as scene
 import three.math as math
 
+extern fn castrelMeshMake(vertices: [Float], corners: [Int], replace: Int) -> Int
+
+// A mesh made by the game. Corners of a face go clockwise when you look at its front.
+class Builder {
+    // Eight numbers for each vertex: position, normal and the place in a texture.
+    var vertices: [Float] = []
+    // Three vertex numbers for each triangle.
+    var corners: [Int] = []
+
+    fn count() -> Int { return this.vertices.length / 8 }
+    // Returns the number of the vertex. Its normal comes from the faces around it.
+    fn vertex(x: Float, y: Float, z: Float, u: Float = 0, v: Float = 0) -> Int {
+        for value in [x, y, z, 0.0, 0.0, 0.0, u, v] { this.vertices.push(value) }
+        return this.count() - 1
+    }
+    fn normal(vertex: Int, x: Float, y: Float, z: Float) {
+        this.vertices[vertex * 8 + 3] = x
+        this.vertices[vertex * 8 + 4] = y
+        this.vertices[vertex * 8 + 5] = z
+    }
+    fn move(vertex: Int, x: Float, y: Float, z: Float) {
+        this.vertices[vertex * 8] = x
+        this.vertices[vertex * 8 + 1] = y
+        this.vertices[vertex * 8 + 2] = z
+        this.normal(vertex, 0, 0, 0)
+    }
+    fn triangle(a: Int, b: Int, c: Int) {
+        this.corners.push(a)
+        this.corners.push(b)
+        this.corners.push(c)
+    }
+    fn quad(a: Int, b: Int, c: Int, d: Int) {
+        this.triangle(a, b, c)
+        this.triangle(a, c, d)
+    }
+    fn clear() {
+        this.vertices.clear()
+        this.corners.clear()
+    }
+    fn build() -> scene.Node3D {
+        let node = scene.Node3D()
+        this.apply(node.mesh)
+        return node
+    }
+    // Shows the current vertices and triangles in a mesh. Fast enough for every frame.
+    fn apply(mesh: Mesh3DModel) {
+        mesh.handle = castrelMeshMake(this.vertices, this.corners, mesh.handle)
+    }
+}
+
 fn load(path: String) -> scene.Node3D {
     let node = scene.Node3D()
     node.mesh.load(path)

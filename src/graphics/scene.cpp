@@ -23,6 +23,9 @@ Scene::Scene(Device* gpu, SDL_Surface* surface, SDL_Renderer* software, rook::Ra
     : device(gpu), surface(surface), renderer(software), raster(depth), canvas(sprites) {
     if (device) pipeline = std::make_unique<Pipeline>(*device);
 }
+bool Scene::ranged() {
+    return pipeline && !active && pipeline->ranged();
+}
 Scene::~Scene() {
     if (!device) return;
     try {
@@ -34,10 +37,9 @@ Scene::~Scene() {
 
 void Scene::store(Mesh& mesh, Geometry geometry) {
     // Geometry with joints only serves as the start of a pose.
-    const bool rest = !geometry.influences.empty();
-    if (pipeline && !rest) mesh.gpu = pipeline->upload(geometry);
-    if (!pipeline || device->recoverable || rest)
-        mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
+    if (pipeline && geometry.influences.empty()) mesh.gpu = pipeline->upload(geometry);
+    mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
+    mesh.tree.reset();
 }
 
 void Scene::restore() {
@@ -156,6 +158,114 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
     }
     models.emplace(++next, std::move(model));
     return next;
+}
+int64_t Scene::make(Geometry geometry, int64_t replace) {
+    if (active) throw std::runtime_error("finish the scene before changing a mesh");
+    geometry.complete();
+    if (replace) {
+        auto& model = find(replace);
+        auto& mesh = *model.meshes.front();
+        // Copies of a model share its meshes, so they see the change as well.
+        if (model.meshes.size() == 1 && model.parts.size() == 1 && model.nodes.empty() &&
+            mesh.cpu->vertices.size() == geometry.vertices.size() && mesh.cpu->indices == geometry.indices) {
+            mesh.bounds = geometry.validate();
+            if (mesh.gpu) pipeline->update(*mesh.gpu, geometry.vertices);
+            *mesh.cpu = std::move(geometry);
+            mesh.tree.reset();
+            for (auto& [id, other] : models)
+                if (id == replace || other.source == replace) other.moved = true;
+            return replace;
+        }
+    }
+    return upload(std::move(geometry), replace);
+}
+const Tree& Scene::tree(const Mesh& mesh, bool moving, std::optional<Tree>& temporary) const {
+    if (moving) return temporary.emplace(*mesh.cpu);
+    auto& stored = const_cast<Mesh&>(mesh).tree;
+    if (!stored) stored = std::make_unique<Tree>(*mesh.cpu);
+    return *stored;
+}
+std::optional<RayHit> Scene::cast(int64_t handle, const Matrix& place, Vec3 origin, Vec3 direction,
+                                  float limit) {
+    if (!origin.valid() || !direction.valid()) throw std::runtime_error("invalid ray");
+    const auto& loaded = model(handle);
+    std::optional<RayHit> best;
+    for (size_t i = 0; i < loaded.parts.size(); ++i) {
+        const auto& part = loaded.parts[i];
+        const auto world = loaded.nodes.empty() ? place : place * part.transform;
+        if (!part.visible || world.flat()) continue;
+        const auto back = world.inverse();
+        const auto from = back.point(origin), along = back.point(origin + direction) - from;
+        const auto& mesh = *loaded.meshes[part.geometry];
+        // Skip a mesh whose sphere the ray does not reach.
+        const auto gap = mesh.bounds.center - from;
+        const float square = along.dot(along), middle = square > 0 ? gap.dot(along) / square : 0;
+        const auto miss = gap - along * std::clamp(middle, 0.f, limit);
+        if (miss.dot(miss) > mesh.bounds.radius * mesh.bounds.radius * 1.0001f + 1e-12f) continue;
+        std::optional<Tree> temporary;
+        const auto hit = tree(mesh, part.skin != SIZE_MAX, temporary).cast(from, along, limit);
+        if (!hit) continue;
+        limit = hit->distance;
+        const auto& geometry = *mesh.cpu;
+        const auto& a = geometry.vertices[geometry.indices[hit->triangle * 3]];
+        const auto& b = geometry.vertices[geometry.indices[hit->triangle * 3 + 1]];
+        const auto& c = geometry.vertices[geometry.indices[hit->triangle * 3 + 2]];
+        const auto p = world.point(a.position);
+        auto normal = (world.point(b.position) - p).cross(world.point(c.position) - p);
+        if (world.mirrored()) normal = normal * -1;
+        const float length = normal.length();
+        const float w = 1 - hit->b - hit->c;
+        best = {limit, origin + direction * limit, length > 0 ? normal * (1 / length) : Vec3{0, 1, 0},
+                a.u * w + b.u * hit->b + c.u * hit->c, a.v * w + b.v * hit->b + c.v * hit->c, i};
+    }
+    return best;
+}
+std::optional<RayHit> Scene::touch(int64_t handle, const Matrix& place, Vec3 center, float radius) {
+    if (!center.valid()) throw std::runtime_error("invalid position");
+    range(radius, 0, 1e6f, "invalid radius");
+    const auto& loaded = model(handle);
+    std::optional<RayHit> best;
+    for (size_t i = 0; i < loaded.parts.size(); ++i) {
+        const auto& part = loaded.parts[i];
+        const auto world = loaded.nodes.empty() ? place : place * part.transform;
+        if (!part.visible || world.flat()) continue;
+        const auto back = world.inverse();
+        const auto& mesh = *loaded.meshes[part.geometry];
+        std::optional<Tree> temporary;
+        tree(mesh, part.skin != SIZE_MAX, temporary)
+            .near(back.point(center), radius * back.radiusScale(), [&](std::array<Vec3, 3> corners, size_t) {
+                for (auto& corner : corners)
+                    corner = world.point(corner);
+                const auto point = nearest(corners, center);
+                const float distance = (center - point).length();
+                if (distance > radius) return;
+                auto normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+                if (world.mirrored()) normal = normal * -1;
+                const float length = normal.length();
+                if (!(length > 0)) return;
+                radius = distance;
+                best = {distance, point, normal * (1 / length), 0, 0, i};
+            });
+    }
+    return best;
+}
+void Scene::lines(std::span<const double> items, float width, float alpha, bool onTop) {
+    requirePass();
+    if (items.size() % 7) throw std::runtime_error("a line has seven numbers");
+    range(width, 0, 1e4f, "invalid line width");
+    range(alpha, 0, 1, "invalid opacity");
+    auto& to = onTop ? frame.marks : frame.lines;
+    if (to.size() + items.size() / 7 > 1000000) throw std::runtime_error("scene line limit exceeded");
+    const auto& place = current();
+    for (size_t i = 0; i < items.size(); i += 7) {
+        const auto* p = &items[i];
+        const auto at = [&](size_t j) { return place.point({float(p[j]), float(p[j + 1]), float(p[j + 2])}); };
+        if (!(p[6] >= 0 && p[6] <= 0xffffff)) throw std::runtime_error("invalid line color");
+        const auto color = rgb(uint32_t(p[6]));
+        const Segment segment{at(0), at(3), {color.x, color.y, color.z, alpha}, width};
+        if (!segment.from.valid() || !segment.to.valid()) throw std::runtime_error("invalid line");
+        to.push_back(segment);
+    }
 }
 int64_t Scene::primitive(int64_t kind, int64_t segments, int64_t rings, double radius) {
     if (segments < 0 || segments > 512 || rings < 0 || rings > 512)
@@ -345,6 +455,11 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
             throw std::runtime_error("invalid linear fog range");
     }
     range(sky.shadowBias, 0, 128, "invalid shadow bias");
+    range(sky.lens.exposure, 0, 1000, "invalid exposure");
+    range(sky.lens.bloom, 0, 100, "invalid bloom");
+    range(sky.lens.threshold, 0, 1000, "invalid bloom threshold");
+    if (sky.lens.curve < 0 || sky.lens.curve > 3) throw std::runtime_error("invalid tone curve");
+    if (sky.filtering < 0 || sky.filtering > 16) throw std::runtime_error("texture filtering must be in 0..16");
     if (sky.panorama) canvas.image(sky.panorama);
     frame.camera = camera;
     frame.sky = sky;
@@ -354,6 +469,8 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     transforms.push_back(Matrix::identity());
     frame.draws.clear();
     frame.own.clear();
+    frame.lines.clear();
+    frame.marks.clear();
     frame.pass = Pass::Color;
     frame.nearest = false;
     look = 0;
@@ -458,7 +575,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
     Maps maps{frame.pass == Pass::Color ? material.shader : 0, material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
-              material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit, material.nearest || frame.nearest};
+              material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit, material.nearest || frame.nearest,
+              material.rules.cull != 0 && transform.mirrored(), material.rules};
     int own = -1;
     if (maps.shader && device)
         if (const auto extra = device->shading->own(material.shader); extra.vectors) {
@@ -543,6 +661,7 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             draw.distance = (bounds.center - frame.camera.eye).length();
             draw.instance.model = transform;
             draw.instance.albedo = albedo;
+            draw.maps.mirrored = material.rules.cull != 0 && transform.mirrored();
         }
     }
 }
@@ -558,6 +677,7 @@ void Scene::end() {
     // Use stable IDs rather than pointer addresses to keep replay order reproducible.
     // Opaque surfaces write depth before translucent surfaces are drawn back to front.
     auto order = [](const Draw& a, const Draw& b) {
+        if (a.maps.rules.order != b.maps.rules.order) return a.maps.rules.order < b.maps.rules.order;
         bool transparent = a.maps.alphaMode == Blend;
         if (transparent != (b.maps.alphaMode == Blend)) return !transparent;
         if (transparent) return a.distance > b.distance;
@@ -606,7 +726,12 @@ void Scene::preview() {
     if (!SDL_FlushRenderer(renderer)) throw std::runtime_error(SDL_GetError());
     raster.clear();
     float focal = frame.projection.v[5] * surface->h * 0.5f;
+    bool outlined = false;
     for (auto& draw : frame.draws) {
+        if (!outlined && draw.maps.alphaMode == Blend) {
+            outlined = true;
+            previewLines(frame.lines, true);
+        }
         if (!draw.visible) continue;
         const auto& geometry = *draw.mesh->cpu;
         auto& item = draw.instance;
@@ -620,7 +745,8 @@ void Scene::preview() {
                                          frame.camera.orthoHeight > 0,
                                          draw.maps.wireframe,
                                          0,
-                                         sky.horizon};
+                                         sky.horizon,
+                                         draw.maps.rules};
         for (size_t i = 0; i < geometry.indices.size(); i += 3) {
             Vec3 vertices[3];
             rook::Raster::Point points[3];
@@ -634,6 +760,11 @@ void Scene::preview() {
             float length = normal.length();
             if (!(length > 1e-12f) || !std::isfinite(length)) continue;
             normal = normal * (1.f / length);
+            if (const int cull = draw.maps.rules.cull) {
+                const auto toEye = frame.camera.orthoHeight > 0 ? frame.camera.eye - frame.camera.target
+                                                                : frame.camera.eye - vertices[0];
+                if ((normal.dot(toEye) < 0) != draw.maps.mirrored ? cull == 1 : cull == 2) continue;
+            }
             auto center = (vertices[0] + vertices[1] + vertices[2]) * (1.f / 3);
             float direct = std::max(0.f, normal.dot(sky.sun)) * sky.intensity / pi;
             float base = sky.ambient + item.emission;
@@ -670,6 +801,43 @@ void Scene::preview() {
             raster.project(*surface, points, focal, packed(color), frame.camera.nearPlane,
                            frame.camera.farPlane, style);
         }
+    }
+    if (!outlined) previewLines(frame.lines, true);
+    previewLines(frame.marks, false);
+}
+void Scene::previewLines(const std::vector<Segment>& segments, bool hidden) {
+    const float focal = frame.projection.v[5] * surface->h * 0.5f;
+    const bool flat = frame.camera.orthoHeight > 0;
+    Rules rules;
+    rules.depthWrite = false;
+    if (!hidden) rules.depthTest = Always;
+    for (const auto& line : segments) {
+        auto a = frame.view.point(line.from), b = frame.view.point(line.to);
+        const float edge = frame.camera.nearPlane;
+        if (a.z < edge && b.z < edge) continue;
+        if (a.z < edge) a = a + (b - a) * ((edge - a.z) / (b.z - a.z));
+        if (b.z < edge) b = b + (a - b) * ((edge - b.z) / (a.z - b.z));
+        const float da = flat ? 1 : a.z, db = flat ? 1 : b.z;
+        float x = b.x / db - a.x / da, y = b.y / db - a.y / da;
+        const float length = std::sqrt(x * x + y * y);
+        x = length > 1e-9f ? x / length : 1;
+        y = length > 1e-9f ? y / length : 0;
+        const float half = line.width * 0.5f / focal;
+        const auto corner = [&](const Vec3& p, float depth, float end, float side) {
+            const float z = p.z * 0.99995f;
+            return rook::Raster::Point{p.x + (x * end - y * side) * half * depth, p.y + (y * end + x * side) * half * depth, z};
+        };
+        const auto p = corner(a, da, -1, -1), q = corner(a, da, -1, 1), r = corner(b, db, 1, -1), s = corner(b, db, 1, 1);
+        const float distance = ((line.from + line.to) * 0.5f - frame.camera.eye).length();
+        const auto& sky = frame.sky;
+        rook::Raster::SurfaceStyle style{nullptr, Blend, line.color[3], 0, flat, false, 0, sky.horizon, rules};
+        style.fog = sky.fogEnd > sky.fogStart
+                        ? std::clamp((distance - sky.fogStart) / (sky.fogEnd - sky.fogStart), 0.f, 1.f)
+                        : 1 - std::exp(-sky.fog * distance);
+        const auto color = packed({line.color[0], line.color[1], line.color[2]});
+        const rook::Raster::Point first[3]{p, q, r}, second[3]{r, q, s};
+        raster.project(*surface, first, focal, color, edge, frame.camera.farPlane, style);
+        raster.project(*surface, second, focal, color, edge, frame.camera.farPlane, style);
     }
 }
 } // namespace castrel

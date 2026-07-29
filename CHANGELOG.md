@@ -2,6 +2,16 @@
 
 ## 0.5.0
 
+- `three.ray` finds the 3D object under the pointer and what a ray hits, down to the triangle. `Picker`
+  reports hovering and clicks, and `pushOut()` keeps a player outside of walls and floors.
+- `Environment.highRange()` draws a scene with a high dynamic range and one of four tone curves, and
+  `glow()` lets bright places shine. Scenes without them look the same as before.
+- `Sky3D.textureFilter` keeps textures calm in the distance and sharp at low angles.
+- Materials can leave out faces, change the depth test, draw in a given order, and use a stencil.
+- `mesh.Builder` makes meshes from vertices of the game and changes them in every frame.
+- `three.lines` draws lines, boxes, circles, grids and arrows inside a scene.
+- `camera.Viewer` is an orbit camera for players, with smooth zoom, panning, limits and touch.
+
 - `gfx.sharp()` draws shapes, fonts and 3D with the pixels of the screen, while the game keeps its canvas
   size and coordinates. `gfx.antialias()` smooths the edges. Both are also fields of `GameConfig`. Games
   that use neither look the same as before.

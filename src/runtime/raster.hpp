@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace rook {
@@ -24,10 +25,13 @@ class Raster {
         bool orthographic = false, wireframe = false;
         double fog = 0;
         castrel::Vec3 haze{};
+        castrel::Rules rules{};
     };
 
   private:
     std::vector<float> depth;
+    std::vector<uint8_t> stencil;
+    bool stenciled = false;
     static double edge(const Point& a, const Point& b, double x, double y) {
         return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
     }
@@ -36,6 +40,21 @@ class Raster {
     }
     static int repeat(double uv, int size) {
         return std::min(int((uv - std::floor(uv)) * size), size - 1);
+    }
+    bool stamp(size_t at, const castrel::Rules& rules) {
+        if (stencil.size() != depth.size()) stencil.assign(depth.size(), 0);
+        stenciled = true;
+        auto& value = stencil[at];
+        if (!castrel::compared(rules.stencilTest, rules.stencilValue, int(value))) return false;
+        switch (rules.stencilPass) {
+        case 1: value = uint8_t(rules.stencilValue); break;
+        case 2: value += value < 255; break;
+        case 3: value -= value > 0; break;
+        case 4: value = uint8_t(~value); break;
+        case 5: value = 0; break;
+        default: break;
+        }
+        return true;
     }
     // Keep the flat, camera-space path free of texture and blending work.
     template <bool styled>
@@ -80,8 +99,16 @@ class Raster {
                 if (wc < 0) continue;
                 float inv = float((wa * a.z + wb * b.z + wc * c.z) / area);
                 auto& previous = z[x];
-                if (inv <= previous) continue;
+                if constexpr (styled) {
+                    // The stored values grow toward the camera.
+                    if (const int test = style.rules.depthTest;
+                        test ? !castrel::compared(test, -inv, -previous) : inv <= previous)
+                        continue;
+                } else if (inv <= previous) {
+                    continue;
+                }
                 auto* out = row + 4 * x;
+                [[maybe_unused]] const float z0 = previous;
                 if constexpr (!styled) {
                     previous = inv;
                     out[0] = uint8_t(rgb >> 16);
@@ -116,6 +143,12 @@ class Raster {
                         previous = inv;
                         alpha = 1;
                     }
+                    if (!style.rules.depthWrite) previous = z0;
+                    if (style.rules.stencilTest && !stamp(size_t(y) * size_t(surface.w) + size_t(x), style.rules)) {
+                        previous = z0;
+                        continue;
+                    }
+                    if (!style.rules.paint) continue;
                     const float haze[]{style.haze.x, style.haze.y, style.haze.z};
                     for (int i = 0; i < 3; ++i) {
                         double src = uint8_t(rgb >> (16 - i * 8));
@@ -131,7 +164,10 @@ class Raster {
     }
 
   public:
-    void clear() { std::fill(depth.begin(), depth.end(), 0.f); }
+    void clear() {
+        std::fill(depth.begin(), depth.end(), 0.f);
+        if (std::exchange(stenciled, false)) std::fill(stencil.begin(), stencil.end(), uint8_t(0));
+    }
     static void validate(const CvValue* args) {
         for (int i = 0; i < 10; ++i)
             if (!(std::abs(args[i].f) <= 1e6))

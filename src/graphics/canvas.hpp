@@ -40,7 +40,8 @@ class Canvas {
     Device* gpu = nullptr;
     SDL_Renderer* renderer = nullptr;
     int width = 0, height = 0;
-    std::vector<SDL_Vertex> buffer;
+    std::vector<SDL_Vertex> buffer, softened;
+    std::span<const SDL_Vertex> varied(std::span<const SDL_Vertex> vertices);
     struct Gradient {
         std::vector<double> key;
         int64_t image = 0;

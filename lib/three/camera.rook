@@ -1,5 +1,8 @@
 namespace three.camera
+import game
 import three
+import game.math as math
+import game.touch as touch
 
 class Perspective extends Camera3D {
     constructor(fov: Float) { this.fov = fov }
@@ -26,6 +29,140 @@ class Orbit extends Camera3D {
         this.yaw += horizontal
         this.pitch += vertical
         this.apply()
+    }
+}
+
+// An orbit camera that players control. Drag to turn, drag with the right or middle button to move,
+// and use the wheel to zoom. On a touch screen, one finger turns and two fingers move and zoom.
+class Viewer extends Orbit {
+    var minDistance: Float = 1
+    var maxDistance: Float = 100
+    var minPitch: Float = -1.5
+    var maxPitch: Float = 1.5
+    // How fast the camera reaches its place. 0 moves it at once.
+    var smoothness: Float = 12
+    var turnSpeed: Float = 0.008
+    var zoomSpeed: Float = 0.12
+    // Keeps the target within this distance of its home, or anywhere for 0.
+    var panLimit: Float = 0
+    var home: Vec3 = Vec3()
+    private var wantedYaw: Float = 0
+    private var wantedPitch: Float = 0
+    private var wantedDistance: Float = 0
+    private var wantedTarget: Vec3 = Vec3()
+    private var started: Bool = false
+    private var lastX: Float = 0
+    private var lastY: Float = 0
+    private var spread: Float = 0
+    private var fingers: Int = 0
+
+    // Jumps to the current target, yaw, pitch and distance.
+    fn reset() {
+        this.wantedYaw = this.yaw
+        this.wantedPitch = this.pitch
+        this.wantedDistance = this.distance
+        this.wantedTarget = this.target
+        this.started = true
+        this.fingers = 0
+        this.limit()
+        this.apply()
+    }
+    private fn limit() {
+        this.wantedPitch = clamp(this.wantedPitch, this.minPitch, this.maxPitch)
+        this.wantedDistance = clamp(this.wantedDistance, this.minDistance, this.maxDistance)
+        if this.panLimit > 0 {
+            let away = this.wantedTarget - this.home
+            let far = away.length()
+            if far > this.panLimit { this.wantedTarget = this.home + away * (this.panLimit / far) }
+        }
+    }
+    // Turns by an angle in radians.
+    fn turn(horizontal: Float, vertical: Float) {
+        if !this.started { this.reset() }
+        this.wantedYaw += horizontal
+        this.wantedPitch += vertical
+        this.limit()
+    }
+    // A factor below 1 comes closer.
+    fn zoom(factor: Float) {
+        if !this.started { this.reset() }
+        this.wantedDistance *= factor
+        this.limit()
+    }
+    // Moves the target with the picture, in units of the canvas.
+    fn pan(x: Float, y: Float) {
+        if !this.started { this.reset() }
+        var unit = this.orthographicHeight / canvasHeight()
+        if unit == 0 {
+            let half = math.radians(this.fov) * 0.5
+            unit = 2 * this.wantedDistance * sin(half) / cos(half) / canvasHeight()
+        }
+        let right = Vec3(cos(this.yaw), 0, -sin(this.yaw))
+        let up = (this.target - this.eye).unit().cross(right)
+        this.wantedTarget = this.wantedTarget - right * (x * unit) + up * (y * unit)
+        this.limit()
+    }
+    // Looks at another place.
+    fn focus(place: Vec3) {
+        if !this.started { this.reset() }
+        this.wantedTarget = place
+        this.limit()
+    }
+    // Reads the pointer, unless the game uses it for something else, and moves the camera.
+    fn update(dt: Float, control: Bool = true) {
+        if !this.started { this.reset() }
+        if control { this.read() } else { this.fingers = 0 }
+        var amount = 1.0
+        if this.smoothness > 0 { amount = 1 - pow(2.718281828, -this.smoothness * dt) }
+        this.yaw += (this.wantedYaw - this.yaw) * amount
+        this.pitch += (this.wantedPitch - this.pitch) * amount
+        this.distance += (this.wantedDistance - this.distance) * amount
+        this.target = this.target + (this.wantedTarget - this.target) * amount
+        this.apply()
+    }
+    private fn read() {
+        var x = 0.0
+        var y = 0.0
+        var spread = 0.0
+        var count = 0
+        for finger in touch.touches() {
+            if !finger.held { continue }
+            count += 1
+            x += finger.x
+            y += finger.y
+            if count == 1 { spread = 0 }
+        }
+        if count > 0 {
+            x /= count
+            y /= count
+            for finger in touch.touches() {
+                if finger.held { spread += Vec2(finger.x - x, finger.y - y).length() / count }
+            }
+        } else if down("mouse.right") || down("mouse.middle") {
+            count = -2
+            x = mouseX()
+            y = mouseY()
+        } else if down("pointer") {
+            count = -1
+            x = mouseX()
+            y = mouseY()
+        }
+        // A finger that comes or goes must not make the camera jump.
+        if count == this.fingers {
+            let dx = x - this.lastX
+            let dy = y - this.lastY
+            if abs(count) == 1 { this.turn(dx * this.turnSpeed, dy * this.turnSpeed) }
+            else if count != 0 {
+                this.pan(dx, dy)
+                if spread > 1 && this.spread > 1 { this.zoom(this.spread / spread) }
+            }
+        }
+        this.fingers = count
+        this.lastX = x
+        this.lastY = y
+        this.spread = spread
+        let wheel = mouseWheelY()
+        if wheel != 0 { this.zoom(pow(2.718281828, -wheel * this.zoomSpeed)) }
     }
 }
 

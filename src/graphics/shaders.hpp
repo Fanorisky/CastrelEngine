@@ -72,7 +72,18 @@ void main() {
 constexpr auto surfaceDepth = CASTREL_DEPTH_MAIN;
 constexpr auto depth = CASTREL_FRAG_HEADER CASTREL_DEPTH_MAIN;
 
-#define CASTREL_FRAGMENT_INPUTS R"glsl(
+// Finished colors for a picture with 8 bits, or light for the lens: 1 plain, 2 for the soft curve.
+#define CASTREL_FILM R"glsl(
+uniform int film;
+vec3 exposed(vec3 color) {
+    vec3 light = pow(max(color, vec3(0.0)), vec3(2.2));
+    if (film != 2) return light;
+    // The soft curve turns these values into the same color again.
+    vec3 low = min(light, vec3(1.0));
+    return low / (1.0 - 0.52 * low) + (light - low);
+}
+)glsl"
+#define CASTREL_FRAGMENT_INPUTS CASTREL_FILM R"glsl(
 in vec3 world;
 in vec3 direction;
 in vec2 texcoord;
@@ -206,6 +217,7 @@ void main() {
 #endif
 #ifdef CASTREL_PIXEL_STAGE
     pixel.a = alpha;
+    if (film != 0) pixel.rgb = exposed(pixel.rgb);
 #elif defined(CASTREL_DEPTH_STAGE)
     pixel = vec4(1.0);
 #else
@@ -229,12 +241,16 @@ void main() {
         if (!unlit) color += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
     }
     color += emission;
-    if (!unlit) color = color / (1.0 + color * 0.52);
-    color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+    if (film == 0) {
+        if (!unlit) color = color / (1.0 + color * 0.52);
+        color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+    } else if (unlit) {
+        color = exposed(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)));
+    }
     float haze = fogRange.y > fogRange.x ?
         clamp((distanceToEye - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0) :
         1.0 - exp(-fog * distanceToEye);
-    pixel = vec4(mix(color, horizon, haze), alpha);
+    pixel = vec4(mix(color, film == 0 ? horizon : exposed(horizon), haze), alpha);
 #endif
 }
 )glsl"
@@ -303,19 +319,150 @@ uniform vec3 zenith;
 uniform vec3 horizon;
 uniform vec3 sun;
 uniform vec3 radiance;
+)glsl" CASTREL_FILM R"glsl(
 void main() {
     vec3 ray = normalize(transpose(mat3(view)) * vec3(screen * slope, 1.0));
     if (usePanorama) {
         vec2 uv = vec2(0.5 + atan(ray.x, ray.z) / 6.28318531,
                        0.5 - asin(clamp(ray.y,-1.0,1.0)) / 3.14159265);
         pixel = vec4(texture(panorama, uv).rgb, 1.0);
+        if (film != 0) pixel.rgb = exposed(pixel.rgb);
         return;
     }
     vec3 base = mix(horizon, zenith, pow(clamp(ray.y * 1.6, 0.0, 1.0), 0.55));
     float alignment = clamp(dot(ray, sun), 0.0, 1.0);
     float halo = 0.025 * pow(alignment, 12.0) + 0.08 * pow(alignment, 260.0);
     float disc = smoothstep(0.99925, 0.99948, alignment);
-    pixel = vec4(base + radiance * (halo + disc), 1.0);
+    if (film == 0) pixel = vec4(base + radiance * (halo + disc), 1.0);
+    else pixel = vec4(exposed(base + radiance * halo) + radiance * disc * 4.0, 1.0);
+}
+)glsl";
+
+// Each line is a quad that faces the camera, with a thickness in units of the canvas.
+constexpr auto lineVertex = CASTREL_VERT_HEADER R"glsl(
+layout(location=0) in vec3 from;
+layout(location=1) in vec3 to;
+layout(location=2) in vec4 color;
+layout(location=3) in float width;
+uniform mat4 viewProjection;
+uniform vec2 area;
+uniform vec3 eye;
+out vec4 dye;
+out float distanceToEye;
+void main() {
+    vec4 a = viewProjection * vec4(from, 1.0), b = viewProjection * vec4(to, 1.0);
+    vec3 start = from, end = to;
+    float da = a.z + a.w, db = b.z + b.w;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    dye = color;
+    distanceToEye = 0.0;
+    if (da <= 0.0 && db <= 0.0) return;
+    if (da < 0.0) { float t = da / (da - db); a = mix(a, b, t); start = mix(start, end, t); }
+    if (db < 0.0) { float t = db / (db - da); b = mix(b, a, t); end = mix(end, start, t); }
+    vec2 p = a.xy / a.w * area, q = b.xy / b.w * area;
+    vec2 along = q - p;
+    float size = length(along);
+    along = size > 1e-6 ? along / size : vec2(1.0, 0.0);
+    bool last = gl_VertexID > 1;
+    float side = (gl_VertexID & 1) == 0 ? -1.0 : 1.0;
+    vec4 here = last ? b : a;
+    vec2 place = (last ? q + along * width * 0.5 : p - along * width * 0.5) + vec2(-along.y, along.x) * side * width * 0.5;
+    distanceToEye = length((last ? end : start) - eye);
+    gl_Position = vec4(place / area * here.w, here.z - 0.00002 * here.w, here.w);
+}
+)glsl";
+constexpr auto lineFragment = CASTREL_FRAG_HEADER CASTREL_FILM R"glsl(
+in vec4 dye;
+in float distanceToEye;
+out vec4 pixel;
+uniform vec3 horizon;
+uniform float fog;
+uniform vec2 fogRange;
+void main() {
+    float haze = fogRange.y > fogRange.x ?
+        clamp((distanceToEye - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0) :
+        1.0 - exp(-fog * distanceToEye);
+    vec3 color = mix(dye.rgb, horizon, haze);
+    pixel = vec4(film == 0 ? color : exposed(color), dye.a);
+}
+)glsl";
+
+constexpr auto spreadFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform sampler2D source;
+uniform vec2 texel;
+uniform vec4 range;
+uniform int stage;
+vec3 take(vec2 uv) { return min(texture(source, uv).rgb, vec3(1000.0)); }
+void main() {
+    vec2 uv = screen * 0.5 + 0.5;
+    if (stage == 2) {
+        vec3 sum = take(uv) * 4.0;
+        for (int i = 0; i < 4; ++i) {
+            vec2 way = vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0);
+            sum += take(uv + way * texel) + (take(uv + vec2(way.x, 0.0) * texel) +
+                                             take(uv + vec2(0.0, way.y) * texel));
+        }
+        pixel = vec4(sum / 16.0, 1.0);
+        return;
+    }
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            vec3 color = take(uv + (vec2(x, y) * 2.0 - 1.0) * texel);
+            // One very bright pixel would flicker as it moves.
+            float weight = stage == 0 ? 1.0 / (1.0 + max(max(color.r, color.g), color.b)) : 1.0;
+            sum += color * weight;
+            weights += weight;
+        }
+    }
+    vec3 color = sum / weights;
+    if (stage == 0) {
+        float bright = max(max(color.r, color.g), color.b) * range.y;
+        color *= max(bright - range.x, 0.0) / max(bright, 1e-4);
+    }
+    pixel = vec4(color, 1.0);
+}
+)glsl";
+
+constexpr auto lensFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform sampler2D source;
+uniform sampler2D glow;
+uniform float exposure;
+uniform float bloom;
+uniform int curve;
+vec3 develop(vec3 light) {
+    vec3 c = max(light * exposure, vec3(0.0));
+    if (curve == 1) {
+        c *= 0.6;
+        c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+    } else if (curve == 2) {
+        // Leaves dark and medium colors alone and turns bright ones white.
+        float least = min(c.r, min(c.g, c.b));
+        c -= least < 0.08 ? least - 6.25 * least * least : 0.04;
+        float peak = max(c.r, max(c.g, c.b));
+        if (peak >= 0.76) {
+            float limit = 1.0 - 0.0576 / (peak - 0.52);
+            c *= limit / peak;
+            c = mix(vec3(limit), c, 1.0 / (0.15 * (peak - limit) + 1.0));
+        }
+    } else if (curve == 0) {
+        c = c / (1.0 + c * 0.52);
+    }
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+void main() {
+    vec2 uv = screen * 0.5 + 0.5;
+    vec4 light = texture(source, uv);
+    vec3 halo = bloom > 0.0 ? texture(glow, uv).rgb * bloom : vec3(0.0);
+    float alpha = clamp(light.a, 0.0, 1.0);
+    vec3 color = develop(light.rgb / max(alpha, 1e-3) + halo) * alpha;
+    if (alpha < 1.0) color += develop(halo) * (1.0 - alpha);
+    pixel = vec4(color, alpha);
 }
 )glsl";
 #undef CASTREL_VERT_HEADER

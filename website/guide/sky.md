@@ -56,6 +56,39 @@ fn main() { run(Morning(), 640, 360, "Morning", 2) }
 
 A panorama is one image that is twice as wide as it is high, called equirectangular by most tools.
 
+## Bright light
+
+<LiveSample id="tone-mapping" />
+
+A screen shows only a small range of brightness. With `hdr`, Castrel collects the light of a scene with a much larger range first and then develops it, like a camera does. Bright colors keep their character, and lamps can glow. All of this needs [OpenGL](/guide/performance#renderers).
+
+| Method or field | Effect |
+| --- | --- |
+| `highRange(curve, exposure)` | Turns it on. A larger exposure makes the picture brighter |
+| `glow(strength, threshold)` | Turns it on and lets places shine that are brighter than the threshold |
+| `toneCurve` | How light becomes color |
+
+| Curve | Look |
+| --- | --- |
+| `environment.SOFT` | The same as without it |
+| `environment.FILMIC` | More contrast, and bright colors that turn white |
+| `environment.NEUTRAL` | Keeps the colors of your materials |
+| `environment.LINEAR` | Nothing, so bright places are cut off |
+
+The settings stay in the sky when the graphics card has no such range, and the picture is drawn as usual. `environment.hdrSupported()` tells. On phones it costs about as much as one more screen of pixels, and the glow a bit more.
+
+This glow reads the real brightness, so it suits lamps and fire. The one of [post effects](/guide/effects) works on the finished picture, including 2D drawing.
+
+## Sharp and calm textures
+
+`textureFilter` changes how materials read their images in the distance.
+
+| Value | Effect |
+| --- | --- |
+| 0 | As they are. A tiled floor flickers far away |
+| 1 | Smaller versions in the distance, which are calm and also faster |
+| 2 to 16 | The same, but floors stay sharp at a low angle. 4 is a good start |
+
 ## Fog
 
 <LiveSample id="fog" />

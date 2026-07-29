@@ -102,7 +102,6 @@ These pages explain every part of Castrel, from the first window to a finished g
 Knowing the limits early can save you a rewrite.
 
 - The canvas is scaled up to the window, so edges look blocky when it is small. [Sharp drawing](/guide/window#sharp-or-pixelated) avoids that, but only with a graphics card.
-- 3D scenes have no rays or hit tests, so a click on a 3D object needs your own math.
 - Only the sun casts [shadows](/guide/lights#limits). Lamps and spotlights shine through walls.
 - 3D models cannot use morph targets or Draco compression.
 - [Shaders](/guide/shaders) are written in RKSL. GLSL and HLSL files are not supported.

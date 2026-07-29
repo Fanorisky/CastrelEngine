@@ -1,5 +1,5 @@
 #pragma once
-#include "scene.hpp"
+#include "film.hpp"
 #include "shading.hpp"
 #include <unordered_map>
 
@@ -7,7 +7,9 @@ namespace castrel {
 class Pipeline {
     Device& device;
     Buffer instances, own;
-    Name<glGenSamplers, glDeleteSamplers> tile, crisp;
+    // Whole and with single pixels, first as they are and then with smaller versions for the distance.
+    std::array<Name<glGenSamplers, glDeleteSamplers>, 4> samplers;
+    int filtering = 0;
     Layout fullscreen;
     Framebuffer target;
     Texture shadow;
@@ -28,12 +30,27 @@ class Pipeline {
         Atmosphere colors;
         GLint eye, lightCount, positions, powers, directions, shadows, lightMatrix, ambient, fog;
         GLint surfaceMapEnabled, normalMapEnabled, emissionMapEnabled, occlusionMapEnabled;
-        GLint unlit, inner, fogRange, shadowBias;
+        GLint unlit, inner, fogRange, shadowBias, film;
         Lit(const Program&, bool complete);
     } surfaces;
     Pass shadowPass;
     Atmosphere background;
-    GLint view, slope, usePanorama;
+    GLint view, slope, usePanorama, skyFilm;
+    std::optional<Film> film;
+    // What the surfaces of this frame write: finished colors, light, or light for the soft curve.
+    int exposing = 0;
+    struct Lines {
+        Program program;
+        Layout layout;
+        Buffer data;
+        GLint matrix, area, eye, horizon, fog, fogRange, film;
+        Lines();
+    };
+    std::optional<Lines> lines;
+    void draw(const std::vector<Segment>&, const View&, bool hidden);
+    GLuint picture(int64_t handle) {
+        return filtering ? device.mipmapped(handle) : device.texture(handle);
+    }
     struct Custom {
         std::optional<Lit> color, shadow;
         // The frames whose uniforms the programs hold.
@@ -48,6 +65,7 @@ class Pipeline {
     void illuminate(const Lit&, const View&, const Matrix&) const;
     const Lit& select(int64_t shader, const View&, bool shadowPass);
     void batches(const View& frame, bool shadowPass);
+    void filter(int amount);
     // What a scene draws instead of its colors, compiled with the first use.
     struct Extract {
         Program program;
@@ -63,5 +81,7 @@ class Pipeline {
     std::unique_ptr<GpuMesh> upload(const Geometry& data);
     void update(const GpuMesh&, const std::vector<Vertex>&);
     void render(const View& frame);
+    // Whether the driver can collect light with more range than the canvas.
+    bool ranged();
 };
 } // namespace castrel

@@ -159,6 +159,15 @@ EXT(castrelPose, "isfsff", CV_VOID, (g.scene().pose(a[0].i,{cv_chars(a[1]),cv_ch
 EXT(castrelNodePlace, "ii", CV_ARRAY, g.nodePlace(c,a[0].i,a[1].i), "result:[Float]")
 EXT(castrelScenePass, "ib", CV_VOID, (g.scene().only(castrel::Pass(dim(a[0].i,1,4)),a[1].i),cv_void()))
 EXT(castrelSurfaceNearest, "", CV_VOID, (g.crisp=true,cv_void()))
+EXT(castrelSurfaceRules, "iiibbiii", CV_VOID, (g.rules={dim(a[0].i,-1000000,1000000),dim(a[1].i,0,2),
+    dim(a[2].i,0,7),bool(a[3].i),bool(a[4].i),dim(a[5].i,0,7),dim(a[6].i,0,255),dim(a[7].i,0,5)},cv_void()))
+EXT(castrelSceneLens, "bfiffi", CV_VOID, (g.lens={bool(a[0].i),dim(a[2].i,0,3),float(a[1].f),float(a[3].f),float(a[4].f)},
+    g.filtering=dim(a[5].i,0,16),cv_void()))
+EXT(castrelSceneRanged, "", CV_BOOL, cv_bool(g.scene().ranged()))
+EXT(castrelMeshMake, "aai", CV_INT, cv_int(g.makeMesh(a)), "arg0:[Float];arg1:[Int]")
+EXT(castrelMeshRay, "iafffffff", CV_ARRAY, g.hit(c,g.scene().cast(a[0].i,g.matrix(a[1]),g.vector(a+2),g.vector(a+5),float(a[8].f))), "arg1:[Float];result:[Float]")
+EXT(castrelMeshTouch, "iaffff", CV_ARRAY, g.hit(c,g.scene().touch(a[0].i,g.matrix(a[1]),g.vector(a+2),float(a[5].f))), "arg1:[Float];result:[Float]")
+EXT(castrelLines3D, "affb", CV_VOID, (g.scene().lines(rook::elements<double>(a[0]),float(a[1].f),float(a[2].f),a[3].i),cv_void()), "arg0:[Float]")
 EXT(castrelSceneNumber, "i", CV_VOID, (g.scene().number(dim(a[0].i,0,16000000)),cv_void()))
 
 EXT(castrelBillboard, "ffffifi", CV_VOID, (g.billboard(a),cv_void()))

@@ -22,6 +22,8 @@ struct Geometry {
     std::vector<uint32_t> indices;
     std::vector<Influence> influences;
     Sphere validate();
+    // Fills in normals of zero from the faces around a vertex.
+    void complete();
 };
 
 Geometry readObj(const std::filesystem::path& path);

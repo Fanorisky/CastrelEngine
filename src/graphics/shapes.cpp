@@ -509,6 +509,7 @@ void Canvas::mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, con
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
+    vertices = varied(vertices);
     const bool drawn = SDL_RenderGeometry(renderer, texture, vertices.data(), int(vertices.size()),
                                           nullptr, 0);
     const auto above = read(area);

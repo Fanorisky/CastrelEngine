@@ -7,18 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.4: 3D foundations
-
-- High dynamic range with tone mapping, so that bright light keeps its color and bloom has more to work with
-- Mipmaps and anisotropic filtering for textures
-- Culling, depth, stencil and draw order as settings of a material
-- Rays, shapes for hit tests, and 3D objects that react to the pointer
-- Meshes made and changed by the game
-- Lines and simple shapes inside a scene
-- An orbit camera with smooth zoom, panning and limits
-
-Done when a game can pick an object of a scene with the pointer, and a tiled floor does not flicker in the distance.
-
 ## 2.5: Light
 
 - Reflections and ambient light from a panorama with high dynamic range

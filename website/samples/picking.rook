@@ -1,0 +1,66 @@
+import game
+import game.graphics as gfx
+import three
+import three.camera as camera
+import three.lines as lines
+import three.material as material
+import three.mesh as mesh
+import three.ray as ray
+import three.scene as scene
+
+class Picking extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Viewer = camera.Viewer()
+    var picker: ray.Picker = ray.Picker(scene.World())
+    var marks: lines.Lines = lines.Lines()
+
+    override fn init() {
+        gfx.antialias()
+        gfx.sharp()
+        let block = mesh.cube()
+        for x in 0..5 {
+            for z in 0..5 {
+                let node = this.world.addChild(mesh.instance(block.mesh))
+                node.position = Vec3((x - 2) * 1.4, 0.5, (z - 2) * 1.4)
+                node.setMaterial(material.pbr(0x5a78c8, 0.5, 0))
+            }
+        }
+        this.world.sky.zenith = 0x1a2036
+        this.world.sky.horizon = 0x2c3554
+        this.marks.width = 2
+        this.world.addChild(this.marks)
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 0.5, 0)
+        this.view.distance = 9
+        this.view.pitch = 0.6
+        this.view.minPitch = 0.1
+        this.view.minDistance = 4
+        this.view.maxDistance = 20
+        this.picker = ray.Picker(this.world)
+    }
+
+    override fn update(dt: Float) {
+        this.view.update(dt)
+        this.picker.update()
+        this.marks.clear()
+        this.marks.grid(6, 1, 0x3b4668)
+        let hover = this.picker.hover
+        if hover.found {
+            this.marks.box(hover.node.position, Vec3(1.04, 1.04, 1.04), 0xffd27a)
+            this.marks.arrow(hover.point, hover.point + hover.normal * 0.7, 0xffffff)
+            if this.picker.clicked {
+                var color = 0xff7a59
+                if hover.node.material.color == color { color = 0x5a78c8 }
+                hover.node.setMaterial(material.pbr(color, 0.5, 0))
+            }
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        text("Click a block. Drag to turn, scroll to zoom.", 12, 12, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Picking(), 640, 360, "Picking", 2) }

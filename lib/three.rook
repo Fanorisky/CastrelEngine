@@ -115,6 +115,10 @@ extern fn castrelNodeParent(handle: Int, node: Int) -> Int
 extern fn castrelNodeMatrix(handle: Int, node: Int) -> [Float]
 extern fn castrelModelBytes(data: Bytes) -> Int
 extern fn castrelSurfaceNearest()
+extern fn castrelSurfaceRules(order: Int, cull: Int, depthTest: Int, depthWrite: Bool, paint: Bool,
+                              stencilTest: Int, stencilValue: Int, stencilPass: Int)
+extern fn castrelSceneLens(hdr: Bool, exposure: Float, curve: Int, bloom: Float, threshold: Float,
+                           filtering: Int)
 extern fn castrelModelNearest(handle: Int, nearest: Bool)
 extern fn castrelPartName(handle: Int, part: Int) -> String
 extern fn castrelPartNode(handle: Int, part: Int) -> Int
@@ -229,6 +233,16 @@ class Sky3D {
     var fogStart: Float = 0
     var fogEnd: Float = 0
     var shadowBias: Float = 0.35
+    // Collects light with more range than the screen has, and develops it with a tone curve from
+    // three.environment. Needs OpenGL, and the next four fields need it.
+    var hdr: Bool = false
+    var exposure: Float = 1
+    var toneCurve: Int = 0
+    var bloom: Float = 0
+    var bloomThreshold: Float = 1
+    // 0 reads textures at full size. 1 uses smaller versions in the distance, against flicker. 2 to 16
+    // also keep floors sharp that the camera sees at a low angle.
+    var textureFilter: Int = 0
 }
 
 class Light3D {
@@ -269,9 +283,27 @@ class Material3D {
     var nearest: Bool = false
     // The handle of a surface shader from game.shader.
     var shader: Int = 0
+    // These use constants from three.material. A higher order draws later.
+    var order: Int = 0
+    var cull: Int = 0
+    var depthTest: Int = 0
+    var depthWrite: Bool = true
+    var paint: Bool = true
+    var stencilTest: Int = 0
+    var stencilValue: Int = 0
+    var stencilPass: Int = 0
 
-    fn submit(handle: Int, wireframe: Bool) {
+    // Tells how to draw the next surface.
+    fn prepare() {
         if this.nearest { castrelSurfaceNearest() }
+        if this.order != 0 || this.cull != 0 || this.depthTest != 0 || !this.depthWrite || !this.paint ||
+           this.stencilTest != 0 {
+            castrelSurfaceRules(this.order, this.cull, this.depthTest, this.depthWrite, this.paint,
+                                this.stencilTest, this.stencilValue, this.stencilPass)
+        }
+    }
+    fn submit(handle: Int, wireframe: Bool) {
+        this.prepare()
         if this.shader != 0 {
             castrelShadedSurface(handle, this.color, this.emission, this.roughness, this.metallic,
                                  this.repeat, this.texture, this.castsShadow, this.surfaceMap,
@@ -337,7 +369,7 @@ class MeshBatch3D {
     // Between begin() and end() of a scene.
     fn draw() {
         let m = this.material
-        if m.nearest { castrelSurfaceNearest() }
+        m.prepare()
         castrelSurfaces(this.items, this.mesh.handle, m.color, m.emission, m.roughness, m.metallic,
                         m.repeat, m.texture, m.castsShadow, m.surfaceMap, m.normalMap, m.emissiveMap,
                         m.occlusionMap, m.emissive, m.emissiveStrength, m.opacity, m.alphaCutoff,
@@ -350,6 +382,11 @@ class GpuScene3D {
     var sky: Sky3D = Sky3D()
 
     fn begin() {
+        let look = this.sky
+        if look.hdr || look.textureFilter != 0 {
+            castrelSceneLens(look.hdr, look.exposure, look.toneCurve, look.bloom, look.bloomThreshold,
+                             look.textureFilter)
+        }
         castrelScene(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
                      this.camera.target.x, this.camera.target.y, this.camera.target.z,
                      this.camera.fov, this.camera.nearPlane, this.camera.farPlane,

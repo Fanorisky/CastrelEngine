@@ -119,12 +119,12 @@ Effects::Target::Target(int w, int h, bool useDepth) : width(w), height(h) {
     if (useDepth) {
         depth.emplace();
         glBindRenderbuffer(GL_RENDERBUFFER, *depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, *depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, *depth);
     }
     checkTarget("post-processing buffer");
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     checkGL("creating render target");
 }
 Effects::Effects(Device& d) : device(d) {}
@@ -206,6 +206,7 @@ void Effects::publish(Target& target) {
                                device.texture(target.image), 0);
         checkTarget("image of a render target");
     }
+    device.changed(target.image);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.frame);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, *target.published);
     device.state.toggle(GL_SCISSOR_TEST, false);

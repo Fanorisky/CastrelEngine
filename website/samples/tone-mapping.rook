@@ -1,0 +1,80 @@
+import bytes
+import game
+import game.graphics as gfx
+import game.image as image
+import three
+import three.camera as camera
+import three.environment as environment
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Neon extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var sky: environment.Environment = environment.Environment()
+    var time: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.sky.gradient(0x0a0d1c, 0x1c1830)
+        this.sky.noFog()
+        this.sky.intensity = 0.2
+        this.sky.ambient = 0.25
+        this.sky.glow(1, 1)
+        this.sky.textureFilter = 8
+        this.world.sky = this.sky
+
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(60, 1, 60)
+        let tiles = material.pbr(0xffffff, 0.35, 0).baseMap(checkers())
+        tiles.repeat = 40
+        floor.setMaterial(tiles)
+        let tube = mesh.torus(64, 16, 0.04)
+        for i in 0..5 {
+            let color = [0xff3f6c, 0xffa03a, 0x7dff6a, 0x3ad0ff, 0xa06aff][i]
+            let ring = this.world.addChild(mesh.instance(tube.mesh))
+            ring.position = Vec3((i - 2) * 2.2, 1.1, 0)
+            ring.rotation.x = 1.57
+            ring.scale = Vec3(1.8, 1.8, 1.8)
+            ring.setMaterial(material.pbr(0, 1, 0).glow(color, 2.5))
+            this.world.addLight(lights.Point(ring.position, color, 14, 7))
+        }
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 1, 0)
+        this.view.distance = 9
+        this.view.pitch = 0.2
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.view.yaw = sin(this.time * 0.3) * 0.7
+        this.view.apply()
+        if pressed("pointer") { this.sky.toneCurve = (this.sky.toneCurve + 1) % 3 }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        text("Click: " + ["soft", "filmic", "neutral"][this.sky.toneCurve], 12, 12, 0xffffff, 1)
+    }
+}
+
+fn checkers() -> Int {
+    let pixels: [Int] = []
+    for i in 0..64 * 64 {
+        let dark = i % 64 / 32 == i / 64 / 32
+        for light in [0x8d, 0x94, 0xa8] {
+            if dark { pixels.push(light / 3) } else { pixels.push(light) }
+        }
+        pixels.push(255)
+    }
+    return match bytes.fromArray(pixels) {
+        Ok(data) => image.create(64, 64, data)
+        Err(problem) => 0
+    }
+}
+
+fn main() { run(Neon(), 640, 360, "Tone mapping", 2) }

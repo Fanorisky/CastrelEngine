@@ -157,12 +157,6 @@ struct Shader {
 std::array<uint8_t, 4> rgba(uint32_t rgb) {
     return {uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb), 255};
 }
-void sampling(GLint filter) {
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
 } // namespace
 
 void checkGL(const char* operation) {
@@ -170,6 +164,12 @@ void checkGL(const char* operation) {
     if (error != GL_NO_ERROR)
         throw std::runtime_error(std::string(operation) + " failed with OpenGL error " +
                                  std::to_string(error));
+}
+void sampling(GLint filter) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 void checkTarget(const char* name) {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -215,6 +215,7 @@ void State::forget() {
     samplers.fill(unknown);
     toggles.fill(-1);
     blending = depthWrites = -1;
+    rules.fill(-1);
 }
 void State::select(GLuint index) {
     if (unit == index) return;
@@ -277,11 +278,40 @@ void State::blend(int mode) {
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
     else if (mode == 6)
         glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+    else if (mode == 10) // Colors that are already multiplied with their alpha.
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    else if (mode == 11)
+        glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
     else if (mode > 6)
         glBlendFuncSeparate(mode == 9 ? GL_SRC_ALPHA : GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
     else
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     blending = mode;
+}
+void State::apply(int depthTest, int cull, bool mirrored, bool paint, int stencilTest, int value,
+                  int pass) {
+    const std::array<int, 8> wanted{depthTest, cull, mirrored, paint, stencilTest, value, pass, 0};
+    if (rules == wanted) return;
+    rules = wanted;
+    static constexpr std::array<GLenum, 8> tests{GL_LESS, GL_ALWAYS, GL_EQUAL, GL_NOTEQUAL,
+                                                 GL_LESS, GL_LEQUAL, GL_GREATER, GL_GEQUAL};
+    static constexpr std::array<GLenum, 6> actions{GL_KEEP, GL_REPLACE, GL_INCR, GL_DECR, GL_INVERT,
+                                                   GL_ZERO};
+    glDepthFunc(tests[size_t(depthTest)]);
+    toggle(GL_CULL_FACE, cull != 0);
+    if (cull) {
+        glFrontFace(mirrored ? GL_CCW : GL_CW);
+        glCullFace(cull == 1 ? GL_BACK : GL_FRONT);
+    }
+    glColorMask(paint, paint, paint, paint);
+    if (stencilTest) {
+        glEnable(GL_STENCIL_TEST);
+        // OpenGL compares the value on the left with the stored one.
+        glStencilFunc(tests[size_t(stencilTest)], value, 0xff);
+        glStencilOp(GL_KEEP, GL_KEEP, actions[size_t(pass)]);
+    } else {
+        glDisable(GL_STENCIL_TEST);
+    }
 }
 void State::depthMask(bool on) {
     if (depthWrites == int(on)) return;
@@ -404,6 +434,7 @@ void Device::bindTarget(GLuint unit, int64_t handle, int w, int h) {
         state.forget();
         checkGL("making an image that shaders write");
     }
+    changed(handle);
     compute->image(unit, texture(handle), 0, GL_FALSE, 0, 0x88B9 /* GL_WRITE_ONLY */, GL_RGBA8);
 }
 void Device::dispatch(std::array<int, 3> groups) {
@@ -497,6 +528,7 @@ void Device::recover() {
         corners.reset();
         tileWindows.clear();
         writable.clear();
+        shrunk.clear();
         for (auto& texture : textures)
             if (texture) texture.emplace();
     }
@@ -518,19 +550,19 @@ void Device::allocate() {
     depth = Renderbuffer();
     glBindRenderbuffer(GL_RENDERBUFFER, depth);
     if (samples > 1) {
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
         checkTarget("canvas");
         soft.emplace();
         glBindFramebuffer(GL_FRAMEBUFFER, soft->frame);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, wide, high);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, wide, high);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
         glBindRenderbuffer(GL_RENDERBUFFER, soft->color);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, wide, high);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
                                   soft->color);
     } else {
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, wide, high);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, wide, high);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
     }
 #ifdef GL_MULTISAMPLE
     samples > 1 ? glEnable(GL_MULTISAMPLE) : glDisable(GL_MULTISAMPLE);
@@ -686,7 +718,7 @@ void Device::clear(uint32_t rgb, float alpha) {
     auto c = rgba(rgb);
     glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, std::clamp(alpha, 0.f, 1.f));
     state.depthMask(true);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     if (!target) deep = stale = false;
 }
 
@@ -694,7 +726,7 @@ void Device::keepDepth() {
     if (stale) {
         state.toggle(GL_SCISSOR_TEST, false);
         state.depthMask(true);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     }
     stale = false;
     deep = true;
@@ -828,6 +860,7 @@ std::vector<uint8_t> Device::read(int64_t handle, int w, int h) {
 }
 
 void Device::restore(int64_t handle, int w, int h, const unsigned char* pixels) {
+    changed(handle);
     fill(texture(handle), w, h, pixels);
 }
 
@@ -839,7 +872,7 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     Texture t;
     fill(t, w, h, pixels);
     if (replace)
-        textures[replace - 1] = std::move(t), writable.erase(replace);
+        textures[replace - 1] = std::move(t), writable.erase(replace), changed(replace);
     else
         textures.emplace_back(std::move(t));
     ++stats.uploads;
@@ -849,6 +882,7 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
 void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength) {
     auto id = texture(handle);
     if (pending(id)) flush();
+    changed(handle);
     state.edit(id);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
     glTexSubImage2D(GL_TEXTURE_2D, 0, area.x, area.y, area.w, area.h, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -968,6 +1002,14 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
     stats.triangles += uint64_t(count) * 2;
 }
 
+GLuint Device::mipmapped(int64_t handle) {
+    const auto name = texture(handle);
+    if (shrunk.insert(handle).second) {
+        state.edit(name);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    return name;
+}
 GLuint Device::texture(int64_t handle) const {
     if (handle <= 0 || uint64_t(handle) > textures.size() || !textures[handle - 1])
         throw std::runtime_error("invalid texture handle");
@@ -977,6 +1019,7 @@ GLuint Device::texture(int64_t handle) const {
 void Device::release(int64_t handle) {
     if (pending(texture(handle))) flush();
     textures[handle - 1].reset();
+    changed(handle);
 }
 
 void Device::sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip) {
@@ -1020,7 +1063,7 @@ void Device::present(bool visible, rook::ScaleMode mode) {
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     if (!deep && !target) {
         // Phone GPUs would copy the unused depth values to memory.
-        const GLenum attachment = GL_DEPTH_ATTACHMENT;
+        const GLenum attachment = GL_DEPTH_STENCIL_ATTACHMENT;
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
         stale = true;
     }

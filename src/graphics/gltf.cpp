@@ -271,6 +271,10 @@ void Material::validate() const {
         !(roughness >= 0 && roughness <= 1) || !(emission >= 0 && emission <= 1e5f) ||
         !(repeat > 0 && repeat <= 1e5f) || alphaMode < Opaque || alphaMode > Blend)
         throw std::runtime_error("invalid PBR material");
+    const auto within = [](int value, int most) { return value >= 0 && value <= most; };
+    if (!within(rules.cull, 2) || !within(rules.depthTest, 7) || !within(rules.stencilTest, 7) ||
+        !within(rules.stencilValue, 255) || !within(rules.stencilPass, 5) || std::abs(rules.order) > 1000000)
+        throw std::runtime_error("invalid drawing rules of a material");
 }
 namespace {
 // Keep the document and external buffers alive until all accessors have been read.

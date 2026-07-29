@@ -75,6 +75,8 @@ using Fn_glGenFramebuffers = void(APIENTRY*)(GLsizei n, GLuint* framebuffers);
 Fn_glGenFramebuffers pfn_glGenFramebuffers = nullptr;
 using Fn_glGenRenderbuffers = void(APIENTRY*)(GLsizei n, GLuint* renderbuffers);
 Fn_glGenRenderbuffers pfn_glGenRenderbuffers = nullptr;
+using Fn_glGenerateMipmap = void(APIENTRY*)(GLenum target);
+Fn_glGenerateMipmap pfn_glGenerateMipmap = nullptr;
 using Fn_glGenSamplers = void(APIENTRY*)(GLsizei count, GLuint* samplers);
 Fn_glGenSamplers pfn_glGenSamplers = nullptr;
 using Fn_glGenVertexArrays = void(APIENTRY*)(GLsizei n, GLuint* arrays);
@@ -111,6 +113,8 @@ using Fn_glUniform2f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1);
 Fn_glUniform2f pfn_glUniform2f = nullptr;
 using Fn_glUniform2fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
 Fn_glUniform2fv pfn_glUniform2fv = nullptr;
+using Fn_glUniform4f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
+Fn_glUniform4f pfn_glUniform4f = nullptr;
 using Fn_glUniform3f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
 Fn_glUniform3f pfn_glUniform3f = nullptr;
 using Fn_glUniform3fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
@@ -189,6 +193,7 @@ void castrelLoadGL() {
     pfn_glGenBuffers = reinterpret_cast<Fn_glGenBuffers>(requireProc("glGenBuffers"));
     pfn_glGenFramebuffers = reinterpret_cast<Fn_glGenFramebuffers>(requireProc("glGenFramebuffers"));
     pfn_glGenRenderbuffers = reinterpret_cast<Fn_glGenRenderbuffers>(requireProc("glGenRenderbuffers"));
+    pfn_glGenerateMipmap = reinterpret_cast<Fn_glGenerateMipmap>(requireProc("glGenerateMipmap"));
     pfn_glGenSamplers = reinterpret_cast<Fn_glGenSamplers>(requireProc("glGenSamplers"));
     pfn_glGenVertexArrays = reinterpret_cast<Fn_glGenVertexArrays>(requireProc("glGenVertexArrays"));
     pfn_glGetProgramInfoLog = reinterpret_cast<Fn_glGetProgramInfoLog>(requireProc("glGetProgramInfoLog"));
@@ -207,6 +212,7 @@ void castrelLoadGL() {
     pfn_glUniform1iv = reinterpret_cast<Fn_glUniform1iv>(requireProc("glUniform1iv"));
     pfn_glUniform2f = reinterpret_cast<Fn_glUniform2f>(requireProc("glUniform2f"));
     pfn_glUniform2fv = reinterpret_cast<Fn_glUniform2fv>(requireProc("glUniform2fv"));
+    pfn_glUniform4f = reinterpret_cast<Fn_glUniform4f>(requireProc("glUniform4f"));
     pfn_glUniform3f = reinterpret_cast<Fn_glUniform3f>(requireProc("glUniform3f"));
     pfn_glUniform3fv = reinterpret_cast<Fn_glUniform3fv>(requireProc("glUniform3fv"));
     pfn_glUniform4fv = reinterpret_cast<Fn_glUniform4fv>(requireProc("glUniform4fv"));
@@ -259,6 +265,7 @@ void APIENTRY castrel_glFramebufferTexture2D(GLenum target, GLenum attachment, G
 void APIENTRY castrel_glGenBuffers(GLsizei n, GLuint* buffers) { pfn_glGenBuffers(n, buffers); }
 void APIENTRY castrel_glGenFramebuffers(GLsizei n, GLuint* framebuffers) { pfn_glGenFramebuffers(n, framebuffers); }
 void APIENTRY castrel_glGenRenderbuffers(GLsizei n, GLuint* renderbuffers) { pfn_glGenRenderbuffers(n, renderbuffers); }
+void APIENTRY castrel_glGenerateMipmap(GLenum target) { pfn_glGenerateMipmap(target); }
 void APIENTRY castrel_glGenSamplers(GLsizei count, GLuint* samplers) { pfn_glGenSamplers(count, samplers); }
 void APIENTRY castrel_glGenVertexArrays(GLsizei n, GLuint* arrays) { pfn_glGenVertexArrays(n, arrays); }
 void APIENTRY castrel_glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei* length, GLchar* infoLog) { pfn_glGetProgramInfoLog(program, bufSize, length, infoLog); }
@@ -277,6 +284,7 @@ void APIENTRY castrel_glUniform1i(GLint location, GLint v0) { pfn_glUniform1i(lo
 void APIENTRY castrel_glUniform1iv(GLint location, GLsizei count, const GLint* value) { pfn_glUniform1iv(location, count, value); }
 void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1) { pfn_glUniform2f(location, v0, v1); }
 void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform2fv(location, count, value); }
+void APIENTRY castrel_glUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3) { pfn_glUniform4f(location, v0, v1, v2, v3); }
 void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) { pfn_glUniform3f(location, v0, v1, v2); }
 void APIENTRY castrel_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform3fv(location, count, value); }
 void APIENTRY castrel_glUniform4fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform4fv(location, count, value); }

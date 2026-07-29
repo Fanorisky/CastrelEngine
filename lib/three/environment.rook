@@ -1,6 +1,17 @@
 namespace three.environment
 import three
 
+extern fn castrelSceneRanged() -> Bool
+
+// Tone curves. SOFT looks like a scene without hdr.
+const SOFT = 0
+const FILMIC = 1
+const NEUTRAL = 2
+const LINEAR = 3
+
+// Whether the graphics card can draw with a high dynamic range.
+fn hdrSupported() -> Bool { return castrelSceneRanged() }
+
 class Environment extends Sky3D {
     fn gradient(zenith: Int, horizon: Int) {
         this.background = true
@@ -21,6 +32,18 @@ class Environment extends Sky3D {
         this.fogEnd = 0
         this.fog = density
         this.horizon = color
+    }
+    // A larger exposure makes the picture brighter.
+    fn highRange(curve: Int = SOFT, exposure: Float = 1) {
+        this.hdr = true
+        this.toneCurve = curve
+        this.exposure = exposure
+    }
+    // Lets places glow that are brighter than the threshold. White paper in the sun is about 1.
+    fn glow(strength: Float, threshold: Float = 1) {
+        this.hdr = true
+        this.bloom = strength
+        this.bloomThreshold = threshold
     }
     fn noFog() { this.fog = 0; this.fogStart = 0; this.fogEnd = 0 }
     fn shadows(size: Int, radius: Float, bias: Float) {

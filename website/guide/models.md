@@ -201,6 +201,97 @@ fn main() { run(Field(), 640, 360, "Rocks", 2) }
 
 Copies may differ in color, roughness and similar values. A different image map, transparency mode or wireframe setting starts a new group.
 
+## Meshes made by the game
+
+A `Builder` collects vertices and triangles. `build()` returns an object like any other mesh.
+
+```rook
+import game
+import three
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Waves extends App {
+    var world: scene.World = scene.World()
+    var water: scene.Node3D = scene.Node3D()
+    var shape: mesh.Builder = mesh.Builder()
+
+    override fn init() {
+        for z in 0..30 {
+            for x in 0..30 { this.shape.vertex(x - 15, 0, z, x / 30.0, z / 30.0) }
+        }
+        for z in 0..29 {
+            for x in 0..29 {
+                let a = z * 30 + x
+                this.shape.quad(a, a + 30, a + 31, a + 1)
+            }
+        }
+        this.water = this.world.addChild(this.shape.build())
+        this.water.setMaterial(material.pbr(0x3f9fd8, 0.2, 0))
+        this.world.camera.eye = Vec3(0, 7, -8)
+        this.world.camera.target = Vec3(0, 0, 8)
+    }
+
+    override fn update(dt: Float) {
+        for i in 0..this.shape.count() {
+            let x = i % 30 - 15
+            let z = i / 30
+            this.shape.move(i, x, sin(x * 0.6 + frame() * 0.05) * 0.4 + sin(z * 0.5) * 0.3, z)
+        }
+        this.shape.apply(this.water.mesh)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Waves(), 640, 360, "Waves", 2) }
+```
+
+- The corners of a triangle go clockwise when you look at its front. `quad` takes the four corners in the same way.
+- Normals come from the faces around each vertex, so shared vertices look smooth. For a hard edge, add the vertices of each face separately, or set a direction with `normal`.
+- `apply(mesh)` shows changes. It is fast enough for every frame while the triangles stay the same. All copies of the mesh change with it.
+
+## Lines in a scene
+
+`Lines` is an object made of lines. Things in front hide them, and their thickness is in units of the canvas at every distance.
+
+```rook
+import game
+import three
+import three.lines as lines
+import three.mesh as mesh
+import three.scene as scene
+
+class Plan extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        this.world.addChild(mesh.sphere(32, 20))
+        let marks = lines.Lines()
+        marks.width = 2
+        marks.grid(5, 1, 0x3b4668)
+        marks.circle(Vec3(), Vec3(0, 1, 0), 1.5, 0xffd27a)
+        marks.arrow(Vec3(0, 2, 0), Vec3(0, 0.8, 0), 0xffffff)
+        marks.box(Vec3(), Vec3(3, 3, 3), 0x6fe0c0)
+        this.world.addChild(marks)
+        this.world.camera.eye = Vec3(3, 4, -7)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Plan(), 640, 360, "Plan", 2) }
+```
+
+There are also `line`, `path`, `sphere` and `axes`. `onTop` shows the lines through everything, and `opacity` makes them see-through. For lines that change in every frame, call `clear()` and add them again.
+
 ## Less detail far away
 
 `addLOD(distance, mesh)` switches to a simpler mesh from that distance on. `maxDistance` hides the object completely.

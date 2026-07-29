@@ -66,6 +66,8 @@ void APIENTRY castrel_glGenFramebuffers(GLsizei n, GLuint* framebuffers);
 #define glGenFramebuffers castrel_glGenFramebuffers
 void APIENTRY castrel_glGenRenderbuffers(GLsizei n, GLuint* renderbuffers);
 #define glGenRenderbuffers castrel_glGenRenderbuffers
+void APIENTRY castrel_glGenerateMipmap(GLenum target);
+#define glGenerateMipmap castrel_glGenerateMipmap
 void APIENTRY castrel_glGenSamplers(GLsizei count, GLuint* samplers);
 #define glGenSamplers castrel_glGenSamplers
 void APIENTRY castrel_glGenVertexArrays(GLsizei n, GLuint* arrays);
@@ -102,6 +104,8 @@ void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1);
 #define glUniform2f castrel_glUniform2f
 void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value);
 #define glUniform2fv castrel_glUniform2fv
+void APIENTRY castrel_glUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
+#define glUniform4f castrel_glUniform4f
 void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
 #define glUniform3f castrel_glUniform3f
 void APIENTRY castrel_glUniform3fv(GLint location, GLsizei count, const GLfloat* value);

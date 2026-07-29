@@ -84,6 +84,16 @@ struct Matrix {
         affine();
         if (flat()) throw std::runtime_error("expected a non-singular affine transform");
     }
+    // Of an affine matrix that is not flat.
+    Matrix inverse() const {
+        const Vec3 x{v[0], v[1], v[2]}, y{v[4], v[5], v[6]}, z{v[8], v[9], v[10]}, t{v[12], v[13], v[14]};
+        const float scale = 1 / x.cross(y).dot(z);
+        const Vec3 a = y.cross(z) * scale, b = z.cross(x) * scale, c = x.cross(y) * scale;
+        return {{a.x, b.x, c.x, 0, a.y, b.y, c.y, 0, a.z, b.z, c.z, 0, -a.dot(t), -b.dot(t), -c.dot(t), 1}};
+    }
+    bool mirrored() const {
+        return Vec3{v[0], v[1], v[2]}.cross({v[4], v[5], v[6]}).dot({v[8], v[9], v[10]}) < 0;
+    }
     static Matrix transform(Vec3 p, Vec3 angles, Vec3 scale) {
         float cx = 1, sx = 0, cy = 1, sy = 0, cz = 1, sz = 0;
         if (angles.x != 0) turn(angles.x, sx, cx);

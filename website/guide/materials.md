@@ -85,6 +85,55 @@ Set these fields to images loaded with `texture`. They need [OpenGL](/guide/perf
 
 `repeat` tiles all images, for example `repeat = 8` for a large floor. `castsShadow = false` leaves an object out of the shadows.
 
+## Sides, depth and order
+
+These settings are for effects that go beyond a normal object. They work with both renderers.
+
+| Method or field | Effect |
+| --- | --- |
+| `singleSided()` | Leave out faces that point away. This saves work for closed shapes |
+| `cull` | `material.BACK` or `material.FRONT` faces to leave out, or `material.NONE` |
+| `onTop()` | Draw in front of everything, for markers |
+| `order` | Draw later than objects with a lower number |
+| `depthTest` | When to draw compared to what is there, for example `material.GREATER` for only the hidden parts |
+| `depthWrite` | `false` does not hide what is drawn later |
+| `paint` | `false` draws no color, only depth and stencil |
+
+The stencil holds a small number for each pixel. One object writes it, and others only draw where it matches. This portal shows its inside only through its frame:
+
+```rook
+import game
+import three
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Portal extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        let window = this.world.addChild(mesh.plane())
+        window.rotation.x = -1.57
+        window.scale = Vec3(2, 1, 3)
+        let hole = material.flat(0).writeStencil(1)
+        hole.paint = false
+        hole.depthWrite = false
+        window.setMaterial(hole)
+
+        let inside = this.world.addChild(mesh.sphere(32, 20))
+        inside.position = Vec3(0.6, 0, 1)
+        inside.setMaterial(material.pbr(0xffa03a, 0.4, 0).readStencil(material.EQUAL, 1))
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Portal(), 640, 360, "Portal", 2) }
+```
+
 ## Metals look dark?
 
 Metals have no soft color of their own under a lamp or the sun, only highlights, and Castrel does not mirror the sky in them. Raise the roughness, lower the metallic value to about 0.5, or add [lights](/guide/lights) from several sides.

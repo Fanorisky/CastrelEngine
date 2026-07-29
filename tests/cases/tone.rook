@@ -1,0 +1,78 @@
+import bytes
+import game
+import game.image as image
+import three
+import three.camera as cam
+import three.environment as env
+import three.material as mat
+import three.mesh as mesh
+import three.scene as scene
+
+fn checkers() -> Int {
+    let pixels: [Int] = []
+    for i in 0..64 * 64 {
+        for channel in 0..3 { pixels.push((i / 32 + i / 2048) % 2 * 255) }
+        pixels.push(255)
+    }
+    return match bytes.fromArray(pixels) {
+        Ok(data) => image.create(64, 64, data)
+        Err(problem) => 0
+    }
+}
+
+fn square(world: scene.World, x: Float, material: Material3D) {
+    let node = world.addChild(mesh.plane())
+    node.rotation.x = -1.5707963267948966
+    node.position = Vec3(x, 0, 0)
+    node.setMaterial(material)
+}
+
+// The same squares, first as usual, then with light that the lens develops.
+fn row(world: scene.World, sky: env.Environment, y: Float) {
+    world.sky = sky
+    sky.noFog()
+    sky.shadowSize = 0
+    sky.background = false
+    world.camera.eye = Vec3(0, y, -10)
+    world.camera.target = Vec3(0, y, 0)
+    world.draw()
+}
+
+fn main() {
+    window(160, 120, "Tone", 1)
+    let world = scene.World()
+    world.setCamera(cam.Orthographic(12))
+    square(world, -6, mat.flat(0xffffff))
+    square(world, -4, mat.flat(0x4080c0))
+    square(world, -2, mat.pbr(0xc06030, 0.8, 0))
+    square(world, 0, mat.pbr(0, 1, 0).glow(0xff8040, 8))
+    square(world, 3, mat.flat(0xff0000).transparent(0.5))
+    clear(0x204060)
+    row(world, env.Environment(), -5)
+    let soft = env.Environment()
+    soft.highRange()
+    row(world, soft, -3.3)
+    let shining = env.Environment()
+    shining.highRange(env.FILMIC)
+    shining.glow(1)
+    row(world, shining, -1.6)
+
+    let floor = scene.World()
+    let ground = floor.addChild(mesh.plane())
+    ground.scale = Vec3(400, 1, 400)
+    let tiles = mat.flat(0xffffff).baseMap(checkers())
+    tiles.repeat = 100
+    ground.setMaterial(tiles)
+    floor.sky.background = false
+    floor.sky.shadowSize = 0
+    floor.sky.fog = 0
+    floor.camera.fov = 20
+    floor.camera.eye = Vec3(0, 6, -100)
+    floor.camera.target = Vec3(0, 6, 0)
+    floor.sky.textureFilter = 1
+    floor.draw()
+    present()
+    world.dispose()
+    floor.dispose()
+    print("ok")
+}

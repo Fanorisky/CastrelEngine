@@ -1,4 +1,5 @@
 #pragma once
+#include "collide.hpp"
 #include "model.hpp"
 #include <memory>
 #include <optional>
@@ -14,6 +15,12 @@ struct Camera {
     float fov, nearPlane, farPlane;
     float orthoHeight = 0;
 };
+// How the light of a scene turns into a picture, on the GPU.
+struct Lens {
+    bool hdr = false;
+    int curve = 0;
+    float exposure = 1, bloom = 0, threshold = 1;
+};
 struct Sky {
     Vec3 sun, light;
     float intensity, ambient;
@@ -24,6 +31,9 @@ struct Sky {
     int64_t panorama = 0;
     float fogStart = 0, fogEnd = 0;
     float shadowBias = 0.35f;
+    Lens lens{};
+    // 0 reads textures at full size, 1 shrinks them with the distance, more adds slanted samples.
+    int filtering = 0;
 };
 struct Light {
     Vec3 position;
@@ -58,6 +68,8 @@ struct Mesh {
     Sphere bounds;
     std::unique_ptr<GpuMesh> gpu;
     std::unique_ptr<Geometry> cpu;
+    // Finds triangles quickly. Built with the first question.
+    std::unique_ptr<Tree> tree;
 };
 // Two clips that blend into each other. Without a clip, a model rests.
 struct Stance {
@@ -83,7 +95,8 @@ struct Maps {
     int64_t shader;
     int64_t base, surface, normal, emission, occlusion;
     int alphaMode;
-    bool wireframe, unlit, nearest;
+    bool wireframe, unlit, nearest, mirrored;
+    Rules rules;
     auto operator<=>(const Maps&) const = default;
 };
 struct Draw {
@@ -99,6 +112,18 @@ struct Draw {
     // How many copies the shader places, or zero for one object.
     int many = 0;
 };
+// A line of the scene with its thickness in units of the canvas.
+struct Segment {
+    Vec3 from, to;
+    std::array<float, 4> color;
+    float width;
+};
+struct RayHit {
+    float distance;
+    Vec3 point, normal;
+    float u, v;
+    size_t part;
+};
 struct View {
     Camera camera;
     Sky sky;
@@ -107,6 +132,8 @@ struct View {
     int count = 0;
     std::vector<Draw> draws;
     std::vector<std::array<float, 16>> own;
+    // Hidden behind objects, and in front of everything.
+    std::vector<Segment> lines, marks;
     Pass pass = Pass::Color;
     bool nearest = false;
 };
@@ -129,6 +156,8 @@ class Scene {
     int copies = 0;
 
     void preview();
+    void previewLines(const std::vector<Segment>&, bool hidden);
+    const Tree& tree(const Mesh&, bool moving, std::optional<Tree>& temporary) const;
     void requirePass() const;
     void queue(int64_t handle, size_t part, const Mesh&, const Matrix&, const Material&);
     void clearTextures(Model&);
@@ -151,6 +180,13 @@ class Scene {
     void restore();
     int64_t upload(Geometry, int64_t replace = 0);
     int64_t upload(ModelData, int64_t replace = 0);
+    // Keeps the buffers when only the vertices of a mesh change.
+    int64_t make(Geometry, int64_t replace);
+    // The first triangle of a placed model on a ray whose direction sets the unit of distance.
+    std::optional<RayHit> cast(int64_t handle, const Matrix&, Vec3 origin, Vec3 direction, float limit);
+    // The nearest place on a placed model within a radius.
+    std::optional<RayHit> touch(int64_t handle, const Matrix&, Vec3 center, float radius);
+    void lines(std::span<const double> items, float width, float alpha, bool onTop);
     int64_t primitive(int64_t kind, int64_t segments, int64_t rings, double radius);
     const Model& model(int64_t handle);
     // A copy with its own pose. It keeps the original alive.
@@ -164,6 +200,7 @@ class Scene {
     void retain(int64_t handle);
     void release(int64_t handle);
     bool drawing() const { return active; }
+    bool ranged();
     void begin(const Camera&, const Sky&);
     void illuminate(const Light&);
     // Each copy takes a position, a rotation, a scale and a tint.

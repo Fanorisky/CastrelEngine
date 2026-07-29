@@ -60,6 +60,7 @@ export const guide = [
     { text: 'Lights', link: '/guide/lights' },
     { text: 'Sky, fog and shadows', link: '/guide/sky' },
     { text: '3D cameras', link: '/guide/3d-cameras' },
+    { text: 'Rays and picking', link: '/guide/3d-picking' },
     { text: '3D particles', link: '/guide/3d-particles' },
     { text: 'Effects and render targets', link: '/guide/effects' },
     { text: 'Passes and pixels', link: '/guide/passes' },
