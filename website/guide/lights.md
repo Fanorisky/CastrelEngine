@@ -6,7 +6,7 @@ A new world already has a sun. Add lamps and spotlights for mood and for scenes 
 
 ## The sun
 
-The sun belongs to the sky and lights everything from one direction. It is the only light that casts shadows.
+The sun belongs to the sky and lights everything from one direction.
 
 ```rook
 import game
@@ -100,9 +100,52 @@ fn main() {
 }
 ```
 
+## Shadows of lamps
+
+<LiveSample id="lamp-shadows" />
+
+Set `castsShadow` on a lamp or a spotlight, and objects block its light. This needs [OpenGL](/guide/performance#renderers).
+
+```rook
+import game
+import three
+import three.light as lights
+import three.mesh as mesh
+import three.scene as scene
+
+class Room extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(12, 1, 12)
+        let wall = this.world.addChild(mesh.cube())
+        wall.scale = Vec3(0.2, 3, 4)
+        wall.position.y = 1.5
+        let lamp = lights.Point(Vec3(-2, 2, 0), 0xffb060, 30, 12)
+        lamp.castsShadow = true
+        this.world.addLight(lamp)
+        this.world.sky.intensity = 0.1
+        this.world.camera.eye = Vec3(0, 7, -7)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Room(), 640, 360, "Room", 2) }
+```
+
+- A lamp draws the objects around it six times, once for each side. A spotlight draws them once and is much cheaper.
+- `world.sky.lampShadowSize` is the detail of each shadow, a power of two from 64 to 1024. It starts at 512.
+- An object with `castsShadow = false` in its material lets the light through. The bulb itself needs that.
+
 ## Limits
 
 - Up to 16 lamps and spotlights can be active in one frame. In a large level, add the nearest ones after `world.clearLights()`.
-- Lamps and spotlights do not cast shadows, so they shine through walls. Keep their radius small indoors.
+- A scene can hold 24 lamp shadows. A lamp needs 6 of them, a spotlight 1, and one with a cone wider than 1.2 also 6.
+- Lamps shine through walls until you set `castsShadow`.
 - `power` goes from 0 to 1,000,000. Double the distance needs about four times the power.
 - The software renderer lights each face as a whole. A lamp hardly shows on one large floor there, so test lamps with [OpenGL](/guide/performance#renderers).

@@ -6,6 +6,7 @@ import three.math as math
 
 extern fn castrelScenePass(pass: Int, nearest: Bool)
 extern fn castrelSceneNumber(first: Int)
+extern fn castrelContour(color: Int, width: Float, onTop: Bool)
 
 // What World.drawPass() draws instead of the lit picture.
 const ALBEDO = 1
@@ -36,6 +37,8 @@ class Node3D {
     var maxDistance: Float = 0
     // Added to the numbers of its materials in the MATERIAL_ID pass.
     var materialOffset: Int = 0
+    // The color, the width and whether it is on top. Set with three.outline.
+    var treeOutline: [Float] = []
     private var levels: [Level] = []
     private var instanceValues: [InstanceValue] = []
     private var parent: [Node3D] = []
@@ -129,6 +132,8 @@ class Node3D {
     }
     fn drawTree() {
         if !this.visible { return }
+        let line = this.treeOutline
+        if line.length > 0 { castrelContour(int(line[0]), line[1], line[2] > 0) }
         let p = this.position
         let r = this.rotation
         let s = this.scale
@@ -146,6 +151,7 @@ class Node3D {
             }
         }
         castrelNodeEnd()
+        if line.length > 0 { castrelContour(0, 0, false) }
     }
     fn dispose() {
         this.detach()

@@ -12,6 +12,8 @@ void attribute(GLuint index, int count, size_t stride, size_t offset, bool perIn
                           reinterpret_cast<void*>(offset));
     if (perInstance) glVertexAttribDivisor(index, 1);
 }
+// Behind the images of game shaders.
+constexpr GLuint lampUnit = 14, skyUnit = 15;
 void matrix(GLint location, const Matrix& m) {
     glUniformMatrix4fv(location, 1, GL_FALSE, m.v.data());
 }
@@ -98,6 +100,14 @@ Pipeline::Lit::Lit(const Program& p, bool complete) : pass(p, complete), colors(
     };
     for (auto [input, name] : inputs)
         input = location(p, name, complete);
+    const std::pair<GLint&, const char*> extras[] = {
+        {cascades, "cascades"},          {cascadeMatrix, "cascadeMatrix[0]"}, {cascadeBias, "cascadeBias"},
+        {lampShadow, "lampShadow[0]"},   {lampGrid, "lampGrid"},              {reflections, "reflections"},
+    };
+    for (auto [input, name] : extras)
+        input = location(p, name, false);
+    glUniform1i(location(p, "lampMap", false), lampUnit);
+    glUniform1i(location(p, "surroundings", false), skyUnit);
     GLint unit = 1;
     for (auto name : {"shadowMap", "surfaceMap", "normalMap", "emissiveMap", "occlusionMap"})
         glUniform1i(location(p, name, complete), unit++);
@@ -107,7 +117,8 @@ Pipeline::Pipeline(Device& d)
     : device(d), lit(shader::vertex, shader::fragment), depth(shader::vertex, shader::depth),
       sky(shader::skyVertex, shader::skyFragment), surfaces(lit, true), shadowPass(depth, true),
       background(sky, true), view(sky.uniform("view")), slope(sky.uniform("slope")),
-      usePanorama(sky.uniform("usePanorama")), skyFilm(sky.uniform("film")) {
+      usePanorama(sky.uniform("usePanorama")), skyFilm(sky.uniform("film")),
+      ranged_(sky.uniform("ranged")) {
     sky.use();
     glUniform1i(sky.uniform("panorama"), 0);
     for (size_t i = 0; i < samplers.size(); ++i) {
@@ -156,12 +167,11 @@ const Pipeline::Pass& Pipeline::select(const View& frame) {
     return extract->pass;
 }
 
-void Pipeline::setupShadow(int size) {
-    glBindFramebuffer(GL_FRAMEBUFFER, target);
-    glViewport(0, 0, size, size);
-    if (size != resolution) {
-        device.state.edit(shadow);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT,
+void Pipeline::open(DepthMap& to, int width, int height) {
+    glBindFramebuffer(GL_FRAMEBUFFER, to.frame);
+    if (width != to.width || height != to.height) {
+        device.state.edit(to.map);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT,
                      GL_UNSIGNED_INT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -169,7 +179,7 @@ void Pipeline::setupShadow(int size) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadow, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, to.map, 0);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
         const GLenum none = GL_NONE;
         glDrawBuffers(1, &none);
@@ -177,10 +187,40 @@ void Pipeline::setupShadow(int size) {
         glDrawBuffer(GL_NONE);
 #endif
         glReadBuffer(GL_NONE);
-        checkTarget("directional shadow map");
-        resolution = size;
+        checkTarget("shadow map");
+        to.width = width;
+        to.height = height;
     }
+    device.state.toggle(GL_SCISSOR_TEST, false);
     glClear(GL_DEPTH_BUFFER_BIT);
+}
+void Pipeline::castShadows(const View& frame) {
+    auto& state = device.state;
+    const auto pass = [&](const Matrix& way, uint32_t bit) {
+        if (std::ranges::none_of(frame.draws, [&](const Draw& d) { return d.shadow & bit; })) return;
+        const Cast cast{way, bit};
+        state.use(depth);
+        matrix(shadowPass.matrix, way);
+        batches(frame, &cast);
+    };
+    if (const int size = frame.sky.shadowSize) {
+        // Up to four squares in one picture.
+        const int columns = frame.sky.cascades > 1 ? 2 : 1, rows = frame.sky.cascades > 2 ? 2 : 1;
+        open(sunMap, size * columns, size * rows);
+        for (int i = 0; i < frame.sky.cascades; ++i) {
+            glViewport(size * (i & 1), size * (i >> 1), size, size);
+            pass(frame.suns[size_t(i)], 1u << i);
+        }
+    }
+    if (!rich) return;
+    const int count = int(frame.tiles.size()), size = count ? frame.sky.lampSize : 1;
+    const int rows = std::max(1, (count + lampTilesPerRow - 1) / lampTilesPerRow);
+    if (!count && lampMap.width) return;
+    open(lampMap, size * lampTilesPerRow, size * rows);
+    for (int i = 0; i < count; ++i) {
+        glViewport(size * (i % lampTilesPerRow), size * (i / lampTilesPerRow), size, size);
+        pass(frame.tiles[size_t(i)], 1u << (i + maxCascades));
+    }
 }
 
 Pipeline::Lines::Lines()
@@ -239,7 +279,7 @@ void Pipeline::filter(int amount) {
                         std::clamp(amount, 1, std::max(1, int(most))));
 }
 
-void Pipeline::batches(const View& frame, bool casting) {
+void Pipeline::batches(const View& frame, const Cast* casting) {
     auto& state = device.state;
     const Lit* material = nullptr;
     const bool plain = !casting && frame.pass != castrel::Pass::Color;
@@ -263,7 +303,7 @@ void Pipeline::batches(const View& frame, bool casting) {
         const auto& first = frame.draws[i];
         if (!outlined && first.maps.alphaMode == Blend) {
             outlined = true;
-            draw(frame.lines, frame, true);
+            between(frame);
             glBindBuffer(GL_ARRAY_BUFFER, instances);
             shader = -1;
         }
@@ -271,7 +311,10 @@ void Pipeline::batches(const View& frame, bool casting) {
         ownStaging.clear();
         do {
             const auto& draw = frame.draws[i++];
-            if (!(casting ? draw.shadow : draw.visible)) continue;
+            if (!(casting ? casting->bits ? (draw.shadow & casting->bits) != 0
+                                          : draw.visible && draw.maps.alphaMode != Blend
+                          : draw.visible))
+                continue;
             staging.push_back(draw.instance);
             if (draw.own >= 0) ownStaging.push_back(frame.own[size_t(draw.own)]);
         } while (!first.many && i < frame.draws.size() && !frame.draws[i].many &&
@@ -352,10 +395,72 @@ void Pipeline::batches(const View& frame, bool casting) {
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 #endif
-    if (!outlined) draw(frame.lines, frame, true);
+    if (!outlined) between(frame);
     if (!casting) state.usual();
     if (!casting && !plain) draw(frame.marks, frame, false);
     state.depthMask(true);
+}
+
+// The maps that all surfaces share.
+void Pipeline::maps(const View& frame) {
+    auto& state = device.state;
+    state.sampler(1, 0);
+    state.texture(1, frame.sky.shadowSize ? GLuint(sunMap.map) : 0);
+    if (!rich) return;
+    state.sampler(lampUnit, 0);
+    state.texture(lampUnit, lampMap.map);
+    state.sampler(skyUnit, 0);
+    state.cube(skyUnit, around);
+}
+// Runs after the solid objects and before the transparent ones.
+void Pipeline::between(const View& frame) {
+    if (exposing) {
+        film->touch(frame, around);
+        maps(frame);
+    }
+    draw(frame.lines, frame, true);
+}
+void Pipeline::outline(const View& frame) {
+    if (frame.contours.empty() ||
+        std::ranges::none_of(frame.draws, [](const Draw& d) { return d.contour >= 0 && d.visible; }))
+        return;
+    auto& state = device.state;
+    if (!contours) contours.emplace(device);
+    contours->open();
+    const auto camera = frame.projection * frame.view;
+    if (std::ranges::any_of(frame.contours, [](const Contour& c) { return !c.onTop; })) {
+        const Cast solid{camera, 0};
+        state.use(depth);
+        matrix(shadowPass.matrix, camera);
+        batches(frame, &solid);
+    }
+    state.use(contours->shape);
+    matrix(contours->matrix, camera);
+    glBindBuffer(GL_ARRAY_BUFFER, instances);
+    state.toggle(GL_DEPTH_TEST, true);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1, -8);
+    float widest = 0;
+    for (const auto& item : frame.draws) {
+        if (item.contour < 0 || !item.visible || item.many) continue;
+        const auto& line = frame.contours[size_t(item.contour)];
+        const float width = line.width * device.density();
+        widest = std::max(widest, width);
+        state.apply(line.onTop ? Always : Usual, 0, false, true, 0, 0, 0);
+        state.bind(item.mesh->gpu->layout);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(Instance), &item.instance, GL_STREAM_DRAW);
+        glUniform1i(contours->textured, item.maps.base != 0);
+        glUniform1i(contours->alphaMode, item.maps.alphaMode);
+        state.sampler(0, samplers[item.maps.nearest]);
+        state.texture(0, item.maps.base ? device.texture(item.maps.base) : device.white());
+        glUniform4f(contours->mark, line.color.x, line.color.y, line.color.z, std::min(width, 255.f) / 256.f);
+        glDrawElementsInstanced(GL_TRIANGLES, item.mesh->gpu->count, GL_UNSIGNED_INT, nullptr, 1);
+        ++device.stats.draws;
+        device.stats.triangles += size_t(item.mesh->gpu->count / 3);
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    state.usual();
+    contours->draw(widest);
 }
 
 void Pipeline::render(const View& frame) {
@@ -367,16 +472,34 @@ void Pipeline::render(const View& frame) {
     state.blend(0);
     state.toggle(GL_CULL_FACE, false);
     const auto& env = frame.sky;
+    const bool colorful = frame.pass == castrel::Pass::Color;
     filter(env.filtering);
-    if (env.shadowSize) {
-        setupShadow(env.shadowSize);
-        state.use(depth);
-        matrix(shadowPass.matrix, frame.sun);
-        batches(frame, true);
+    if (!frame.panorama) {
+        if (panorama) panorama.reset(), state.forget();
+    } else if (!panorama || panorama->light != frame.panorama) {
+        panorama.reset();
+        state.forget();
+        panorama.emplace(frame.panorama);
+        state.edit(panorama->image);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, frame.panoramaWidth, frame.panoramaHeight, 0, GL_RGB,
+                     GL_HALF_FLOAT, frame.panorama->data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        sampling(GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        checkGL("uploading a panorama");
     }
+    const GLuint picture = panorama ? GLuint(panorama->image) : env.panorama ? device.texture(env.panorama) : 0;
+    around = 0;
+    if (colorful && env.reflections > 0) {
+        if (!surroundings) surroundings.emplace(device);
+        around = surroundings->show(env, picture, panorama ? panorama->light.get() : nullptr);
+    }
+    rich = colorful && (around || env.cascades > 1 || env.lens.mirror > 0 || !frame.tiles.empty());
+    castShadows(frame);
 
     exposing = 0;
-    if (env.lens.hdr && frame.pass == castrel::Pass::Color) {
+    if (colorful && (env.lens.hdr || env.lens.occlusion > 0 || env.lens.mirror > 0)) {
         if (!film) film.emplace(device);
         if (film->open(env.lens)) exposing = env.lens.curve ? 1 : 2;
     }
@@ -394,43 +517,78 @@ void Pipeline::render(const View& frame) {
         background.set(env);
         glUniform1i(usePanorama, env.panorama != 0);
         glUniform1i(skyFilm, exposing);
-        state.texture(0, env.panorama ? device.texture(env.panorama) : 0);
+        glUniform1i(ranged_, panorama && exposing);
+        state.texture(0, exposing || !env.panorama ? picture : device.texture(env.panorama));
         state.bind(fullscreen);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         ++device.stats.draws;
         ++device.stats.triangles;
         state.toggle(GL_DEPTH_TEST, true);
     }
-    state.sampler(1, 0);
-    state.texture(1, env.shadowSize ? GLuint(shadow) : 0);
-    batches(frame, false);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    // Without this, the edges of the blurred sides show.
+    if (around) glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+#endif
+    if (exposing && env.lens.mirror > 0) film->surfaces(true);
+    maps(frame);
+    batches(frame, nullptr);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    if (around) glDisable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+#endif
     if (exposing) film->develop(env.lens);
+    if (colorful) outline(frame);
     std::erase_if(customs, [&](const auto& entry) { return frames - entry.second.used > 120; });
     checkFrame("rendering the scene");
 }
 
-const Pipeline::Lit& Pipeline::select(int64_t id, const View& frame, bool casting) {
+const Pipeline::Lit& Pipeline::select(int64_t id, const View& frame, const Cast* casting) {
+    const auto camera = frame.projection * frame.view;
     if (!id) {
-        device.state.use(lit);
-        if (std::exchange(surfacesFrame, frames) != frames)
-            illuminate(surfaces, frame, frame.projection * frame.view);
-        return surfaces;
+        if (rich && !richSurfaces) {
+            richProgram.emplace(shader::vertex, shader::rich(shader::fragment).c_str());
+            richSurfaces.emplace(*richProgram, false);
+            device.state.forget();
+            maps(frame);
+            glBindBuffer(GL_ARRAY_BUFFER, instances);
+        }
+        device.state.use(rich ? *richProgram : lit);
+        const auto& inputs = rich ? *richSurfaces : surfaces;
+        if (std::exchange(rich ? richFrame : surfacesFrame, frames) != frames) illuminate(inputs, frame, camera);
+        return inputs;
     }
-    const auto& program = device.shading->bind(id, casting);
+    using Stage = Shading::Stage;
+    const auto& program = device.shading->bind(id, casting ? Stage::Depth : rich ? Stage::Rich : Stage::Main);
     auto& custom = customs[program.generation];
     custom.used = frames;
-    auto& inputs = casting ? custom.shadow : custom.color;
-    if (!inputs) inputs.emplace(casting ? *program.depth.gl : *program.main.gl, false);
-    auto& current = casting ? custom.shadowFrame : custom.colorFrame;
+    auto& inputs = casting ? custom.shadow : rich ? custom.rich : custom.color;
+    if (!inputs) inputs.emplace(casting ? *program.depth.gl : rich ? *program.rich.gl : *program.main.gl, false);
+    auto& current = casting ? custom.shadowFrame : rich ? custom.richFrame : custom.colorFrame;
     if (std::exchange(current, frames) != frames)
-        illuminate(*inputs, frame, casting ? frame.sun : frame.projection * frame.view);
+        illuminate(*inputs, frame, camera);
+    if (casting) matrix(inputs->pass.matrix, casting->matrix);
     return *inputs;
 }
 
 void Pipeline::illuminate(const Lit& to, const View& frame, const Matrix& projection) const {
     const auto& env = frame.sky;
     matrix(to.pass.matrix, projection);
-    matrix(to.lightMatrix, frame.sun);
+    matrix(to.lightMatrix, frame.suns[0]);
+    if (to.cascades >= 0) {
+        glUniform1i(to.cascades, env.cascades);
+        glUniformMatrix4fv(to.cascadeMatrix, env.cascades, GL_FALSE, frame.suns[0].v.data());
+        glUniform4fv(to.cascadeBias, 1, frame.sunBias.data());
+    }
+    if (to.lampShadow >= 0) {
+        std::array<GLfloat, 32> lamps{};
+        for (size_t i = 0; i < size_t(frame.count); ++i) {
+            lamps[i * 2] = float(frame.lamps[i].first);
+            lamps[i * 2 + 1] = frame.lamps[i].second;
+        }
+        glUniform2fv(to.lampShadow, std::max(1, frame.count), lamps.data());
+        glUniform2f(to.lampGrid, float(std::max(1, lampMap.height * lampTilesPerRow / std::max(1, lampMap.width))),
+                    1.f / float(env.lampSize));
+    }
+    glUniform1f(to.reflections, around ? env.reflections : 0);
     vector(to.eye, frame.camera.eye);
     to.colors.set(env);
     glUniform1f(to.ambient, env.ambient);

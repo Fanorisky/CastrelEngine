@@ -389,6 +389,17 @@ struct Game final : Platform {
     // Hold for the next scene.
     castrel::Lens lens{};
     int filtering = 0;
+    struct {
+        float reflections = 0;
+        int cascades = 1, lampSize = 512;
+        float occlusion = 0, occlusionRadius = 0.5f, mirror = 0;
+    } glare{};
+    // Holds for the next light.
+    bool lampCasts = false;
+    void illuminate(castrel::Light light) {
+        light.casts = std::exchange(lampCasts, false);
+        scene().illuminate(light);
+    }
     static castrel::Matrix matrix(const CvValue& value) {
         const auto numbers = rook::elements<double>(value);
         if (numbers.size() != 16) throw std::runtime_error("a matrix has sixteen numbers");
@@ -457,6 +468,13 @@ struct Game final : Platform {
         }
         sky.lens = std::exchange(lens, {});
         sky.filtering = std::exchange(filtering, 0);
+        const auto extra = std::exchange(glare, {});
+        sky.reflections = extra.reflections;
+        sky.cascades = extra.cascades;
+        sky.lampSize = extra.lampSize;
+        sky.lens.occlusion = extra.occlusion;
+        sky.lens.occlusionRadius = extra.occlusionRadius;
+        sky.lens.mirror = extra.mirror;
         scene().begin(view, sky);
     }
     const castrel::ModelNode& modelNode(int64_t id, int64_t index) {
@@ -1663,7 +1681,7 @@ struct Game final : Platform {
             break;
         case CV_SceneLight3D:
             if (!scene3d) throw std::runtime_error("begin a 3D scene before adding a light");
-            scene3d->illuminate({{float(a[0].f), float(a[1].f), float(a[2].f)},
+            illuminate({{float(a[0].f), float(a[1].f), float(a[2].f)},
                                  float(a[3].f),
                                  castrel::rgb(uint32_t(a[4].i)),
                                  float(a[5].f)});

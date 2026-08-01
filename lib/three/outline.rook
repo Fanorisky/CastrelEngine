@@ -1,0 +1,13 @@
+namespace three.outline
+import three
+import three.scene as scene
+
+// Draws a line around a node and its children. With `onTop`, the line also shows through walls.
+// Needs OpenGL. The width is in units of the canvas.
+fn show(node: scene.Node3D, color: Int = 0xffffff, width: Float = 2, onTop: Bool = false) {
+    assert(width > 0 && width <= 64, "an outline is up to 64 units wide")
+    node.treeOutline = [color, width, 0]
+    if onTop { node.treeOutline[2] = 1 }
+}
+fn hide(node: scene.Node3D) { node.treeOutline = [] }
+fn shown(node: scene.Node3D) -> Bool { return node.treeOutline.length > 0 }

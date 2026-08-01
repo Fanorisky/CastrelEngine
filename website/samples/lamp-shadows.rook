@@ -1,0 +1,83 @@
+import game
+import game.graphics as gfx
+import three
+import three.environment as env
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.outline as outline
+import three.ray as ray
+import three.scene as scene
+
+class Cellar extends App {
+    var world: scene.World = scene.World()
+    var lamp: lights.Point = lights.Point(Vec3(0, 1.6, 0), 0xffb060, 26, 14)
+    var bulb: scene.Node3D = scene.Node3D()
+    var picker: ray.Picker = ray.Picker(scene.World())
+    var turn: Float = 0
+
+    override fn init() {
+        gfx.antialias()
+        gfx.sharp()
+        let sky = env.Environment()
+        sky.gradient(0x05060a, 0x05060a)
+        sky.noFog()
+        sky.intensity = 0.15
+        sky.ambient = 0.12
+        sky.shadowSize = 0
+        this.world.sky = sky
+        let stone = material.pbr(0xa0988c, 0.9, 0)
+        this.box(Vec3(0, -0.1, 0), Vec3(14, 0.2, 10), stone)
+        this.box(Vec3(0, 1.5, 4), Vec3(14, 3, 0.3), stone)
+        this.box(Vec3(-2.6, 1, 2.4), Vec3(0.3, 2, 3), stone)
+        let wood = material.pbr(0x9a6a3c, 0.8, 0)
+        for i in 0..9 {
+            let angle = i * 0.7
+            let post = this.box(Vec3(cos(angle) * 2.6, 0.5 + (i % 3) * 0.2, sin(angle) * 2), Vec3(0.5, 1 + (i % 3) * 0.4, 0.5), wood)
+            post.rotation.y = angle
+        }
+        this.bulb = this.world.addChild(mesh.sphere(20, 14))
+        this.bulb.scale = Vec3(0.25, 0.25, 0.25)
+        let shine = material.flat(0xffe0b0)
+        shine.castsShadow = false
+        this.bulb.setMaterial(shine)
+        this.lamp.castsShadow = true
+        this.world.addLight(this.lamp)
+        let beam = lights.Spot(Vec3(5.5, 4, -2), Vec3(-0.4, -1, 0.3), 0x6090ff, 50, 12)
+        beam.cone(0.35, 0.55)
+        beam.castsShadow = true
+        this.world.addSpotLight(beam)
+        this.world.camera.eye = Vec3(0, 6.5, -7.5)
+        this.world.camera.target = Vec3(0, 0.3, 0.6)
+        this.picker = ray.Picker(this.world)
+        this.picker.ignore(this.bulb)
+    }
+
+    fn box(at: Vec3, size: Vec3, look: Material3D) -> scene.Node3D {
+        let node = this.world.addChild(mesh.cube())
+        node.position = at
+        node.scale = size
+        node.setMaterial(look)
+        return node
+    }
+
+    override fn update(dt: Float) {
+        this.turn += dt * 0.6
+        this.lamp.position = Vec3(cos(this.turn) * 1.3, 1.5 + sin(this.turn * 2) * 0.3, sin(this.turn) * 1.1)
+        this.bulb.position = this.lamp.position
+        let old = this.picker.hover
+        this.picker.update()
+        if this.picker.changed {
+            if old.found { outline.hide(old.node) }
+            if this.picker.hover.found { outline.show(this.picker.hover.node, 0x80e0ff, 2) }
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        text("POINT AT SOMETHING", 12, 12, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Cellar(), 640, 360, "Lamp shadows", 2) }

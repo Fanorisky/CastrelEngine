@@ -458,9 +458,22 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     range(sky.lens.exposure, 0, 1000, "invalid exposure");
     range(sky.lens.bloom, 0, 100, "invalid bloom");
     range(sky.lens.threshold, 0, 1000, "invalid bloom threshold");
+    range(sky.lens.occlusion, 0, 10, "invalid occlusion");
+    range(sky.lens.occlusionRadius, 0.001f, 1000, "invalid occlusion radius");
+    range(sky.lens.mirror, 0, 10, "invalid screen reflections");
+    range(sky.reflections, 0, 100, "invalid reflections");
+    if (sky.cascades < 1 || sky.cascades > maxCascades) throw std::runtime_error("a sun has 1 to 4 shadow cascades");
+    if (sky.lampSize < 64 || sky.lampSize > 1024 || (sky.lampSize & (sky.lampSize - 1)))
+        throw std::runtime_error("the shadow size of lamps must be a power of two from 64 to 1024");
     if (sky.lens.curve < 0 || sky.lens.curve > 3) throw std::runtime_error("invalid tone curve");
     if (sky.filtering < 0 || sky.filtering > 16) throw std::runtime_error("texture filtering must be in 0..16");
-    if (sky.panorama) canvas.image(sky.panorama);
+    frame.panorama = nullptr;
+    if (sky.panorama) {
+        const auto& picture = canvas.image(sky.panorama);
+        frame.panorama = picture.light;
+        frame.panoramaWidth = picture.width;
+        frame.panoramaHeight = picture.height;
+    }
     frame.camera = camera;
     frame.sky = sky;
     frame.sky.sun = sky.sun.unit();
@@ -471,6 +484,11 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     frame.own.clear();
     frame.lines.clear();
     frame.marks.clear();
+    frame.tiles.clear();
+    frame.contours.clear();
+    lampVolumes.clear();
+    contour = -1;
+    outerContours.clear();
     frame.pass = Pass::Color;
     frame.nearest = false;
     look = 0;
@@ -481,10 +499,27 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
                            : Matrix::perspective(camera.fov, float(width) / height,
                                                  camera.nearPlane, camera.farPlane);
     cameraVolume.emplace(frame.projection * frame.view);
-    sunVolume.reset();
+    sunVolumes.clear();
     if (device && sky.shadowSize) {
-        frame.sun = Matrix::sunlight(camera.target, frame.sky.sun, sky.shadowRadius);
-        sunVolume.emplace(frame.sun);
+        if (sky.cascades == 1) {
+            frame.suns[0] = Matrix::sunlight(camera.target, frame.sky.sun, sky.shadowRadius);
+            frame.sunBias[0] = 1;
+        } else {
+            const float aspect = float(width) / height;
+            const bool flat = camera.orthoHeight > 0;
+            const float slope = flat ? camera.orthoHeight / 2 : std::tan(camera.fov * pi / 360.f);
+            const auto spheres =
+                cascadeSpheres(camera.eye, (camera.target - camera.eye).unit(), slope * aspect, slope, flat,
+                               camera.nearPlane, std::min(sky.shadowRadius, camera.farPlane), sky.cascades);
+            for (size_t i = 0; i < size_t(sky.cascades); ++i) {
+                // Tall objects outside of a small area still throw shadows into it.
+                const float depth = 2 * std::max(spheres[i].radius, sky.shadowRadius);
+                frame.suns[i] = cascadeMatrix(spheres[i], frame.sky.sun, depth, sky.shadowSize);
+                frame.sunBias[i] = 2 * spheres[i].radius / depth;
+            }
+        }
+        for (size_t i = 0; i < size_t(sky.cascades); ++i)
+            sunVolumes.emplace_back(frame.suns[i]);
     }
     active = true;
 }
@@ -551,6 +586,52 @@ void Scene::illuminate(const Light& light) {
     auto& stored = frame.lights[frame.count++];
     stored = light;
     if (light.outer >= 0) stored.direction = light.direction.unit();
+    auto& [first, cone] = frame.lamps[size_t(frame.count) - 1];
+    first = -1;
+    cone = 0;
+    if (!light.casts || !device || light.power == 0) return;
+    const bool narrow = light.outer >= 0 && light.outer <= widestCone;
+    first = int(frame.tiles.size());
+    if (first + (narrow ? 1 : 6) > maxLampTiles)
+        throw std::runtime_error("the lamps of a scene cast up to 24 shadows: 6 for a point light and 1 for a spotlight");
+    const float border = lampBorder(frame.sky.lampSize);
+    if (narrow) {
+        cone = border / std::tan(light.outer);
+        frame.tiles.push_back(lampLens(cone, light.radius) * lampCone(light.position, stored.direction));
+    } else {
+        for (int side = 0; side < 6; ++side)
+            frame.tiles.push_back(lampLens(border, light.radius) * lampSide(light.position, side));
+    }
+    for (size_t i = size_t(first); i < frame.tiles.size(); ++i)
+        lampVolumes.emplace_back(frame.tiles[i]);
+}
+uint32_t Scene::shadows(const Material& material, const Sphere& bounds) const {
+    if (!material.castsShadow || material.alphaMode == Blend) return 0;
+    uint32_t bits = 0;
+    for (size_t i = 0; i < sunVolumes.size(); ++i)
+        if (copies || sunVolumes[i].visible(bounds)) bits |= 1u << i;
+    for (size_t i = 0; i < lampVolumes.size(); ++i)
+        if (copies || lampVolumes[i].visible(bounds)) bits |= 1u << (i + maxCascades);
+    return bits;
+}
+void Scene::outline(Vec3 color, float width, bool onTop) {
+    requirePass();
+    range(width, 0, 64, "an outline is up to 64 units wide");
+    if (width <= 0) {
+        contour = outerContours.empty() ? -1 : outerContours.back();
+        if (!outerContours.empty()) outerContours.pop_back();
+        return;
+    }
+    outerContours.push_back(contour);
+    contour = -1;
+    if (!device || frame.pass != Pass::Color) return;
+    const Contour next{color, width, onTop};
+    const auto found = std::ranges::find_if(frame.contours, [&](const Contour& c) {
+        return c.width == next.width && c.onTop == next.onTop && c.color.x == next.color.x &&
+               c.color.y == next.color.y && c.color.z == next.color.z;
+    });
+    contour = int(found - frame.contours.begin());
+    if (found == frame.contours.end()) frame.contours.push_back(next);
 }
 void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matrix& transform,
                   const Material& material) {
@@ -569,8 +650,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     auto center = transform.point(mesh.bounds.center);
     auto radius = mesh.bounds.radius * transform.radiusScale();
     bool visible = copies || cameraVolume->visible({center, radius});
-    bool shadow = material.castsShadow && material.alphaMode != Blend && sunVolume &&
-                  (copies || sunVolume->visible({center, radius}));
+    const auto shadow = shadows(material, {center, radius});
     if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
@@ -594,7 +674,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                             material.metallic, material.repeat, material.emissive, material.opacity,
                             material.cutoff, material.normalScale, material.occlusionStrength},
                            own,
-                           copies});
+                           copies,
+                           contour});
 }
 void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMaterial,
                  bool wireframe) {
@@ -651,8 +732,7 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             const Sphere bounds{transform.point(mesh.bounds.center),
                                 mesh.bounds.radius * transform.radiusScale()};
             const bool visible = cameraVolume->visible(bounds);
-            const bool shadow = material.castsShadow && material.alphaMode != Blend && sunVolume &&
-                                sunVolume->visible(bounds);
+            const auto shadow = shadows(material, bounds);
             if (!visible) ++(device ? device->stats : previewStats).culled;
             if (!visible && !shadow) continue;
             auto& draw = frame.draws.emplace_back(frame.draws[first]);

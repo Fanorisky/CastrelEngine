@@ -1,4 +1,5 @@
 #include "shading.hpp"
+#include "shaders.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -54,12 +55,21 @@ void Shading::link(Program& p) const {
     // A game can load the kernel and then find out that it cannot run.
     if (p.info.group[0] && !device->compute) return;
     device->activate();
+    p.rich = {};
+    prepare(p, Stage::Main);
+    if (!p.info.source(nativeProfile()).depth.empty()) prepare(p, Stage::Depth);
+}
+void Shading::prepare(Program& p, Stage stage) const {
     const auto& source = p.info.source(nativeProfile());
+    auto& to = stage == Stage::Depth ? p.depth : stage == Stage::Rich ? p.rich : p.main;
     const char* engine = p.info.kind == rksl::Kind::Sprite    ? "atlas"
                          : p.info.kind == rksl::Kind::Surface ? "baseMap"
                                                               : "source";
-    auto prepare = [&](Linked& to, const std::string& fragment) {
+    try {
         to = {};
+        const auto fragment = stage == Stage::Depth  ? source.depth
+                              : stage == Stage::Rich ? shader::rich(source.fragment)
+                                                     : source.fragment;
         if (p.info.group[0])
             to.gl.emplace(source.compute.c_str());
         else
@@ -90,10 +100,6 @@ void Shading::link(Program& p) const {
                                     used ? find((buffer.symbol + "Count").c_str()) : -1);
             if (used && !p.info.group[0]) glUniform1i(to.buffers.back().first, unit++);
         }
-    };
-    try {
-        prepare(p.main, source.fragment);
-        if (!source.depth.empty()) prepare(p.depth, source.depth);
         checkGL("linking a shader");
     } catch (const std::exception& e) {
         device->state.forget();
@@ -705,13 +711,14 @@ void Shading::requireMany(int64_t id) {
             ": every copy would land in one place. Move them with engine.instance");
 }
 
-Shading::Program& Shading::bind(int64_t id, bool depth, size_t pass) {
+Shading::Program& Shading::bind(int64_t id, Stage stage, size_t pass) {
     using rksl::Type;
     auto& instance = get(id);
     auto& p = resolve(instance).at(pass);
     auto& state = device->state;
     if (!samplers) samplers.emplace();
-    auto& to = depth ? p.depth : p.main;
+    if (stage == Stage::Rich && !p.rich.gl) prepare(p, stage);
+    auto& to = stage == Stage::Depth ? p.depth : stage == Stage::Rich ? p.rich : p.main;
     state.use(*to.gl);
     if (to.time >= 0 || to.delta >= 0 || to.canvas >= 0) {
         if (std::exchange(to.tick, tick) != tick) {

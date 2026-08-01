@@ -56,6 +56,59 @@ fn main() { run(Morning(), 640, 360, "Morning", 2) }
 
 A panorama is one image that is twice as wide as it is high, called equirectangular by most tools.
 
+## Reflections
+
+<LiveSample id="reflections" />
+
+Without help, metal looks dark, because it only shows what is around it. These methods of `Environment` add that. They need [OpenGL](/guide/performance#renderers).
+
+| Method | Effect |
+| --- | --- |
+| `surround(path)` | Shows a panorama and lights the scene with it |
+| `reflect(strength)` | Lights the scene with the sky or panorama that is already there |
+| `mirror(strength)` | Smooth surfaces also show other objects |
+| `darkCorners(strength, radius)` | Corners and gaps smaller than the radius get darker |
+
+```rook
+import game
+import three
+import three.environment as environment
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Trophy extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        let sky = environment.Environment()
+        sky.surround("studio.hdr")
+        sky.highRange(environment.FILMIC)
+        sky.darkCorners()
+        sky.noFog()
+        this.world.sky = sky
+        let ring = this.world.addChild(mesh.torus(64, 24, 0.2))
+        ring.setMaterial(material.pbr(0xffd28a, 0.2, 1))
+        ring.rotation.x = 1.2
+        this.world.camera.eye = Vec3(0, 1, -3)
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Trophy(), 640, 360, "Trophy", 2) }
+```
+
+- Panoramas can be PNG, JPEG or **HDR** files, the format of Radiance. HDR keeps how bright lamps and windows are, so they shine in reflections too.
+- The light of the panorama replaces `ambient`. The sun and lamps still add to it, and `intensity = 0` turns the sun off.
+- The roughness of a [material](/guide/materials) decides how blurred its reflections are.
+- `mirror` only knows what is in the picture. What is behind the camera or behind another object comes from the panorama.
+- `reflect` prepares the light again whenever the colors of the sky or the panorama change. Do not change them in every frame on a phone.
+- `mirror` and `darkCorners` cost about as much as one or two full screens each. Try them on a real phone first.
+
 ## Bright light
 
 <LiveSample id="tone-mapping" />
@@ -108,5 +161,7 @@ A new sky has a trace of fog, which you can remove with `noFog()`. The fog color
 - **size** is the resolution, a power of two from 128 to 4096. 0 turns shadows off.
 - **radius** is the area with shadows, in units around the camera's `target`. A smaller area gives sharper shadows.
 - **bias** removes dark stripes on lit surfaces. If shadows float away from their objects, lower it.
+
+In a large level, one picture of the shadows is either sharp or large. `farShadows(distance, cascades)` uses two to four pictures instead: sharp ones near the camera, and others up to that distance from it. Each one draws the objects again.
 
 If shadows are missing, check that the camera's target is near your objects. The area moves with it.

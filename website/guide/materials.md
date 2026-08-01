@@ -134,6 +134,48 @@ class Portal extends App {
 fn main() { run(Portal(), 640, 360, "Portal", 2) }
 ```
 
+## Outlines
+
+`three.outline` draws a line around an object and its children, for example when the pointer is over it.
+
+```rook
+import game
+import three
+import three.mesh as mesh
+import three.outline as outline
+import three.ray as ray
+import three.scene as scene
+
+class Shelf extends App {
+    var world: scene.World = scene.World()
+    var picker: ray.Picker = ray.Picker(scene.World())
+
+    override fn init() {
+        for i in 0..4 {
+            let ball = this.world.addChild(mesh.sphere(32, 20))
+            ball.position.x = i * 1.5 - 2.25
+        }
+        this.picker = ray.Picker(this.world)
+    }
+
+    override fn update(dt: Float) {
+        let old = this.picker.hover
+        this.picker.update()
+        if old.found { outline.hide(old.node) }
+        if this.picker.hover.found { outline.show(this.picker.hover.node, 0xffe070, 3) }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Shelf(), 640, 360, "Shelf", 2) }
+```
+
+The width is in units of the canvas at every distance. `outline.show(node, color, width, true)` also shows the line through walls. Outlines need [OpenGL](/guide/performance#renderers), and they follow the mesh without the changes of a surface shader.
+
 ## Metals look dark?
 
-Metals have no soft color of their own under a lamp or the sun, only highlights, and Castrel does not mirror the sky in them. Raise the roughness, lower the metallic value to about 0.5, or add [lights](/guide/lights) from several sides.
+Metals have no soft color of their own, only what they mirror. Let them [reflect the sky or a panorama](/guide/sky#reflections). Without OpenGL, raise the roughness, lower the metallic value to about 0.5, or add [lights](/guide/lights) from several sides.

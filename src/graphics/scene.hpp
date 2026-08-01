@@ -1,6 +1,7 @@
 #pragma once
 #include "collide.hpp"
 #include "model.hpp"
+#include "shadows.hpp"
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -20,6 +21,8 @@ struct Lens {
     bool hdr = false;
     int curve = 0;
     float exposure = 1, bloom = 0, threshold = 1;
+    // Darkens corners within a radius, and adds what a shiny surface reflects of the picture.
+    float occlusion = 0, occlusionRadius = 0.5f, mirror = 0;
 };
 struct Sky {
     Vec3 sun, light;
@@ -34,6 +37,9 @@ struct Sky {
     Lens lens{};
     // 0 reads textures at full size, 1 shrinks them with the distance, more adds slanted samples.
     int filtering = 0;
+    // How strongly surfaces reflect the sky. Zero uses the ambient light.
+    float reflections = 0;
+    int cascades = 1, lampSize = 512;
 };
 struct Light {
     Vec3 position;
@@ -42,6 +48,7 @@ struct Light {
     float power;
     Vec3 direction{};
     float outer = -1, inner = -1;
+    bool casts = false;
 };
 struct Pose {
     Vec3 position, rotation, scale;
@@ -104,13 +111,22 @@ struct Draw {
     int64_t id;
     size_t part;
     Maps maps;
-    bool visible, shadow;
+    bool visible;
+    // One bit for each sun cascade and then for each tile of the lamps.
+    uint32_t shadow;
     float distance;
     Instance instance;
     // The values of a shader for this object in the list of the view.
     int own = -1;
     // How many copies the shader places, or zero for one object.
     int many = 0;
+    // The outline in the list of the view.
+    int contour = -1;
+};
+struct Contour {
+    Vec3 color;
+    float width;
+    bool onTop;
 };
 // A line of the scene with its thickness in units of the canvas.
 struct Segment {
@@ -127,7 +143,15 @@ struct RayHit {
 struct View {
     Camera camera;
     Sky sky;
-    Matrix view, projection, sun;
+    Matrix view, projection;
+    std::array<Matrix, maxCascades> suns;
+    std::array<float, maxCascades> sunBias{};
+    std::vector<Matrix> tiles;
+    // The first tile of each light, or -1, and the scale of a cone.
+    std::array<std::pair<int, float>, 16> lamps{};
+    std::shared_ptr<const std::vector<uint16_t>> panorama;
+    int panoramaWidth = 0, panoramaHeight = 0;
+    std::vector<Contour> contours;
     std::array<Light, 16> lights{};
     int count = 0;
     std::vector<Draw> draws;
@@ -149,7 +173,11 @@ class Scene {
     std::unordered_map<int64_t, Model> models;
     int64_t next = 0;
     View frame;
-    std::optional<Frustum> cameraVolume, sunVolume;
+    std::optional<Frustum> cameraVolume;
+    std::vector<Frustum> sunVolumes, lampVolumes;
+    uint32_t shadows(const Material&, const Sphere&) const;
+    int contour = -1;
+    std::vector<int> outerContours;
     bool active = false;
     std::vector<Matrix> transforms;
     std::optional<Mesh> particle;
@@ -197,6 +225,8 @@ class Scene {
     void filter(int64_t handle, bool nearest);
     void only(Pass, bool nearest);
     void number(int64_t first) { look = first; }
+    // Draws an outline around the next objects, until a width of zero returns to the one before.
+    void outline(Vec3 color, float width, bool onTop);
     void retain(int64_t handle);
     void release(int64_t handle);
     bool drawing() const { return active; }

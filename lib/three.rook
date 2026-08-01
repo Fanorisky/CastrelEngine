@@ -119,6 +119,9 @@ extern fn castrelSurfaceRules(order: Int, cull: Int, depthTest: Int, depthWrite:
                               stencilTest: Int, stencilValue: Int, stencilPass: Int)
 extern fn castrelSceneLens(hdr: Bool, exposure: Float, curve: Int, bloom: Float, threshold: Float,
                            filtering: Int)
+extern fn castrelSceneGlare(reflections: Float, cascades: Int, lampSize: Int, occlusion: Float,
+                            occlusionRadius: Float, screenReflections: Float)
+extern fn castrelLampCasts()
 extern fn castrelModelNearest(handle: Int, nearest: Bool)
 extern fn castrelPartName(handle: Int, part: Int) -> String
 extern fn castrelPartNode(handle: Int, part: Int) -> Int
@@ -243,6 +246,17 @@ class Sky3D {
     // 0 reads textures at full size. 1 uses smaller versions in the distance, against flicker. 2 to 16
     // also keep floors sharp that the camera sees at a low angle.
     var textureFilter: Int = 0
+    // How strongly surfaces show the sky or the panorama around them. Replaces the ambient light.
+    var reflections: Float = 0
+    // More than one cascade gives sharp shadows near the camera and shadows up to shadowRadius away.
+    var shadowCascades: Int = 1
+    // The size of the shadow of each lamp with castsShadow.
+    var lampShadowSize: Int = 512
+    // Darkens corners and gaps that are smaller than the radius.
+    var occlusion: Float = 0
+    var occlusionRadius: Float = 0.5
+    // How strongly smooth surfaces show other objects in the picture.
+    var screenReflections: Float = 0
 }
 
 class Light3D {
@@ -250,6 +264,8 @@ class Light3D {
     var radius: Float = 8
     var color: Int = 0xffffff
     var power: Float = 20
+    // Objects block its light. Needs OpenGL.
+    var castsShadow: Bool = false
 }
 
 class SpotLight3D extends Light3D {
@@ -387,6 +403,11 @@ class GpuScene3D {
             castrelSceneLens(look.hdr, look.exposure, look.toneCurve, look.bloom, look.bloomThreshold,
                              look.textureFilter)
         }
+        if look.reflections != 0 || look.shadowCascades != 1 || look.lampShadowSize != 512 ||
+           look.occlusion != 0 || look.screenReflections != 0 {
+            castrelSceneGlare(look.reflections, look.shadowCascades, look.lampShadowSize, look.occlusion,
+                              look.occlusionRadius, look.screenReflections)
+        }
         castrelScene(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
                      this.camera.target.x, this.camera.target.y, this.camera.target.z,
                      this.camera.fov, this.camera.nearPlane, this.camera.farPlane,
@@ -399,11 +420,13 @@ class GpuScene3D {
     }
 
     fn light(source: Light3D) {
+        if source.castsShadow { castrelLampCasts() }
         sceneLight3D(source.position.x, source.position.y, source.position.z,
                      source.radius, source.color, source.power)
     }
 
     fn spotlight(source: SpotLight3D) {
+        if source.castsShadow { castrelLampCasts() }
         castrelSpotLight(source.position.x, source.position.y, source.position.z,
                          source.radius, source.color, source.power, source.direction.x,
                          source.direction.y, source.direction.z, source.outerAngle, source.innerAngle)

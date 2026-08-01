@@ -282,6 +282,8 @@ void State::blend(int mode) {
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     else if (mode == 11)
         glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+    else if (mode == 12)
+        glBlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_ONE);
     else if (mode > 6)
         glBlendFuncSeparate(mode == 9 ? GL_SRC_ALPHA : GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
     else

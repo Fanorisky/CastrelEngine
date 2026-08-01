@@ -12,6 +12,8 @@ namespace castrel {
 // are made for the options in use and shared. Without a device, shaders are only checked.
 class Shading {
   public:
+    // Rich surfaces also show surroundings and shadows of lamps, and are linked with their first use.
+    enum class Stage { Main, Depth, Rich };
     struct Linked {
         std::optional<castrel::Program> gl{};
         std::vector<GLint> locations{};
@@ -32,7 +34,7 @@ class Shading {
         uint64_t generation = 0;
         // Vectors that every drawn object has for itself.
         int vectors = 0;
-        Linked main{}, depth{};
+        Linked main{}, depth{}, rich{};
     };
     struct Own {
         int vectors = 0;
@@ -98,6 +100,7 @@ class Shading {
     int64_t nextStorage = 1;
 
     void link(Program&) const;
+    void prepare(Program&, Stage) const;
     std::shared_ptr<Passes> build(std::span<Instance* const> layers);
     Passes& resolve(Instance&);
     Instance& get(int64_t id) const;
@@ -160,6 +163,6 @@ class Shading {
     bool computes() const { return !device || device->compute; }
     size_t passes(int64_t instance) { return resolve(get(instance)).size(); }
     // Selects the GL program with the values and textures of an instance.
-    Program& bind(int64_t instance, bool depth = false, size_t pass = 0);
+    Program& bind(int64_t instance, Stage stage = Stage::Main, size_t pass = 0);
 };
 } // namespace castrel

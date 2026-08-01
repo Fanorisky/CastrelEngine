@@ -62,11 +62,43 @@ def world():
         assert glow[0] > 80, glow
         assert max(far) - min(far) < 12 and 90 < far[0] < 160, far  # no flicker in the distance
 
+    (folder / "tint.rksl").write_text(
+        "shader Tint { fragment fn main(input: SurfaceInput) -> Surface {\n"
+        "var s = input.surface\ns.color = Vec3(0, 1, 0)\nreturn s } }")
+    # Bright red on the left and blue on the right, as runs and as single pixels.
+    header = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 64\n"
+    red, blue = bytes([200, 0, 0, 130]), bytes([0, 0, 200, 130])
+    runs = bytes([2, 2, 0, 64]) + b"".join(
+        bytes([160, a, 160, b]) for a, b in zip(red, blue))
+    (folder / "room.hdr").write_bytes(header + runs + red * 32 + blue * 32)
+    for renderer, image, stats in compare("glare", folder):
+        def near(place, color, slack=4):
+            found = image.getpixel(place)
+            assert max(abs(a - b) for a, b in zip(found, color)) <= slack, (place, found, color)
+        if renderer == "software":
+            continue
+        dark, sunny = (67, 67, 67), (167, 167, 167)
+        near((180, 50), (255, 255, 255)), near((130, 50), dark), near((20, 20), dark)  # the wall
+        near((50, 50), (153, 153, 153)), near((62, 50), dark)  # a spotlight and what blocks it
+        for y in (150, 250):  # one map and three
+            near((100, y), sunny), near((215, y), dark), near((285, y), sunny)
+        near((48, 350), (226, 15, 15)), near((75, 350), (15, 15, 226))  # a mirror
+        near((120, 350), (164, 15, 169), 8)  # all light together
+        near((165, 350), (195, 13, 35), 10), near((195, 350), (39, 13, 195), 10)
+        assert image.getpixel((240, 350))[1] >= image.getpixel((240, 350))[0]  # with a shader
+        near((98, 350), (0, 255, 0))  # the outline
+        red, green, _ = image.getpixel((80, 466))
+        assert image.getpixel((161, 440))[0] < 145 and image.getpixel((230, 440))[0] > 155  # a corner
+        assert red > green + 60 and image.getpixel((130, 470))[0] < 120  # the red box on the floor
+
     for calls, expected in [
         ("let node=scene.Node3D(); node.addChild(node)", "cycle"),
         ("let w=scene.World(); for i in 0..17 { w.addLight(Light3D()) }\nw.draw()", "16 local"),
         ("mesh.sphere(2,4)", "subdivisions"),
         ("let w=scene.World(); w.sky.hdr=true; w.sky.exposure=-1; w.draw()", "invalid exposure"),
+        ("let w=scene.World(); w.sky.shadowCascades=5; w.draw()", "1 to 4 shadow cascades"),
+        ("let w=scene.World(); w.sky.lampShadowSize=100; w.draw()", "power of two"),
+        ("let w=scene.World(); w.sky.reflections=-1; w.draw()", "invalid reflections"),
         ("let b=mesh.Builder(); b.vertex(0,0,0); b.triangle(0,1,2); b.build()", "index out of range"),
         ("let w=scene.World(); w.camera.orthographicHeight=-2; w.draw()", "orthographic height"),
     ]:

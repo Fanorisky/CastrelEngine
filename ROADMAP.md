@@ -7,16 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.5: Light
-
-- Reflections and ambient light from a panorama with high dynamic range
-- Shadows of lamps and spotlights
-- Shadows of the sun in several steps, for large levels
-- Ambient occlusion and reflections in screen space
-- Outlines around 3D objects
-
-Done when a lamp no longer shines through a wall, and polished metal shows its surroundings.
-
 ## 2.6: Effects, text and sound
 
 - Ready filters for sprites and groups that can be combined: blur, glow, shadow, outline, displacement and color changes

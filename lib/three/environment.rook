@@ -45,6 +45,26 @@ class Environment extends Sky3D {
         this.bloom = strength
         this.bloomThreshold = threshold
     }
+    // Shows a panorama and lights the scene with it. HDR files keep the strength of lamps and windows.
+    @asset("hdr", "png", "jpg", "jpeg")
+    fn surround(path: String, strength: Float = 1) {
+        this.skybox(texture(path))
+        this.reflections = strength
+    }
+    // Surfaces show the sky or the panorama around them, and metal looks like metal.
+    fn reflect(strength: Float = 1) { this.reflections = strength }
+    // Shadows up to a distance from the camera, with more detail near it.
+    fn farShadows(distance: Float, cascades: Int = 3) {
+        this.shadowRadius = distance
+        this.shadowCascades = cascades
+    }
+    // Corners and gaps that are smaller than the radius get darker.
+    fn darkCorners(strength: Float = 1, radius: Float = 0.5) {
+        this.occlusion = strength
+        this.occlusionRadius = radius
+    }
+    // Smooth surfaces show other objects that are in the picture.
+    fn mirror(strength: Float = 1) { this.screenReflections = strength }
     fn noFog() { this.fog = 0; this.fogStart = 0; this.fogEnd = 0 }
     fn shadows(size: Int, radius: Float, bias: Float) {
         this.shadowSize = size

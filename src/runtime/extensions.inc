@@ -127,7 +127,7 @@ EXT(castrelModelDraw, "ifffffffff", CV_VOID, (g.scene().drawModel(a[0].i,g.pose(
 EXT(castrelPrimitive, "iiif", CV_INT, cv_int(g.scene().primitive(a[0].i,a[1].i,a[2].i,a[3].f)))
 EXT(castrelScene, "fffffffffiiffffffifbfiifff", CV_VOID, (g.beginScene(a,true),cv_void()))
 EXT(castrelSpotLight, "ffffiffffff", CV_VOID,
-    (g.scene().illuminate({g.vector(a),float(a[3].f),castrel::rgb(uint32_t(a[4].i)),
+    (g.illuminate({g.vector(a),float(a[3].f),castrel::rgb(uint32_t(a[4].i)),
                            float(a[5].f),g.vector(a+6),float(a[9].f),float(a[10].f)}),cv_void()))
 EXT(castrelNode, "fffffffff", CV_FLOAT, cv_float(g.scene().push(g.pose(a))))
 EXT(castrelNodeEnd, "", CV_VOID, (g.scene().pop(),cv_void()))
@@ -163,6 +163,9 @@ EXT(castrelSurfaceRules, "iiibbiii", CV_VOID, (g.rules={dim(a[0].i,-1000000,1000
     dim(a[2].i,0,7),bool(a[3].i),bool(a[4].i),dim(a[5].i,0,7),dim(a[6].i,0,255),dim(a[7].i,0,5)},cv_void()))
 EXT(castrelSceneLens, "bfiffi", CV_VOID, (g.lens={bool(a[0].i),dim(a[2].i,0,3),float(a[1].f),float(a[3].f),float(a[4].f)},
     g.filtering=dim(a[5].i,0,16),cv_void()))
+EXT(castrelSceneGlare, "fiifff", CV_VOID, (g.glare={float(a[0].f),dim(a[1].i,0,1000),dim(a[2].i,0,100000),float(a[3].f),float(a[4].f),float(a[5].f)},cv_void()))
+EXT(castrelLampCasts, "", CV_VOID, (g.lampCasts=true,cv_void()))
+EXT(castrelContour, "ifb", CV_VOID, (g.scene().outline(castrel::rgb(uint32_t(a[0].i)),float(a[1].f),a[2].i),cv_void()))
 EXT(castrelSceneRanged, "", CV_BOOL, cv_bool(g.scene().ranged()))
 EXT(castrelMeshMake, "aai", CV_INT, cv_int(g.makeMesh(a)), "arg0:[Float];arg1:[Int]")
 EXT(castrelMeshRay, "iafffffff", CV_ARRAY, g.hit(c,g.scene().cast(a[0].i,g.matrix(a[1]),g.vector(a+2),g.vector(a+5),float(a[8].f))), "arg1:[Float];result:[Float]")

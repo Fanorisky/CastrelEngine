@@ -2,6 +2,14 @@
 
 ## 0.5.0
 
+- Lamps and spotlights cast shadows with `castsShadow`, so they no longer shine through walls.
+- `Environment.surround()` lights a scene with a panorama, and metal shows what is around it. Panoramas can
+  be HDR files, which keep how bright lamps and windows are. `reflect()` does the same with any sky.
+- `mirror()` lets smooth surfaces show other objects, and `darkCorners()` darkens corners and gaps.
+- `farShadows()` keeps the shadows of the sun sharp near the camera and lets them reach far.
+- `three.outline` draws a line around an object, also through walls.
+- Fixed: additive and multiplying rectangles on the software renderer with the SDL of the release packages.
+
 - `three.ray` finds the 3D object under the pointer and what a ray hits, down to the triangle. `Picker`
   reports hovering and clicks, and `pushOut()` keeps a player outside of walls and floors.
 - `Environment.highRange()` draws a scene with a high dynamic range and one of four tone curves, and

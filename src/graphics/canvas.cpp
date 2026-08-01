@@ -72,6 +72,7 @@ void Canvas::restore() {
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     if (replace) image(replace);
     Sprite sprite;
+    sprite.light = bitmap.light;
     auto w = bitmap.width, h = bitmap.height;
     if (w <= 0 || w > 8192 || h <= 0 || h > 8192 || bitmap.pixels.size() != size_t(w) * h * 4)
         throw std::runtime_error("invalid texture dimensions");

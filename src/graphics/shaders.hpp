@@ -1,11 +1,12 @@
 #pragma once
+#include <string>
 
 namespace castrel::shader {
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #define CASTREL_VERT_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #define CASTREL_FRAG_HEADER                                                                        \
     "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp "              \
-    "sampler2DShadow;\n"
+    "sampler2DShadow;\nprecision highp samplerCube;\n"
 #else
 #define CASTREL_VERT_HEADER "#version 330 core\n"
 #define CASTREL_FRAG_HEADER "#version 330 core\n"
@@ -91,7 +92,21 @@ flat in vec4 tint;
 flat in vec2 material;
 flat in vec4 emissiveOpacity;
 flat in vec3 materialSettings;
+#ifdef CASTREL_RICH
+layout(location=0) out vec4 pixel;
+layout(location=1) out vec4 facing;
+layout(location=2) out vec4 shine;
+uniform int cascades;
+uniform mat4 cascadeMatrix[4];
+uniform vec4 cascadeBias;
+uniform sampler2DShadow lampMap;
+uniform vec2 lampShadow[16];
+uniform vec2 lampGrid;
+uniform samplerCube surroundings;
+uniform float reflections;
+#else
 out vec4 pixel;
+#endif
 uniform sampler2D baseMap;
 uniform bool textured;
 uniform vec3 eye;
@@ -137,6 +152,78 @@ uniform float lightInner[16];
 )glsl"
 #define CASTREL_FRAGMENT_MAIN R"glsl(
 #ifndef CASTREL_DEPTH_STAGE
+#ifdef CASTREL_RICH
+float visibility(float cosine) {
+    if (!shadows || cosine <= 0.0) return 1.0;
+    vec2 part = cascades == 1 ? vec2(1.0) : cascades == 2 ? vec2(0.5, 1.0) : vec2(0.5);
+    float texel = 1.0 / (float(textureSize(shadowMap, 0).x) * part.x);
+    for (int c = 0; c < cascades; ++c) {
+        vec3 p = (cascadeMatrix[c] * vec4(world, 1.0)).xyz * 0.5 + 0.5;
+        vec2 border = min(p.xy, 1.0 - p.xy);
+        float inside = min(border.x, border.y);
+        if (p.z <= 0.0 || p.z >= 1.0 || inside <= (c + 1 < cascades ? texel * 2.0 : 0.0)) continue;
+        p.z -= texel * (shadowBias + 1.4 * (1.0 - cosine)) * cascadeBias[c];
+        vec2 corner = vec2(float(c & 1), float(c >> 1));
+        float sum = 0.0;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                vec2 place = clamp(p.xy + vec2(x, y) * texel, vec2(texel * 0.5), vec2(1.0 - texel * 0.5));
+                sum += texture(shadowMap, vec3((corner + place) * part, p.z));
+            }
+        }
+        return c + 1 < cascades ? sum / 9.0 : mix(1.0, sum / 9.0, smoothstep(0.0, 0.04, inside));
+    }
+    return 1.0;
+}
+
+// The light of a lamp at this place, where `away` leads from the lamp to the surface.
+float reached(int light, vec3 away, vec3 n) {
+    float tile = lampShadow[light].x;
+    if (tile < 0.0) return 1.0;
+    float cone = lampShadow[light].y;
+    float radius = lightPosition[light].w;
+    // Wide steps from the surface where the light grazes it.
+    vec3 way = normalize(away);
+    float slant = sqrt(max(1.0 - dot(n, way) * dot(n, way), 0.0));
+    away += n * length(away) * lampGrid.y * 2.0 * (cone > 0.0 ? 1.0 / cone : 1.0) * (0.5 + 2.3 * slant);
+    vec2 uv;
+    float ahead;
+    if (cone > 0.0) {
+        vec3 forward = lightDirection[light].xyz;
+        vec3 right = normalize(cross(abs(forward.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), forward));
+        ahead = dot(away, forward);
+        if (ahead <= 0.0) return 1.0;
+        uv = vec2(dot(away, right), dot(away, cross(forward, right))) * cone / ahead;
+    } else {
+        vec3 size = abs(away);
+        float side;
+        if (size.x >= size.y && size.x >= size.z) {
+            ahead = size.x; side = away.x > 0.0 ? 0.0 : 1.0; uv = away.zy;
+        } else if (size.y >= size.z) {
+            ahead = size.y; side = away.y > 0.0 ? 2.0 : 3.0; uv = away.xz;
+        } else {
+            ahead = size.z; side = away.z > 0.0 ? 4.0 : 5.0; uv = away.xy;
+        }
+        tile += side;
+        uv /= ahead;
+        uv *= 1.0 - 4.0 * lampGrid.y;
+    }
+    float close = radius * 0.01;
+    float depth = ((radius + close) - 2.0 * close * radius / max(ahead, close)) / (radius - close) * 0.5 + 0.5;
+    vec2 cells = vec2(6.0, lampGrid.x);
+    vec2 texel = vec2(lampGrid.y);
+    vec2 corner = vec2(mod(tile, 6.0), floor(tile / 6.0));
+    uv = uv * 0.5 + 0.5;
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 place = clamp(uv + vec2(x, y) * texel, texel * 0.5, 1.0 - texel * 0.5);
+            sum += texture(lampMap, vec3((corner + place) / cells, depth - 0.00004));
+        }
+    }
+    return sum / 9.0;
+}
+#else
 float visibility(float cosine) {
     if (!shadows || cosine <= 0.0) return 1.0;
     vec3 p = (lightMatrix * vec4(world, 1.0)).xyz * 0.5 + 0.5;
@@ -151,6 +238,7 @@ float visibility(float cosine) {
     vec2 border = min(p.xy, 1.0 - p.xy);
     return mix(1.0, sum / 9.0, smoothstep(0.0, 0.04, min(border.x, border.y)));
 }
+#endif
 
 vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity,
                  float surfaceRoughness, float surfaceMetal) {
@@ -217,6 +305,10 @@ void main() {
 #endif
 #ifdef CASTREL_PIXEL_STAGE
     pixel.a = alpha;
+#ifdef CASTREL_RICH
+    facing = vec4(0.5, 0.5, 1.0, 1.0);
+    shine = vec4(0.0, 0.0, 0.0, 1.0);
+#endif
     if (film != 0) pixel.rgb = exposed(pixel.rgb);
 #elif defined(CASTREL_DEPTH_STAGE)
     pixel = vec4(1.0);
@@ -227,7 +319,29 @@ void main() {
     vec3 hemi = mix(horizon * 0.32, zenith * 0.5 + vec3(0.55), n.y * 0.5 + 0.5);
     float ao = occlusionMapEnabled ?
         mix(1.0, texture(occlusionMap,texcoord).r, materialSettings.z) : 1.0;
+#ifdef CASTREL_RICH
+    // How much a surface reflects from this side, for all directions of the light together.
+    float nv = max(dot(n, v), 0.0);
+    vec4 fit = max(roughness, 0.03) * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float falling = min(fit.x * fit.x, exp2(-9.28 * nv)) * fit.x + fit.y;
+    vec2 scale = vec2(-1.04, 1.04) * falling + fit.zw;
+    vec3 mirrored = unlit ? vec3(0.0) : clamp(mix(vec3(0.04), base, metal) * scale.x + scale.y, 0.0, 1.0);
+    facing = vec4(n * 0.5 + 0.5, 1.0);
+    shine = vec4(mirrored * ao, roughness);
+    vec3 color;
+    if (unlit) {
+        color = base;
+    } else if (reflections > 0.0) {
+        vec3 around = textureLod(surroundings, reflect(-v, n), roughness * 4.0).rgb;
+        vec3 below = textureLod(surroundings, n, 5.0).rgb;
+        color = base * tint.a + reflections * ao *
+            (base * (1.0 - metal) * below * (1.0 - mirrored) + around * mirrored);
+    } else {
+        color = base * (ambient * hemi * ao + tint.a);
+    }
+#else
     vec3 color = unlit ? base : base * (ambient * hemi * ao + tint.a);
+#endif
     if (!unlit) color += illuminate(base, n, v, sun, radiance, roughness, metal) * visibility(dot(n, sun));
     for (int i = 0; i < lightCount; ++i) {
         vec3 delta = lightPosition[i].xyz - world;
@@ -238,6 +352,9 @@ void main() {
             smoothstep(lightDirection[i].w, lightInner[i],
                        dot(-delta * inversesqrt(dist2), lightDirection[i].xyz));
         vec3 power = lightColor[i].rgb * lightColor[i].a * falloff * falloff * cone / (1.0 + dist2);
+#ifdef CASTREL_RICH
+        if (!unlit && falloff * cone > 0.0 && dot(n, delta) > 0.0) power *= reached(i, -delta, n);
+#endif
         if (!unlit) color += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
     }
     color += emission;
@@ -257,6 +374,10 @@ void main() {
 constexpr auto surfaceFragmentInputs = CASTREL_FRAGMENT_INPUTS;
 constexpr auto surfaceFragmentMain = CASTREL_FRAGMENT_MAIN;
 constexpr auto fragment = CASTREL_FRAG_HEADER CASTREL_FRAGMENT_INPUTS CASTREL_FRAGMENT_MAIN;
+// The same surface with everything that only some scenes use.
+inline std::string rich(std::string source) {
+    return source.insert(source.find('\n') + 1, "#define CASTREL_RICH\n");
+}
 
 // Data instead of colors: 1 albedo, 2 normal, 3 depth, 4 material.
 constexpr auto extract = CASTREL_FRAG_HEADER R"glsl(
@@ -315,6 +436,8 @@ uniform mat4 view;
 uniform vec2 slope;
 uniform bool usePanorama;
 uniform sampler2D panorama;
+// Its colors are light already.
+uniform bool ranged;
 uniform vec3 zenith;
 uniform vec3 horizon;
 uniform vec3 sun;
@@ -326,7 +449,7 @@ void main() {
         vec2 uv = vec2(0.5 + atan(ray.x, ray.z) / 6.28318531,
                        0.5 - asin(clamp(ray.y,-1.0,1.0)) / 3.14159265);
         pixel = vec4(texture(panorama, uv).rgb, 1.0);
-        if (film != 0) pixel.rgb = exposed(pixel.rgb);
+        if (film != 0 && !ranged) pixel.rgb = exposed(pixel.rgb);
         return;
     }
     vec3 base = mix(horizon, zenith, pow(clamp(ray.y * 1.6, 0.0, 1.0), 0.55));
@@ -463,6 +586,291 @@ void main() {
     vec3 color = develop(light.rgb / max(alpha, 1e-3) + halo) * alpha;
     if (alpha < 1.0) color += develop(halo) * (1.0 - alpha);
     pixel = vec4(color, alpha);
+}
+)glsl";
+// The six sides of the surroundings: from the sky, blurred for rough surfaces, and all light together.
+constexpr auto surroundFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform int side;
+uniform int stage;
+uniform float roughness;
+uniform float width;
+uniform sampler2D panorama;
+uniform bool usePanorama;
+uniform bool ranged;
+uniform vec3 zenith;
+uniform vec3 horizon;
+uniform samplerCube source;
+vec3 direction(vec2 p) {
+    if (side == 0) return vec3(1.0, -p.y, -p.x);
+    if (side == 1) return vec3(-1.0, -p.y, p.x);
+    if (side == 2) return vec3(p.x, 1.0, p.y);
+    if (side == 3) return vec3(p.x, -1.0, -p.y);
+    if (side == 4) return vec3(p.x, -p.y, 1.0);
+    return vec3(-p.x, -p.y, -1.0);
+}
+vec3 light(vec3 ray) {
+    if (!usePanorama)
+        return pow(mix(horizon, zenith, pow(clamp(ray.y * 1.6, 0.0, 1.0), 0.55)), vec3(2.2));
+    vec2 uv = vec2(0.5 + atan(ray.x, ray.z) / 6.28318531, 0.5 - asin(clamp(ray.y, -1.0, 1.0)) / 3.14159265);
+    vec3 color = textureLod(panorama, uv, 0.0).rgb;
+    return ranged ? min(color, vec3(200.0)) : pow(color, vec3(2.2));
+}
+float spread(uint bits) {
+    bits = (bits << 16u) | (bits >> 16u);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    return float(bits) * 2.3283064365386963e-10;
+}
+void main() {
+    if (stage == 0) {
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 16; ++i) {
+            vec2 shift = (vec2(float(i & 3), float(i >> 2)) - 1.5) * 0.25;
+            sum += light(normalize(direction(screen + shift * 2.0 / width)));
+        }
+        pixel = vec4(sum / 16.0, 1.0);
+        return;
+    }
+    vec3 n = normalize(direction(screen));
+    vec3 up = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 right = normalize(cross(up, n));
+    up = cross(n, right);
+    const int count = 64;
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    float a = roughness * roughness;
+    for (int i = 0; i < count; ++i) {
+        float turn = 6.28318531 * (float(i) + 0.5) / float(count);
+        float part = spread(uint(i));
+        if (stage == 2) {
+            // More rays where the light falls steeply.
+            float s = sqrt(part), c = sqrt(1.0 - part);
+            sum += textureLod(source, right * (cos(turn) * s) + up * (sin(turn) * s) + n * c, 4.0).rgb;
+            weights += 1.0;
+            continue;
+        }
+        float c = sqrt((1.0 - part) / (1.0 + (a * a - 1.0) * part));
+        float s = sqrt(1.0 - c * c);
+        vec3 h = right * (cos(turn) * s) + up * (sin(turn) * s) + n * c;
+        vec3 l = 2.0 * c * h - n;
+        float cosine = dot(n, l);
+        if (cosine <= 0.0) continue;
+        float d = c * c * (a * a - 1.0) + 1.0;
+        float density = a * a / (3.14159265 * d * d) * 0.25;
+        float level = 0.5 * log2(6.0 * 256.0 * 256.0 / (12.5663706 * float(count) * density)) + 1.0;
+        sum += textureLod(source, l, clamp(level, 0.0, 8.0)).rgb * cosine;
+        weights += cosine;
+    }
+    pixel = vec4(sum / max(weights, 1e-4), 1.0);
+}
+)glsl";
+
+#define CASTREL_SPACE R"glsl(
+uniform sampler2D depth;
+// How the camera projects: x, y, and depth with a scale and an offset.
+uniform vec4 space;
+uniform bool flatView;
+float ahead(float d) {
+    d = d * 2.0 - 1.0;
+    return flatView ? (d - space.w) / space.z : space.w / (d - space.z);
+}
+vec3 placed(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) / space.xy * (flatView ? 1.0 : z), z); }
+vec3 placeAt(vec2 uv) {
+    // The middle of the pixel that holds this depth.
+    vec2 size = vec2(textureSize(depth, 0));
+    uv = (clamp(floor(uv * size), vec2(0.0), size - 1.0) + 0.5) / size;
+    return placed(uv, ahead(textureLod(depth, uv, 0.0).r));
+}
+)glsl"
+constexpr auto occlusionFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform int stage;
+uniform vec2 texel;
+uniform vec3 amount;
+uniform vec3 haze;
+uniform sampler2D source;
+)glsl" CASTREL_SPACE R"glsl(
+void main() {
+    vec2 uv = screen * 0.5 + 0.5;
+    if (stage == 0) uv = (floor(gl_FragCoord.xy) * 2.0 + 0.5) / vec2(textureSize(depth, 0));
+    float d = textureLod(depth, uv, 0.0).r;
+    if (stage == 0) {
+        pixel = vec4(1.0, 1e6, 0.0, 1.0);
+        if (d >= 1.0) return;
+        vec3 p = placed(uv, ahead(d));
+        // The flatter neighbor on each axis belongs to the same surface.
+        vec3 a = placeAt(uv + vec2(texel.x, 0.0)) - p, b = p - placeAt(uv - vec2(texel.x, 0.0));
+        vec3 dx = abs(a.z) < abs(b.z) ? a : b;
+        a = placeAt(uv + vec2(0.0, texel.y)) - p; b = p - placeAt(uv - vec2(0.0, texel.y));
+        vec3 dy = abs(a.z) < abs(b.z) ? a : b;
+        vec3 n = normalize(cross(dy, dx));
+        float radius = amount.y;
+        vec2 reach = radius * space.xy * 0.5 / (flatView ? 1.0 : p.z);
+        reach *= min(1.0, 0.25 / max(reach.x, reach.y));
+        float turn = 6.28318531 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+        float sum = 0.0;
+        for (int i = 0; i < 14; ++i) {
+            float part = (float(i) + 0.5) / 14.0;
+            float angle = turn + part * 6.28318531 * 5.0;
+            vec3 v = placeAt(uv + vec2(cos(angle), sin(angle)) * part * reach) - p;
+            float near2 = dot(v, v);
+            float fade = max(1.0 - near2 / (radius * radius), 0.0);
+            sum += fade * max(dot(v, n) - 0.01 * radius - 0.002 * p.z, 0.0) / (sqrt(near2) + 0.05 * radius);
+        }
+        pixel = vec4(clamp(1.0 - amount.x * sum * 6.5 / 14.0, 0.0, 1.0), p.z, 0.0, 1.0);
+        return;
+    }
+    if (stage < 3) {
+        vec2 way = stage == 1 ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);
+        vec2 middle = textureLod(source, uv, 0.0).rg;
+        float sum = middle.r, weights = 1.0;
+        for (int i = -3; i <= 3; ++i) {
+            if (i == 0) continue;
+            vec2 other = textureLod(source, uv + way * float(i), 0.0).rg;
+            float weight = max(0.0, 1.0 - abs(other.g - middle.g) / (0.1 * amount.y + 0.02 * middle.g));
+            sum += other.r * weight;
+            weights += weight;
+        }
+        pixel = vec4(sum / weights, middle.g, 0.0, 1.0);
+        return;
+    }
+    if (d >= 1.0) discard;
+    float z = ahead(d);
+    vec2 size = vec2(textureSize(source, 0));
+    vec2 at = uv * size - 0.5;
+    vec2 base = floor(at), part = at - base;
+    float sum = 0.0, weights = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 corner = vec2(float(i & 1), float(i >> 1));
+        vec2 other = textureLod(source, (base + corner + 0.5) / size, 0.0).rg;
+        vec2 near2 = mix(1.0 - part, part, corner);
+        float weight = near2.x * near2.y * max(1e-3, 1.0 - abs(other.g - z) / (0.1 * amount.y + 0.02 * z)) + 1e-5;
+        sum += other.r * weight;
+        weights += weight;
+    }
+    float far2 = length(placed(uv, z));
+    float mist = haze.z > haze.y ? clamp((far2 - haze.y) / (haze.z - haze.y), 0.0, 1.0) : 1.0 - exp(-haze.x * far2);
+    pixel = vec4(vec3(mix(sum / weights, 1.0, mist)), 1.0);
+}
+)glsl";
+
+constexpr auto mirrorFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform sampler2D source;
+uniform sampler2D facing;
+uniform sampler2D shine;
+uniform samplerCube surroundings;
+uniform float reflections;
+uniform float strength;
+uniform mat4 view;
+uniform vec3 haze;
+)glsl" CASTREL_SPACE R"glsl(
+void main() {
+    vec2 uv = screen * 0.5 + 0.5;
+    vec4 surface = textureLod(shine, uv, 0.0);
+    float d = textureLod(depth, uv, 0.0).r;
+    float peak = max(max(surface.r, surface.g), surface.b);
+    if (d >= 1.0 || peak < 0.01 || surface.a > 0.7) discard;
+    vec3 n = normalize(mat3(view) * (textureLod(facing, uv, 0.0).xyz * 2.0 - 1.0));
+    vec3 p = placed(uv, ahead(d));
+    vec3 toward = flatView ? vec3(0.0, 0.0, 1.0) : normalize(p);
+    vec3 ray = reflect(toward, n);
+    p += n * p.z * 0.003;
+    // A ray towards the camera finds nothing on the screen.
+    float reach = ray.z < 0.0 ? min(p.z * 0.9 / -ray.z, p.z * 4.0) : p.z * 4.0 + 10.0;
+    vec3 end = p + ray * reach;
+    float k0 = flatView ? 1.0 : 1.0 / p.z, k1 = flatView ? 1.0 : 1.0 / end.z;
+    vec2 s0 = p.xy * k0 * space.xy, s1 = end.xy * k1 * space.xy;
+    vec2 way = s1 - s0;
+    // Stop at the edge of the picture.
+    vec2 leave = (sign(way) * 1.02 - s0) / (sign(way) * max(abs(way), vec2(1e-6)));
+    float last = clamp(min(leave.x, leave.y), 0.0, 1.0);
+    const int steps = 48;
+    float shake = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    float before = 0.0, found = -1.0;
+    bool open = true;
+    for (int i = 0; i < steps; ++i) {
+        float t = last * (float(i) + 0.5 + 0.5 * shake) / float(steps);
+        float z = flatView ? mix(p.z, end.z, t) : 1.0 / mix(k0, k1, t);
+        bool behind = z > ahead(textureLod(depth, (s0 + way * t) * 0.5 + 0.5, 0.0).r);
+        if (behind && open) {
+            float a = before, b = t, gap = 0.0;
+            for (int j = 0; j < 7; ++j) {
+                float middle = (a + b) * 0.5;
+                z = flatView ? mix(p.z, end.z, middle) : 1.0 / mix(k0, k1, middle);
+                gap = z - ahead(textureLod(depth, (s0 + way * middle) * 0.5 + 0.5, 0.0).r);
+                if (gap > 0.0) b = middle; else a = middle;
+            }
+            // Otherwise the ray passes behind something.
+            if (abs(gap) < 0.02 * z) { found = b; break; }
+        }
+        open = !behind;
+        before = t;
+    }
+    if (found < 0.0) discard;
+    vec2 hit = (s0 + way * found) * 0.5 + 0.5;
+    if (textureLod(depth, hit, 0.0).r >= 1.0) discard;
+    // What faces away from the ray would show its other side.
+    vec3 other = mat3(view) * (textureLod(facing, hit, 0.0).xyz * 2.0 - 1.0);
+    float sure = 1.0 - smoothstep(-0.05, 0.1, dot(other, ray));
+    vec2 border = min(hit, 1.0 - hit);
+    sure *= smoothstep(0.0, 0.08, min(border.x, border.y)) * (1.0 - smoothstep(0.4, 0.7, surface.a));
+    sure *= smoothstep(-0.9, -0.5, ray.z);
+    vec3 color = min(textureLod(source, hit, surface.a * 6.0).rgb, vec3(100.0));
+    if (reflections > 0.0)
+        color -= textureLod(surroundings, transpose(mat3(view)) * ray, surface.a * 4.0).rgb * reflections;
+    float far2 = length(p);
+    float mist = haze.z > haze.y ? clamp((far2 - haze.y) / (haze.z - haze.y), 0.0, 1.0) : 1.0 - exp(-haze.x * far2);
+    pixel = vec4(color * surface.rgb * (sure * strength * (1.0 - mist)), 0.0);
+}
+)glsl";
+
+constexpr auto silhouetteFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 texcoord;
+flat in vec4 emissiveOpacity;
+flat in vec3 materialSettings;
+out vec4 pixel;
+uniform sampler2D baseMap;
+uniform bool textured;
+uniform int alphaMode;
+uniform vec4 mark;
+void main() {
+    float alpha = textured ? texture(baseMap, texcoord).a : 1.0;
+    if (alphaMode == 1 && alpha * emissiveOpacity.a < materialSettings.x) discard;
+    pixel = mark;
+}
+)glsl";
+constexpr auto contourFragment = CASTREL_FRAG_HEADER R"glsl(
+in vec2 screen;
+out vec4 pixel;
+uniform sampler2D source;
+uniform vec2 texel;
+uniform float width;
+void main() {
+    vec2 uv = screen * 0.5 + 0.5;
+    if (textureLod(source, uv, 0.0).a > 0.0) discard;
+    vec3 color = vec3(0.0);
+    float cover = 0.0;
+    int rings = int(clamp(ceil(width * 0.5), 1.0, 8.0));
+    for (int r = 1; r <= rings; ++r) {
+        float distance = width * float(r) / float(rings);
+        int count = r * 4 + 8;
+        for (int i = 0; i < count; ++i) {
+            float angle = 6.28318531 * float(i) / float(count);
+            vec4 found = textureLod(source, uv + vec2(cos(angle), sin(angle)) * distance * texel, 0.0);
+            // The alpha of a mark is the width of its line.
+            float inside = clamp(found.a * 256.0 - distance + 0.5, 0.0, 1.0) * step(0.001, found.a);
+            if (inside > cover) { cover = inside; color = found.rgb; }
+        }
+    }
+    if (cover <= 0.0) discard;
+    pixel = vec4(color, cover);
 }
 )glsl";
 #undef CASTREL_VERT_HEADER

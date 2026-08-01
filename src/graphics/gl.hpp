@@ -103,7 +103,7 @@ void sampling(GLint filter);
 // Names can be reused after a deletion, so call forget() after creating GL objects.
 class State {
     static constexpr GLuint unknown = ~GLuint(0);
-    static constexpr size_t units = 14;
+    static constexpr size_t units = 16;
     GLuint program, layout, unit;
     std::array<GLuint, units> textures, cubes, samplers;
     std::array<int, 4> toggles;
@@ -236,6 +236,7 @@ class Device {
     std::set<int64_t> writable;
     // The textures with smaller versions of their pixels.
     std::set<int64_t> shrunk;
+    std::unordered_map<int64_t, uint64_t> edits;
     Texture blank;
     GLint modeUniform, scaleUniform, mixUniform;
     // Keeps its memory, and hands out room without filling it first.
@@ -355,7 +356,15 @@ class Device {
     GLuint texture(int64_t handle) const;
     // A texture with smaller versions of its pixels, made at the first use after a change.
     GLuint mipmapped(int64_t handle);
-    void changed(int64_t handle) { shrunk.erase(handle); }
+    void changed(int64_t handle) {
+        shrunk.erase(handle);
+        ++edits[handle];
+    }
+    // Grows with every change of an image.
+    uint64_t version(int64_t handle) const {
+        const auto found = edits.find(handle);
+        return found == edits.end() ? 0 : found->second;
+    }
     // Lets the program in use write an image as rgba8. Its pixels stay.
     void bindTarget(GLuint unit, int64_t handle, int w, int h);
     void dispatch(std::array<int, 3> groups);

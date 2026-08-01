@@ -272,6 +272,16 @@ export const sampleGroups = [
         help: 'Runs by itself', keys: [],
         modules: ['three.light']
       },
+      reflections: {
+        title: 'Reflections', text: 'Metal and plastic from smooth to rough, lit by a panorama.',
+        help: 'Drag to turn, scroll to zoom, <kbd>Space</kbd> for reflections', keys: [['Space', 'Mirror', 'Reflections']],
+        modules: ['three.environment', 'three.material', 'three.camera']
+      },
+      'lamp-shadows': {
+        title: 'Lamp shadows', text: 'A moving lamp and a spotlight whose light stops at walls.',
+        help: 'Point at an object for an outline', keys: [],
+        modules: ['three.light', 'three.outline', 'three.ray']
+      },
       'tone-mapping': {
         title: 'Tone mapping', text: 'Neon rings with a high dynamic range, a glow and three tone curves.',
         help: 'Click for the next curve', keys: [],

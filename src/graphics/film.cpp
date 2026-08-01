@@ -80,6 +80,7 @@ bool Film::open(const Lens& settings) {
             current->glow.emplace_back(gw, gh, complete);
         device.state.forget();
     }
+    prepare(settings);
     current->used = ++clock;
     glBindFramebuffer(GL_FRAMEBUFFER, current->frame ? *current->frame : current->light.frame);
     glViewport(0, 0, w, h);
@@ -88,6 +89,175 @@ bool Film::open(const Lens& settings) {
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     return true;
+}
+Film::Dark::Dark()
+    : program(shader::skyVertex, shader::occlusionFragment), stage(program.uniform("stage")),
+      texel(program.uniform("texel")), amount(program.uniform("amount")),
+      space{program.uniform("space"), program.uniform("flatView"), program.uniform("haze")} {
+    program.use();
+    glUniform1i(program.uniform("depth"), 0);
+    glUniform1i(program.uniform("source"), 1);
+}
+Film::Mirror::Mirror()
+    : program(shader::skyVertex, shader::mirrorFragment), reflections(program.uniform("reflections")),
+      strength(program.uniform("strength")), view(program.uniform("view")),
+      space{program.uniform("space"), program.uniform("flatView"), program.uniform("haze")} {
+    program.use();
+    GLint unit = 0;
+    for (auto name : {"depth", "source", "facing", "shine", "surroundings"})
+        glUniform1i(program.uniform(name), unit++);
+}
+void Film::prepare(const Lens& settings) {
+    if (settings.occlusion <= 0 && settings.mirror <= 0) return;
+    auto& reel = *current;
+    const int w = reel.width, h = reel.height;
+    bool complete = true;
+    if (!reel.bare) {
+        reel.bare.emplace();
+        glBindFramebuffer(GL_FRAMEBUFFER, *reel.bare);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, reel.light.color, 0);
+        if (reel.frame) {
+            // The many samples of the depth meet here.
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, reel.depth);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
+                         nullptr);
+            sampling(GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, reel.light.frame);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, reel.depth, 0);
+        }
+    }
+    if (settings.occlusion > 0 && reel.dark.empty())
+        for (int i = 0; i < 2; ++i) {
+            reel.dark.emplace_back(std::max(1, w / 2), std::max(1, h / 2), complete);
+            sampling(GL_NEAREST);
+        }
+    if (settings.mirror > 0 && !reel.traits) {
+        reel.still.emplace(w, h, complete);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        auto& traits = reel.traits.emplace();
+        const std::pair<GLuint, GLenum> pictures[] = {{traits.facing, GL_RGB10_A2}, {traits.shine, GL_RGBA8}};
+        for (GLenum i = 0; i < 2; ++i) {
+            const auto [name, format] = pictures[i];
+            glBindTexture(GL_TEXTURE_2D, name);
+            glTexImage2D(GL_TEXTURE_2D, 0, GLint(format), w, h, 0, GL_RGBA,
+                         i ? GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
+            sampling(GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, reel.frame ? traits.frame : reel.light.frame);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, reel.frame ? GL_COLOR_ATTACHMENT0 + i : GL_COLOR_ATTACHMENT1 + i,
+                                   GL_TEXTURE_2D, name, 0);
+            if (!reel.frame) continue;
+            const GLuint many = i ? traits.manyShine : traits.manyFacing;
+            glBindRenderbuffer(GL_RENDERBUFFER, many);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, reel.samples, format, w, h);
+            glBindFramebuffer(GL_FRAMEBUFFER, *reel.frame);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + i, GL_RENDERBUFFER, many);
+        }
+    }
+    device.state.forget();
+}
+void Film::surfaces(bool on) const {
+    constexpr GLenum all[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+    glDrawBuffers(on ? 3 : 1, all);
+}
+void Film::set(const Space& to, const View& view) const {
+    const auto& p = view.projection.v;
+    glUniform4f(to.space, p[0], p[5], p[10], p[14]);
+    glUniform1i(to.flat, view.camera.orthoHeight > 0);
+    glUniform3f(to.haze, view.sky.fog, view.sky.fogStart, view.sky.fogEnd);
+}
+void Film::shade(const View& view) {
+    if (!dark) {
+        dark.emplace();
+        device.state.forget();
+    }
+    auto& state = device.state;
+    auto& sheets = current->dark;
+    state.use(dark->program);
+    set(dark->space, view);
+    state.texture(0, current->depth);
+    glUniform3f(dark->amount, view.sky.lens.occlusion, view.sky.lens.occlusionRadius, 0);
+    glUniform2f(dark->texel, 1.f / float(sheets[0].width), 1.f / float(sheets[0].height));
+    glViewport(0, 0, sheets[0].width, sheets[0].height);
+    for (int stage = 0; stage < 3; ++stage) {
+        glBindFramebuffer(GL_FRAMEBUFFER, sheets[size_t(stage % 2)].frame);
+        state.texture(1, sheets[size_t((stage + 1) % 2)].color);
+        glUniform1i(dark->stage, stage);
+        draw();
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, current->frame ? *current->frame : *current->bare);
+    glViewport(0, 0, current->width, current->height);
+    state.texture(1, sheets[0].color);
+    glUniform1i(dark->stage, 3);
+    state.blend(12);
+    draw();
+    state.blend(0);
+}
+void Film::reflect(const View& view, GLuint surroundings) {
+    if (!mirror) {
+        mirror.emplace();
+        device.state.forget();
+    }
+    auto& state = device.state;
+    const int w = current->width, h = current->height;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, current->frame ? *current->frame : *current->bare);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, current->still->frame);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    state.edit(current->still->color);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    if (current->frame) {
+        constexpr GLenum none = GL_NONE, second = GL_COLOR_ATTACHMENT1;
+        for (int i = 0; i < 2; ++i) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, *current->frame);
+            glReadBuffer(GL_COLOR_ATTACHMENT1 + GLenum(i));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, current->traits->frame);
+            const GLenum outputs[] = {i ? none : GL_COLOR_ATTACHMENT0, i ? second : none};
+            glDrawBuffers(2, outputs);
+            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
+    state.use(mirror->program);
+    set(mirror->space, view);
+    glUniformMatrix4fv(mirror->view, 1, GL_FALSE, view.view.v.data());
+    glUniform1f(mirror->strength, view.sky.lens.mirror);
+    glUniform1f(mirror->reflections, surroundings ? view.sky.reflections : 0);
+    state.texture(0, current->depth);
+    state.texture(1, current->still->color);
+    state.texture(2, current->traits->facing);
+    state.texture(3, current->traits->shine);
+    state.sampler(4, 0);
+    if (surroundings) state.cube(4, surroundings);
+    glBindFramebuffer(GL_FRAMEBUFFER, current->frame ? *current->frame : *current->bare);
+    glViewport(0, 0, w, h);
+    state.blend(11);
+    draw();
+    state.blend(0);
+}
+void Film::touch(const View& view, GLuint surroundings) {
+    const auto& settings = view.sky.lens;
+    if (settings.occlusion <= 0 && settings.mirror <= 0) return;
+    auto& state = device.state;
+    if (settings.mirror > 0) surfaces(false);
+    if (current->frame) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, *current->frame);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, current->light.frame);
+        glBlitFramebuffer(0, 0, current->width, current->height, 0, 0, current->width, current->height,
+                          GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    }
+    state.usual();
+    state.toggle(GL_DEPTH_TEST, false);
+    state.depthMask(false);
+    state.blend(0);
+    for (GLuint unit = 0; unit < 4; ++unit)
+        state.sampler(unit, 0);
+    state.bind(corners);
+    if (settings.occlusion > 0) shade(view);
+    if (settings.mirror > 0) reflect(view, surroundings);
+    glBindFramebuffer(GL_FRAMEBUFFER, current->frame ? *current->frame : current->light.frame);
+    glViewport(0, 0, current->width, current->height);
+    state.toggle(GL_DEPTH_TEST, true);
+    checkFrame("shading the corners and mirrors of a scene");
 }
 void Film::draw() {
     glDrawArrays(GL_TRIANGLES, 0, 3);

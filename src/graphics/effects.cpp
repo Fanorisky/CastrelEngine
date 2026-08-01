@@ -265,7 +265,7 @@ void Effects::apply(int64_t shader) {
         }
         device.bindCanvas();
         device.state.bind(*corners);
-        glUniform2f(device.shading->bind(shader, false, pass).main.area, float(device.width),
+        glUniform2f(device.shading->bind(shader, Shading::Stage::Main, pass).main.area, float(device.width),
                     float(device.height));
         sample(device, 0, copy->color);
         draw(device);

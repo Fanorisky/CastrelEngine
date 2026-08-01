@@ -1,0 +1,118 @@
+import game
+import game.shader as shader
+import three
+import three.effects as effects
+import three.environment as env
+import three.light as light
+import three.material as material
+import three.mesh as mesh
+import three.outline as outline
+import three.scene as scene
+
+fn block(world: scene.World, at: Vec3, size: Vec3, look: Material3D) -> scene.Node3D {
+    let node = world.addChild(mesh.cube())
+    node.position = at
+    node.scale = size
+    node.setMaterial(look)
+    return node
+}
+fn plan(height: Float) -> scene.World {
+    // Seen from above, one unit is 100 / height pixels.
+    let world = scene.World()
+    let sky = env.Environment()
+    sky.gradient(0x000000, 0x000000)
+    sky.noFog()
+    sky.intensity = 0
+    sky.ambient = 0.1
+    world.sky = sky
+    world.camera.orthographicHeight = height
+    world.camera.eye = Vec3(0, 20, 0)
+    return world
+}
+
+fn main() {
+    window(300, 500, "Glare", 1)
+    let white = material.pbr(0xffffff, 1, 0)
+
+    // A lamp, a wall and a spotlight on a post.
+    let lamps = plan(10)
+    block(lamps, Vec3(0, -0.5, 0), Vec3(30, 1, 10), white)
+    block(lamps, Vec3(0, 1.5, 0), Vec3(0.4, 3, 10), white)
+    let lamp = light.Point(Vec3(-3, 2, 0), 0xffffff, 40, 12)
+    lamp.castsShadow = true
+    lamps.addLight(lamp)
+    let spot = light.Spot(Vec3(8, 6, 0), Vec3(0, -1, 0), 0xffffff, 90, 12)
+    spot.cone(0.4, 0.5)
+    spot.castsShadow = true
+    lamps.addSpotLight(spot)
+    block(lamps, Vec3(8, 3, 0), Vec3(1, 0.2, 1), white)
+
+    // The same shadow of the sun with one map and with three.
+    let day = plan(10)
+    day.sky.sun = Vec3(-1, 1, 0)
+    day.sky.intensity = 2
+    day.sky.shadowRadius = 30
+    day.sky.shadowBias = 2
+    block(day, Vec3(0, -0.5, 0), Vec3(30, 1, 10), white)
+    block(day, Vec3(-8, 1, 0), Vec3(1, 2, 4), white)
+
+    // Red light from the left, blue from the right, and metal, plain and shaded surfaces.
+    let room = plan(10)
+    let sky = env.Environment()
+    sky.surround("room.hdr", 0.25)
+    sky.noFog()
+    sky.intensity = 0
+    sky.highRange(env.LINEAR)
+    room.sky = sky
+    room.camera.eye = Vec3(0, 0, -20)
+    var looks = [material.pbr(0xffffff, 0, 1), material.pbr(0xffffff, 1, 0), material.pbr(0xffffff, 0.5, 1)]
+    let own = material.pbr(0x00ff00, 0, 1)
+    own.shader = shader.load("tint.rksl").handle
+    looks.push(own)
+    for i in 0..looks.length {
+        let ball = room.addChild(mesh.sphere(48, 32))
+        ball.scale = Vec3(4, 4, 4)
+        ball.position.x = i * 6 - 9
+        ball.setMaterial(looks[i])
+        if i == 1 { outline.show(ball, 0x00ff00, 3) }
+    }
+
+    // Dark corners and a mirror.
+    let corner = plan(10)
+    corner.sky = env.Environment()
+    corner.sky.background = false
+    corner.sky.fog = 0
+    corner.sky.intensity = 0
+    corner.sky.ambient = 1
+    corner.camera.eye = Vec3(0, 6, -20)
+    corner.camera.target = Vec3(0, 1, 0)
+    corner.sky.occlusion = 1
+    corner.sky.occlusionRadius = 2
+    corner.sky.screenReflections = 1
+    block(corner, Vec3(0, -0.5, 0), Vec3(28, 1, 12), material.pbr(0x808080, 0, 1))
+    block(corner, Vec3(-7, 1.5, 0), Vec3(6, 3, 3), material.flat(0xff0000))
+    block(corner, Vec3(5, 2, 1), Vec3(8, 4, 2), white)
+    block(corner, Vec3(0.5, 2, 0), Vec3(1, 4, 2), white)
+
+    var parts: [effects.RenderTarget] = []
+    if effects.supported() { for i in 0..5 { parts.push(effects.RenderTarget(300, 100)) } }
+    print("ok")
+    while running() {
+        clear(0)
+        if parts.length == 0 { lamps.draw() }
+        for i in 0..parts.length {
+            parts[i].begin()
+            clear(0x204060)
+            if i == 0 { lamps.draw() }
+            if i == 1 || i == 2 {
+                day.sky.shadowCascades = i * 2 - 1
+                day.draw()
+            }
+            if i == 3 { room.draw() }
+            if i == 4 { corner.draw() }
+            parts[i].end()
+            parts[i].draw(0, i * 100)
+        }
+        present()
+    }
+}

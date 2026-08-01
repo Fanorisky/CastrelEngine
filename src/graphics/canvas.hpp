@@ -7,6 +7,8 @@ namespace castrel {
 struct Bitmap {
     int width = 0, height = 0;
     std::vector<uint8_t> pixels;
+    // Red, green and blue as 16-bit floating point light, for images with a high dynamic range.
+    std::shared_ptr<const std::vector<uint16_t>> light{};
 };
 
 using SoftwareTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
