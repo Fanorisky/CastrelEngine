@@ -233,7 +233,7 @@ std::optional<RayHit> Scene::touch(int64_t handle, const Matrix& place, Vec3 cen
         const auto& mesh = *loaded.meshes[part.geometry];
         std::optional<Tree> temporary;
         tree(mesh, part.skin != SIZE_MAX, temporary)
-            .near(back.point(center), radius * back.radiusScale(), [&](std::array<Vec3, 3> corners, size_t) {
+            .around(back.point(center), radius * back.radiusScale(), [&](std::array<Vec3, 3> corners, size_t) {
                 for (auto& corner : corners)
                     corner = world.point(corner);
                 const auto point = nearest(corners, center);

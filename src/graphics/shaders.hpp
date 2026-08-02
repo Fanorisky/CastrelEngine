@@ -700,7 +700,7 @@ void main() {
     if (stage == 0) uv = (floor(gl_FragCoord.xy) * 2.0 + 0.5) / vec2(textureSize(depth, 0));
     float d = textureLod(depth, uv, 0.0).r;
     if (stage == 0) {
-        pixel = vec4(1.0, 1e6, 0.0, 1.0);
+        pixel = vec4(1.0, 60000.0, 0.0, 1.0);
         if (d >= 1.0) return;
         vec3 p = placed(uv, ahead(d));
         // The flatter neighbor on each axis belongs to the same surface.
@@ -722,7 +722,7 @@ void main() {
             float fade = max(1.0 - near2 / (radius * radius), 0.0);
             sum += fade * max(dot(v, n) - 0.01 * radius - 0.002 * p.z, 0.0) / (sqrt(near2) + 0.05 * radius);
         }
-        pixel = vec4(clamp(1.0 - amount.x * sum * 6.5 / 14.0, 0.0, 1.0), p.z, 0.0, 1.0);
+        pixel = vec4(clamp(1.0 - amount.x * sum * 6.5 / 14.0, 0.0, 1.0), min(p.z, 60000.0), 0.0, 1.0);
         return;
     }
     if (stage < 3) {

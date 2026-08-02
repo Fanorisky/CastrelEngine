@@ -25,7 +25,7 @@ class Tree {
     explicit Tree(const Geometry&);
     std::optional<TriangleHit> cast(Vec3 origin, Vec3 direction, float limit) const;
     // Calls `visit` with the corners of each triangle whose box is within the radius, and its number.
-    template <class Visit> void near(Vec3 center, float radius, Visit visit) const {
+    template <class Visit> void around(Vec3 center, float radius, Visit visit) const {
         std::array<uint32_t, 64> stack;
         size_t depth = 0;
         stack[depth++] = 0;
