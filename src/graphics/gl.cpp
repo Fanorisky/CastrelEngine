@@ -55,6 +55,18 @@ void main() {
     mediump vec4 texel = texture(atlas, texcoord);
     result = texcoord.x < -0.5 ? color : texel * color;
 )glsl" CASTREL_MIX;
+constexpr auto letterFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
+in vec2 texcoord;
+in mediump vec4 color;
+uniform sampler2D atlas;
+uniform float edge;
+out mediump vec4 result;
+void main() {
+    float distance = texture(atlas, texcoord).a;
+    float soft = max(length(vec2(dFdx(distance), dFdy(distance))) * 0.7, 0.002);
+    result = color;
+    result.a *= smoothstep(edge - soft, edge + soft, distance);
+)glsl" CASTREL_MIX;
 constexpr auto tileVertex = CASTREL_GLSL_HEADER R"glsl(
 uniform vec2 scale;
 uniform vec2 origin;
@@ -329,6 +341,13 @@ Device::TileProgram::TileProgram(const char* vertex, const char* fragment)
     program.use();
     glUniform1i(program.uniform("atlas"), 0);
     glUniform1i(program.uniform("cells"), 1);
+}
+
+Device::LetterProgram::LetterProgram()
+    : program(vertexSource, letterFragment), scale(program.uniform("scale")),
+      edge(program.uniform("edge")), mixing(program.uniform("mixing")) {
+    program.use();
+    glUniform1i(program.uniform("atlas"), 0);
 }
 
 Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
@@ -664,12 +683,17 @@ void Device::flush() {
             const auto& program = shading->bind(command.shader).main;
             glUniform2f(program.area, 2.f / width, 2.f / height);
             glUniform1i(program.mixing, mixingOf(command.blend));
+        } else if (command.edge > 0) {
+            state.use(letterProgram->program);
+            glUniform2f(letterProgram->scale, 2.f / width, 2.f / height);
+            glUniform1f(letterProgram->edge, command.edge);
+            glUniform1i(letterProgram->mixing, mixingOf(command.blend));
         } else {
             state.use(basic);
             if (std::exchange(mixing, mixingOf(command.blend)) != mixing)
                 glUniform1i(mixUniform, mixing);
         }
-        if (!command.shader && spatial != int(command.spatial)) {
+        if (!command.shader && !command.edge && spatial != int(command.spatial)) {
             spatial = command.spatial;
             glUniform1i(modeUniform, spatial);
         }
@@ -695,19 +719,19 @@ bool Device::pending(GLuint id) const {
 }
 
 void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, int64_t shader,
-                     bool ownValues) {
+                     bool ownValues, float edge) {
     if (batch.size() >= capacity) flush();
     if (!commands.empty()) {
         auto& last = commands.back();
         if (last.spatial == perspective && last.blend == mode &&
-            SDL_RectsEqual(&last.clip, &bounds) && last.shader == shader &&
+            SDL_RectsEqual(&last.clip, &bounds) && last.shader == shader && last.edge == edge &&
             // A shader reads the image even where a shape has none.
             (shader ? last.image == image : !image || !last.image || last.image == image)) {
             if (image) last.image = image;
             return;
         }
     }
-    commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues});
+    commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues, edge});
 }
 
 void Device::clear(uint32_t rgb, float alpha) {
@@ -792,9 +816,13 @@ std::span<Device::Vertex> Device::quads(size_t count, int64_t handle, int mode,
     return {batch.add(6 * count), 6 * count};
 }
 
-void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip) {
+void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip, float edge) {
     if (batch.size() >= capacity) activate();
-    prepare(false, handle ? texture(handle) : 0, mode, clip);
+    if (edge > 0 && !letterProgram) {
+        letterProgram.emplace();
+        state.forget();
+    }
+    prepare(false, handle ? texture(handle) : 0, mode, clip, 0, false, edge);
     const float u0 = handle ? q.u0 : solid, u1 = handle ? q.u1 : solid;
     const auto [a, b, c, d] = q.corners;
     auto* out = batch.add(6);

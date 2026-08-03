@@ -163,6 +163,7 @@ class GameConfig {
 extern fn castrelPush(a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float)
 extern fn castrelPop()
 extern fn castrelInherit(alpha: Float, rgb: Int, blend: Int)
+extern fn castrelGroup(filters: [Float])
 extern fn castrelOrder(layers: [Int], heights: [Float]) -> [Int]
 
 class Transform2D {
@@ -205,6 +206,8 @@ class Node2D {
     var treeOpacity: Float = 1
     var treeColor: Int = 0xffffff
     var treeBlend: Int = 0
+    // Set with game.filters.
+    var treeFilters: [Float] = []
     // Siblings on a higher layer cover the others.
     var drawLayer: Int = 0
     // Whether children further down cover those above them on the same layer.
@@ -289,6 +292,7 @@ class Node2D {
         if this.treeOpacity != 1 || this.treeColor != 0xffffff || this.treeBlend != 0 {
             castrelInherit(this.treeOpacity, this.treeColor, this.treeBlend)
         }
+        if this.treeFilters.length > 0 { castrelGroup(this.treeFilters) }
         this.draw()
         for item in this.childrenToDraw() {
             if item.attached() && item.parent[0] == this { item.drawTree() }

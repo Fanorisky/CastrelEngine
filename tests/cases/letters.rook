@@ -1,0 +1,59 @@
+import game
+import game.graphics as gfx
+import game.richtext as rich
+import game.text as text
+
+fn main() {
+    window(320, 200, "Letters", 1)
+    let plain = text.load("test.ttf", 16)
+    let sharp = text.scalable("test.ttf", 16)
+    assert(abs(sharp.width("Sharp") - plain.width("Sharp")) < 3, "the same shape")
+    sharp.pixels = 32
+    let wide = sharp.width("Sharp")
+    sharp.pixels = 64
+    assert(abs(sharp.width("Sharp") - wide * 2) < 0.001, "sizes keep the proportions")
+    let ringed = text.scalable("test.ttf", 40)
+    ringed.outline = 3
+    ringed.outlineColor = gfx.Color(0xff0000)
+    let ringed2 = text.load("test.ttf", 40)
+    ringed2.outline = 3
+    ringed2.outlineColor = gfx.Color(0xff0000)
+    let pixel = text.bitmap("tiny.fnt")
+    let same = text.bitmap("tiny-xml.fnt")
+    assert(pixel.pixels == 8 && pixel.width("AB") == 9 && pixel.width("BA") == 10, "advances and pairs")
+    assert(same.width("AB") == 9 && pixel.height("A\nA", 0) == 20, "both formats")
+
+    let icon = texture("icon.png")
+    let page = rich.RichText(plain, "Take <gold>10 coins</> <:coin> to <@shop>the old shop</> or <#00ff00>g</>o << home", 130)
+    page.style("gold", gfx.Color(0xffc040)).icon("coin", icon, 12)
+    assert(page.lines() == 3 && page.usedWidth() <= 130, "three lines, not ${page.lines()}")
+    assert(page.height() >= plain.height("a", 0) * 3, "height")
+    page.width = 0
+    assert(page.lines() == 1 && page.length() == 44, "one line of ${page.length()}")
+    let single = page.usedWidth()
+    page.set("a\nb\n")
+    assert(page.lines() == 3 && page.usedWidth() < single, "line ends")
+    page.set("Take <gold>10 coins</> <:coin> to <@shop>the old shop</>")
+    page.width = 130
+    while running() {
+        clear(0)
+        plain.draw("H", 4, 0, gfx.Color())
+        gfx.transform(20, 0, 0, 5, 5)
+        sharp.pixels = 16
+        sharp.draw("H", 0, 0, gfx.Color())
+        gfx.pop()
+        ringed.draw("I", 100, 0, gfx.Color())
+        ringed2.draw("I", 130, 0, gfx.Color())
+        pixel.draw("AB", 160, 10, gfx.Color(0x00ff00))
+        page.draw(4, 110)
+        page.draw(170, 110, 7)
+        var found = ""
+        for x in 4..130 {
+            let name = page.linkAt(x + 166, 140)
+            if name != "" { found = name }
+        }
+        assert(found == "shop" && page.linkAt(171, 111) == "", "link ${found}")
+        print("ok")
+        present()
+    }
+}

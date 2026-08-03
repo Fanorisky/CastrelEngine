@@ -14,6 +14,12 @@ extern fn castrelFade(id: Int, target: Float, seconds: Float, stop: Bool)
 extern fn castrelBus(id: Int, volume: Float, paused: Bool)
 extern fn castrelStopAll(id: Int)
 extern fn castrelVoiceCount() -> Int
+extern fn castrelBusNew() -> Int
+extern fn castrelBusTune(id: Int, setting: Int, value: Float)
+extern fn castrelDuck(id: Int, by: Int, level: Float, seconds: Float)
+extern fn castrelVoicePlace(id: Int, x: Float, y: Float, z: Float, near: Float, far: Float)
+extern fn castrelListen(x: Float, y: Float, z: Float, rightX: Float, rightY: Float, rightZ: Float)
+extern fn castrelReverb(size: Float, damping: Float, level: Float)
 
 class Voice {
     var id: Int
@@ -37,6 +43,20 @@ class Voice {
     fn stop() { castrelVoice(this.id, 6, 0) }
     fn fade(target: Float, seconds: Float) { castrelFade(this.id, target, seconds, false) }
     fn fadeOut(seconds: Float) { castrelFade(this.id, 0, seconds, true) }
+
+    // Gives the sound a place in the world. It is loudest up to `near`, and silent from `far`.
+    fn placeAt(x: Float, y: Float, near: Float = 60, far: Float = 600) {
+        castrelVoicePlace(this.id, x, y, 0, near, far)
+    }
+    fn placeAt3D(x: Float, y: Float, z: Float, near: Float = 2, far: Float = 40) {
+        castrelVoicePlace(this.id, x, y, z, near, far)
+    }
+    // Takes away what is higher than this many hertz, such as behind a wall. 0 turns it off.
+    fn setLowPass(hertz: Float) { castrelVoice(this.id, 8, hertz) }
+    // How much of the sound reaches the room of audio.reverb().
+    fn setReverb(amount: Float) { castrelVoice(this.id, 9, amount) }
+    // How loud it is now, after its distance and its bus.
+    fn level() -> Float { return castrelVoiceValue(this.id, 7) }
 }
 
 class AudioBus {
@@ -50,7 +70,28 @@ class AudioBus {
     fn pause() { this.muted = true; castrelBus(this.id, this.gain, true) }
     fn resume() { this.muted = false; castrelBus(this.id, this.gain, false) }
     fn stop() { castrelStopAll(this.id) }
+
+    // The most voices at once. Another sound replaces the oldest one. 0 removes the limit.
+    fn setLimit(voices: Int) { castrelBusTune(this.id, 0, voices) }
+    // When all 32 voices are busy, those on a bus with a lower priority stop first.
+    fn setPriority(priority: Int) { castrelBusTune(this.id, 1, priority) }
+    fn setLowPass(hertz: Float) { castrelBusTune(this.id, 2, hertz) }
+    fn setReverb(amount: Float) { castrelBusTune(this.id, 3, amount) }
+    // Lowers this bus to `level` while something plays on `other`.
+    fn duck(other: AudioBus, level: Float = 0.3, seconds: Float = 0.25) {
+        castrelDuck(this.id, other.id, level, seconds)
+    }
 }
+
+fn createBus() -> AudioBus { return AudioBus(castrelBusNew()) }
+
+// The place that sounds are heard from. For a camera that turns, also pass what is to its right.
+fn listenAt(x: Float, y: Float, z: Float = 0, rightX: Float = 1, rightY: Float = 0, rightZ: Float = 0) {
+    castrelListen(x, y, z, rightX, rightY, rightZ)
+}
+// The echo of a room, from 0 for a closet to 1 for a cathedral. Sounds and buses choose with
+// setReverb() how much of them it returns.
+fn reverb(size: Float, damping: Float = 0.5, level: Float = 0.6) { castrelReverb(size, damping, level) }
 
 class Sound {
     var handle: Int

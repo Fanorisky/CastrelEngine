@@ -1,4 +1,7 @@
+import game
 import game.audio as audio
+import three
+import three.sound as sounds
 
 fn main() {
     window(8, 8, "Audio", 1)
@@ -39,5 +42,39 @@ fn main() {
     assert(audio.activeVoices() == 32, "stale handle cannot stop a replacement")
     audio.AudioBus(audio.MASTER).stop()
     assert(audio.activeVoices() == 0, "master stop")
+    let lamp = sound.playOn(audio.SFX, 1, true)
+    lamp.placeAt(300, 0, 50, 550)
+    let near = lamp.level()
+    lamp.placeAt(500, 0, 50, 550)
+    assert(near < 0.2 && lamp.level() < near && lamp.level() > 0, "a sound gets quieter with distance")
+    audio.listenAt(500, 0)
+    assert(lamp.level() == 1, "the listener walked to it")
+    let steps = audio.createBus()
+    steps.setLimit(2)
+    steps.duck(audio.AudioBus(audio.UI), 0.5, 0)
+    for i in 0..4 { sfx.playOn(steps.id, 1, true) }
+    assert(audio.activeVoices() == 3, "a limit for a bus")
+    let step = sfx.playOn(steps.id, 1, true)
+    sfx.playOn(audio.UI, 1, true)
+    present()
+    assert(step.level() == 0.5, "ducking")
+    audio.reverb(0.5)
+    step.setReverb(0.4)
+    steps.setLowPass(800)
+    let speaker = sounds.Speaker3D()
+    speaker.position = Vec3(12, 0, 0)
+    let camera = Camera3D()
+    camera.eye = Vec3()
+    camera.target = Vec3(0, 0, 1)
+    sounds.hear(camera)
+    let engine = speaker.play(sfx, 1, true)
+    present()
+    let before = engine.level()
+    speaker.position = Vec3(1, 0, 0)
+    speaker.updateTree(0.1)
+    assert(before < 0.3 && engine.level() > 0.9, "a speaker carries its sounds")
+    speaker.dispose()
+    assert(!engine.active(), "a removed speaker is silent")
+    audio.AudioBus(audio.MASTER).stop()
     print("ok")
 }

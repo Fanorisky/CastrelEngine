@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 rook, vm = sys.argv[1:]
 repo = Path(__file__).resolve().parents[1]
@@ -131,6 +131,119 @@ def shapes():
         assert image.crop((0, 120, 60, 140)).getextrema()[0][1] == 255
 
 
+def letters():
+    folder = Path("letters-assets")
+    folder.mkdir()
+    shutil.copy("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", folder / "test.ttf")
+    Image.new("RGB", (8, 8), (255, 0, 255)).save(folder / "icon.png")
+    # A box and half a box, as letters.
+    page = Image.new("RGBA", (16, 8))
+    page.paste((255, 255, 255, 255), (0, 0, 4, 8))
+    page.paste((255, 255, 255, 255), (8, 4, 12, 8))
+    page.save(folder / "tiny.png")
+    lines = [("info", 'face="Tiny pixels" size=-8 bold=0'), ("common", "lineHeight=10 base=8 pages=1"),
+             ("page", 'id=0 file="tiny.png"'), ("chars", "count=2"),
+             ("char", "id=65   x=0 y=0 width=4 height=8 xoffset=0 yoffset=0 xadvance=5 page=0 chnl=15"),
+             ("char", "id=66   x=8 y=4 width=4 height=4 xoffset=0 yoffset=4 xadvance=5 page=0 chnl=15"),
+             ("kernings", "count=1"), ("kerning", "first=65 second=66 amount=-1")]
+    (folder / "tiny.fnt").write_text("".join(f"{name} {rest}\n" for name, rest in lines))
+    quoted = [(name, re.sub(r'=(-?\w+)', r'="\1"', rest)) for name, rest in lines]
+    (folder / "tiny-xml.fnt").write_text('<?xml version="1.0"?><font>' + "".join(
+        f"<{name} {rest}/>" for name, rest in quoted) + "</font>")
+    for renderer, image, _ in compare("letters", folder):
+        def box(area, test):
+            found = [(x, y) for x in range(area[0], area[2]) for y in range(area[1], area[3])
+                     if test(image.getpixel((x, y)))]
+            xs, ys = [p[0] for p in found], [p[1] for p in found]
+            return (min(xs), min(ys), max(xs) + 1, max(ys) + 1) if found else None
+        bright = lambda c: min(c) > 127
+        small, large = box((4, 0, 20, 24), bright), box((20, 0, 98, 98), bright)
+        for a, b in zip((small[2] - small[0], small[3] - small[1]), (large[2] - large[0], large[3] - large[1])):
+            assert abs(b - a * 5) <= 5, (renderer, small, large)
+        # The upright strokes stay sharp although each unit covers five pixels.
+        row = [image.getpixel((x, large[1] + 8))[0] for x in range(20, 98)]
+        assert sum(20 < v < 235 for v in row) <= 6, (renderer, row)
+        for left in (100, 130):
+            red = box((left, 0, left + 28, 50), lambda c: c[0] > 127 and c[1] < 90)
+            white = box((left, 0, left + 28, 50), bright)
+            assert white and all(2 <= abs(r - w) <= 4 for r, w in zip(red, white)), (renderer, red, white)
+        assert box((155, 0, 200, 40), lambda c: c == (0, 255, 0)) == (160, 10, 168, 18), renderer
+        assert image.getpixel((165, 12)) == (0, 0, 0) and image.getpixel((165, 15)) == (0, 255, 0)
+        gold = lambda c: c[0] > 200 and 150 < c[1] < 210 and c[2] < 90
+        assert box((4, 110, 134, 170), gold) and box((4, 110, 134, 170), lambda c: c == (255, 0, 255))
+        # Only the first letters of the second copy.
+        assert box((170, 110, 320, 170), gold)[2] < 240
+        assert not box((170, 110, 320, 170), lambda c: c == (255, 0, 255))
+    for body, message in (
+            ('rich.RichText(text.load("test.ttf", 9), "<none>a</>").draw(0, 0)', "unknown style <none>"),
+            ('rich.RichText(text.load("test.ttf", 9), "a</>").draw(0, 0)', "nothing to end"),
+            ('rich.RichText(text.load("test.ttf", 9), "<#12>a").draw(0, 0)', "six digits"),
+            ('text.bitmap("test.ttf")', "needs a .fnt"), ('text.load("bad.fnt", 9)', "outside its image")):
+        (folder / "bad.fnt").write_text((folder / "tiny.fnt").read_text().replace("x=8", "x=14"))
+        Path("bad.rook").write_text("import game\nimport game.richtext as rich\nimport game.text as text\n"
+                                    'fn main() { window(32, 32, "bad", 1); ' + body + " }")
+        assert message in run(rook, "run", "bad.rook", "--headless", "--assets", folder, status=1).stderr, message
+
+
+def filters():
+    folder = Path("filters-assets")
+    folder.mkdir()
+    # Moves everything to the left by its whole amount, and not up or down.
+    Image.new("RGB", (4, 4), (255, 128, 0)).save(folder / "right.png")
+    ramp = Image.new("RGBA", (16, 16))
+    ramp.paste((255, 255, 255, 255), (0, 0, 8, 16))
+    ramp.save(folder / "half.png")
+    pictures = []
+    for renderer, image, _ in compare("filters", folder):
+        pictures.append(image)
+        at = image.getpixel
+        def near(place, color, slack=5):
+            assert max(abs(a - b) for a, b in zip(at(place), color)) <= slack, (renderer, place, at(place), color)
+        # Blur keeps the middle, softens the edge, and ends.
+        near((30, 30), (255, 255, 255)), near((30, 1), (0, 0, 0))
+        row = [at((x, 30))[0] for x in range(4, 31)]
+        assert row == sorted(row) and any(60 < v < 200 for v in row), (renderer, row)
+        # A glow around the shape, brighter close by.
+        near((90, 30), (255, 255, 255)), near((90, 5), (0, 0, 0), 12)
+        assert at((90, 18))[0] > at((90, 13))[0] > at((90, 9))[0] > 0 and at((90, 18))[2] == 0, renderer
+        # A sharp shadow below, and an outline all around.
+        near((168, 48), (0, 0, 255)), near((150, 30), (255, 255, 255)), near((132, 12), (0, 0, 0))
+        near((210, 18), (255, 0, 0)), near((210, 30), (255, 255, 255)), near((198, 30), (255, 0, 0))
+        near((210, 15), (0, 0, 0)), near((222, 30), (255, 0, 0))
+        # Displacement and masks.
+        near((252, 30), (255, 255, 255)), near((268, 30), (0, 0, 0))
+        near((30, 90), (255, 255, 255)), near((22, 82), (0, 0, 0)), near((30, 81), (255, 255, 255))
+        near((85, 90), (0, 255, 0)), near((95, 90), (0, 0, 0))
+        # Colors.
+        for x, color in ((130, (0, 128, 191)), (150, (128, 64, 32)), (170, (159, 159, 159)),
+                         (190, (255, 255, 255)), (210, (129, 111, 0))):
+            near((x, 90), color)
+        # Half of the group shows the canvas below. The shapes do not show each other.
+        near((250, 90), (128, 0, 128)), near((262, 90), (0, 128, 128)), near((272, 90), (0, 0, 255))
+        # A glow that adds, clipped on its right side.
+        near((30, 150), (255, 255, 100)), near((47, 150), (0, 0, 100))
+        assert at((17, 150))[0] > 20
+        # Filters inside of filters, a mask with push and pop, and one filter after another.
+        near((90, 150), (255, 0, 0)), near((78, 150), (0, 0, 255)), near((74, 150), (0, 0, 0))
+        near((150, 150), (0, 255, 0)), near((141, 141), (0, 0, 0)), near((190, 150), (255, 255, 0))
+        near((210, 150), (255, 255, 255)), near((221, 150), (255, 0, 0)), near((225, 150), (0, 0, 255))
+    difference = ImageChops.difference(*pictures)
+    # Only the borders of the round masks follow other pixels.
+    different = sum(max(pixel) > 24 for pixel in difference.getdata())
+    assert different < 140, different
+    for body, message in (
+            ("filters.begin([filters.blur(300)])", "0 to 256"),
+            ("gfx.pop()", "unbalanced"),
+            ("filters.begin([filters.blur(3)]); present()", "finish the filter"),
+            ("filters.begin([filters.displace(99, 3, 3)])", "invalid texture"),
+            ("filters.begin([filters.matrix([1])])", "20 numbers")):
+        Path("bad.rook").write_text("import game\nimport game.filters as filters\nimport game.graphics as gfx\n"
+                                    'fn main() { window(32, 32, "bad", 1); ' + body + " }")
+        for renderer in ("software", "gl"):
+            assert message in run(rook, "run", "bad.rook", "--headless", "--renderer", renderer,
+                                  status=1).stderr, message
+
+
 def sharp():
     for renderer, image, _ in compare("sharp", Path.cwd()):
         zoom = image.width // 320
@@ -192,6 +305,8 @@ if __name__ == "__main__":
         batches()
         resources()
         shapes()
+        letters()
+        filters()
         sharp()
         replay = repo / "tests/cases/edit.input"
         for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):

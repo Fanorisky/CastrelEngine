@@ -8,10 +8,12 @@ const RIGHT = 2
 
 extern fn castrelFont(path: String) -> Int
 extern fn castrelMeasure(handle: Int, pixels: Int, value: String, wrap: Float, metric: Int,
-                          spacing: Float, lineSpacing: Float) -> Float
+                          spacing: Float, lineSpacing: Float, scalable: Bool) -> Float
+extern fn castrelFontSize(handle: Int) -> Int
 extern fn castrelTypeset(handle: Int, pixels: Int, value: String, wrap: Float, x: Float, y: Float,
                          align: Int, color: Int, alpha: Float, spacing: Float, lineSpacing: Float,
-                         visible: Int)
+                         visible: Int, scalable: Bool, outline: Float, outlineRgb: Int,
+                         outlineAlpha: Float)
 extern fn castrelBackspace(value: String) -> String
 extern fn castrelBoundary(value: String, cursor: Int, direction: Int) -> Int
 
@@ -24,9 +26,15 @@ class Font {
     // Drawn behind the text at this distance, if it is not (0, 0).
     var shadow: Vec2 = Vec2()
     var shadowColor: gfx.Color = gfx.Color(0, 0.6)
+    // A line around the letters.
+    var outline: Float = 0
+    var outlineColor: gfx.Color = gfx.Color(0)
+    // Keeps letters sharp at every size and in every transform. Set by text.scalable().
+    var scalable: Bool = false
 
     private fn measure(value: String, wrap: Float, metric: Int) -> Float {
-        return castrelMeasure(this.handle, this.pixels, value, wrap, metric, this.spacing, this.lineSpacing)
+        return castrelMeasure(this.handle, this.pixels, value, wrap, metric, this.spacing, this.lineSpacing,
+                              this.scalable)
     }
     fn width(value: String) -> Float { return this.measure(value, 0, 0) }
     fn height(value: String, wrap: Float) -> Float {
@@ -35,6 +43,8 @@ class Font {
     fn lines(value: String, wrap: Float) -> Int {
         return int(this.measure(value, wrap, 2))
     }
+    // From the top of a line to the feet of its letters.
+    fn ascent() -> Float { return this.measure("", 0, 3) }
     fn draw(value: String, x: Float, y: Float, color: gfx.Color) {
         this.drawBox(value, x, y, 0, LEFT, color)
     }
@@ -43,15 +53,32 @@ class Font {
         if this.shadow.x != 0 || this.shadow.y != 0 {
             castrelTypeset(this.handle, this.pixels, value, wrap, x + this.shadow.x, y + this.shadow.y, align,
                            this.shadowColor.rgb, this.shadowColor.alpha * color.alpha, this.spacing,
-                           this.lineSpacing, visible)
+                           this.lineSpacing, visible, this.scalable, this.outline, this.shadowColor.rgb,
+                           this.shadowColor.alpha * color.alpha)
         }
         castrelTypeset(this.handle, this.pixels, value, wrap, x, y, align, color.rgb, color.alpha,
-                       this.spacing, this.lineSpacing, visible)
+                       this.spacing, this.lineSpacing, visible, this.scalable, this.outline,
+                       this.outlineColor.rgb, this.outlineColor.alpha * color.alpha)
     }
 }
 
-@asset("ttf", "otf", "ttc")
+@asset("ttf", "otf", "ttc", "fnt")
 fn load(path: String, pixels: Int) -> Font { return Font(castrelFont(path), pixels) }
+// A font for letters that grow, shrink or turn. It stays sharp, but small sizes look softer.
+@asset("ttf", "otf", "ttc")
+fn scalable(path: String, pixels: Int) -> Font {
+    let font = Font(castrelFont(path), pixels)
+    font.scalable = true
+    return font
+}
+// A font of images in the format of BMFont, as text or XML. It has the size it was drawn for.
+@asset("fnt")
+fn bitmap(path: String) -> Font {
+    let handle = castrelFont(path)
+    let size = castrelFontSize(handle)
+    assert(size > 0, "text.bitmap() needs a .fnt file")
+    return Font(handle, size)
+}
 fn backspace(value: String) -> String { return castrelBackspace(value) }
 // String offsets count Unicode scalar values. A zero direction clamps to the text.
 fn boundary(value: String, cursor: Int, direction: Int) -> Int {

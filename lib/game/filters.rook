@@ -1,0 +1,87 @@
+namespace game.filters
+import game
+import game.graphics as gfx
+
+// Changes the finished picture of a node with its children, or of what lies between begin() and
+// end(). Sizes are in units of the canvas, whatever the transform.
+class Filter {
+    var values: [Float]
+}
+
+private fn make(kind: Int, numbers: [Float]) -> Filter {
+    let values = [float(kind), numbers.length]
+    for number in numbers { values.push(number) }
+    return Filter(values)
+}
+private fn joined(filters: [Filter]) -> [Float] {
+    let result: [Float] = []
+    for filter in filters { for value in filter.values { result.push(value) } }
+    return result
+}
+
+// The filters work one after another, each on the result of the one before.
+fn show(node: Node2D, filters: [Filter]) { node.treeFilters = joined(filters) }
+fn hide(node: Node2D) { node.treeFilters = [] }
+fn begin(filters: [Filter]) {
+    gfx.push()
+    castrelGroup(joined(filters))
+}
+fn end() { gfx.pop() }
+
+fn blur(radius: Float) -> Filter { return make(1, [radius]) }
+fn glow(radius: Float, color: gfx.Color, strength: Float = 1.5) -> Filter {
+    return make(2, [radius, color.rgb, color.alpha, strength])
+}
+fn shadow(x: Float, y: Float, radius: Float, color: gfx.Color) -> Filter {
+    return make(3, [x, y, radius, color.rgb, color.alpha])
+}
+fn outline(width: Float, color: gfx.Color) -> Filter { return make(4, [width, color.rgb, color.alpha]) }
+// Moves pixels by the red and green of an image, where half red and half green stay. One copy of
+// the image covers size by size units, and it repeats. Change the scroll to let it flow.
+fn displace(image: Int, amount: Float, size: Float, scrollX: Float = 0, scrollY: Float = 0) -> Filter {
+    return make(5, [image, amount, amount, size, size, scrollX, scrollY])
+}
+// Only what lies inside a shape remains.
+fn mask(shape: gfx.Path) -> Filter { return Filter(gfx.maskValues(shape)) }
+// Multiplies with the alpha of an image.
+fn maskImage(image: Int, x: Float, y: Float, width: Float, height: Float) -> Filter {
+    return make(8, [image, x, y, width, height])
+}
+
+// Four rows for red, green, blue and alpha. Each multiplies the old four and adds the fifth.
+fn matrix(rows: [Float]) -> Filter {
+    assert(rows.length == 20, "a color matrix has 20 numbers")
+    return make(6, rows)
+}
+fn invert() -> Filter {
+    return matrix([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0])
+}
+fn brightness(factor: Float) -> Filter {
+    return matrix([factor, 0, 0, 0, 0, 0, factor, 0, 0, 0, 0, 0, factor, 0, 0, 0, 0, 0, 1, 0])
+}
+fn contrast(factor: Float) -> Filter {
+    let move = 0.5 - 0.5 * factor
+    return matrix([factor, 0, 0, 0, move, 0, factor, 0, 0, move, 0, 0, factor, 0, move, 0, 0, 0, 1, 0])
+}
+// 0 is gray, 1 changes nothing, and more is more colorful.
+fn saturation(amount: Float) -> Filter {
+    let r = 0.299 * (1 - amount)
+    let g = 0.587 * (1 - amount)
+    let b = 0.114 * (1 - amount)
+    return matrix([r + amount, g, b, 0, 0, r, g + amount, b, 0, 0, r, g, b + amount, 0, 0, 0, 0, 0, 1, 0])
+}
+// Mixes in one color, such as white for a character that was hit.
+fn tint(color: gfx.Color, amount: Float = 1) -> Filter {
+    let keep = 1 - amount
+    return matrix([keep, 0, 0, 0, color.red() / 255.0 * amount, 0, keep, 0, 0, color.green() / 255.0 * amount,
+                   0, 0, keep, 0, color.blue() / 255.0 * amount, 0, 0, 0, color.alpha, 0])
+}
+// Turns all colors around the color wheel by an angle.
+fn hue(angle: Float) -> Filter {
+    let c = cos(angle)
+    let s = -sin(angle)
+    return matrix([0.299 + 0.701 * c + 0.168 * s, 0.587 - 0.587 * c + 0.330 * s, 0.114 - 0.114 * c - 0.497 * s, 0, 0,
+                   0.299 - 0.299 * c - 0.328 * s, 0.587 + 0.413 * c + 0.035 * s, 0.114 - 0.114 * c + 0.292 * s, 0, 0,
+                   0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s, 0, 0,
+                   0, 0, 0, 1, 0])
+}

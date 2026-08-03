@@ -127,7 +127,7 @@ class AssetManager {
     fn sound(path: String) -> audio.Sound { return this.load(SOUND, path).sound() }
     @asset("wav", "ogg")
     fn music(path: String) -> audio.Music { return this.load(MUSIC, path).music() }
-    @asset("ttf", "otf", "ttc")
+    @asset("ttf", "otf", "ttc", "fnt")
     fn font(path: String, size: Int) -> fonts.Font { return this.load(FONT, path).font(size) }
     @asset("obj", "gltf", "glb")
     fn mesh(path: String) -> Mesh3DModel { return this.load(MESH, path).mesh() }

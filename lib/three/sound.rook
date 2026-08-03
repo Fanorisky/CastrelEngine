@@ -1,0 +1,42 @@
+namespace three.sound
+import three
+import three.scene as scene
+import game.audio as audio
+
+// Hears the scene from the eye of a camera. Call it in every frame.
+fn hear(camera: Camera3D) {
+    let side = Vec3(0, 1, 0).cross(camera.target - camera.eye)
+    if side.length() < 1e-6 { audio.listenAt(camera.eye.x, camera.eye.y, camera.eye.z) }
+    else { audio.listenAt(camera.eye.x, camera.eye.y, camera.eye.z, side.x, side.y, side.z) }
+}
+
+// A place that sounds come from. They follow it, wherever its parents go.
+class Speaker3D extends scene.Node3D {
+    // Full volume up to the near distance, and silence from the far one.
+    var near: Float = 2
+    var far: Float = 40
+    private var voices: [audio.Voice] = []
+
+    fn play(sound: audio.Sound, volume: Float = 1, loop: Bool = false, bus: Int = 2) -> audio.Voice {
+        let voice = sound.playOn(bus, volume, loop)
+        this.voices.push(voice)
+        this.carry()
+        return voice
+    }
+    fn stop() {
+        for voice in this.voices { voice.stop() }
+        this.voices.clear()
+    }
+    private fn carry() {
+        let place = this.toWorld(Vec3())
+        let keep: [audio.Voice] = []
+        for voice in this.voices {
+            if !voice.active() { continue }
+            voice.placeAt3D(place.x, place.y, place.z, this.near, this.far)
+            keep.push(voice)
+        }
+        this.voices = keep
+    }
+    override fn update(dt: Float) { if this.voices.length > 0 { this.carry() } }
+    override fn dispose() { this.stop(); super.dispose() }
+}

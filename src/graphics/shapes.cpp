@@ -473,6 +473,22 @@ void Canvas::path(std::span<const double> commands, double thickness, uint32_t r
 }
 
 // SDL's software renderer has neither all modes nor exact texture coordinates, so the canvas is read, mixed and written back.
+uint8_t Canvas::blended(int mode, int d, int pure, int a) {
+    const int s = (pure * a + 127) / 255;
+    int result = 0;
+    switch (mode) {
+    case 1: result = s + (d * (255 - a) + 127) / 255; break;
+    case 2: result = d + s; break;
+    case 3: result = (d * pure + d * (255 - a) + 127) / 255; break;
+    case 4: result = pure; break;
+    case 5: result = s + (d * (255 - s) + 127) / 255; break;
+    case 6: result = (d * (255 - a) + 127) / 255; break;
+    case 7: result = std::max(d, s); break;
+    case 8: result = std::min(d, 255 - a + s); break;
+    default: result = std::max(0, d - s);
+    }
+    return uint8_t(std::min(result, 255));
+}
 void Canvas::mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, const Fill* fill) {
     SDL_FRect bounds{vertices[0].position.x, vertices[0].position.y, 0, 0};
     float right = bounds.x, bottom = bounds.y;
@@ -487,17 +503,13 @@ void Canvas::mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, con
     area.h = int(std::ceil(std::min(bottom, float(height)))) - area.y;
     if (state.clip.w >= 0 && !SDL_GetRectIntersection(&area, &state.clip, &area)) return;
     if (area.w <= 0 || area.h <= 0) return;
-    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     const auto check = [](bool ok) {
         if (!ok) throw std::runtime_error(std::string("SDL canvas: ") + SDL_GetError());
     };
-    const auto read = [&](const SDL_Rect& from) {
-        Surface raw{SDL_RenderReadPixels(renderer, &from), SDL_DestroySurface};
-        check(raw != nullptr);
-        Surface result{SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
-        check(result != nullptr);
-        return result;
-    };
+    if (!groups.empty()) {
+        touch(area.x, area.y);
+        touch(area.x + area.w, area.y + area.h);
+    }
     const auto below = read(area);
     SoftwareTexture layer{SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
                                             SDL_TEXTUREACCESS_TARGET, width, height),
@@ -514,7 +526,7 @@ void Canvas::mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, con
                                           nullptr, 0);
     const auto above = read(area);
     if (texture) SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    check(SDL_SetRenderTarget(renderer, nullptr) && drawn);
+    check(SDL_SetRenderTarget(renderer, groups.empty() ? nullptr : groups.back().texture.get()) && drawn);
     const Sprite* picture = fill ? &image(fill->image) : nullptr;
     const auto& t = state.transform;
     const double det = t.a * t.d - t.b * t.c;
@@ -549,20 +561,7 @@ void Canvas::mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, con
             }
             const int a = ink[3];
             for (int c = 0; c < 3; ++c) {
-                const int d = out[c], pure = ink[size_t(c)], s = (pure * a + 127) / 255;
-                int result = 0;
-                switch (state.blend) {
-                case 1: result = s + (d * (255 - a) + 127) / 255; break;
-                case 2: result = d + s; break;
-                case 3: result = (d * pure + d * (255 - a) + 127) / 255; break;
-                case 4: result = pure; break;
-                case 5: result = s + (d * (255 - s) + 127) / 255; break;
-                case 6: result = (d * (255 - a) + 127) / 255; break;
-                case 7: result = std::max(d, s); break;
-                case 8: result = std::min(d, 255 - a + s); break;
-                default: result = std::max(0, d - s);
-                }
-                out[c] = uint8_t(std::min(result, 255));
+                out[c] = blended(state.blend, out[c], ink[size_t(c)], a);
             }
         }
     }

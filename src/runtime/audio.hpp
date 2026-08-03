@@ -31,11 +31,20 @@ class Audio {
     int64_t play(int64_t handle, double volume, bool loop = false, int64_t bus = 2);
     void tone(double hz, double seconds);
     // Operations are shared between the Rook wrappers and mixer tests.
-    enum Parameter { Position, Gain, Pitch, Pan, Loop, Pause, Stop };
+    enum Parameter { Position, Gain, Pitch, Pan, Loop, Pause, Stop, Level, Cutoff, Send };
     void control(int64_t voice, int64_t parameter, double value);
     double query(int64_t voice, int64_t parameter);
     void fade(int64_t voice, double target, double seconds, bool stop);
     void bus(int64_t bus, double volume, bool paused);
+    int64_t addBus();
+    enum Setting { Limit, Priority, BusCutoff, BusSend };
+    void tune(int64_t bus, int64_t setting, double value);
+    // Lowers a bus to a level while something plays on the other one.
+    void duck(int64_t bus, int64_t by, double level, double seconds);
+    // Full volume up to the near distance, and silence from the far one.
+    void place(int64_t voice, std::array<double, 3> position, double closest, double farthest);
+    void listen(std::array<double, 3> position, std::array<double, 3> right);
+    void reverb(double size, double damping, double level);
     void stopAll(int64_t bus);
     // Freezes every sound until it is turned off again.
     void hold(bool on);

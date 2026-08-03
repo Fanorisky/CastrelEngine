@@ -19,14 +19,24 @@ class Fonts {
     struct Spacing {
         double letters = 0, lines = 0;
     };
+    // How a text is drawn beyond its color. The outline lies behind all letters.
+    struct Look {
+        bool scalable = false;
+        double outline = 0;
+        uint32_t outlineColor = 0;
+        double outlineAlpha = 0;
+    };
     struct Layout {
         double width, height;
         int lines;
+        double ascent = 0;
     };
     Layout layout(int64_t handle, int64_t pixels, const std::string& text, double wrap,
                   bool draw = false, double x = 0, double y = 0, int64_t alignment = 0,
                   uint32_t rgb = 0xffffff, double alpha = 1, Spacing spacing = {0, 0},
-                  int64_t visible = -1);
+                  int64_t visible = -1, Look look = {false, 0, 0, 0});
+    // The size that a bitmap font was drawn for, or zero.
+    int64_t size(int64_t handle) const;
     static std::string backspace(std::string value);
     static int64_t boundary(std::string_view text, int64_t cursor, int64_t direction);
 

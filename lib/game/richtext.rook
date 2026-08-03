@@ -1,0 +1,327 @@
+namespace game.richtext
+import game
+import game.graphics as gfx
+import game.text as text
+import strings
+
+private class Look {
+    var name: String
+    var font: text.Font
+    var color: gfx.Color
+    var link: String = ""
+}
+
+private class Icon {
+    var name: String
+    var image: Int
+    var source: [Int]
+    var width: Float
+    var height: Float
+}
+
+// A word, a space or an image in its place.
+private class Piece {
+    var value: String = ""
+    var look: Look
+    var icon: Int = -1
+    var first: Int = 0
+    var width: Float = 0
+    var x: Float = 0
+    var base: Float = 0
+    var top: Float = 0
+    var height: Float = 0
+}
+
+private const WORD = 0
+private const SPACE = 1
+private const BREAK = 2
+
+// A paragraph with several colors, fonts, images and links. Its text uses tags:
+//   <gold>text</>      a style that style() added
+//   <#ff8800>text</>   a color
+//   <:coin>            an image that icon() added
+//   <@shop>text</>     a link, which linkAt() finds
+//   <<                 the character itself
+class RichText {
+    var font: text.Font
+    var color: gfx.Color = gfx.Color()
+    var linkColor: gfx.Color = gfx.Color(0x7cc4ff)
+    // Lines break at this width. 0 only breaks at line ends.
+    var width: Float = 0
+    var align: Int = text.LEFT
+    var lineSpacing: Float = 0
+    private var looks: [Look] = []
+    private var icons: [Icon] = []
+    private var pieces: [Piece] = []
+    private var kinds: [Int] = []
+    private var source: String = ""
+    private var letters: Int = 0
+    private var stale: Bool = true
+    private var laid: Float = -1
+    private var laidAlign: Int = 0
+    private var size: Vec2 = Vec2()
+    private var count: Int = 0
+    private var origin: Vec2 = Vec2()
+
+    constructor(font: text.Font, value: String = "", width: Float = 0) {
+        this.font = font
+        this.source = value
+        this.width = width
+    }
+
+    fn set(value: String) {
+        if value == this.source { return }
+        this.source = value
+        this.stale = true
+    }
+    fn value() -> String { return this.source }
+    // Reads the text again, after a change of the fonts or the colors.
+    fn refresh() { this.stale = true }
+
+    fn style(name: String, color: gfx.Color, font: [text.Font] = []) -> RichText {
+        var chosen = this.font
+        if font.length > 0 { chosen = font[0] }
+        this.looks.push(Look(name, chosen, color))
+        this.stale = true
+        return this
+    }
+    // An image for the text. Without a size, it is as large as the image.
+    fn icon(name: String, image: Int, width: Float = 0, height: Float = 0) -> RichText {
+        return this.iconPart(name, image, 0, 0, gfx.imageWidth(image), gfx.imageHeight(image), width, height)
+    }
+    fn iconPart(name: String, image: Int, x: Int, y: Int, w: Int, h: Int, width: Float = 0,
+                height: Float = 0) -> RichText {
+        var wide = width
+        var high = height
+        if wide <= 0 { wide = w }
+        if high <= 0 { high = wide * h / w }
+        this.icons.push(Icon(name, image, [x, y, w, h], wide, high))
+        this.stale = true
+        return this
+    }
+
+    private fn put(value: String, look: Look) {
+        var word = ""
+        for letter in strings.chars(value) {
+            if letter != " " && letter != "\n" { word = word + letter; continue }
+            this.word(word, look)
+            word = ""
+            var kind = SPACE
+            if letter == "\n" { kind = BREAK }
+            this.pieces.push(Piece(letter, look, -1, this.letters))
+            this.kinds.push(kind)
+            this.letters += 1
+        }
+        this.word(word, look)
+    }
+    private fn word(value: String, look: Look) {
+        if value.length == 0 { return }
+        this.pieces.push(Piece(value, look, -1, this.letters))
+        this.kinds.push(WORD)
+        this.letters += value.length
+    }
+    private fn tagged(name: String, from: Look) -> Look {
+        if startsWith(name, "#") {
+            return Look(name, from.font, gfx.Color(parseHex(name), from.color.alpha), from.link)
+        }
+        if startsWith(name, "@") {
+            return Look(name, from.font, this.linkColor, substring(name, 1, name.length - 1))
+        }
+        for look in this.looks {
+            if look.name == name { return Look(name, look.font, look.color, from.link) }
+        }
+        assert(false, "unknown style <${name}> in a rich text")
+        return from
+    }
+    private fn read() {
+        this.pieces = []
+        this.kinds = []
+        this.letters = 0
+        let open = [Look("", this.font, this.color)]
+        var rest = this.source
+        while rest.length > 0 {
+            var at = -1
+            match strings.indexOf(rest, "<") {
+                Some(found) => { at = found }
+                None => {}
+            }
+            let look = open[open.length - 1]
+            if at < 0 { this.put(rest, look); break }
+            this.put(substring(rest, 0, at), look)
+            rest = substring(rest, at + 1, rest.length - at - 1)
+            if startsWith(rest, "<") {
+                this.put("<", look)
+                rest = substring(rest, 1, rest.length - 1)
+                continue
+            }
+            var end = -1
+            match strings.indexOf(rest, ">") {
+                Some(found) => { end = found }
+                None => {}
+            }
+            assert(end >= 0, "a tag without its end in a rich text")
+            let name = substring(rest, 0, end)
+            rest = substring(rest, end + 1, rest.length - end - 1)
+            if startsWith(name, "/") {
+                assert(open.length > 1, "nothing to end with <${name}> in a rich text")
+                open.pop()
+            } else if startsWith(name, ":") {
+                this.pieces.push(Piece("", look, this.iconIndex(substring(name, 1, name.length - 1)), this.letters))
+                this.kinds.push(WORD)
+                this.letters += 1
+            } else { open.push(this.tagged(name, look)) }
+        }
+    }
+    private fn iconIndex(name: String) -> Int {
+        for i in 0..this.icons.length { if this.icons[i].name == name { return i } }
+        assert(false, "unknown image <:${name}> in a rich text")
+        return 0
+    }
+
+    // Moves the pieces of a finished line to their places.
+    private fn close(from: Int, to: Int, wide: Float, top: Float) -> Float {
+        var up = 0.0
+        var down = 0.0
+        for i in from..to {
+            let piece = this.pieces[i]
+            let ascent = piece.look.font.ascent()
+            var above = ascent
+            var below = piece.look.font.height("", 0) - ascent
+            if piece.icon >= 0 {
+                piece.height = this.icons[piece.icon].height
+                above = piece.height / 2 + ascent * 0.35
+                below = piece.height - above
+            } else { piece.height = above + below }
+            piece.base = above
+            up = max(up, above)
+            down = max(down, below)
+        }
+        if from == to { up = this.font.height("", 0) }
+        var shift = 0.0
+        if this.align != text.LEFT { shift = (this.width - wide) * this.align * 0.5 }
+        for i in from..to {
+            let piece = this.pieces[i]
+            piece.x += shift
+            piece.top = top + up - piece.base
+        }
+        this.size.x = max(this.size.x, wide)
+        this.count += 1
+        return top + up + down
+    }
+    private fn layout() {
+        if !this.stale && this.laid == this.width && this.laidAlign == this.align { return }
+        if this.stale { this.read() }
+        this.stale = false
+        this.laid = this.width
+        this.laidAlign = this.align
+        this.size = Vec2()
+        this.count = 0
+        for piece in this.pieces {
+            if piece.icon >= 0 { piece.width = this.icons[piece.icon].width }
+            else { piece.width = piece.look.font.width(piece.value) + piece.look.font.spacing }
+        }
+        let total = this.pieces.length
+        var top = 0.0
+        var line = 0
+        var pen = 0.0
+        var i = 0
+        while i < total {
+            let kind = this.kinds[i]
+            if kind == BREAK {
+                this.pieces[i].width = 0
+                top = this.close(line, i, pen, top) + this.lineSpacing
+                i += 1
+                line = i
+                pen = 0
+                continue
+            }
+            // A word can consist of pieces with different styles.
+            var end = i + 1
+            var wide = this.pieces[i].width
+            while kind == WORD && end < total && this.kinds[end] == WORD {
+                wide += this.pieces[end].width
+                end += 1
+            }
+            if kind == WORD && this.width > 0 && pen + wide > this.width && i > line {
+                // The spaces before the break stay without a width.
+                var last = i
+                while last > line && this.kinds[last - 1] == SPACE {
+                    last -= 1
+                    pen -= this.pieces[last].width
+                }
+                top = this.close(line, last, pen, top) + this.lineSpacing
+                line = i
+                pen = 0
+            }
+            for n in i..end {
+                this.pieces[n].x = pen
+                pen += this.pieces[n].width
+            }
+            i = end
+        }
+        top = this.close(line, total, pen, top)
+        this.size.y = top
+    }
+
+    fn height() -> Float { this.layout(); return this.size.y }
+    // The width of the longest line.
+    fn usedWidth() -> Float { this.layout(); return this.size.x }
+    fn lines() -> Int { this.layout(); return this.count }
+    // Letters and images, as text.Typewriter counts them.
+    fn length() -> Int { this.layout(); return this.letters }
+
+    fn draw(x: Float, y: Float, visible: Int = -1, alpha: Float = 1, hovered: String = "") {
+        this.layout()
+        this.origin = Vec2(x, y)
+        for i in 0..this.pieces.length {
+            let piece = this.pieces[i]
+            if visible >= 0 && piece.first >= visible { break }
+            if this.kinds[i] == BREAK { continue }
+            let color = gfx.Color(piece.look.color.rgb, piece.look.color.alpha * alpha)
+            let left = x + piece.x
+            let top = y + piece.top
+            if piece.icon >= 0 {
+                let icon = this.icons[piece.icon]
+                let part = icon.source
+                gfx.castrelSprite(icon.image, part[0], part[1], part[2], part[3], left, top, icon.width,
+                                  icon.height, 0, 0, 0, false, false, 0xffffff, color.alpha)
+            } else if this.kinds[i] == WORD {
+                var part = -1
+                if visible >= 0 { part = visible - piece.first }
+                piece.look.font.drawBox(piece.value, left, top, 0, text.LEFT, color, part)
+            }
+            if hovered != "" && piece.look.link == hovered && visible < 0 {
+                gfx.rectangle(left, top + piece.base + 2, piece.width, 1, color)
+            }
+        }
+    }
+    // The name of the link at a point, or "". The text is where draw() put it last.
+    fn linkAt(x: Float, y: Float) -> String {
+        this.layout()
+        let px = x - this.origin.x
+        let py = y - this.origin.y
+        for i in 0..this.pieces.length {
+            let piece = this.pieces[i]
+            if piece.look.link != "" && this.kinds[i] != BREAK && px >= piece.x && px < piece.x + piece.width &&
+               py >= piece.top && py < piece.top + piece.height { return piece.look.link }
+        }
+        return ""
+    }
+}
+
+private fn startsWith(value: String, start: String) -> Bool { return strings.startsWith(value, start) }
+
+private fn parseHex(name: String) -> Int {
+    assert(name.length == 7, "a color needs six digits, such as <#ff8800>")
+    var result = 0
+    for digit in strings.chars(substring(name, 1, 6)) {
+        var value = -1
+        match strings.indexOf("0123456789abcdef", strings.lower(digit)) {
+            Some(found) => { value = found }
+            None => {}
+        }
+        assert(value >= 0, "a color needs six digits, such as <#ff8800>")
+        result = result * 16 + value
+    }
+    return result
+}

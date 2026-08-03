@@ -61,12 +61,23 @@ const Sprite& Canvas::image(int64_t handle) const {
 }
 
 void Canvas::restore() {
+    {
+        LostNames names;
+        layers.reset();
+    }
     for (size_t i = 0; i < images.size(); ++i)
         if (images[i].width)
             gpu->restore(int64_t(i + 1), images[i].width, images[i].height,
                          images[i].pixels.data());
     for (const auto& known : gradients)
         gpu->smooth(known.image);
+    for (const auto handle : filtered)
+        gpu->smooth(handle);
+}
+void Canvas::smooth(int64_t handle) {
+    if (!gpu) return;
+    filtered.push_back(handle);
+    gpu->smooth(handle);
 }
 
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
@@ -125,6 +136,7 @@ void Canvas::release(int64_t handle) {
         gpu->activate();
         gpu->release(handle);
     }
+    std::erase(filtered, handle);
     images[handle - 1] = {};
 }
 
@@ -135,8 +147,146 @@ void Canvas::push(Affine local) {
 }
 void Canvas::pop() {
     if (stack.empty()) throw std::runtime_error("unbalanced canvas pop");
+    while (!groups.empty() && groups.back().depth == stack.size())
+        finishGroup();
     state = stack.back();
     stack.pop_back();
+}
+void Canvas::group(std::span<const double> filters) {
+    if (stack.empty()) throw std::runtime_error("a filter needs a push before it");
+    const auto records = filter::parse(filters);
+    for (const auto& r : records)
+        if (r.kind == filter::Displace || r.kind == filter::Picture) image(int64_t(r.values[0]));
+    Group next{stack.size(), state, {filters.begin(), filters.end()}};
+    if (gpu) {
+        gpu->activate();
+        if (!layers) layers = std::make_unique<Layers>(*gpu);
+        layers->begin();
+    } else {
+        next.below = SDL_GetRenderTarget(renderer);
+        next.texture.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+                                             SDL_TEXTUREACCESS_TARGET, width, height));
+        check(next.texture && SDL_SetRenderTarget(renderer, next.texture.get()));
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+        check(SDL_RenderClear(renderer));
+    }
+    groups.push_back(std::move(next));
+    // The group gets these as a whole.
+    state.opacity = 1;
+    state.blend = 1;
+}
+Canvas::Surface Canvas::read(const SDL_Rect& area) const {
+    Surface raw{SDL_RenderReadPixels(renderer, &area), SDL_DestroySurface};
+    check(raw != nullptr);
+    Surface result{SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    check(result != nullptr);
+    return result;
+}
+void Canvas::finishGroup() {
+    auto group = std::move(groups.back());
+    groups.pop_back();
+    const auto records = filter::parse(group.filters);
+    const State outer = group.outer, own = state;
+    // Masks are part of the picture that filters work on, without a clip or a color.
+    const auto shape = [&](const filter::Record& r) {
+        state = {};
+        state.transform = outer.transform;
+        if (r.kind == filter::Path) return path(r.values, 0, 0xffffff, 1, {});
+        const auto& v = r.values;
+        const auto& picture = image(int64_t(v[0]));
+        sprite(int64_t(v[0]), {0, 0, picture.width, picture.height}, v[1], v[2], v[3], v[4], 0, 0, 0,
+               false, false, 0xffffff, 1);
+    };
+    double grown = 0;
+    if (!gpu)
+        for (const auto& r : records)
+            grown += filter::reach(r);
+    SDL_Rect area{};
+    if (group.right >= group.left) {
+        const auto bound = [](double v, int limit) { return int(std::clamp(v, 0., double(limit))); };
+        area.x = bound(std::floor(group.left - grown), width);
+        area.y = bound(std::floor(group.top - grown), height);
+        area.w = bound(std::ceil(group.right + grown), width) - area.x;
+        area.h = bound(std::ceil(group.bottom + grown), height) - area.y;
+    }
+    if (gpu) {
+        gpu->activate();
+        // The masks of a group do not count for the one around it.
+        auto around = std::exchange(groups, {});
+        layers->end(records, area, outer.clip, outer.blend, float(outer.opacity), shape);
+        groups = std::move(around);
+    } else {
+        if (area.w > 0 && area.h > 0) {
+            filter::Pixels picture{area, std::vector<float>(size_t(area.w) * size_t(area.h) * 4)};
+            const auto take = [&](const SDL_Rect& from, auto&& put) {
+                const auto surface = read(from);
+                for (int y = 0; y < from.h; ++y) {
+                    const auto* in = static_cast<const uint8_t*>(surface->pixels) + y * surface->pitch;
+                    for (int x = 0; x < from.w * 4; ++x)
+                        put(size_t(y) * size_t(from.w) * 4 + size_t(x), float(in[x]) / 255);
+                }
+            };
+            take(area, [&](size_t i, float v) { picture.data[i] = v; });
+            const auto mask = [&](const filter::Record& r, const SDL_Rect& from) {
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+                check(SDL_RenderClear(renderer));
+                shape(r);
+                std::vector<float> result(size_t(from.w) * size_t(from.h));
+                take(from, [&](size_t i, float v) {
+                    if (i % 4 == 3) result[i / 4] = v;
+                });
+                return result;
+            };
+            const auto source = [&](int64_t handle) {
+                const auto& map = image(handle);
+                return filter::Source{map.width, map.height, map.pixels.data()};
+            };
+            // Shapes of the masks must not reach a group that is still open.
+            auto around = std::exchange(groups, {});
+            filter::apply(picture, records, source, mask);
+            groups = std::move(around);
+            check(SDL_SetRenderTarget(renderer, group.below));
+            blendGroup(picture, outer);
+        } else {
+            check(SDL_SetRenderTarget(renderer, group.below));
+        }
+    }
+    if (!groups.empty() && area.w > 0 && area.h > 0) {
+        double reach = 0;
+        if (gpu)
+            for (const auto& r : records)
+                reach += filter::reach(r);
+        touch(area.x - reach, area.y - reach);
+        touch(area.x + area.w + reach, area.y + area.h + reach);
+    }
+    state = own;
+}
+void Canvas::blendGroup(filter::Pixels& picture, const State& outer) {
+    SDL_Rect area = picture.area;
+    if (outer.clip.w >= 0 && !SDL_GetRectIntersection(&picture.area, &outer.clip, &area)) return;
+    const auto byte = [](float v) { return uint8_t(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+    const auto below = read(area);
+    for (int y = 0; y < area.h; ++y) {
+        auto* out = static_cast<uint8_t*>(below->pixels) + y * below->pitch;
+        for (int x = 0; x < area.w; ++x, out += 4) {
+            const auto* in = &picture.data[(size_t(area.y - picture.area.y + y) * size_t(picture.area.w) +
+                                            size_t(area.x - picture.area.x + x)) * 4];
+            const float a = in[3] * float(outer.opacity);
+            if (outer.blend == 1) {
+                // Pictures of groups keep their colors multiplied, as the canvas does.
+                for (size_t c = 0; c < 4; ++c)
+                    out[c] = byte(in[c] * float(outer.opacity) + float(out[c]) / 255 * (1 - a));
+            } else if (a > 0) {
+                for (size_t c = 0; c < 3; ++c)
+                    out[c] = blended(outer.blend, out[c], byte(in[c] / in[3]), byte(a));
+            }
+        }
+    }
+    SoftwareTexture mixed{SDL_CreateTextureFromSurface(renderer, below.get()), SDL_DestroyTexture};
+    const SDL_FRect to{float(area.x), float(area.y), float(area.w), float(area.h)};
+    check(mixed && SDL_SetTextureBlendMode(mixed.get(), SDL_BLENDMODE_NONE) &&
+          SDL_RenderTexture(renderer, mixed.get(), nullptr, &to));
+    check(SDL_FlushRenderer(renderer));
 }
 void Canvas::clip(double x, double y, double w, double h) {
     // Clip bounds are in logical screen pixels, independent of the current camera.
@@ -184,6 +334,9 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
     if (vertices.empty() || !state.clip.w || !state.clip.h) return;
     ++calls;
     triangleCount += vertices.size() / 3;
+    if (!groups.empty())
+        for (const auto& v : vertices)
+            touch(v.position.x, v.position.y);
     if (gpu) {
         gpu->activate();
         gpu->geometry(vertices, handle, state.blend, state.clip, state.shader);
@@ -229,8 +382,9 @@ void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alp
     for (size_t i = 0; i < 4; ++i) {
         const auto p = state.transform.apply(corners[i]);
         quad.corners[i] = {coordinate(p.x - cameraX), coordinate(p.y - cameraY)};
+        if (!groups.empty()) touch(quad.corners[i].x, quad.corners[i].y);
     }
-    if (state.clip.w && state.clip.h) gpu->quad(quad, handle, state.blend, state.clip);
+    if (state.clip.w && state.clip.h) gpu->quad(quad, handle, state.blend, state.clip, edgeOfLetters);
 }
 
 void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb, double alpha) {
@@ -269,6 +423,7 @@ void Canvas::tiles(TileWindow& window, const TileGrid& grid, double x, double y)
     if (!state.clip.w || !state.clip.h) return;
     const auto origin = vertex({x, y}, {}).position;
     const auto& t = state.transform;
+    touchAll();
     // Match the eight-bit alpha of other canvas colors.
     const float alpha = std::round(float(state.opacity) * 255) / 255;
     gpu->activate();
@@ -283,6 +438,7 @@ void Canvas::many(int64_t shader, int64_t handle, int count, double w, double h,
     const auto origin = vertex({}, {}).position;
     const auto& t = state.transform;
     const auto color = tint(rgb, alpha);
+    touchAll();
     auto byte = [](float c) { return uint8_t(std::lround(c * 255)); };
     gpu->activate();
     gpu->many(shader, handle, count, float(w), float(h),
@@ -419,6 +575,11 @@ void Canvas::sprites(int64_t handle, std::span<const double> items,
             const bool flipX = p[3] < 0, flipY = p[4] < 0;
             const float u0 = flipX ? cut.u1 : cut.u0, u1 = flipX ? cut.u0 : cut.u1,
                         v0 = flipY ? cut.v1 : cut.v0, v1 = flipY ? cut.v0 : cut.v1;
+            if (!groups.empty())
+                for (const auto& [px, py] : {std::pair{x, y}, std::pair{x + rightX, y + rightY},
+                                            std::pair{x + downX, y + downY},
+                                            std::pair{x + rightX + downX, y + rightY + downY}})
+                    touch(px, py);
             const Device::Vertex first{float(x), float(y), 0, u0, v0, color},
                 last{float(x + rightX + downX), float(y + rightY + downY), 0, u1, v1, color};
             out[0] = first;

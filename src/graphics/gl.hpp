@@ -60,6 +60,7 @@ template <auto generate, auto destroy> class Name {
 };
 using Texture = Name<glGenTextures, glDeleteTextures>;
 using Buffer = Name<glGenBuffers, glDeleteBuffers>;
+using Sampler = Name<glGenSamplers, glDeleteSamplers>;
 using Layout = Name<glGenVertexArrays, glDeleteVertexArrays>;
 using Framebuffer = Name<glGenFramebuffers, glDeleteFramebuffers>;
 using Renderbuffer = Name<glGenRenderbuffers, glDeleteRenderbuffers>;
@@ -209,7 +210,15 @@ class Device {
         int64_t shader = 0;
         // Whether the shader reads values that every shape has for itself.
         bool own = false;
+        // Where the outline of letters lies in an image of distances, or zero.
+        float edge = 0;
     };
+    struct LetterProgram {
+        Program program;
+        GLint scale, edge, mixing;
+        LetterProgram();
+    };
+    std::optional<LetterProgram> letterProgram;
 
     struct TileProgram {
         Program program;
@@ -278,11 +287,10 @@ class Device {
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
-                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false);
+                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false, float edge = 0);
     static void describe();
     void initialize();
     void allocate();
-    void scissor(const SDL_Rect& clip);
     void fill(GLuint name, int w, int h, const unsigned char* rgba);
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
@@ -319,6 +327,10 @@ class Device {
     void loseContext();
     std::string driver() const;
     void bindCanvas() const;
+    // What drawing goes to: zero for the canvas, or the frame of setTarget().
+    GLuint targetName() const { return target; }
+    GLuint canvasName() const { return soft ? soft->frame : canvas; }
+    void scissor(const SDL_Rect& clip);
     // Binds the finished pixels of the canvas for reading.
     void readCanvas();
     void setTarget(GLuint id, int width, int height, int wide, int high);
@@ -343,7 +355,7 @@ class Device {
     void release(int64_t handle);
     // Needs no active context. The caller fills six vertices for each shape.
     std::span<Vertex> quads(size_t count, int64_t handle, int mode, const SDL_Rect& clip);
-    void quad(const Quad&, int64_t handle, int mode, const SDL_Rect& clip);
+    void quad(const Quad&, int64_t handle, int mode, const SDL_Rect& clip, float edge = 0);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip,
                   int64_t shader = 0);
     TileWindow& tileWindow(const void* map);

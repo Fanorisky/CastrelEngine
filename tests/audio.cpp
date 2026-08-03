@@ -65,4 +65,92 @@ int main(int argc, char** argv) {
     check(!active(extra) && active(song), "music last");
     busy.play(sample, 1, true, 1);
     check(!active(song) && busy.count() == Audio::capacity, "oldest music");
+
+    // One second of a voice for both ears, and how strong it is.
+    auto listen = [&](Audio& room, size_t frames = 24000) {
+        std::vector<float> sound(frames * 2);
+        room.render(sound);
+        std::array<double, 2> power{};
+        for (size_t i = 0; i < sound.size(); ++i)
+            power[i % 2] += double(sound[i]) * sound[i];
+        return power;
+    };
+    Audio world(true);
+    sample = world.store(Audio::decode(argv[1], false));
+    auto lamp = world.play(sample, 1, true, 2);
+    const auto full = listen(world);
+    world.place(lamp, {0, 0, 0}, 2, 20);
+    world.control(lamp, Audio::Position, 0);
+    const auto here = listen(world);
+    check(std::abs(here[0] - full[0]) < full[0] * 1e-4, "a close sound keeps its volume");
+    world.place(lamp, {10, 0, 0}, 2, 20);
+    listen(world);
+    const auto right = listen(world);
+    check(right[1] < full[1] * 0.1 && right[1] > 0 && right[0] < right[1] * 0.1,
+          "a distant sound is quieter and comes from its side");
+    world.listen({0, 0, 0}, {-1, 0, 0});
+    listen(world);
+    const auto left = listen(world);
+    check(left[1] < left[0] * 0.1, "the listener turned around");
+    world.place(lamp, {30, 0, 0}, 2, 20);
+    listen(world);
+    check(listen(world)[0] == 0 && world.query(lamp, Audio::Level) == 0, "too far away");
+    world.stopAll(0);
+
+    lamp = world.play(sample, 1, true, 2);
+    world.control(lamp, Audio::Cutoff, 60);
+    listen(world);
+    check(listen(world)[0] < full[0] * 0.1, "a low-pass filter for a voice");
+    world.control(lamp, Audio::Cutoff, 0);
+    world.tune(2, Audio::BusCutoff, 60);
+    listen(world);
+    check(listen(world)[0] < full[0] * 0.1, "a low-pass filter for a bus");
+    world.tune(2, Audio::BusCutoff, 0);
+
+    world.reverb(0.8, 0.5, 1);
+    world.stopAll(0);
+    check(listen(world)[0] == 0, "a room without sound is silent");
+    lamp = world.play(sample, 1, true, 2);
+    listen(world);
+    world.stopAll(0);
+    check(listen(world)[0] == 0, "reverb only for those who ask");
+    world.tune(2, Audio::BusSend, 1);
+    lamp = world.play(sample, 1, true, 2);
+    const auto wet = listen(world);
+    check(wet[0] > full[0] * 1.01, "the room answers");
+    world.stopAll(0);
+    const auto tail = listen(world), later = listen(world);
+    check(tail[0] > 0 && later[0] < tail[0], "the echo fades");
+    for (int i = 0; i < 40; ++i) listen(world);
+    check(listen(world)[0] == 0, "the echo ends");
+    world.tune(2, Audio::BusSend, 0);
+
+    const auto steps = world.addBus(), voice = world.addBus();
+    world.tune(steps, Audio::Limit, 2);
+    const auto one = world.play(sample, 1, false, steps), two = world.play(sample, 1, false, steps),
+               three = world.play(sample, 1, false, steps);
+    check(world.count() == 2 && world.query(one, Audio::Stop) == 0 && world.query(two, Audio::Stop) == 1 &&
+              world.query(three, Audio::Stop) == 1, "a bus replaces its oldest voice");
+    world.duck(steps, voice, 0.25, 0.1);
+    check(world.query(two, Audio::Level) == 1, "nothing speaks yet");
+    lamp = world.play(sample, 1, true, voice);
+    listen(world, 2400);
+    check(std::abs(world.query(two, Audio::Level) - 0.625) < 0.2, "halfway down");
+    listen(world, 4800);
+    check(world.query(two, Audio::Level) == 0.25, "speech lowers the steps");
+    world.control(lamp, Audio::Stop, 0);
+    listen(world, 9600);
+    check(world.query(two, Audio::Level) == 1 || world.query(two, Audio::Stop) == 0, "and they return");
+    world.stopAll(0);
+    world.tune(steps, Audio::Priority, 2);
+    const auto kept = world.play(sample, 1, false, steps);
+    for (int i = 0; i < 40; ++i) world.play(sample, 1, true, 1);
+    check(world.query(kept, Audio::Stop) == 1, "a bus with a priority keeps its voices");
+    for (auto bad : {+[](Audio& a) { a.place(1, {}, 2, 1); }, +[](Audio& a) { a.tune(99, 0, 1); },
+                     +[](Audio& a) { a.duck(2, 2, 1, 1); }, +[](Audio& a) { a.reverb(2, 0, 0); },
+                     +[](Audio& a) { a.tune(2, Audio::BusCutoff, 5); }}) {
+        bool refused = false;
+        try { bad(world); } catch (const std::runtime_error&) { refused = true; }
+        check(refused, "expected an error");
+    }
 }

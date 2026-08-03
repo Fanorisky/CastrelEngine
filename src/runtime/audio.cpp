@@ -4,6 +4,10 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
+#include <optional>
+#include <tuple>
+#include <utility>
+#include <vector>
 #ifdef __EMSCRIPTEN__
 #include <cstring>
 #include <vorbis/vorbisfile.h>
@@ -88,9 +92,119 @@ void range(double v, double min, double max, const char* message) {
     if (!(v >= min && v <= max)) throw std::runtime_error(message);
 }
 constexpr int musicBus = 1;
-void checkBus(int64_t id) {
-    if (id < 0 || id > 3) throw std::runtime_error("invalid audio bus");
-}
+constexpr size_t block = 1024;
+
+// A low-pass filter of the second order for two channels.
+struct Muffle {
+    double cutoff = 0;
+    std::array<double, 5> k{};
+    std::array<std::array<double, 2>, 2> memory{};
+
+    void set(double hz) {
+        range(hz, 0, 20000, "a low-pass filter needs 20 to 20000 Hz, or 0");
+        if (hz > 0 && hz < 20) throw std::runtime_error("a low-pass filter needs 20 to 20000 Hz, or 0");
+        cutoff = hz;
+        if (!hz) return void(memory = {});
+        const double w = 6.283185307179586 * hz / Audio::rate, c = std::cos(w),
+                     alpha = std::sin(w) / std::sqrt(2.), scale = 1 / (1 + alpha);
+        k = {(1 - c) / 2 * scale, (1 - c) * scale, (1 - c) / 2 * scale, -2 * c * scale,
+             (1 - alpha) * scale};
+    }
+    void apply(std::span<float> sound) {
+        for (size_t i = 0; i < sound.size(); ++i) {
+            auto& m = memory[i % 2];
+            const double in = sound[i], out = k[0] * in + m[0];
+            m[0] = k[1] * in - k[3] * out + m[1];
+            m[1] = k[2] * in - k[4] * out;
+            sound[i] = float(out);
+        }
+    }
+};
+
+// Echoes of a room: delay lines that feed themselves, then filters that blur them.
+struct Room {
+    struct Line {
+        std::vector<float> data;
+        size_t at = 0;
+        float low = 0;
+        explicit Line(int length) : data(size_t(length)) {}
+        float comb(float in, float feedback, float damping) {
+            const float out = data[at];
+            low = out * (1 - damping) + low * damping;
+            data[at] = in + low * feedback;
+            if (++at == data.size()) at = 0;
+            return out;
+        }
+        float spread(float in) {
+            const float held = data[at];
+            data[at] = in + held * 0.5f;
+            if (++at == data.size()) at = 0;
+            return held - in;
+        }
+    };
+    struct Side {
+        std::vector<Line> combs, spreads;
+        explicit Side(int offset) {
+            for (int n : {1215, 1293, 1390, 1476, 1548, 1623, 1695, 1760})
+                combs.emplace_back(n + offset);
+            for (int n : {605, 480, 371, 245})
+                spreads.emplace_back(n + offset);
+        }
+        float next(float in, float feedback, float damping) {
+            float out = 0;
+            for (auto& line : combs)
+                out += line.comb(in, feedback, damping);
+            for (auto& line : spreads)
+                out = line.spread(out);
+            return out;
+        }
+    };
+    std::array<Side, 2> sides{Side(0), Side(25)};
+    float feedback = 0.84f, damping = 0.2f, level = 0;
+    bool quiet = true;
+
+    void render(std::span<const float> input, std::span<float> output) {
+        const auto loud = [](float s) { return std::abs(s) > 1e-6f; };
+        if (quiet && std::ranges::none_of(input, loud)) return;
+        float peak = 0;
+        for (size_t i = 0; i < input.size(); i += 2) {
+            const float in = (input[i] + input[i + 1]) * 0.015f + 1e-20f;
+            for (size_t side = 0; side < 2; ++side) {
+                const float wet = sides[side].next(in, feedback, damping);
+                peak = std::max(peak, std::abs(wet));
+                output[i + side] += wet * level * 3;
+            }
+        }
+        quiet = peak < 1e-6f;
+    }
+};
+
+struct Ear {
+    std::array<double, 3> position{}, right{1, 0, 0};
+};
+struct Space {
+    std::array<double, 3> position{};
+    double closest = 1, farthest = 1;
+    bool heard = false;
+    std::array<double, 2> gains{};
+
+    double volume(double distance) const {
+        if (distance <= closest) return 1;
+        if (distance >= farthest) return 0;
+        return closest / distance * (farthest - distance) / (farthest - closest);
+    }
+    std::array<double, 2> hear(const Ear& ear) const {
+        double distance = 0, side = 0;
+        for (size_t i = 0; i < 3; ++i) {
+            const double d = position[i] - ear.position[i];
+            distance += d * d;
+            side += d * ear.right[i];
+        }
+        distance = std::sqrt(distance);
+        const double pan = distance ? side / std::max(distance, closest) * 0.85 : 0, all = volume(distance);
+        return {all * std::min(1., 1 - pan), all * std::min(1., 1 + pan)};
+    }
+};
 
 #ifdef __EMSCRIPTEN__
 struct Stream {
@@ -128,6 +242,9 @@ struct Voice {
     double target = 1, remaining = 0;
     bool loop = false, paused = false, stopAtEnd = false;
     int bus = 2;
+    Muffle muffle;
+    double send = 0;
+    std::optional<Space> space;
 
     void advance(double seconds) {
         if (remaining > 0) {
@@ -190,8 +307,15 @@ struct Audio::Mixer {
     struct Bus {
         double gain = 1;
         bool paused = false;
+        int limit = 0, priority = 0;
+        double send = 0;
+        Muffle muffle;
+        int by = -1;
+        double level = 1, seconds = 0, ducked = 1;
     };
-    std::array<Bus, 4> buses;
+    std::vector<Bus> buses{4};
+    Ear ear;
+    std::unique_ptr<Room> room;
     std::array<Voice, capacity> voices;
     std::mutex guard;
     bool held = false;
@@ -277,13 +401,80 @@ struct Audio::Mixer {
     void mix(std::span<float> output) {
         std::lock_guard lock(guard);
         std::fill(output.begin(), output.end(), 0);
-        for (auto& v : voices) {
-            if (!audible(v)) continue;
-            v.render(output, buses[0].gain * (v.bus ? buses[v.bus].gain : 1));
-            if (!v.id) v = {};
-        }
+        for (size_t i = 0; i < output.size(); i += block)
+            mixBlock(output.subspan(i, std::min(block, output.size() - i)));
         for (auto& s : output)
             s = std::clamp(s, -1.f, 1.f);
+    }
+    double loudness(int bus) const {
+        return buses[0].gain * (bus ? buses[size_t(bus)].gain * buses[size_t(bus)].ducked : 1);
+    }
+    void duck(double seconds) {
+        for (auto& bus : buses) {
+            if (bus.by < 0) continue;
+            const bool busy = std::ranges::any_of(voices, [&](const Voice& v) {
+                return v.bus == bus.by && audible(v);
+            });
+            const double target = busy ? bus.level : 1, step = bus.seconds > 0
+                             ? (1 - bus.level) * seconds / bus.seconds : 1;
+            bus.ducked += std::clamp(target - bus.ducked, -step, step);
+        }
+    }
+    void mixBlock(std::span<float> output) {
+        std::array<float, block> voice, group, echo;
+        const auto part = [&](auto& data) { return std::span<float>(data).first(output.size()); };
+        const auto clear = [&](auto& data) { std::ranges::fill(part(data), 0.f); };
+        duck(double(output.size()) / 2 / rate);
+        clear(echo);
+        for (size_t b = 0; b < buses.size(); ++b) {
+            auto& bus = buses[b];
+            const bool filtered = bus.muffle.cutoff > 0;
+            if (filtered) clear(group);
+            const auto target = filtered ? part(group) : output;
+            for (auto& v : voices) {
+                if (size_t(v.bus) != b || !audible(v)) continue;
+                const double gain = loudness(v.bus), send = room ? std::min(1., v.send + bus.send) : 0;
+                if (!v.muffle.cutoff && !v.space && !send) {
+                    v.render(target, gain);
+                } else {
+                    clear(voice);
+                    const auto sound = part(voice);
+                    v.render(sound, gain);
+                    if (v.muffle.cutoff) v.muffle.apply(sound);
+                    if (v.space) carry(*v.space, sound);
+                    for (size_t i = 0; i < sound.size(); ++i) {
+                        target[i] += sound[i];
+                        echo[i] += sound[i] * float(send);
+                    }
+                }
+                if (!v.id) v = {};
+            }
+            if (!filtered) continue;
+            bus.muffle.apply(target);
+            for (size_t i = 0; i < target.size(); ++i)
+                output[i] += target[i];
+        }
+        if (room && !held && !buses[0].paused) room->render(part(echo), output);
+    }
+    // Moves to the new loudness within a block, so that quick movements do not click.
+    void carry(Space& space, std::span<float> sound) const {
+        const auto next = space.hear(ear);
+        if (!std::exchange(space.heard, true)) space.gains = next;
+        for (size_t i = 0; i < sound.size(); ++i) {
+            const double t = double(i / 2 + 1) / double(sound.size() / 2), from = space.gains[i % 2];
+            sound[i] *= float(from + (next[i % 2] - from) * t);
+        }
+        space.gains = next;
+    }
+    double level(const Voice& v) const {
+        if (!audible(v)) return 0;
+        double result = v.gain * loudness(v.bus);
+        if (v.space) result *= std::ranges::max(v.space->hear(ear));
+        return result;
+    }
+    Bus& bus(int64_t id) {
+        if (id < 0 || size_t(id) >= buses.size()) throw std::runtime_error("invalid audio bus");
+        return buses[size_t(id)];
     }
     Voice* find(int64_t id) {
         if (id > 0)
@@ -292,10 +483,11 @@ struct Audio::Mixer {
         return nullptr;
     }
     // Voices with a lower rank are replaced first, then the oldest within a rank.
-    static int rank(const Voice& v) {
-        if (!v.id) return 0;
-        if (v.bus == musicBus) return 3;
-        return v.loop || v.stream ? 2 : 1;
+    int rank(const Voice& v) const {
+        if (!v.id) return -1000;
+        const int priority = buses[size_t(v.bus)].priority * 4;
+        if (v.bus == musicBus) return priority + 3;
+        return priority + (v.loop || v.stream ? 2 : 1);
     }
     int64_t start(Clip source, double gain, bool loop, int bus) {
         openDevice();
@@ -306,10 +498,14 @@ struct Audio::Mixer {
         v.loop = loop;
         v.bus = bus;
         std::lock_guard lock(guard);
-        auto it = std::min_element(voices.begin(), voices.end(),
-                                   [](auto& a, auto& b) {
-                                       return std::pair(rank(a), a.id) < std::pair(rank(b), b.id);
-                                   });
+        const int limit = buses[size_t(bus)].limit;
+        const bool full = limit && std::ranges::count_if(voices, [&](const Voice& other) {
+                              return other.id && other.bus == bus;
+                          }) >= limit;
+        const auto order = [&](const Voice& other) {
+            return std::tuple(full && (!other.id || other.bus != bus), rank(other), other.id);
+        };
+        auto it = std::ranges::min_element(voices, {}, order);
         v.id = next++;
         *it = std::move(v);
         return it->id;
@@ -370,7 +566,7 @@ double Audio::duration(int64_t id) const {
 }
 int64_t Audio::play(int64_t handle, double gain, bool loop, int64_t bus) {
     range(gain, 0, 1, "volume must be 0..1");
-    checkBus(bus);
+    mixer->bus(bus);
     return mixer->start(get(handle), gain, loop, int(bus));
 }
 void Audio::tone(double hz, double seconds) {
@@ -417,6 +613,13 @@ void Audio::control(int64_t id, int64_t parameter, double value) {
     case Stop:
         *v = {};
         break;
+    case Cutoff:
+        v->muffle.set(value);
+        break;
+    case Send:
+        range(value, 0, 1, "reverb must be 0..1");
+        v->send = value;
+        break;
     default:
         throw std::runtime_error("invalid voice control");
     }
@@ -440,6 +643,12 @@ double Audio::query(int64_t id, int64_t parameter) {
         return v->paused;
     case Stop:
         return 1;
+    case Level:
+        return mixer->level(*v);
+    case Cutoff:
+        return v->muffle.cutoff;
+    case Send:
+        return v->send;
     default:
         throw std::runtime_error("invalid voice query");
     }
@@ -459,18 +668,92 @@ void Audio::fade(int64_t id, double target, double seconds, bool stop) {
     }
 }
 void Audio::bus(int64_t id, double gain, bool paused) {
-    checkBus(id);
     range(gain, 0, 1, "invalid audio bus volume");
     std::lock_guard lock(mixer->guard);
-    mixer->buses[id] = {gain, paused};
+    auto& bus = mixer->bus(id);
+    bus.gain = gain;
+    bus.paused = paused;
+}
+int64_t Audio::addBus() {
+    std::lock_guard lock(mixer->guard);
+    if (mixer->buses.size() >= 32) throw std::runtime_error("a game can have 32 audio buses");
+    mixer->buses.emplace_back();
+    return int64_t(mixer->buses.size()) - 1;
+}
+void Audio::tune(int64_t id, int64_t setting, double value) {
+    std::lock_guard lock(mixer->guard);
+    auto& bus = mixer->bus(id);
+    switch (setting) {
+    case Limit:
+        range(value, 0, capacity, "a bus can limit itself to 32 voices");
+        bus.limit = int(value);
+        break;
+    case Priority:
+        range(value, -100, 100, "a priority must be -100..100");
+        bus.priority = int(value);
+        break;
+    case BusCutoff:
+        bus.muffle.set(value);
+        break;
+    case BusSend:
+        range(value, 0, 1, "reverb must be 0..1");
+        bus.send = value;
+        break;
+    default:
+        throw std::runtime_error("invalid bus setting");
+    }
+}
+void Audio::duck(int64_t id, int64_t by, double level, double seconds) {
+    range(level, 0, 1, "a lowered bus needs a volume of 0..1");
+    range(seconds, 0, 60, "a bus is lowered within 0..60 seconds");
+    std::lock_guard lock(mixer->guard);
+    auto& bus = mixer->bus(id);
+    mixer->bus(by);
+    if (id == by || !id) throw std::runtime_error("this bus cannot be lowered");
+    bus.by = int(by);
+    bus.level = level;
+    bus.seconds = seconds;
+}
+void Audio::place(int64_t id, std::array<double, 3> position, double closest, double farthest) {
+    if (!(closest > 0 && farthest > closest && farthest <= 1e9))
+        throw std::runtime_error("a sound needs 0 < near < far");
+    for (double v : position)
+        range(v, -1e9, 1e9, "invalid sound position");
+    std::lock_guard lock(mixer->guard);
+    auto* v = mixer->find(id);
+    if (!v) return;
+    if (!v->space) v->space.emplace();
+    v->space->position = position;
+    v->space->closest = closest;
+    v->space->farthest = farthest;
+}
+void Audio::listen(std::array<double, 3> position, std::array<double, 3> right) {
+    for (double v : position)
+        range(v, -1e9, 1e9, "invalid listener position");
+    const double length = std::hypot(right[0], right[1], right[2]);
+    range(length, 1e-9, 1e9, "invalid listener direction");
+    for (double& v : right)
+        v /= length;
+    std::lock_guard lock(mixer->guard);
+    mixer->ear = {position, right};
+}
+void Audio::reverb(double size, double damping, double level) {
+    range(size, 0, 1, "a room needs a size of 0..1");
+    range(damping, 0, 1, "a room needs a damping of 0..1");
+    range(level, 0, 1, "reverb must be 0..1");
+    std::lock_guard lock(mixer->guard);
+    if (!mixer->room) mixer->room = std::make_unique<Room>();
+    mixer->room->feedback = float(0.7 + 0.28 * size);
+    mixer->room->damping = float(0.4 * damping);
+    mixer->room->level = float(level);
 }
 void Audio::hold(bool on) {
     std::lock_guard lock(mixer->guard);
     mixer->held = on;
 }
 void Audio::stopAll(int64_t bus) {
-    checkBus(bus);
     std::lock_guard lock(mixer->guard);
+    mixer->bus(bus);
     for (auto& v : mixer->voices)
         if (bus == 0 || v.bus == bus) v = {};
 }
@@ -481,6 +764,7 @@ int Audio::count() {
 }
 void Audio::advance(double seconds) {
     if (mixer->stream || mixer->next == 1) return;
+    mixer->duck(seconds);
     for (auto& v : mixer->voices) {
         if (mixer->audible(v)) v.advance(seconds);
         if (!v.id && v.source) v = {};

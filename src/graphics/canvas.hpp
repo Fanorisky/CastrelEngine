@@ -1,5 +1,6 @@
 #pragma once
-#include "gl.hpp"
+#include "layers.hpp"
+#include <cmath>
 #include <memory>
 #include <utility>
 
@@ -28,6 +29,10 @@ struct Affine {
 };
 
 class Canvas {
+    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    Surface read(const SDL_Rect& area) const;
+    // One color of a pixel over another, with whole numbers up to 255.
+    static uint8_t blended(int mode, int below, int color, int alpha);
     struct State {
         Affine transform;
         SDL_Rect clip{-1, -1, -1, -1};
@@ -50,6 +55,8 @@ class Canvas {
         uint64_t used = 0;
     };
     std::vector<Gradient> gradients;
+    std::vector<int64_t> filtered;
+    float edgeOfLetters = 0;
     uint64_t gradientClock = 0;
     int64_t gradient(bool round, std::span<const double> stops);
     // What fills a shape: texture coordinates for each place, and where to look them up.
@@ -60,6 +67,26 @@ class Canvas {
     };
     void mix(std::span<const SDL_Vertex> vertices, SDL_Texture* texture, const Fill* fill = nullptr);
     uint32_t dye(uint32_t rgb) const;
+    // Shapes since a push that meet again as one picture.
+    struct Group {
+        size_t depth;
+        State outer;
+        std::vector<double> filters;
+        double left = 1e30, top = 1e30, right = -1e30, bottom = -1e30;
+        SoftwareTexture texture{nullptr, SDL_DestroyTexture};
+        SDL_Texture* below = nullptr;
+    };
+    std::vector<Group> groups;
+    std::unique_ptr<Layers> layers;
+    void finishGroup();
+    void blendGroup(filter::Pixels&, const State& outer);
+    void touch(double x, double y) {
+        auto& g = groups.back();
+        g.left = std::min(g.left, x);
+        g.top = std::min(g.top, y);
+        g.right = std::max(g.right, x);
+        g.bottom = std::max(g.bottom, y);
+    }
     SoftwareTexture createTexture(SDL_Renderer* software, const Sprite& sprite) const;
     SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
     SDL_FColor tint(uint32_t rgb, double alpha) const;
@@ -92,6 +119,14 @@ class Canvas {
         cameraX = x;
         cameraY = y;
     }
+    // What follows becomes one picture until the matching pop, and then goes through filters.
+    void group(std::span<const double> filters);
+    bool grouped() const { return !groups.empty(); }
+    void touchAll() {
+        if (groups.empty()) return;
+        touch(0, 0);
+        touch(width, height);
+    }
     void push(Affine local = {});
     void pop();
     void clip(double x, double y, double w, double h);
@@ -99,6 +134,17 @@ class Canvas {
     void opacity(double alpha);
     // Adds to what is set already, unlike opacity() and blend(). Mode zero keeps the current one.
     void inherit(double alpha, uint32_t rgb, int64_t mode);
+    // The next images hold distances to the outline of letters, which are filled from this value.
+    // Zero returns to usual images.
+    void letters(float edge) { edgeOfLetters = edge; }
+    bool shapesLetters() const { return gpu && !state.shader; }
+    // Filters an image that is drawn larger or smaller.
+    void smooth(int64_t handle);
+    // How much larger the current transform draws.
+    double magnification() const {
+        const auto& t = state.transform;
+        return std::sqrt(std::abs(t.a * t.d - t.b * t.c));
+    }
     void shader(int64_t instance) { state.shader = instance; }
     int64_t shader() const { return state.shader; }
     // Pixels for each unit of the canvas.

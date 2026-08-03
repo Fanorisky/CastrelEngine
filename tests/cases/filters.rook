@@ -1,0 +1,105 @@
+import game
+import game.filters as filters
+import game.graphics as gfx
+
+fn square(x: Float, y: Float, color: Int = 0xffffff, size: Float = 20) {
+    gfx.rectangle(x, y, size, size, gfx.Color(color))
+}
+
+class Square extends Node2D {
+    var color: Int
+    constructor(x: Float, y: Float, color: Int) {
+        super()
+        this.position = Vec2(x, y)
+        this.color = color
+    }
+    override fn draw() { square(0, 0, this.color) }
+}
+
+fn colors(x: Float, filter: filters.Filter) {
+    filters.begin([filter])
+    square(x, 80, 0xff8040)
+    filters.end()
+}
+
+fn main() {
+    window(320, 200, "Filters", 1)
+    let right = texture("right.png")
+    let half = texture("half.png")
+    let red = gfx.Color(0xff0000)
+    let blue = gfx.Color(0x0000ff)
+
+    let inner = Square(0, 0, 0xff0000)
+    filters.show(inner, [filters.outline(2, blue)])
+    let outer = Node2D()
+    outer.position = Vec2(80, 140)
+    outer.addChild(inner)
+    filters.show(outer, [filters.brightness(1), filters.mask(gfx.Path().rectangle(-4, -4, 28, 28))])
+    let bare = Square(300, 180, 0x123456)
+    filters.show(bare, [filters.blur(3)])
+    filters.hide(bare)
+
+    while running() {
+        clear(0)
+        filters.begin([filters.blur(8)])
+        square(10, 10, 0xffffff, 40)
+        filters.end()
+        filters.begin([filters.glow(12, gfx.Color(0xff8000))])
+        square(80, 20)
+        filters.end()
+        filters.begin([filters.shadow(15, 15, 0, blue)])
+        square(140, 20)
+        filters.end()
+        filters.begin([filters.outline(3, red)])
+        square(200, 20)
+        filters.end()
+        filters.begin([filters.displace(right, 10, 16)])
+        square(255, 20)
+        filters.end()
+
+        filters.begin([filters.mask(gfx.Path().ellipse(30, 90, 10, 10))])
+        square(20, 80)
+        filters.end()
+        filters.begin([filters.maskImage(half, 80, 80, 20, 20)])
+        square(80, 80, 0x00ff00)
+        filters.end()
+        colors(120, filters.invert())
+        colors(140, filters.brightness(0.5))
+        colors(160, filters.saturation(0))
+        colors(180, filters.tint(gfx.Color()))
+        filters.begin([filters.hue(1.0471975512)])
+        square(200, 80, 0xff0000)
+        filters.end()
+        // One transparency for the whole group.
+        square(240, 80, 0x0000ff, 40)
+        gfx.push()
+        gfx.opacity(0.5)
+        filters.begin([])
+        square(240, 80, 0xff0000)
+        square(255, 80, 0x00ff00, 15)
+        filters.end()
+        gfx.pop()
+
+        gfx.rectangle(5, 125, 50, 50, gfx.Color(0x000064))
+        gfx.push()
+        gfx.clip(0, 120, 42, 80)
+        gfx.blend(gfx.ADD)
+        filters.begin([filters.glow(10, red, 2)])
+        square(20, 140, 0xffff00)
+        filters.end()
+        gfx.pop()
+
+        outer.drawTree()
+        bare.drawTree()
+        gfx.push()
+        gfx.mask(gfx.Path().ellipse(150, 150, 10, 10))
+        square(140, 140, 0x00ff00)
+        gfx.pop()
+        square(180, 140, 0xffff00)
+        filters.begin([filters.outline(4, red), filters.outline(4, blue)])
+        square(202, 142, 0xffffff, 16)
+        filters.end()
+        print("ok")
+        present()
+    }
+}

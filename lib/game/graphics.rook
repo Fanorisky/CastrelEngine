@@ -58,6 +58,14 @@ fn transform(x: Float, y: Float, angle: Float, sx: Float, sy: Float) {
     castrelPush(c * sx, s * sx, -s * sy, c * sy, x, y)
 }
 fn clip(x: Float, y: Float, width: Float, height: Float) { castrelClip(x, y, width, height) }
+// Shows what follows only inside a shape, until the matching pop(). Paths count from the transform
+// of this moment.
+fn mask(shape: Path) { castrelGroup(maskValues(shape)) }
+fn maskValues(shape: Path) -> [Float] {
+    let values = [7.0, shape.values().length]
+    for value in shape.values() { values.push(value) }
+    return values
+}
 fn blend(mode: Int) { castrelBlend(mode) }
 fn opacity(alpha: Float) { castrelOpacity(alpha) }
 // True for one frame after the device discarded the graphics, as Android can do in the
@@ -147,6 +155,7 @@ class Path {
     }
     fn close() -> Path { return this.put([5]) }
     fn clear() { this.commands.clear() }
+    fn values() -> [Float] { return this.commands }
     fn fill(color: Color) { castrelPath(this.commands, 0, color.rgb, color.alpha, []) }
     fn stroke(thickness: Float, color: Color) {
         if thickness > 0 { castrelPath(this.commands, thickness, color.rgb, color.alpha, []) }

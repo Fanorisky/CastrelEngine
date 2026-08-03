@@ -222,6 +222,7 @@ struct Game final : Platform {
     int canvasWidth() const { return gpu ? gpu->width : width; }
     int canvasHeight() const { return gpu ? gpu->height : height; }
     void requireCompletePass() const {
+        if (drawing.grouped()) throw std::runtime_error("finish the filter with a pop first");
         if (scene3d && scene3d->drawing()) throw std::runtime_error("finish the 3D scene first");
     }
     void requireScreen() const {
@@ -1002,14 +1003,16 @@ struct Game final : Platform {
     }
     double measure(const CvValue* a) {
         auto result = fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f, false, 0, 0, 0, 0, 1,
-                                   {a[5].f, a[6].f});
+                                   {a[5].f, a[6].f}, -1, {bool(a[7].i), 0, 0, 0});
+        if (a[4].i == 3) return result.ascent;
         if (a[4].i == 0) return result.width;
         if (a[4].i == 1) return result.height;
         return result.lines;
     }
     void typeset(const CvValue* a) {
         fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f, true, a[4].f, a[5].f, a[6].i,
-                     uint32_t(a[7].i), a[8].f, {a[9].f, a[10].f}, a[11].i);
+                     uint32_t(a[7].i), a[8].f, {a[9].f, a[10].f}, a[11].i,
+                     {bool(a[12].i), a[13].f, uint32_t(a[14].i), a[15].f});
     }
     void path(const CvValue* a) {
         const auto commands = rook::elements<double>(a[0]);
@@ -1569,6 +1572,7 @@ struct Game final : Platform {
             drawing.cameraY = camY = a[1].f;
             break;
         case CV_ClearScreen:
+            drawing.touchAll();
             if (gpu) {
                 gpu->clear(uint32_t(a[0].i));
                 break;

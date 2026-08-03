@@ -435,6 +435,7 @@ void Scene::release(int64_t handle) {
 
 void Scene::begin(const Camera& camera, const Sky& sky) {
     if (active) throw std::runtime_error("a 3D scene is already open");
+    if (canvas.grouped()) throw std::runtime_error("a 3D scene cannot be inside a filter");
     if (!camera.eye.valid() || !camera.target.valid())
         throw std::runtime_error("invalid camera position");
     range(camera.fov, 1, 175, "vertical field of view must be in 1..175 degrees");
