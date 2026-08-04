@@ -1,5 +1,10 @@
 namespace game.particles
+import core
+import game
+import game.assets as assets
+import game.graphics as gfx
 import game.math as math
+import json
 
 // Each particle takes x, y, velocity x, velocity y, lifetime and age.
 private const STRIDE = 6
@@ -90,4 +95,317 @@ class Emitter2D {
 
     fn count() -> Int { return this.items.length / STRIDE }
     fn clear() { this.items.clear(); this.remainder = 0 }
+}
+
+extern fn castrelSoftSpot() -> Int
+extern fn castrelTrail(points: [Float])
+extern fn castrelSprayMove(items: [Float], dt: Float, settings: [Float])
+extern fn castrelSprayDraw(items: [Float], image: Int, settings: [Float], sizes: [Float], colors: [Float])
+
+// Where particles start.
+const POINT = "point"
+const LINE = "line"
+const BOX = "box"
+const DISK = "disk"
+const RING = "ring"
+// Which frame of the image a particle shows.
+const OVER_LIFE = "life"
+const RANDOM = "random"
+const ANIMATED = "animated"
+
+// An image of a round, soft spot, for smoke and light.
+const SOFT = "soft"
+
+fn picture(name: String) -> Int {
+    if name == SOFT { return castrelSoftSpot() }
+    return texture(name)
+}
+
+// How large a particle is at a place in its life, from 0 to 1.
+struct SizeAt {
+    var at: Float
+    var size: Float
+}
+// "#ff8800", or "#ff880000" with an alpha.
+struct ColorAt {
+    var at: Float
+    var color: String
+}
+
+// Everything that a file of particles describes. Angles are in radians, and a variation of 0.2
+// means up to 20 percent more or less.
+struct Recipe {
+    var rate: Float = 0
+    var burst: Int = 0
+    // How long it emits. 0 never ends.
+    var duration: Float = 0
+    var capacity: Int = 512
+    var lifetime: Float = 1
+    var lifetimeVariation: Float = 0
+    var shape: String = "point"
+    var width: Float = 0
+    var height: Float = 0
+    var direction: Float = 0
+    var spread: Float = 6.283185307179586
+    // Away from the middle of the shape, instead of the direction.
+    var outward: Bool = false
+    var speed: Float = 60
+    var speedVariation: Float = 0
+    var gravityX: Float = 0
+    var gravityY: Float = 0
+    // Air that slows particles down.
+    var drag: Float = 0
+    // Towards the emitter, and around it.
+    var pull: Float = 0
+    var swirl: Float = 0
+    var size: Float = 6
+    var sizeVariation: Float = 0
+    var sizes: [SizeAt] = [SizeAt(0, 1)]
+    var colors: [ColorAt] = [ColorAt(0, "#ffffff"), ColorAt(1, "#ffffff00")]
+    var angle: Float = 0
+    var angleSpread: Float = 0
+    var spin: Float = 0
+    var spinVariation: Float = 0
+    var faceVelocity: Bool = false
+    // A file in the assets, "soft" for a round spot, or "" for squares.
+    var image: String = ""
+    var columns: Int = 1
+    var rows: Int = 1
+    var frames: String = "life"
+    var framesPerSecond: Float = 12
+    var additive: Bool = false
+}
+
+// Particles with images, gradients, rotation and many ways to start. Change its recipe, or load
+// it from a file with load().
+class Effect2D {
+    var recipe: Recipe = Recipe()
+    var x: Float = 0
+    var y: Float = 0
+    var velocityX: Float = 0
+    var velocityY: Float = 0
+    // Turns the whole effect, such as with the ship that it belongs to.
+    var turn: Float = 0
+    var active: Bool = true
+    private var items: [Float] = []
+    private var random: math.RandomStream
+    private var remainder: Float = 0
+    private var time: Float = 0
+    private var pictures: [Int] = []
+    private var pictured: String = ""
+    private var file: [assets.TextFile] = []
+    private var revision: Int = -1
+
+    constructor(seed: Int = 1) { this.random = math.RandomStream(seed) }
+
+    fn watch(file: assets.TextFile) { this.file = [file]; this.refresh() }
+    private fn refresh() {
+        if this.file.length == 0 || this.file[0].revision() == this.revision { return }
+        this.revision = this.file[0].revision()
+        match json.decode<Recipe>(this.file[0].read()) {
+            Ok(value) => { this.recipe = value }
+            Err(problem) => assert(false, "invalid particles: " + problem)
+        }
+    }
+
+    private fn vary(value: Float, variation: Float) -> Float {
+        if variation == 0 { return value }
+        return value * (1 + (this.random.nextFloat() * 2 - 1) * variation)
+    }
+
+    // Starts over, with the burst of the recipe.
+    fn restart() {
+        this.time = 0
+        this.remainder = 0
+        this.active = true
+        this.emit(this.recipe.burst)
+    }
+    fn emit(count: Int) {
+        let r = this.recipe
+        assert(count >= 0, "particle count must be non-negative")
+        assert(r.capacity >= 0 && r.lifetime > 0, "invalid particle capacity or lifetime")
+        let c = cos(this.turn)
+        let s = sin(this.turn)
+        for i in 0..count {
+            if this.count() >= r.capacity { break }
+            var px = 0.0
+            var py = 0.0
+            if r.shape == LINE { px = (this.random.nextFloat() - 0.5) * r.width }
+            else if r.shape == BOX {
+                px = (this.random.nextFloat() - 0.5) * r.width
+                py = (this.random.nextFloat() - 0.5) * r.height
+            } else if r.shape == DISK || r.shape == RING {
+                let around = this.random.nextFloat() * 2 * math.PI
+                var far = 0.5
+                if r.shape == DISK { far = 0.5 * sqrt(this.random.nextFloat()) }
+                var high = r.height
+                if high == 0 { high = r.width }
+                px = cos(around) * far * r.width
+                py = sin(around) * far * high
+            } else { assert(r.shape == POINT, "unknown particle shape ${r.shape}") }
+            var angle = r.direction + (this.random.nextFloat() - 0.5) * r.spread
+            if r.outward && (px != 0 || py != 0) { angle = atan2(py, px) + (this.random.nextFloat() - 0.5) * r.spread }
+            angle += this.turn
+            let speed = this.vary(r.speed, r.speedVariation)
+            this.items.push(this.x + px * c - py * s)
+            this.items.push(this.y + px * s + py * c)
+            this.items.push(this.velocityX + cos(angle) * speed)
+            this.items.push(this.velocityY + sin(angle) * speed)
+            this.items.push(max(0.001, this.vary(r.lifetime, r.lifetimeVariation)))
+            this.items.push(0)
+            this.items.push(r.angle + (this.random.nextFloat() - 0.5) * r.angleSpread + this.turn)
+            this.items.push(this.vary(r.spin, r.spinVariation))
+            this.items.push(max(0, this.vary(1, r.sizeVariation)))
+            this.items.push(this.random.nextFloat())
+        }
+    }
+
+    fn update(dt: Float) {
+        assert(dt >= 0, "particle delta must be non-negative")
+        this.refresh()
+        let r = this.recipe
+        if this.items.length > 0 {
+            castrelSprayMove(this.items, dt, [r.gravityX, r.gravityY, r.drag, r.pull, r.swirl, this.x, this.y])
+        }
+        if !this.active { return }
+        this.time += dt
+        if r.duration > 0 && this.time > r.duration { this.active = false; return }
+        this.remainder += r.rate * dt
+        let amount = int(this.remainder)
+        this.remainder -= amount
+        this.emit(amount)
+    }
+    // Runs ahead, so that smoke or snow is there from the first picture.
+    fn warm(seconds: Float) {
+        var left = seconds
+        while left > 0 { this.update(min(left, 1 / 30.0)); left -= 1 / 30.0 }
+    }
+
+    private fn shown() -> Int {
+        if this.pictured != this.recipe.image {
+            this.pictured = this.recipe.image
+            this.pictures = []
+            if this.pictured != "" { this.pictures.push(picture(this.pictured)) }
+        }
+        if this.pictures.length == 0 { return 0 }
+        return this.pictures[0]
+    }
+    // Use an image that the game made or loaded itself.
+    fn setImage(image: Int) {
+        this.recipe.image = "custom"
+        this.pictured = "custom"
+        this.pictures = [image]
+    }
+
+    fn draw() {
+        if this.items.length == 0 { return }
+        let r = this.recipe
+        var mode = 0
+        if r.frames == RANDOM { mode = 1 }
+        else if r.frames == ANIMATED { mode = 2 }
+        else { assert(r.frames == OVER_LIFE, "unknown particle frames ${r.frames}") }
+        var face = 0
+        if r.faceVelocity { face = 1 }
+        let sizes: [Float] = []
+        for item in r.sizes { sizes.push(item.at); sizes.push(item.size) }
+        let colors: [Float] = []
+        for item in r.colors {
+            let color = gfx.hex(item.color)
+            colors.push(item.at)
+            colors.push(color.red())
+            colors.push(color.green())
+            colors.push(color.blue())
+            colors.push(color.alpha)
+        }
+        gfx.push()
+        if r.additive { gfx.blend(gfx.ADD) }
+        castrelSprayDraw(this.items, this.shown(), [r.columns, r.rows, mode, r.framesPerSecond, face, r.size],
+                         sizes, colors)
+        gfx.pop()
+    }
+
+    fn count() -> Int { return this.items.length / 10 }
+    // Whether it stopped, and its last particle is gone.
+    fn finished() -> Bool { return !this.active && this.items.length == 0 }
+    fn clear() { this.items.clear(); this.remainder = 0 }
+    // The recipe as text for a file.
+    fn encode() -> String {
+        return match json.encode(this.recipe) { Ok(value) => value, Err(problem) => problem }
+    }
+}
+
+// Reads a recipe from a JSON file, and again when it changes while the game runs with --watch.
+@asset("json")
+fn load(path: String, seed: Int = 1) -> Effect2D {
+    let effect = Effect2D(seed)
+    effect.watch(assets.textFile(path))
+    return effect
+}
+
+// Between two colors, from 0 to 1.
+fn blend(from: Int, to: Int, t: Float) -> Int {
+    var result = 0
+    for shift in 0..3 {
+        let place = 1 << shift * 8
+        let a = from / place % 256
+        let b = to / place % 256
+        result += int(a + (b - a) * t + 0.5) * place
+    }
+    return result
+}
+
+// A ribbon behind something that moves. Call moveTo() and update() in every frame.
+class Trail2D {
+    var lifetime: Float = 0.4
+    var width: Float = 8
+    var endWidth: Float = 0
+    var color: gfx.Color = gfx.Color()
+    var endColor: gfx.Color = gfx.Color(0xffffff, 0)
+    // How far it moves before the next point.
+    var spacing: Float = 2
+    // Each point is a place and an age, the oldest first.
+    private var points: [Float] = []
+
+    fn moveTo(x: Float, y: Float) {
+        let before = this.points.length - 6
+        if before >= 0 {
+            let dx = this.points[before] - x
+            let dy = this.points[before + 1] - y
+            if dx * dx + dy * dy < this.spacing * this.spacing { for k in 0..3 { this.points.pop() } }
+        }
+        this.points.push(x)
+        this.points.push(y)
+        this.points.push(0)
+    }
+    fn update(dt: Float) {
+        assert(dt >= 0 && this.lifetime > 0, "invalid trail")
+        let keep: [Float] = []
+        var i = 0
+        while i < this.points.length {
+            let age = this.points[i + 2] + dt
+            if age < this.lifetime {
+                keep.push(this.points[i])
+                keep.push(this.points[i + 1])
+                keep.push(age)
+            }
+            i += 3
+        }
+        this.points = keep
+    }
+    fn draw() {
+        let items: [Float] = []
+        var i = 0
+        while i < this.points.length {
+            let t = this.points[i + 2] / this.lifetime
+            items.push(this.points[i])
+            items.push(this.points[i + 1])
+            items.push((this.width + (this.endWidth - this.width) * t) / 2)
+            items.push(blend(this.color.rgb, this.endColor.rgb, t))
+            items.push(this.color.alpha + (this.endColor.alpha - this.color.alpha) * t)
+            i += 3
+        }
+        castrelTrail(items)
+    }
+    // Forgets the way so far, such as after a jump to another place.
+    fn clear() { this.points.clear() }
 }

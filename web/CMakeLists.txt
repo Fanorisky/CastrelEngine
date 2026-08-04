@@ -65,6 +65,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_ROOT}/src/graphics/collide.cpp"
     "${CASTREL_ROOT}/src/graphics/layers.cpp"
+    "${CASTREL_ROOT}/src/graphics/clouds.cpp"
     "${CASTREL_ROOT}/src/graphics/film.cpp" "${CASTREL_ROOT}/src/graphics/surroundings.cpp"
     "${CASTREL_ROOT}/src/graphics/pipeline.cpp"
     "${CASTREL_ROOT}/src/graphics/compute.cpp"

@@ -1,0 +1,63 @@
+import game
+import game.filters as filters
+import game.graphics as gfx
+
+class Gem extends Node2D {
+    var color: Int = 0
+    constructor(color: Int) { this.color = color }
+
+    override fn draw() {
+        let shape = gfx.Path()
+        shape.moveTo(0, -38)
+        shape.lineTo(30, -12)
+        shape.lineTo(0, 40)
+        shape.lineTo(-30, -12)
+        shape.close()
+        shape.fill(gfx.Color(this.color))
+        gfx.polygon([Vec2(0, -38), Vec2(30, -12), Vec2(0, -12)], gfx.Color(0xffffff, 0.6))
+        gfx.polygon([Vec2(-30, -12), Vec2(0, -12), Vec2(0, 40)], gfx.Color(this.color).mix(gfx.Color(0), 0.35))
+    }
+}
+
+class Filters extends App {
+    var root: Node2D = Node2D()
+    var gems: [Gem] = []
+    var time: Float = 0
+    var names: [String] = ["GLOW", "SHADOW", "OUTLINE", "BLUR", "HUE", "MASK"]
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        let colors = [0x3fd0ff, 0xffb347, 0x9be15d, 0xff5d8f, 0xa98bff, 0xff7a4d]
+        for i in 0..6 {
+            let gem = Gem(colors[i])
+            gem.position = Vec2(120 + i % 3 * 200, 95 + i / 3 * 165)
+            this.gems.push(gem)
+            this.root.addChild(gem)
+        }
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        let wave = 0.5 + 0.5 * sin(this.time * 2.5)
+        filters.show(this.gems[0], [filters.glow(10 + wave * 16, gfx.Color(0x3fd0ff), 2)])
+        filters.show(this.gems[1], [filters.shadow(6 + wave * 6, 10 + wave * 8, 6, gfx.Color(0x000000, 0.7))])
+        filters.show(this.gems[2], [filters.outline(2 + wave * 4, gfx.Color(0xffffff))])
+        filters.show(this.gems[3], [filters.blur(wave * 9)])
+        filters.show(this.gems[4], [filters.hue(this.time * 1.5), filters.glow(12, gfx.Color(0xffffff), 0.8)])
+        let hole = gfx.Path()
+        hole.ellipse(cos(this.time * 2) * 14, sin(this.time * 2) * 14, 24, 24)
+        filters.show(this.gems[5], [filters.mask(hole)])
+    }
+
+    override fn draw() {
+        clear(0x211c3d)
+        this.root.drawTree()
+        for i in 0..6 {
+            let at = this.gems[i].position
+            text(this.names[i], at.x - this.names[i].length * 5, at.y + 56, 0xb9b3dc, 2)
+        }
+    }
+}
+
+fn main() { run(Filters(), 640, 360, "Filters", 2) }

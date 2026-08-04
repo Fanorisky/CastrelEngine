@@ -1,0 +1,139 @@
+import game
+import game.graphics as gfx
+import game.particles as particles
+import three
+import three.particles as effects
+import three.scene as scene
+
+fn main() {
+    window(200, 120, "Sprays", 1)
+    let e = particles.Effect2D(4)
+    e.recipe = particles.Recipe(0, 1, 0, 3, 4)
+    e.recipe.speed = 0
+    e.recipe.size = 20
+    e.recipe.sizes = [particles.SizeAt(0, 0), particles.SizeAt(0.5, 1)]
+    e.recipe.colors = [particles.ColorAt(0, "#ff0000"), particles.ColorAt(0.5, "#00ff00"), particles.ColorAt(1, "#0000ff00")]
+    e.x = 20
+    e.y = 20
+    e.restart()
+    assert(e.count() == 1, "burst")
+    e.update(2)
+
+    // Four frames in a row over the lifetime, with the third one now.
+    let strip = particles.load("strip.json")
+    assert(strip.recipe.columns == 4 && strip.recipe.lifetime == 4 && strip.recipe.rate == 0, "file")
+    strip.x = 60
+    strip.y = 20
+    strip.emit(1)
+    strip.update(2.5)
+
+    // Half a turn in a second.
+    let turning = particles.Effect2D(1)
+    turning.recipe = strip.recipe
+    turning.recipe.spin = 3.141592653589793
+    turning.recipe.frames = particles.ANIMATED
+    turning.recipe.framesPerSecond = 0
+    turning.x = 100
+    turning.y = 20
+    turning.emit(1)
+    turning.update(1)
+
+    let falling = particles.Effect2D(1)
+    falling.recipe.speed = 10
+    falling.recipe.spread = 0
+    falling.recipe.gravityY = 40
+    falling.recipe.size = 6
+    falling.recipe.colors = [particles.ColorAt(0, "#ffffff")]
+    falling.recipe.lifetime = 2
+    falling.x = 130
+    falling.emit(1)
+    falling.update(1)
+
+    let many = particles.Effect2D(9)
+    many.recipe.capacity = 100
+    many.recipe.rate = 50
+    many.recipe.duration = 1
+    many.recipe.lifetime = 1.5
+    for shape in [particles.POINT, particles.LINE, particles.BOX, particles.DISK, particles.RING] {
+        many.recipe.shape = shape
+        many.recipe.width = 10
+        many.clear()
+        many.restart()
+        many.update(0.5)
+        assert(many.count() == 25, "rate of ${shape}")
+        many.emit(200)
+        assert(many.count() == 100, "capacity")
+    }
+    many.update(1)
+    assert(!many.active && !many.finished(), "stopped")
+    many.update(1)
+    assert(many.finished(), "finished")
+
+    let trail = particles.Trail2D()
+    trail.color = gfx.Color(0x00ffff)
+    trail.endColor = gfx.Color(0x00ffff)
+    trail.width = 10
+    trail.endWidth = 10
+    for i in 0..11 { trail.moveTo(150 + i * 4, 40) }
+
+    let world = scene.World()
+    world.sky.fog = 0
+    world.sky.background = false
+    world.camera = Camera3D(Vec3(0, 0, -10), Vec3(), 50, 0.1, 100, 12)
+    let cloud = effects.Particles3D(2)
+    cloud.recipe.speed = 0
+    cloud.recipe.size = 2
+    cloud.recipe.lifetime = 4
+    cloud.recipe.capacity = 4
+    cloud.recipe.colors = e.recipe.colors
+    cloud.position = Vec3(-6, -2, 0)
+    world.addChild(cloud)
+    for i in 0..7 { cloud.emit(1) }
+    assert(cloud.count() == 4, "the oldest make room")
+    // Stays where it started.
+    cloud.position = Vec3(20, 0, 0)
+    world.update(2)
+
+    let shot = effects.Particles3D(2)
+    shot.recipe.speed = 2
+    shot.recipe.spread = 0
+    shot.recipe.directionX = 1
+    shot.recipe.directionY = 0
+    shot.recipe.gravityY = -2
+    shot.recipe.lifetime = 4
+    shot.recipe.size = 2
+    shot.recipe.attached = true
+    shot.recipe.colors = [particles.ColorAt(0, "#ffff00")]
+    shot.position = Vec3(-3, 0, 0)
+    world.addChild(shot)
+    shot.emit(1)
+    shot.update(1)
+    shot.position = Vec3(-2, -1, 0)
+
+    let ribbon = effects.Trail3D()
+    ribbon.width = 2
+    ribbon.endWidth = 2
+    ribbon.color = gfx.Color(0xff00ff)
+    ribbon.endColor = gfx.Color(0xff00ff)
+    world.addChild(ribbon)
+    for i in 0..5 {
+        ribbon.position = Vec3(3 + i, -2, 0)
+        ribbon.update(0.01)
+    }
+    // The graphics card keeps the particles, or gets them again.
+    while running() {
+        clear(0)
+        e.draw()
+        strip.draw()
+        turning.draw()
+        falling.draw()
+        trail.draw()
+        world.draw()
+        present()
+    }
+    trail.update(1)
+    trail.draw()
+    assert(cloud.count() == 4, "still there")
+    world.dispose()
+    print("ok")
+}

@@ -1,0 +1,96 @@
+import game
+import game.graphics as gfx
+import game.math as math
+import game.particles as particles
+
+class Magic extends App {
+    var trail: particles.Trail2D = particles.Trail2D()
+    var sparks: particles.Effect2D = particles.Effect2D(5)
+    var burst: particles.Effect2D = particles.Effect2D(9)
+    var smoke: particles.Effect2D = particles.Effect2D(3)
+    var time: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        this.trail.lifetime = 0.55
+        this.trail.width = 16
+        this.trail.color = gfx.Color(0xfff2b0)
+        this.trail.endColor = gfx.Color(0xff3d9a, 0)
+
+        let s = this.sparks.recipe
+        s.rate = 150
+        s.lifetime = 0.9
+        s.lifetimeVariation = 0.5
+        s.speed = 50
+        s.speedVariation = 0.8
+        s.gravityY = 90
+        s.size = 14
+        s.sizeVariation = 0.5
+        s.sizes = [particles.SizeAt(0, 1), particles.SizeAt(1, 0.1)]
+        s.colors = [particles.ColorAt(0, "#ffffff"), particles.ColorAt(0.25, "#ffd84d"),
+                    particles.ColorAt(0.6, "#ff4d8d"), particles.ColorAt(1, "#5b2bd600")]
+        s.image = particles.SOFT
+        s.additive = true
+        this.sparks.recipe = s
+
+        let b = s
+        b.rate = 0
+        b.burst = 140
+        b.shape = particles.RING
+        b.width = 24
+        b.outward = true
+        b.spread = 0.5
+        b.speed = 260
+        b.drag = 3
+        b.lifetime = 1.2
+        b.gravityY = 60
+        this.burst.recipe = b
+        this.burst.active = false
+
+        let m = this.smoke.recipe
+        m.image = particles.SOFT
+        m.rate = 16
+        m.shape = particles.LINE
+        m.width = 640
+        m.direction = -math.PI / 2
+        m.spread = 0.4
+        m.speed = 26
+        m.lifetime = 6
+        m.size = 190
+        m.colors = [particles.ColorAt(0, "#3a2d6b00"), particles.ColorAt(0.3, "#3a2d6b58"),
+                    particles.ColorAt(1, "#17122e00")]
+        this.smoke.recipe = m
+        this.smoke.x = 320
+        this.smoke.y = 380
+        this.smoke.warm(5)
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        var x = 320 + sin(this.time * 1.7) * 220
+        var y = 180 + sin(this.time * 2.9) * 110
+        if down("pointer") { x = mouseX(); y = mouseY() }
+        this.trail.moveTo(x, y)
+        this.sparks.x = x
+        this.sparks.y = y
+        if pressed("pointer") || pressed("space") {
+            this.burst.x = x
+            this.burst.y = y
+            this.burst.restart()
+        }
+        this.trail.update(dt)
+        this.sparks.update(dt)
+        this.burst.update(dt)
+        this.smoke.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x120e26)
+        this.smoke.draw()
+        this.trail.draw()
+        this.sparks.draw()
+        this.burst.draw()
+    }
+}
+
+fn main() { run(Magic(), 640, 360, "Magic", 2) }

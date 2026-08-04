@@ -677,6 +677,125 @@ struct Game final : Platform {
                          fade.alphaAt(t));
         }
     }
+    // Particles of game.particles.Effect2D: position, velocity, lifetime, age, angle, spin, scale
+    // and a number that picks a frame.
+    static constexpr size_t sprayStride = 10;
+    static std::span<double> sprayed(const CvValue& array) {
+        const auto values = rook::elements<double>(array);
+        if (values.size() % sprayStride) throw std::runtime_error("invalid particles");
+        return values;
+    }
+    static void moveSpray(const CvValue* a) {
+        const auto values = sprayed(a[0]);
+        const double dt = a[1].f;
+        const auto s = rook::elements<double>(a[2]);
+        if (s.size() != 7 || !(dt >= 0)) throw std::runtime_error("invalid particles");
+        const double slow = std::exp(-std::max(0., s[2]) * dt);
+        size_t keep = 0;
+        for (size_t i = 0; i < values.size(); i += sprayStride) {
+            auto* p = &values[i];
+            p[5] += dt;
+            if (!(p[5] < p[4])) continue;
+            double ax = s[0], ay = s[1];
+            if (s[3] || s[4]) {
+                const double dx = s[5] - p[0], dy = s[6] - p[1], away = std::hypot(dx, dy);
+                if (away > 1e-9) {
+                    ax += (dx * s[3] - dy * s[4]) / away;
+                    ay += (dy * s[3] + dx * s[4]) / away;
+                }
+            }
+            p[2] = (p[2] + ax * dt * 0.5) * slow;
+            p[3] = (p[3] + ay * dt * 0.5) * slow;
+            p[0] += p[2] * dt;
+            p[1] += p[3] * dt;
+            p[2] += ax * dt * 0.5;
+            p[3] += ay * dt * 0.5;
+            p[6] += p[7] * dt;
+            if (keep != i) std::copy_n(p, sprayStride, &values[keep]);
+            keep += sprayStride;
+        }
+        static_cast<CvArray*>(a[0].obj)->length = int64_t(keep);
+    }
+    // Both curves are rows of a place from 0 to 1 and what holds there.
+    void drawSpray(const CvValue* a) {
+        const auto values = sprayed(a[0]);
+        const int64_t image = a[1].i;
+        const auto s = rook::elements<double>(a[2]);
+        const auto sizes = rook::elements<double>(a[3]), colors = rook::elements<double>(a[4]);
+        if (s.size() != 6 || sizes.size() < 2 || sizes.size() % 2 || colors.size() < 5 || colors.size() % 5)
+            throw std::runtime_error("invalid particle settings");
+        const auto between = [](std::span<const double> curve, size_t stride, double t, double* out) {
+            size_t i = 0;
+            while (i + stride < curve.size() && curve[i + stride] <= t)
+                i += stride;
+            const auto* from = &curve[i];
+            const auto* to = i + stride < curve.size() ? from + stride : from;
+            const double span = to[0] - from[0], k = span > 0 ? std::clamp((t - from[0]) / span, 0., 1.) : 0;
+            for (size_t c = 1; c < stride; ++c)
+                out[c - 1] = from[c] + (to[c] - from[c]) * k;
+        };
+        const int columns = dim(int64_t(s[0]), 1, 1024), rows = dim(int64_t(s[1]), 1, 1024), frames = columns * rows;
+        int w = 1, h = 1;
+        if (image) {
+            const auto& picture = drawing.image(image);
+            w = picture.width / columns;
+            h = picture.height / rows;
+            if (!w || !h) throw std::runtime_error("particles have more frames than their image");
+        }
+        for (size_t i = 0; i < values.size(); i += sprayStride) {
+            const auto* p = &values[i];
+            const double t = std::clamp(p[5] / p[4], 0., 1.);
+            double size, c[4];
+            between(sizes, 2, t, &size);
+            between(colors, 5, t, c);
+            size *= p[8] * s[5];
+            if (!(size > 0 && c[3] > 0)) continue;
+            const auto byte = [](double v) { return uint32_t(std::clamp(v + 0.5, 0., 255.)); };
+            const uint32_t rgb = byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2]);
+            const double angle = p[6] + (s[4] ? std::atan2(p[3], p[2]) : 0);
+            if (!image) {
+                const double x = std::cos(angle) * size / 2, y = std::sin(angle) * size / 2;
+                drawing.quad({{{p[0] - x + y, p[1] - y - x}, {p[0] + x + y, p[1] + y - x},
+                               {p[0] + x - y, p[1] + y + x}, {p[0] - x - y, p[1] - y + x}}}, rgb, c[3]);
+                continue;
+            }
+            // Over the lifetime, one for each particle, or so many in a second.
+            const int64_t index = s[2] == 0 ? int64_t(t * frames)
+                                  : s[2] == 1 ? int64_t(p[9] * frames)
+                                              : int64_t(p[9] * frames + p[5] * s[3]);
+            const int frame = int(s[2] == 0 ? std::min<int64_t>(index, frames - 1) : index % frames);
+            drawing.sprite(image, {frame % columns * w, frame / columns * h, w, h}, p[0], p[1], size,
+                           size * h / w, angle, 0.5, 0.5, false, false, rgb, c[3]);
+        }
+    }
+    // Each point is a place, half a width, a color and its alpha.
+    void trail(const CvValue* a) {
+        const auto points = rook::elements<double>(a[0]);
+        constexpr size_t stride = 5;
+        if (points.size() % stride) throw std::runtime_error("invalid trail");
+        const size_t count = points.size() / stride;
+        castrel::Point2 before[2]{};
+        for (size_t i = 0; count > 1 && i < count; ++i) {
+            const auto* p = &points[i * stride];
+            const auto* from = &points[(i ? i - 1 : 0) * stride];
+            const auto* to = &points[std::min(i + 1, count - 1) * stride];
+            double x = to[0] - from[0], y = to[1] - from[1];
+            const double length = std::hypot(x, y), half = length > 1e-9 ? p[2] / length : 0;
+            x *= half;
+            y *= half;
+            const castrel::Point2 now[2]{{p[0] - y, p[1] + x}, {p[0] + y, p[1] - x}};
+            if (i) {
+                const auto* q = p - stride;
+                const auto mix = [&](int shift) {
+                    return ((uint32_t(p[3]) >> shift & 255) + (uint32_t(q[3]) >> shift & 255)) / 2 << shift;
+                };
+                drawing.quad({before[0], now[0], now[1], before[1]}, mix(16) | mix(8) | mix(0),
+                             std::clamp((p[4] + q[4]) / 2, 0., 1.));
+            }
+            before[0] = now[0];
+            before[1] = now[1];
+        }
+    }
     void particles3D(const CvValue* a) {
         const auto values = particles<3>(a[0]);
         const Fade fade(a + 1);
@@ -699,6 +818,25 @@ struct Game final : Platform {
         material.castsShadow = false;
         material.unlit = true;
         return material;
+    }
+    void drawCloud(const CvValue* a) {
+        const auto s = rook::elements<double>(a[2]);
+        if (s.size() != 14) throw std::runtime_error("invalid particle settings");
+        castrel::CloudDraw item{};
+        item.time = s[0];
+        item.gravity = {float(s[1]), float(s[2]), float(s[3])};
+        item.drag = float(s[4]);
+        item.size = float(s[5]);
+        item.brightness = float(s[6]);
+        item.stretch = float(s[7]);
+        item.columns = dim(int64_t(s[8]), 1, 1024);
+        item.rows = dim(int64_t(s[9]), 1, 1024);
+        item.frames = dim(int64_t(s[10]), 0, 2);
+        item.speed = float(s[11]);
+        item.additive = s[12] != 0;
+        item.image = a[1].i;
+        scene().drawCloud(a[0].i, std::move(item), rook::elements<double>(a[3]),
+                          rook::elements<double>(a[4]), s[13] != 0);
     }
     void billboard(const CvValue* a) {
         scene().billboard(vector(a), float(a[3].f), glow(uint32_t(a[4].i), a[5].f, a[6].i));
@@ -1173,6 +1311,19 @@ struct Game final : Platform {
         bitmap.height = dim(h, 1, 8192);
         bitmap.pixels.resize(size_t(w) * size_t(h) * 4);
         return drawing.upload(std::move(bitmap));
+    }
+    // A round spot that fades to its edge.
+    int64_t soft = 0;
+    int64_t softSpot() {
+        if (soft) return soft;
+        castrel::Bitmap spot;
+        spot.width = spot.height = 64;
+        spot.pixels.assign(64 * 64 * 4, 255);
+        for (int i = 0; i < 64 * 64; ++i) {
+            const double x = (i % 64 - 31.5) / 32, y = (i / 64 - 31.5) / 32, k = std::max(0., 1 - x * x - y * y);
+            spot.pixels[size_t(i) * 4 + 3] = uint8_t(k * k * 255 + 0.5);
+        }
+        return soft = drawing.upload(std::move(spot));
     }
     CvValue encodeImage(CvContext* ctx, const CvValue* a) {
         const auto file = castrel::encodePng(int(a[0].i), int(a[1].i), picture(a));

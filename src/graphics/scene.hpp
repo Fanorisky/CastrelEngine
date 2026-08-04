@@ -1,4 +1,5 @@
 #pragma once
+#include "clouds.hpp"
 #include "collide.hpp"
 #include "model.hpp"
 #include "shadows.hpp"
@@ -158,6 +159,9 @@ struct View {
     std::vector<std::array<float, 16>> own;
     // Hidden behind objects, and in front of everything.
     std::vector<Segment> lines, marks;
+    std::vector<CloudDraw> clouds;
+    // Triangles of trails, and those that add their light.
+    std::array<std::vector<RibbonVertex>, 2> ribbons;
     Pass pass = Pass::Color;
     bool nearest = false;
 };
@@ -182,8 +186,11 @@ class Scene {
     std::vector<Matrix> transforms;
     std::optional<Mesh> particle;
     int copies = 0;
+    std::unordered_map<int64_t, std::shared_ptr<Cloud>> clouds;
+    int64_t nextCloud = 1;
 
     void preview();
+    void previewRibbons();
     void previewLines(const std::vector<Segment>&, bool hidden);
     const Tree& tree(const Mesh&, bool moving, std::optional<Tree>& temporary) const;
     void requirePass() const;
@@ -215,6 +222,14 @@ class Scene {
     // The nearest place on a placed model within a radius.
     std::optional<RayHit> touch(int64_t handle, const Matrix&, Vec3 center, float radius);
     void lines(std::span<const double> items, float width, float alpha, bool onTop);
+    int64_t makeCloud(int64_t capacity);
+    Cloud& cloud(int64_t id);
+    void releaseCloud(int64_t id);
+    // The curves are rows of a place from 0 to 1 with a size, or with a color and its alpha.
+    void drawCloud(int64_t id, CloudDraw settings, std::span<const double> sizes, std::span<const double> colors,
+                   bool local);
+    // Each point is a place, half a width, a color and its alpha.
+    void ribbon(std::span<const double> points, bool additive);
     int64_t primitive(int64_t kind, int64_t segments, int64_t rings, double radius);
     const Model& model(int64_t handle);
     // A copy with its own pose. It keeps the original alive.

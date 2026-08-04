@@ -177,7 +177,7 @@ def letters():
     for body, message in (
             ('rich.RichText(text.load("test.ttf", 9), "<none>a</>").draw(0, 0)', "unknown style <none>"),
             ('rich.RichText(text.load("test.ttf", 9), "a</>").draw(0, 0)', "nothing to end"),
-            ('rich.RichText(text.load("test.ttf", 9), "<#12>a").draw(0, 0)', "six digits"),
+            ('rich.RichText(text.load("test.ttf", 9), "<#12>a").draw(0, 0)', "expected a color"),
             ('text.bitmap("test.ttf")', "needs a .fnt"), ('text.load("bad.fnt", 9)', "outside its image")):
         (folder / "bad.fnt").write_text((folder / "tiny.fnt").read_text().replace("x=8", "x=14"))
         Path("bad.rook").write_text("import game\nimport game.richtext as rich\nimport game.text as text\n"
@@ -280,6 +280,34 @@ def sharp():
     assert pictures[0] == pictures[1]
 
 
+def sprays():
+    os.environ["CASTREL_LOSE_CONTEXT"] = "2"
+    folder = Path.cwd() / "spray"
+    folder.mkdir()
+    strip = Image.new("RGB", (32, 8))
+    for i, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0))):
+        strip.paste(color, (i * 8, 0, i * 8 + 8, 8))
+        strip.paste((255, 255, 255), (i * 8, 0, i * 8 + 8, 2))
+    strip.save(folder / "strip.png")
+    (folder / "strip.json").write_text(
+        '{"image": "strip.png", "columns": 4, "lifetime": 4, "speed": 0, "size": 16, '
+        '"colors": [{"at": 0, "color": "#ffffff"}]}')
+    for renderer, image, _ in compare("sprays", folder, frames=3):
+        expected = {
+            (20, 20): (0, 255, 0), (12, 12): (0, 255, 0), (28, 28): (0, 255, 0), (32, 20): (0, 0, 0),
+            (60, 20): (0, 0, 255), (60, 13): (255, 255, 255), (60, 27): (0, 0, 255),
+            (100, 13): (0, 0, 255), (100, 27): (255, 255, 255),
+            (140, 20): (255, 255, 255), (130, 0): (0, 0, 0),
+            (170, 40): (0, 255, 255), (152, 44): (0, 255, 255), (170, 47): (0, 0, 0),
+            # Ten pixels for each unit of the 3D scene.
+            (40, 80): (0, 255, 0), (40, 95): (0, 0, 0), (60, 80): (0, 0, 0),
+            (100, 80): (255, 255, 0), (85, 80): (0, 0, 0),
+            (150, 80): (255, 0, 255), (150, 95): (0, 0, 0), (180, 80): (0, 0, 0)}
+        found = {at: image.getpixel(at) for at in expected}
+        assert found == expected, (renderer, {k: v for k, v in found.items() if v != expected[k]})
+    del os.environ["CASTREL_LOSE_CONTEXT"]
+
+
 def resources():
     folder = Path.cwd() / "assets"
     folder.mkdir()
@@ -307,6 +335,7 @@ if __name__ == "__main__":
         shapes()
         letters()
         filters()
+        sprays()
         sharp()
         replay = repo / "tests/cases/edit.input"
         for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):

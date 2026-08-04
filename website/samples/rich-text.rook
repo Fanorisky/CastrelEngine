@@ -1,0 +1,47 @@
+import game
+import game.graphics as gfx
+import game.richtext as richtext
+import game.text as fonts
+
+class Letter extends App {
+    var body: fonts.Font = fonts.Font(0, 20)
+    var letter: [richtext.RichText] = []
+    var shown: Float = 0
+    var note: String = "Click a blue word."
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.body = fonts.scalable("DejaVuSans.ttf", 20)
+        let large = fonts.Font(this.body.handle, 32)
+        let story = richtext.RichText(this.body, "", 520)
+        story.color = gfx.Color(0x2d2838)
+        story.linkColor = gfx.Color(0x2166c9)
+        story.lineSpacing = 9
+        story.style("title", gfx.Color(0x3b2a63), [large])
+        story.style("gold", gfx.Color(0xb07a10))
+        story.style("danger", gfx.Color(0xc0392b))
+        story.set("<title>A letter from the north</>\nThe pass is <danger>closed by ice</>, so take the <@road>old road</>. Bring <gold>forty crowns</> and ask for <@smith>the smith</>. Do not trust the <#2e8b57>green lantern</>.")
+        this.letter.push(story)
+    }
+
+    override fn update(dt: Float) {
+        this.shown += 45 * dt
+        if pressed("space") { this.shown = 0 }
+        if pressed("pointer") {
+            let link = this.letter[0].linkAt(mouseX() - 60, mouseY() - 60)
+            if link == "road" { this.note = "The old road follows the river." }
+            else if link == "smith" { this.note = "The smith lives behind the mill." }
+        }
+    }
+
+    override fn draw() {
+        clear(0xe7dcc4)
+        rect(30, 30, 580, 300, 0xf7f0de)
+        let link = this.letter[0].linkAt(mouseX() - 60, mouseY() - 60)
+        this.letter[0].draw(60, 60, int(this.shown), 1, link)
+        this.body.draw(this.note, 60, 286, gfx.Color(0x8a7a5c))
+    }
+}
+
+fn main() { run(Letter(), 640, 360, "Rich text", 2) }

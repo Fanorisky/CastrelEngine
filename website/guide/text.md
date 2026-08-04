@@ -132,6 +132,94 @@ class Dialog extends App {
 fn main() { run(Dialog(), 320, 180, "Dialog", 3) }
 ```
 
+## Several colors in one text
+
+`RichText` lays out a paragraph with colors, fonts, images and links. Tags in the text choose them.
+
+<LiveSample id="rich-text" />
+
+```rook
+import game
+import game.graphics as gfx
+import game.richtext as richtext
+import game.text as fonts
+
+class Quest extends App {
+    var quest: [richtext.RichText] = []
+
+    override fn init() {
+        let font = fonts.load("DejaVuSans.ttf", 14)
+        let line = richtext.RichText(font, "Bring <gold>40 crowns</> to <@smith>the smith</>.", 240)
+        line.style("gold", gfx.Color(0xffd166))
+        this.quest.push(line)
+    }
+
+    override fn update(dt: Float) {
+        if pressed("pointer") && this.quest[0].linkAt(mouseX() - 40, mouseY() - 60) == "smith" {
+            this.quest[0].set("He lives <#ff8f70>behind the mill</>.")
+        }
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        this.quest[0].draw(40, 60)
+    }
+}
+
+fn main() { run(Quest(), 320, 180, "Quest", 3) }
+```
+
+| Tag | Meaning |
+| --- | --- |
+| `<gold>text</>` | A style, added with `style(name, color, [font])`. The font is optional |
+| `<#ff8800>text</>` | A color |
+| `<:coin>` | An image in the line, added with `icon(name, image, width, height)`, or with `iconPart` from a sheet |
+| `<@smith>text</>` | A link. `linkAt(x, y)` returns its name for a place in the text |
+| `<<` | The character `<` itself |
+
+`draw(x, y, visible)` draws only the first letters, and `length()` counts them, for text that appears as it is spoken. `height()` tells how much room the paragraph needs.
+
+## Fonts for every size
+
+A font from `fonts.load` draws its letters for one size. Text that zooms or grows is sharper, and needs less memory, with a scalable font:
+
+```rook
+import game
+import game.graphics as gfx
+import game.text as fonts
+
+class Title extends App {
+    var font: fonts.Font = fonts.Font(0, 24)
+    var time: Float = 0
+
+    override fn init() {
+        gfx.sharp()
+        this.font = fonts.scalable("DejaVuSans.ttf", 24)
+        this.font.outline = 2
+        this.font.outlineColor = gfx.Color(0x3b1d5e)
+    }
+
+    override fn update(dt: Float) { this.time += dt }
+
+    override fn draw() {
+        clear(0x171633)
+        gfx.push()
+        let size = 1 + 0.5 * sin(this.time * 2)
+        gfx.transform(60, 100, 0, size, size)
+        this.font.draw("Castrel", 0, -14, gfx.Color(0xffd166))
+        gfx.pop()
+    }
+}
+
+fn main() { run(Title(), 320, 180, "Title", 3) }
+```
+
+Scalable fonts can have an outline. Very thin strokes and sharp corners become slightly rounder.
+
+## Bitmap fonts
+
+`fonts.bitmap("arcade.fnt")` loads a font that was drawn as an image. It reads the BMFont format, as text or XML, and the images that it names. Use it like any other font. It looks best at its own size or a whole multiple of it.
+
 To let the player type, see [text input](/guide/device#type-text). Menus take a font through their [theme](/guide/ui-layout#colors-and-fonts).
 
 ::: tip

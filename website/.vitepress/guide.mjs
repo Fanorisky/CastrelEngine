@@ -37,6 +37,7 @@ export const guide = [
     { text: 'Pathfinding', link: '/guide/pathfinding' },
     { text: 'Text and fonts', link: '/guide/text' },
     { text: '2D particles', link: '/guide/particles' },
+    { text: 'Filters and masks', link: '/guide/filters' },
     { text: 'Light and shadow', link: '/guide/lighting-2d' }
   ] },
   { text: 'Input', collapsed: true, items: [

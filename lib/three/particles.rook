@@ -2,6 +2,10 @@ namespace three.particles
 import three
 import game.particles as motion
 import three.scene as scene
+import three.math as spatial
+import game
+import game.assets as assets
+import json
 import game.graphics as gfx
 import game.math as math
 
@@ -78,4 +82,315 @@ class Emitter3D extends scene.Node3D {
     fn count() -> Int { return this.items.length / STRIDE }
     fn clear() { this.items.clear(); this.remainder = 0 }
     override fn dispose() { this.clear(); super.dispose() }
+}
+
+extern fn castrelCloud(capacity: Int) -> Int
+extern fn castrelCloudFree(cloud: Int)
+extern fn castrelCloudEmit(cloud: Int, items: [Float], time: Float)
+extern fn castrelCloudCount(cloud: Int, time: Float) -> Int
+extern fn castrelCloudDraw(cloud: Int, image: Int, settings: [Float], sizes: [Float], colors: [Float])
+extern fn castrelRibbon(points: [Float], additive: Bool)
+
+const POINT = "point"
+const SPHERE = "sphere"
+const SHELL = "shell"
+const BOX = "box"
+const DISK = "disk"
+const RING = "ring"
+
+// Everything that a file of 3D particles describes. Angles are in radians, and a variation of 0.2
+// means up to 20 percent more or less. It takes up to eight sizes and eight colors.
+struct Recipe3D {
+    var rate: Float = 0
+    var burst: Int = 0
+    // How long it emits. 0 never ends.
+    var duration: Float = 0
+    var capacity: Int = 1024
+    var lifetime: Float = 1
+    var lifetimeVariation: Float = 0
+    var shape: String = "point"
+    var width: Float = 0
+    var height: Float = 0
+    var depth: Float = 0
+    // A cone around this way, which turns with the node. A half turn goes everywhere.
+    var directionX: Float = 0
+    var directionY: Float = 1
+    var directionZ: Float = 0
+    var spread: Float = 3.141592653589793
+    // Away from the middle of the shape, instead of the direction.
+    var outward: Bool = false
+    var speed: Float = 1
+    var speedVariation: Float = 0
+    var gravityX: Float = 0
+    var gravityY: Float = 0
+    var gravityZ: Float = 0
+    var drag: Float = 0
+    var size: Float = 0.2
+    var sizeVariation: Float = 0
+    var sizes: [motion.SizeAt] = [motion.SizeAt(0, 1)]
+    var colors: [motion.ColorAt] = [motion.ColorAt(0, "#ffffff"), motion.ColorAt(1, "#ffffff00")]
+    // Above 1, with a tone, for a glow.
+    var brightness: Float = 1
+    var angle: Float = 0
+    var angleSpread: Float = 0
+    var spin: Float = 0
+    var spinVariation: Float = 0
+    // Lies along its way, and grows by this many seconds of it.
+    var stretch: Float = 0
+    var image: String = ""
+    var columns: Int = 1
+    var rows: Int = 1
+    var frames: String = "life"
+    var framesPerSecond: Float = 12
+    var additive: Bool = false
+    // Particles move with the node, instead of staying behind.
+    var attached: Bool = false
+}
+
+// Thousands of particles that the graphics card moves. Change the recipe before they start,
+// or load it from a file with load().
+class Particles3D extends scene.Node3D {
+    var recipe: Recipe3D = Recipe3D()
+    var emitting: Bool = true
+    private var random: math.RandomStream
+    private var cloud: Int = 0
+    private var held: Int = 0
+    private var time: Float = 0
+    private var started: Float = 0
+    private var remainder: Float = 0
+    private var pictures: [Int] = []
+    private var pictured: String = ""
+    private var file: [assets.TextFile] = []
+    private var revision: Int = -1
+
+    constructor(seed: Int = 1) {
+        super()
+        this.random = math.RandomStream(seed)
+    }
+
+    fn watch(file: assets.TextFile) { this.file = [file]; this.refresh() }
+    private fn refresh() {
+        if this.file.length == 0 || this.file[0].revision() == this.revision { return }
+        this.revision = this.file[0].revision()
+        match json.decode<Recipe3D>(this.file[0].read()) {
+            Ok(value) => { this.recipe = value }
+            Err(problem) => assert(false, "invalid particles: " + problem)
+        }
+    }
+
+    private fn vary(value: Float, variation: Float) -> Float {
+        if variation == 0 { return value }
+        return value * (1 + (this.random.nextFloat() * 2 - 1) * variation)
+    }
+    private fn around(way: Vec3, spread: Float) -> Vec3 {
+        let least = cos(min(spread, math.PI))
+        let height = 1 - this.random.nextFloat() * (1 - least)
+        let angle = this.random.nextFloat() * math.TAU
+        let flat = sqrt(max(0, 1 - height * height))
+        var other = Vec3(1, 0, 0)
+        if abs(way.x) > 0.9 { other = Vec3(0, 1, 0) }
+        let side = way.cross(other).unit()
+        return way * height + side * (flat * cos(angle)) + way.cross(side) * (flat * sin(angle))
+    }
+    private fn within() -> Vec3 {
+        let r = this.recipe
+        if r.shape == POINT { return Vec3() }
+        if r.shape == BOX {
+            return Vec3((this.random.nextFloat() - 0.5) * r.width, (this.random.nextFloat() - 0.5) * r.height,
+                        (this.random.nextFloat() - 0.5) * r.depth)
+        }
+        var high = r.height
+        var deep = r.depth
+        if deep == 0 { deep = r.width }
+        if r.shape == DISK || r.shape == RING {
+            let angle = this.random.nextFloat() * math.TAU
+            var far = 0.5
+            if r.shape == DISK { far = 0.5 * sqrt(this.random.nextFloat()) }
+            return Vec3(cos(angle) * far * r.width, 0, sin(angle) * far * deep)
+        }
+        assert(r.shape == SPHERE || r.shape == SHELL, "unknown particle shape ${r.shape}")
+        if high == 0 { high = r.width }
+        let way = this.around(Vec3(0, 1, 0), math.PI)
+        var far = 0.5
+        if r.shape == SPHERE { far = 0.5 * pow(this.random.nextFloat(), 1 / 3.0) }
+        return Vec3(way.x * far * r.width, way.y * far * high, way.z * far * deep)
+    }
+
+    // Starts over, with the burst of the recipe.
+    fn restart() {
+        this.started = this.time
+        this.remainder = 0
+        this.emitting = true
+        this.emit(this.recipe.burst)
+    }
+    fn emit(count: Int) {
+        let r = this.recipe
+        assert(count >= 0 && r.capacity > 0 && r.lifetime > 0, "invalid particle burst")
+        if count == 0 { return }
+        if this.cloud == 0 || this.held != r.capacity {
+            this.release()
+            this.cloud = castrelCloud(r.capacity)
+            this.held = r.capacity
+        }
+        var place = spatial.identity()
+        if !r.attached { place = this.globalTransform() }
+        let middle = place.point(Vec3())
+        let aim = Vec3(r.directionX, r.directionY, r.directionZ)
+        assert(aim.length() > 0, "particles need a direction")
+        let items: [Float] = []
+        for i in 0..int(min(count, r.capacity)) {
+            let start = this.within()
+            var way = aim.unit()
+            if r.outward && start.length() > 0 { way = start.unit() }
+            let moving = this.around(way, r.spread) * this.vary(r.speed, r.speedVariation)
+            let at = place.point(start)
+            let velocity = place.point(moving) - middle
+            items.push(at.x)
+            items.push(at.y)
+            items.push(at.z)
+            items.push(velocity.x)
+            items.push(velocity.y)
+            items.push(velocity.z)
+            items.push(max(0.001, this.vary(r.lifetime, r.lifetimeVariation)))
+            items.push(max(0, this.vary(1, r.sizeVariation)))
+            items.push(this.random.nextFloat())
+            items.push(r.angle + (this.random.nextFloat() - 0.5) * r.angleSpread)
+            items.push(this.vary(r.spin, r.spinVariation))
+        }
+        castrelCloudEmit(this.cloud, items, this.time)
+    }
+    override fn update(dt: Float) {
+        assert(dt >= 0 && this.recipe.rate >= 0, "invalid particle emitter")
+        this.refresh()
+        this.time += dt
+        if !this.emitting { return }
+        if this.recipe.duration > 0 && this.time - this.started > this.recipe.duration {
+            this.emitting = false
+            return
+        }
+        this.remainder += this.recipe.rate * dt
+        let amount = int(this.remainder)
+        this.remainder -= amount
+        this.emit(amount)
+    }
+    // Runs ahead, so that smoke or snow is there from the first picture.
+    fn warm(seconds: Float) {
+        var left = seconds
+        while left > 0 { this.update(min(left, 1 / 30.0)); left -= 1 / 30.0 }
+    }
+    // Use an image that the game made or loaded itself.
+    fn setImage(image: Int) {
+        this.recipe.image = "custom"
+        this.pictured = "custom"
+        this.pictures = [image]
+    }
+    override fn draw() {
+        if this.cloud == 0 { return }
+        let r = this.recipe
+        if this.pictured != r.image {
+            this.pictured = r.image
+            this.pictures = []
+            if r.image != "" { this.pictures.push(motion.picture(r.image)) }
+        }
+        var image = 0
+        if this.pictures.length > 0 { image = this.pictures[0] }
+        var mode = 0
+        if r.frames == motion.RANDOM { mode = 1 }
+        else if r.frames == motion.ANIMATED { mode = 2 }
+        else { assert(r.frames == motion.OVER_LIFE, "unknown particle frames ${r.frames}") }
+        var additive = 0
+        if r.additive { additive = 1 }
+        var local = 0
+        if r.attached { local = 1 }
+        let sizes: [Float] = []
+        for item in r.sizes { sizes.push(item.at); sizes.push(item.size) }
+        let colors: [Float] = []
+        for item in r.colors {
+            let color = gfx.hex(item.color)
+            colors.push(item.at)
+            colors.push(color.red() / 255.0)
+            colors.push(color.green() / 255.0)
+            colors.push(color.blue() / 255.0)
+            colors.push(color.alpha)
+        }
+        castrelCloudDraw(this.cloud, image,
+                         [this.time, r.gravityX, r.gravityY, r.gravityZ, r.drag, r.size, r.brightness, r.stretch,
+                          r.columns, r.rows, mode, r.framesPerSecond, additive, local], sizes, colors)
+    }
+    fn count() -> Int {
+        if this.cloud == 0 { return 0 }
+        return castrelCloudCount(this.cloud, this.time)
+    }
+    // Whether it stopped, and its last particle is gone.
+    fn finished() -> Bool { return !this.emitting && this.count() == 0 }
+    private fn release() {
+        if this.cloud != 0 { castrelCloudFree(this.cloud) }
+        this.cloud = 0
+    }
+    fn clear() { this.release(); this.remainder = 0 }
+    fn encode() -> String {
+        return match json.encode(this.recipe) { Ok(value) => value, Err(problem) => problem }
+    }
+    override fn dispose() { this.release(); super.dispose() }
+}
+
+// Reads a recipe from a JSON file, and again when it changes while the game runs with --watch.
+@asset("json")
+fn load(path: String, seed: Int = 1) -> Particles3D {
+    let effect = Particles3D(seed)
+    effect.watch(assets.textFile(path))
+    return effect
+}
+
+// A ribbon behind the node, wherever it and its parents go. Its flat side faces the camera.
+class Trail3D extends scene.Node3D {
+    var lifetime: Float = 0.5
+    var width: Float = 0.3
+    var endWidth: Float = 0
+    var color: gfx.Color = gfx.Color()
+    var endColor: gfx.Color = gfx.Color(0xffffff, 0)
+    var additive: Bool = false
+    // How far it moves before the next point.
+    var spacing: Float = 0.05
+    // Each point is a place and an age, the oldest first.
+    private var points: [Float] = []
+
+    override fn update(dt: Float) {
+        assert(dt >= 0 && this.lifetime > 0, "invalid trail")
+        let keep: [Float] = []
+        var i = 0
+        while i < this.points.length {
+            let age = this.points[i + 3] + dt
+            if age < this.lifetime {
+                for axis in 0..3 { keep.push(this.points[i + axis]) }
+                keep.push(age)
+            }
+            i += 4
+        }
+        this.points = keep
+        let at = this.toWorld(Vec3())
+        let before = keep.length - 8
+        if before >= 0 && (at - Vec3(keep[before], keep[before + 1], keep[before + 2])).length() < this.spacing {
+            for k in 0..4 { keep.pop() }
+        }
+        keep.push(at.x)
+        keep.push(at.y)
+        keep.push(at.z)
+        keep.push(0)
+    }
+    override fn draw() {
+        let items: [Float] = []
+        var i = 0
+        while i < this.points.length {
+            let t = this.points[i + 3] / this.lifetime
+            for axis in 0..3 { items.push(this.points[i + axis]) }
+            items.push((this.width + (this.endWidth - this.width) * t) / 2)
+            items.push(motion.blend(this.color.rgb, this.endColor.rgb, t))
+            items.push(this.color.alpha + (this.endColor.alpha - this.color.alpha) * t)
+            i += 4
+        }
+        castrelRibbon(items, this.additive)
+    }
+    // Forgets the way so far, such as after a jump to another place.
+    fn clear() { this.points.clear() }
 }

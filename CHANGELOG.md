@@ -2,6 +2,17 @@
 
 ## 0.5.0
 
+- `game.filters` gives objects and groups a blur, a glow, a shadow, an outline, ripples or other colors, and
+  filters can be combined. `gfx.mask()` limits drawing to any shape.
+- `particles.Effect2D` has gradients, animation frames, rotation, five shapes to start from, and recipes in
+  JSON files that reload while the game runs. `Trail2D` draws a ribbon behind something that moves.
+- `Particles3D` lets the graphics card move thousands of particles, and `Trail3D` leaves a ribbon in 3D.
+- `game.richtext` puts several colors, fonts, images and links into one paragraph.
+- `text.scalable()` loads a font that stays sharp at every size and can have an outline. `text.bitmap()`
+  loads fonts in the BMFont format.
+- Sounds can have a place, a low-pass filter and reverb. Buses of your own can limit their voices, have a
+  priority, and lower other buses. `three.sound` carries sounds with 3D objects.
+
 - Lamps and spotlights cast shadows with `castsShadow`, so they no longer shine through walls.
 - `Environment.surround()` lights a scene with a panorama, and metal shows what is around it. Panoramas can
   be HDR files, which keep how bright lamps and windows are. `reflect()` does the same with any sky.

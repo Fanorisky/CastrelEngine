@@ -76,6 +76,21 @@ export const sampleGroups = [
         title: 'Particles', text: 'Emit sparks that change color and size over their lifetime.',
         help: 'Hold the mouse button or a finger to move the emitter', keys: [],
         modules: ['game.particles', 'game.graphics']
+      },
+      magic: {
+        title: 'Magic', text: 'Soft particles with gradients, a burst, smoke and a trail.',
+        help: 'Drag to lead the light, <kbd>Space</kbd> or click for a burst', keys: [['Space', 'Burst', 'Burst']],
+        modules: ['game.particles', 'game.graphics']
+      },
+      filters: {
+        title: 'Filters', text: 'Glow, shadow, outline, blur, color and masks on ordinary objects.',
+        help: 'Runs by itself', keys: [],
+        modules: ['game.filters', 'game.graphics']
+      },
+      'rich-text': {
+        title: 'Rich text', text: 'Colors, two sizes and links in one paragraph that writes itself.',
+        help: 'Click a blue word, <kbd>Space</kbd> to start over', keys: [['Space', 'Again', 'Again']],
+        modules: ['game.richtext', 'game.text']
       }
     }
   },
@@ -231,6 +246,11 @@ export const sampleGroups = [
         title: 'Campfire', text: 'Light a scene with a fire made of 3D particles.',
         help: 'Space or click for a burst', keys: [],
         modules: ['three.particles', 'three.light']
+      },
+      portal: {
+        title: 'Portal', text: 'Thousands of sparks that the graphics card moves, and orbs with trails.',
+        help: 'Drag to turn, scroll to zoom, <kbd>Space</kbd> for more', keys: [['Space', 'More', 'More sparks']],
+        modules: ['three.particles', 'three.environment', 'three.camera']
       },
       'render-target': {
         title: 'Render target', text: 'Draw the world twice to put a live map in the corner.',

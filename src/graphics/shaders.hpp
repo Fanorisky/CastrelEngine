@@ -510,6 +510,130 @@ void main() {
 }
 )glsl";
 
+#define CASTREL_HAZE R"glsl(
+uniform vec3 horizon;
+uniform float fog;
+uniform vec2 fogRange;
+float hazeAt(float far) {
+    return fogRange.y > fogRange.x ? clamp((far - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0)
+                                   : 1.0 - exp(-fog * far);
+}
+)glsl"
+constexpr auto cloudVertex = CASTREL_VERT_HEADER R"glsl(
+layout(location=0) in vec4 start;
+layout(location=1) in vec4 motion;
+layout(location=2) in vec4 own;
+uniform mat4 viewProjection;
+uniform mat4 place;
+uniform vec3 right;
+uniform vec3 up;
+uniform vec3 eye;
+uniform vec3 gravity;
+uniform float time;
+uniform float drag;
+uniform float size;
+uniform float stretch;
+uniform float speed;
+uniform ivec3 grid;
+uniform vec2 sizes[8];
+uniform float places[8];
+uniform vec4 colors[8];
+uniform ivec2 counts;
+out vec2 texcoord;
+out vec4 dye;
+out float distanceToEye;
+void main() {
+    float age = time - start.w, life = motion.w;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    texcoord = vec2(0.0);
+    dye = vec4(0.0);
+    distanceToEye = 0.0;
+    if (age < 0.0 || age >= life) return;
+    float t = age / life;
+    vec3 position, velocity;
+    if (drag > 0.0001) {
+        float rest = exp(-drag * age);
+        vec3 most = gravity / drag;
+        position = start.xyz + (motion.xyz - most) * (1.0 - rest) / drag + most * age;
+        velocity = (motion.xyz - most) * rest + most;
+    } else {
+        position = start.xyz + motion.xyz * age + gravity * (0.5 * age * age);
+        velocity = motion.xyz + gravity * age;
+    }
+    float large = sizes[0].y;
+    for (int i = 1; i < counts.x; ++i)
+        large = mix(large, sizes[i].y, clamp((t - sizes[i - 1].x) / max(sizes[i].x - sizes[i - 1].x, 0.00001), 0.0, 1.0));
+    dye = colors[0];
+    for (int i = 1; i < counts.y; ++i)
+        dye = mix(dye, colors[i], clamp((t - places[i - 1]) / max(places[i] - places[i - 1], 0.00001), 0.0, 1.0));
+    large *= size * own.x;
+    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    vec2 offset = vec2(corner.x - 0.5, 0.5 - corner.y);
+    vec3 center = (place * vec4(position, 1.0)).xyz;
+    vec3 across = right, along = up;
+    float length_ = large;
+    if (stretch > 0.0) {
+        // Lies along its way on the screen, longer the faster it is.
+        vec3 way = mat3(place) * velocity;
+        vec2 seen = vec2(dot(way, right), dot(way, up));
+        float fast = length(seen);
+        vec2 turned = fast > 0.00001 ? seen / fast : vec2(0.0, 1.0);
+        along = right * turned.x + up * turned.y;
+        across = right * turned.y - up * turned.x;
+        length_ += fast * stretch;
+    } else {
+        float angle = own.z + own.w * age, c = cos(angle), s = sin(angle);
+        offset = vec2(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
+    }
+    vec3 world = center + across * offset.x * large + along * offset.y * length_;
+    int frames = grid.x * grid.y;
+    int index = grid.z == 0 ? min(int(t * float(frames)), frames - 1)
+              : grid.z == 1 ? min(int(own.y * float(frames)), frames - 1)
+                            : int(own.y * float(frames) + age * speed) % frames;
+    texcoord = (vec2(index % grid.x, index / grid.x) + corner) / vec2(grid.xy);
+    distanceToEye = length(world - eye);
+    gl_Position = viewProjection * vec4(world, 1.0);
+}
+)glsl";
+constexpr auto cloudFragment = CASTREL_FRAG_HEADER CASTREL_FILM CASTREL_HAZE R"glsl(
+in vec2 texcoord;
+in vec4 dye;
+in float distanceToEye;
+out vec4 pixel;
+uniform sampler2D image;
+uniform bool textured;
+uniform float brightness;
+void main() {
+    vec4 color = dye;
+    if (textured) color *= texture(image, texcoord);
+    if (color.a <= 0.002) discard;
+    color.rgb = mix(color.rgb, horizon, hazeAt(distanceToEye));
+    pixel = film == 0 ? vec4(color.rgb * min(brightness, 1.0), color.a) : vec4(exposed(color.rgb) * brightness, color.a);
+}
+)glsl";
+constexpr auto ribbonVertex = CASTREL_VERT_HEADER R"glsl(
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 color;
+uniform mat4 viewProjection;
+uniform vec3 eye;
+out vec4 dye;
+out float distanceToEye;
+void main() {
+    dye = color;
+    distanceToEye = length(position - eye);
+    gl_Position = viewProjection * vec4(position, 1.0);
+}
+)glsl";
+constexpr auto ribbonFragment = CASTREL_FRAG_HEADER CASTREL_FILM CASTREL_HAZE R"glsl(
+in vec4 dye;
+in float distanceToEye;
+out vec4 pixel;
+void main() {
+    vec3 color = mix(dye.rgb, horizon, hazeAt(distanceToEye));
+    pixel = vec4(film == 0 ? color : exposed(color), dye.a);
+}
+)glsl";
+
 constexpr auto spreadFragment = CASTREL_FRAG_HEADER R"glsl(
 in vec2 screen;
 out vec4 pixel;

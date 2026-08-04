@@ -122,7 +122,7 @@ class RichText {
     }
     private fn tagged(name: String, from: Look) -> Look {
         if startsWith(name, "#") {
-            return Look(name, from.font, gfx.Color(parseHex(name), from.color.alpha), from.link)
+            return Look(name, from.font, gfx.Color(gfx.hex(name).rgb, from.color.alpha), from.link)
         }
         if startsWith(name, "@") {
             return Look(name, from.font, this.linkColor, substring(name, 1, name.length - 1))
@@ -310,18 +310,3 @@ class RichText {
 }
 
 private fn startsWith(value: String, start: String) -> Bool { return strings.startsWith(value, start) }
-
-private fn parseHex(name: String) -> Int {
-    assert(name.length == 7, "a color needs six digits, such as <#ff8800>")
-    var result = 0
-    for digit in strings.chars(substring(name, 1, 6)) {
-        var value = -1
-        match strings.indexOf("0123456789abcdef", strings.lower(digit)) {
-            Some(found) => { value = found }
-            None => {}
-        }
-        assert(value >= 0, "a color needs six digits, such as <#ff8800>")
-        result = result * 16 + value
-    }
-    return result
-}

@@ -1,5 +1,6 @@
 namespace game.graphics
 import game
+import strings
 
 extern fn castrelClip(x: Float, y: Float, width: Float, height: Float)
 extern fn castrelBlend(mode: Int)
@@ -48,6 +49,26 @@ fn rgba(red: Float, green: Float, blue: Float, alpha: Float) -> Color {
     let g = int(clamp(green + 0.5, 0, 255))
     let b = int(clamp(blue + 0.5, 0, 255))
     return Color(r * 65536 + g * 256 + b, clamp(alpha, 0, 1))
+}
+
+// A color from text such as "#ff8800", or "#ff880080" with an alpha.
+fn hex(value: String) -> Color {
+    let digits = strings.chars(strings.lower(value))
+    assert((digits.length == 7 || digits.length == 9) && digits[0] == "#", "expected a color such as #ff8800")
+    let parts: [Int] = []
+    for i in 0..digits.length / 2 {
+        var part = 0
+        for n in 0..2 {
+            match strings.indexOf("0123456789abcdef", digits[1 + i * 2 + n]) {
+                Some(found) => { part = part * 16 + found }
+                None => assert(false, "expected a color such as #ff8800")
+            }
+        }
+        parts.push(part)
+    }
+    var alpha = 1.0
+    if parts.length == 4 { alpha = parts[3] / 255.0 }
+    return Color(parts[0] * 65536 + parts[1] * 256 + parts[2], alpha)
 }
 
 fn push() { castrelPush(1, 0, 0, 1, 0, 0) }

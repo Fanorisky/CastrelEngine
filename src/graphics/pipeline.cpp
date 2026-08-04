@@ -114,7 +114,7 @@ Pipeline::Lit::Lit(const Program& p, bool complete) : pass(p, complete), colors(
 }
 
 Pipeline::Pipeline(Device& d)
-    : device(d), lit(shader::vertex, shader::fragment), depth(shader::vertex, shader::depth),
+    : device(d), clouds(d), lit(shader::vertex, shader::fragment), depth(shader::vertex, shader::depth),
       sky(shader::skyVertex, shader::skyFragment), surfaces(lit, true), shadowPass(depth, true),
       background(sky, true), view(sky.uniform("view")), slope(sky.uniform("slope")),
       usePanorama(sky.uniform("usePanorama")), skyFilm(sky.uniform("film")),
@@ -397,7 +397,10 @@ void Pipeline::batches(const View& frame, const Cast* casting) {
 #endif
     if (!outlined) between(frame);
     if (!casting) state.usual();
-    if (!casting && !plain) draw(frame.marks, frame, false);
+    if (!casting && !plain) {
+        clouds.draw(frame, exposing);
+        draw(frame.marks, frame, false);
+    }
     state.depthMask(true);
 }
 

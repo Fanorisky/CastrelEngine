@@ -46,6 +46,8 @@ void Scene::restore() {
     {
         LostNames lost;
         pipeline.reset();
+        for (auto& [id, cloud] : clouds)
+            cloud->forget();
         for (auto& [id, model] : models)
             for (auto& mesh : model.meshes)
                 mesh->gpu.reset();
@@ -485,6 +487,9 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     frame.own.clear();
     frame.lines.clear();
     frame.marks.clear();
+    frame.clouds.clear();
+    for (auto& list : frame.ribbons)
+        list.clear();
     frame.tiles.clear();
     frame.contours.clear();
     lampVolumes.clear();
@@ -746,6 +751,122 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
         }
     }
 }
+int64_t Scene::makeCloud(int64_t capacity) {
+    if (capacity < 1 || capacity > 1000000) throw std::runtime_error("a cloud holds 1 to 1000000 particles");
+    clouds.emplace(nextCloud, std::make_shared<Cloud>(size_t(capacity)));
+    return nextCloud++;
+}
+Cloud& Scene::cloud(int64_t id) {
+    const auto found = clouds.find(id);
+    if (found == clouds.end()) throw std::runtime_error("invalid particle cloud");
+    return *found->second;
+}
+void Scene::releaseCloud(int64_t id) {
+    cloud(id);
+    if (device) device->activate();
+    clouds.erase(id);
+}
+void Scene::drawCloud(int64_t id, CloudDraw item, std::span<const double> sizes,
+                      std::span<const double> colors, bool local) {
+    requirePass();
+    auto& source = cloud(id);
+    if (!source.used || item.time >= source.last) return;
+    constexpr auto most = CloudDraw::stops;
+    if (sizes.empty() || sizes.size() % 2 || sizes.size() > most * 2 || colors.empty() || colors.size() % 5 ||
+        colors.size() > most * 5)
+        throw std::runtime_error("particles take up to eight sizes and colors");
+    if (!(item.size >= 0 && item.size <= 1e5f && item.drag >= 0 && item.brightness >= 0 &&
+          item.stretch >= 0 && item.gravity.valid()))
+        throw std::runtime_error("invalid particle settings");
+    if (item.image) canvas.image(item.image);
+    item.sizeCount = int(sizes.size() / 2);
+    for (size_t i = 0; i < sizes.size(); ++i)
+        item.sizes[i / 2][i % 2] = float(sizes[i]);
+    item.colorCount = int(colors.size() / 5);
+    for (size_t i = 0; i < colors.size(); ++i)
+        if (i % 5)
+            item.colors[i / 5][i % 5 - 1] = float(colors[i]);
+        else
+            item.places[i / 5] = float(colors[i]);
+    item.place = local ? current() : Matrix::identity();
+    item.cloud = clouds.at(id);
+    if (device) {
+        if (frame.pass == Pass::Color) frame.clouds.push_back(std::move(item));
+        return;
+    }
+    // Without a graphics card, every particle is an object with the whole image.
+    transforms.push_back(item.place);
+    for (size_t i = 0; i < source.used; ++i) {
+        const auto& spark = source.sparks[i];
+        const float age = float(item.time - source.epoch) - spark.birth;
+        if (age < 0 || age >= spark.life) continue;
+        Vec3 position, velocity;
+        item.at(spark, age, position, velocity);
+        const float size = item.sizeAt(age / spark.life) * item.size * spark.scale;
+        const auto color = item.colorAt(age / spark.life);
+        if (size < 1e-4f || color[3] <= 0.002f) continue;
+        Material material;
+        material.albedo = {color[0], color[1], color[2]};
+        material.opacity = std::min(color[3], 1.f);
+        material.texture = item.image;
+        material.alphaMode = Blend;
+        material.castsShadow = false;
+        material.unlit = true;
+        billboard(position, size, material);
+    }
+    transforms.pop_back();
+}
+void Scene::ribbon(std::span<const double> points, bool additive) {
+    requirePass();
+    constexpr size_t stride = 6;
+    if (points.size() % stride) throw std::runtime_error("invalid trail");
+    if (points.size() < 2 * stride) return;
+    auto& to = frame.ribbons[additive];
+    const size_t count = points.size() / stride;
+    const auto place = [&](size_t i) {
+        const auto* p = &points[i * stride];
+        const Vec3 v{float(p[0]), float(p[1]), float(p[2])};
+        if (!v.valid()) throw std::runtime_error("invalid trail");
+        return v;
+    };
+    std::array<RibbonVertex, 2> before;
+    for (size_t i = 0; i < count; ++i) {
+        const auto* p = &points[i * stride];
+        const Vec3 here = place(i);
+        const Vec3 way = place(std::min(i + 1, count - 1)) - place(i ? i - 1 : 0);
+        const Vec3 toEye = frame.camera.orthoHeight > 0 ? frame.camera.eye - frame.camera.target
+                                                        : frame.camera.eye - here;
+        Vec3 side = way.cross(toEye);
+        const float length = side.length();
+        side = length > 1e-12f ? side * (float(p[3]) / length) : Vec3{};
+        if (!(p[4] >= 0 && p[4] <= 0xffffff)) throw std::runtime_error("invalid trail color");
+        const auto color = rgb(uint32_t(p[4]));
+        const std::array<float, 4> dye{color.x, color.y, color.z, float(std::clamp(p[5], 0., 1.))};
+        const std::array<RibbonVertex, 2> now{{{here + side, dye}, {here - side, dye}}};
+        if (i) to.insert(to.end(), {before[0], before[1], now[0], now[0], before[1], now[1]});
+        before = now;
+    }
+}
+void Scene::previewRibbons() {
+    const float focal = frame.projection.v[5] * surface->h * 0.5f;
+    Rules rules;
+    rules.depthWrite = false;
+    for (const auto& list : frame.ribbons)
+        for (size_t i = 0; i < list.size(); i += 3) {
+            rook::Raster::Point points[3];
+            std::array<float, 4> color{};
+            for (size_t j = 0; j < 3; ++j) {
+                const auto p = frame.view.point(list[i + j].position);
+                points[j] = {p.x, p.y, p.z};
+                for (size_t c = 0; c < 4; ++c)
+                    color[c] += list[i + j].color[c] / 3;
+            }
+            const rook::Raster::SurfaceStyle style{nullptr, Blend, color[3], 0, frame.camera.orthoHeight > 0,
+                                                   false, 0, frame.sky.horizon, rules};
+            raster.project(*surface, points, focal, packed({color[0], color[1], color[2]}),
+                           frame.camera.nearPlane, frame.camera.farPlane, style);
+        }
+}
 void Scene::submit(int64_t handle, const Pose& pose, const Material& material) {
     draw(handle, Matrix::transform(pose.position, pose.rotation, pose.scale), &material);
 }
@@ -884,6 +1005,7 @@ void Scene::preview() {
         }
     }
     if (!outlined) previewLines(frame.lines, true);
+    previewRibbons();
     previewLines(frame.marks, false);
 }
 void Scene::previewLines(const std::vector<Segment>& segments, bool hidden) {

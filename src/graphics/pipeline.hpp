@@ -7,6 +7,7 @@
 namespace castrel {
 class Pipeline {
     Device& device;
+    Clouds clouds;
     Buffer instances, own;
     // Whole and with single pixels, first as they are and then with smaller versions for the distance.
     std::array<Name<glGenSamplers, glDeleteSamplers>, 4> samplers;

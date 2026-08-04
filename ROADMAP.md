@@ -7,19 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.6: Effects, text and sound
-
-- Ready filters for sprites and groups that can be combined: blur, glow, shadow, outline, displacement and color changes
-- Masks of any shape
-- 2D particles with gradients, animation frames, rotation, more ways to emit, and files to keep them in
-- 3D particles moved by the graphics card, and trails
-- Text with several colors, fonts, images and links in one paragraph
-- Fonts that stay sharp at every size, and bitmap fonts
-- Sounds with a place in the world, low-pass filters and reverb
-- A limit of voices for each group of sounds, and buses that lower others
-
-Done when a glowing sprite needs no shader of its own, and a sound gets quieter as its source moves away.
-
 ## 2.7: Interface and interaction
 
 - 2D objects of any shape that react to hovering, clicks and dragging
