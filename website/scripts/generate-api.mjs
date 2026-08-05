@@ -78,7 +78,7 @@ function parse(source, file) {
     if (/^\s*@asset\(/.test(before.at(-1))) before.pop()
     const lines = []
     while (before.length && /^\s*\/\//.test(before.at(-1))) {
-      lines.unshift(before.pop().replace(/^\s*\/\/\s?/, '').trim())
+      lines.unshift(before.pop().replace(/^\s*\/\/\s?/, '').trim().replaceAll('<', '&lt;'))
     }
     return before.length ? lines.join(' ') : ''
   }

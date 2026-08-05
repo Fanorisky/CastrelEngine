@@ -36,12 +36,9 @@ private const WORD = 0
 private const SPACE = 1
 private const BREAK = 2
 
-// A paragraph with several colors, fonts, images and links. Its text uses tags:
-//   <gold>text</>      a style that style() added
-//   <#ff8800>text</>   a color
-//   <:coin>            an image that icon() added
-//   <@shop>text</>     a link, which linkAt() finds
-//   <<                 the character itself
+// A paragraph with several colors, fonts, images and links. In its text, <gold>text</> uses a style
+// that style() added, <#ff8800>text</> is a color, <:coin> is an image that icon() added,
+// <@shop>text</> is a link that linkAt() finds, and << is the character itself.
 class RichText {
     var font: text.Font
     var color: gfx.Color = gfx.Color()
