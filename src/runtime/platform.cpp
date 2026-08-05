@@ -1325,6 +1325,21 @@ struct Game final : Platform {
         }
         return soft = drawing.upload(std::move(spot));
     }
+    bool pathHas(const CvValue* a) const {
+        return castrel::inPath(rook::elements<double>(a[0]), {a[1].f, a[2].f});
+    }
+    std::string dropped(int64_t index) const {
+        return index >= 0 && size_t(index) < input.dropped.size() ? input.dropped[size_t(index)] : std::string{};
+    }
+    CvValue dropRead(CvContext* ctx, int64_t index) {
+        const auto path = dropped(index);
+        size_t size = 0;
+        void* data = path.empty() ? nullptr : SDL_LoadFile(path.c_str(), &size);
+        if (!data) throw std::runtime_error("cannot read the dropped file: " + path);
+        const auto result = cv_bytes(ctx, size, static_cast<const uint8_t*>(data));
+        SDL_free(data);
+        return result;
+    }
     CvValue encodeImage(CvContext* ctx, const CvValue* a) {
         const auto file = castrel::encodePng(int(a[0].i), int(a[1].i), picture(a));
         return cv_bytes(ctx, file.size(), file.data());

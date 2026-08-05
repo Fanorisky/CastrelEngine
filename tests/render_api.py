@@ -308,6 +308,18 @@ def sprays():
     del os.environ["CASTREL_LOSE_CONTEXT"]
 
 
+def forms():
+    folder = Path.cwd() / "form files"
+    folder.mkdir()
+    (folder / "note.txt").write_text("hello")
+    (folder / "b c.png").write_bytes(b"x")
+    replay = folder / "forms.input"
+    replay.write_text((repo / "tests/cases/forms.input").read_text().replace("DIR", str(folder).replace(" ", "%20")))
+    for _, image, _ in compare("forms", folder, ("--input", replay), frames=30):
+        assert image.getpixel((60, 80)) == (24, 34, 54) and image.getpixel((60, 65)) == (255, 170, 48)
+        assert image.getpixel((40, 90)) == (48, 80, 160) and image.getpixel((104, 40)) == (24, 34, 54)
+
+
 def resources():
     folder = Path.cwd() / "assets"
     folder.mkdir()
@@ -336,6 +348,7 @@ if __name__ == "__main__":
         letters()
         filters()
         sprays()
+        forms()
         sharp()
         replay = repo / "tests/cases/edit.input"
         for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):

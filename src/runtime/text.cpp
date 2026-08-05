@@ -158,7 +158,7 @@ struct Fonts::Source {
     std::optional<Drawn> drawn;
 
     void readDrawn(std::string_view text, const std::filesystem::path& path) {
-        drawn.emplace();
+        drawn = Drawn{};
         auto& font = *drawn;
         while (!text.empty()) {
             // An XML file may keep all of its tags in one line.

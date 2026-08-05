@@ -1,0 +1,160 @@
+namespace game.pointing
+import game
+import game.events as events
+import game.graphics as gfx
+
+// How far the pointer may slip during a click, in canvas pixels.
+private const SLACK = 4
+
+// An object that reacts to the pointer inside a shape. All places are those of the pointer in the
+// world.
+class Target {
+    var node: Node2D
+    // In the coordinates of the node.
+    var shape: gfx.Path
+    var enabled: Bool = true
+    // The node follows the pointer.
+    var draggable: Bool = false
+    var hovered: Bool = false
+    var held: Bool = false
+    var dragging: Bool = false
+    var entered: events.Signal<Vec2> = events.Signal<Vec2>()
+    var left: events.Signal<Vec2> = events.Signal<Vec2>()
+    var clicked: events.Signal<Vec2> = events.Signal<Vec2>()
+    var dragStarted: events.Signal<Vec2> = events.Signal<Vec2>()
+    var dragMoved: events.Signal<Vec2> = events.Signal<Vec2>()
+    var dropped: events.Signal<Vec2> = events.Signal<Vec2>()
+    constructor(node: Node2D, shape: gfx.Path) { this.node = node; this.shape = shape }
+
+    fn contains(at: Vec2) -> Bool {
+        let place = this.node.toLocal(at)
+        return this.shape.contains(place.x, place.y)
+    }
+}
+
+// Lets the mouse or a finger hover, click and drag the nodes below a root. What draws on top comes
+// first, and covers the objects behind it.
+class Pointer2D {
+    var root: Node2D
+    private var targets: [Target] = []
+    private var over: [Target] = []
+    private var grabbed: [Target] = []
+    private var start: Vec2 = Vec2()
+    private var startOnCanvas: Vec2 = Vec2()
+    private var offset: Vec2 = Vec2()
+    private var last: Vec2 = Vec2()
+
+    constructor(root: Node2D) { this.root = root }
+
+    fn watch(node: Node2D, shape: gfx.Path) -> Target {
+        let target = Target(node, shape)
+        this.targets.push(target)
+        return target
+    }
+    fn forget(node: Node2D) {
+        let keep: [Target] = []
+        for target in this.targets { if target.node != node { keep.push(target) } }
+        this.targets = keep
+        if this.over.length > 0 && this.over[0].node == node { this.over.clear() }
+        if this.grabbed.length > 0 && this.grabbed[0].node == node { this.grabbed.clear() }
+    }
+    fn hovered() -> [Target] { return this.over }
+
+    // Every shown node from the root down, or nothing if one of them is hidden.
+    private fn chain(node: Node2D) -> [Node2D] {
+        let up: [Node2D] = []
+        var at = node
+        while true {
+            if !at.visible { return [] }
+            up.push(at)
+            if at == this.root { break }
+            if !at.attached() { return [] }
+            at = at.parentNode()
+        }
+        let down: [Node2D] = []
+        while up.length > 0 { down.push(up.pop()) }
+        return down
+    }
+    private fn covers(a: [Node2D], b: [Node2D]) -> Bool {
+        var i = 0
+        while i < a.length && i < b.length && a[i] == b[i] { i += 1 }
+        // Children draw on top of their parent.
+        if i == a.length { return false }
+        if i == b.length { return true }
+        for child in a[i - 1].treeOrder() {
+            if child == a[i] { return false }
+            if child == b[i] { return true }
+        }
+        return false
+    }
+    // The front object at a place, if any.
+    fn find(at: Vec2) -> [Target] {
+        var front: [Target] = []
+        var frontChain: [Node2D] = []
+        for target in this.targets {
+            if !target.enabled || target.dragging { continue }
+            let chain = this.chain(target.node)
+            if chain.length == 0 || !target.contains(at) { continue }
+            if front.length == 0 || this.covers(chain, frontChain) || chain[chain.length - 1] == frontChain[frontChain.length - 1] {
+                front = [target]
+                frontChain = chain
+            }
+        }
+        return front
+    }
+
+    fn update() { this.updateAt(Vec2(mouseX(), mouseY())) }
+    // With a camera, pass camera.screenToWorld() of the mouse. The pointer is not free while a
+    // button of the interface has it.
+    fn updateAt(at: Vec2, free: Bool = true) {
+        let canvas = Vec2(mouseX(), mouseY())
+        var next: [Target] = []
+        if this.grabbed.length > 0 { this.drag(at, canvas) }
+        if this.grabbed.length > 0 { next = this.grabbed }
+        else if free { next = this.find(at) }
+        if this.over.length > 0 && (next.length == 0 || next[0] != this.over[0]) {
+            let old = this.over[0]
+            old.hovered = false
+            this.over = []
+            old.left.emit(at)
+        }
+        if this.over.length == 0 && next.length > 0 {
+            this.over = [next[0]]
+            next[0].hovered = true
+            next[0].entered.emit(at)
+        }
+        if free && pressed("mouse1") && this.grabbed.length == 0 && this.over.length > 0 {
+            let target = this.over[0]
+            target.held = true
+            this.grabbed = [target]
+            this.start = at
+            this.startOnCanvas = canvas
+            this.last = at
+            this.offset = target.node.toWorld(Vec2()) - at
+        }
+    }
+    private fn drag(at: Vec2, canvas: Vec2) {
+        let target = this.grabbed[0]
+        let there = target.enabled && this.chain(target.node).length > 0
+        if there && !target.dragging && (canvas - this.startOnCanvas).length() > SLACK {
+            target.dragging = true
+            target.dragStarted.emit(this.start)
+        }
+        if there && target.dragging && at != this.last {
+            if target.draggable {
+                var place = at + this.offset
+                if target.node.attached() { place = target.node.parentNode().toLocal(place) }
+                target.node.position = place
+            }
+            target.dragMoved.emit(at)
+        }
+        this.last = at
+        if there && down("mouse1") { return }
+        this.grabbed = []
+        target.held = false
+        let dragged = target.dragging
+        target.dragging = false
+        if dragged { target.dropped.emit(at) }
+        else if there && target.contains(at) { target.clicked.emit(at) }
+    }
+}

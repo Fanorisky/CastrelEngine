@@ -30,6 +30,7 @@ class Input {
         int wheelX = 0, wheelY = 0;
         std::optional<bool> pause;
         std::string text;
+        std::vector<std::string> dropped;
         std::map<int, SDL_Point> touches;
         std::optional<std::array<double, 3>> pull;
         std::vector<std::pair<std::string, std::string>> messages;
@@ -155,5 +156,6 @@ class Input {
     bool enteredBackground();
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
+    std::vector<std::string> dropped;
 };
 } // namespace rook

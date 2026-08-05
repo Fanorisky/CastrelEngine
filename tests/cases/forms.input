@@ -1,0 +1,30 @@
+0 mouse=40,90
+1 mouse=55,90
+2 mouse=55,90 mouse1
+3 mouse=56,91 mouse1
+4 mouse=55,90
+5 mouse=55,90 mouse1
+6 mouse=65,88 mouse1
+7 mouse=75,80 mouse1
+8 mouse=75,80
+9 mouse=30,90
+11 drop=DIR/note.txt drop=DIR/b%20c.png
+12 mouse=110,14 mouse1
+13 text=hello%20brave
+14 text=%20new
+15 enter
+16 text=x
+17 up
+18 end
+19 pad0_dpad_up
+20 ctrl end
+21 backspace
+22 ctrl z
+23 ctrl
+24 ctrl z
+25 ctrl y
+26 mouse=124,14 mouse1
+27 mouse=118,24 mouse1
+28
+29 text=-
+30

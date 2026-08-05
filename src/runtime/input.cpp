@@ -92,6 +92,10 @@ void Input::parse(Snapshot& s, std::string token) {
         s.text += unescape(std::string_view(token).substr(5));
         return;
     }
+    if (token.starts_with("drop=")) {
+        s.dropped.push_back(unescape(std::string_view(token).substr(5)));
+        return;
+    }
     if (token.starts_with("message=")) {
         const auto split = token.find(':');
         if (split == token.npos || split == 8)
@@ -414,6 +418,10 @@ void Input::event(const SDL_Event& e) {
     case SDL_EVENT_TEXT_INPUT:
         if (!paused) text += e.text.text;
         break;
+    // The window has no focus yet while files come from another one.
+    case SDL_EVENT_DROP_FILE:
+        if (e.drop.data) dropped.emplace_back(e.drop.data);
+        break;
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
     case SDL_EVENT_DID_ENTER_BACKGROUND:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -451,6 +459,7 @@ void Input::clearPresses() {
         t.pressed = false;
     dx = dy = wheelX = wheelY = 0;
     text.clear();
+    dropped.clear();
 }
 void Input::applyBack() {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, backTrap() ? "1" : "0");
@@ -609,6 +618,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             t.position = point;
         }
         text = s.text;
+        dropped = s.dropped;
         for (auto& [bridge, message] : s.messages) messages[bridge].push_back(message);
         if (s.pull) {
             lastPull = *s.pull;

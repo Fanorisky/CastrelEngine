@@ -265,6 +265,8 @@ class Node2D {
     fn draw() {}
     // The height that sortByY of the parent compares.
     fn sortHeight() -> Float { return this.position.y }
+    // The children in the order in which they draw.
+    fn treeOrder() -> [Node2D] { return this.childrenToDraw() }
     private fn childrenToDraw() -> [Node2D] {
         var sorted = this.sortByY
         if !sorted { for item in this.children { if item.drawLayer != 0 { sorted = true; break } } }

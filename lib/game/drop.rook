@@ -1,0 +1,36 @@
+namespace game.drop
+import game
+import bytes
+
+extern fn castrelDropped(index: Int) -> String
+extern fn castrelDropRead(index: Int) -> Bytes
+
+// A file that the player dropped on the window in this step.
+class DroppedFile {
+    var name: String
+    var path: String
+    private var index: Int
+    constructor(name: String, path: String, index: Int) { this.name = name; this.path = path; this.index = index }
+
+    // Only works in the step in which it was dropped.
+    fn read() -> Bytes {
+        assert(castrelDropped(this.index) == this.path, "read a dropped file in the step in which it arrives")
+        return castrelDropRead(this.index)
+    }
+}
+
+// Empty in most steps. The pointer is where they were dropped.
+fn files() -> [DroppedFile] {
+    let result: [DroppedFile] = []
+    var path = castrelDropped(0)
+    while path != "" {
+        var start = 0
+        for i in 0..path.length {
+            let letter = substring(path, i, 1)
+            if letter == "/" || letter == "\\" { start = i + 1 }
+        }
+        result.push(DroppedFile(substring(path, start, path.length - start), path, result.length))
+        path = castrelDropped(result.length)
+    }
+    return result
+}

@@ -363,6 +363,17 @@ int64_t Canvas::gradient(bool round, std::span<const double> stops) {
     return image;
 }
 
+bool inPath(std::span<const double> commands, Point2 at) {
+    bool result = false;
+    for (const auto& outline : Flattener(commands, 4).run()) {
+        const auto& p = outline.points;
+        for (size_t i = 0, j = p.size() - 1; p.size() > 2 && i < p.size(); j = i++)
+            if ((p[i].y > at.y) != (p[j].y > at.y) &&
+                at.x < (p[j].x - p[i].x) * (at.y - p[i].y) / (p[j].y - p[i].y) + p[i].x)
+                result = !result;
+    }
+    return result;
+}
 void Canvas::path(std::span<const double> commands, double thickness, uint32_t rgb, double alpha,
                   std::span<const double> paint) {
     const auto& t = state.transform;

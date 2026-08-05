@@ -113,6 +113,35 @@ class Style {
     var radius: Float = -1
     var padding: Padding = Padding()
 }
+// Where a child lies in its cell, and where the children lie in a larger container.
+const INHERIT = -1
+const START = 0
+const CENTER = 1
+const END = 2
+// The child takes the whole cell.
+const STRETCH = 3
+// The free room goes between the children.
+const BETWEEN = 4
+
+// How a control takes part in the layout of the container around it.
+class Sizing {
+    // 0 sets no limit.
+    var minWidth: Float = 0
+    var maxWidth: Float = 0
+    var minHeight: Float = 0
+    var maxHeight: Float = 0
+    // A part of the room around it, such as 0.5 for half of it.
+    var partWidth: Float = 0
+    var partHeight: Float = 0
+    // The share of the free room in a row or a column.
+    var grow: Float = 0
+    var alignX: Int = -1
+    var alignY: Int = -1
+}
+private fn limited(value: Float, least: Float, most: Float) -> Float {
+    if most > 0 { return max(least, min(value, most)) }
+    return max(least, value)
+}
 
 class Control {
     var x: Float = 0
@@ -129,6 +158,12 @@ class Control {
     var style: Style = Style()
     var anchor: [Anchor] = []
     var theme: Theme = Theme()
+    var sizing: Sizing = Sizing()
+    // The largest size that fits around it, or 0 if that is open.
+    protected var roomWidth: Float = 0
+    protected var roomHeight: Float = 0
+    // Its own size, and the one that a container gave it instead.
+    private var given: [Float] = []
     protected var children: [Control] = []
     private var parent: [Control] = []
 
@@ -182,10 +217,48 @@ class Control {
     fn arrange() {}
     fn layout(theme: Theme) {
         this.theme = theme
+        if this.given.length > 0 {
+            if this.width == this.given[2] && this.height == this.given[3] {
+                this.width = this.given[0]
+                this.height = this.given[1]
+            }
+            this.given.clear()
+        }
+        this.limitSize()
+        let room = this.innerRoom()
         for child in this.children {
-            if child.visible { child.layout(theme) }
+            if !child.visible { continue }
+            child.roomWidth = room.x
+            child.roomHeight = room.y
+            child.layout(theme)
         }
         this.measure()
+        this.limitSize()
+    }
+    protected fn innerRoom() -> Vec2 { return Vec2(this.width, this.height) }
+    protected fn limitSize() {
+        let s = this.sizing
+        if s.partWidth > 0 && this.roomWidth > 0 { this.width = this.roomWidth * s.partWidth }
+        if s.partHeight > 0 && this.roomHeight > 0 { this.height = this.roomHeight * s.partHeight }
+        this.width = limited(this.width, s.minWidth, s.maxWidth)
+        this.height = limited(this.height, s.minHeight, s.maxHeight)
+    }
+    // Lies in a cell for this frame, with its own size or a stretched one.
+    protected fn fit(x: Float, y: Float, width: Float, height: Float, alignX: Int, alignY: Int) {
+        let old = Vec2(this.width, this.height)
+        var ax = this.sizing.alignX
+        var ay = this.sizing.alignY
+        if ax == INHERIT { ax = alignX }
+        if ay == INHERIT { ay = alignY }
+        if ax == STRETCH { this.width = limited(width, this.sizing.minWidth, this.sizing.maxWidth) }
+        if ay == STRETCH { this.height = limited(height, this.sizing.minHeight, this.sizing.maxHeight) }
+        this.x = x
+        this.y = y
+        if ax == CENTER { this.x += (width - this.width) / 2 }
+        else if ax == END { this.x += width - this.width }
+        if ay == CENTER { this.y += (height - this.height) / 2 }
+        else if ay == END { this.y += height - this.height }
+        if this.width != old.x || this.height != old.y { this.given = [old.x, old.y, this.width, this.height] }
     }
     fn positionChildren() {
         this.arrange()
@@ -294,27 +367,34 @@ class Panel extends Control {
     }
 }
 
+// For Label.wrap.
+const FIT = -1
+
 class Label extends Control {
     var value: String
-    // Breaks lines at this width. 0 keeps one line.
+    // Breaks lines at this width. 0 keeps one line, and FIT takes the room of its container.
     var wrap: Float = 0
+    private fn wrapWidth() -> Float {
+        if this.wrap != FIT { return this.wrap }
+        return max(1, limited(this.roomWidth, this.sizing.minWidth, this.sizing.maxWidth))
+    }
     constructor(value: String, x: Float, y: Float) {
         this.value = value
         this.x = x
         this.y = y
     }
     override fn measure() {
-        if this.wrap > 0 {
-            this.width = this.wrap
-            this.height = this.theme.wrappedHeight(this.value, this.wrap)
+        if this.wrap != 0 {
+            this.width = this.wrapWidth()
+            this.height = this.theme.wrappedHeight(this.value, this.width)
             return
         }
         this.width = this.theme.measure(this.value)
         this.height = this.theme.lineHeight()
     }
     override fn draw() {
-        if this.wrap > 0 {
-            this.theme.writeWrapped(this.value, this.x, this.y, this.wrap, this.foreground())
+        if this.wrap != 0 {
+            this.theme.writeWrapped(this.value, this.x, this.y, this.wrapWidth(), this.foreground())
         } else { this.theme.write(this.value, this.x, this.y, this.foreground()) }
     }
 }
@@ -425,6 +505,13 @@ class Slider extends Control {
     }
 }
 
+private const UNDO_LIMIT = 200
+private class Edit {
+    var value: String
+    var caret: Int
+    var mark: Int
+}
+
 class TextInput extends Control {
     var value: String = ""
     var placeholder: String = ""
@@ -435,14 +522,44 @@ class TextInput extends Control {
         this.place(x, y, width, height)
         this.focusable = true
     }
-    private var caret: Int = 0
-    private var mark: Int = 0
-    private var observed: String = ""
+    protected var caret: Int = 0
+    protected var mark: Int = 0
+    protected var observed: String = ""
     private var scroll: Float = 0
-    private var dragging: Bool = false
+    protected var dragging: Bool = false
 
-    private fn sync() {
+    private var past: [Edit] = []
+    private var future: [Edit] = []
+    // What the last change was, to undo a typed word as one.
+    private var change: Int = 0
+
+    // The state before a change, unless it continues the last one.
+    private fn remember(before: Edit, change: Int) {
+        if change == 0 || change != this.change {
+            this.past.push(before)
+            if this.past.length > UNDO_LIMIT { this.past.remove(0) }
+        }
+        this.change = change
+        this.future.clear()
+    }
+    private fn restore(from: [Edit], to: [Edit]) {
+        if from.length == 0 { return }
+        to.push(Edit(this.value, this.caret, this.mark))
+        let edit = from.pop()
+        this.value = edit.value
+        this.observed = edit.value
+        this.caret = edit.caret
+        this.mark = edit.mark
+        this.change = 0
+    }
+    fn undo() { this.sync(); this.restore(this.past, this.future) }
+    fn redo() { this.sync(); this.restore(this.future, this.past) }
+
+    protected fn sync() {
         if this.observed != this.value {
+            this.past.clear()
+            this.future.clear()
+            this.change = 0
             this.observed = this.value
             this.caret = this.value.length
             this.mark = this.caret
@@ -461,7 +578,7 @@ class TextInput extends Control {
         let first = this.selectionStart()
         return substring(this.value, first, this.selectionEnd() - first)
     }
-    private fn prefix(offset: Int) -> Float {
+    protected fn prefix(offset: Int) -> Float {
         return this.theme.measure(substring(this.value, 0, offset))
     }
     private fn byteLength(value: String) -> Int {
@@ -481,7 +598,7 @@ class TextInput extends Control {
         }
         return count
     }
-    private fn replaceSelection(typed: String) {
+    protected fn replaceSelection(typed: String) {
         let first = this.selectionStart()
         let last = this.selectionEnd()
         let kept = substring(this.value, 0, first) +
@@ -495,11 +612,12 @@ class TextInput extends Control {
         this.caret = first + amount
         this.mark = this.caret
     }
-    private fn extend() -> Bool {
+    protected fn extend() -> Bool {
         return down("left shift") || down("right shift") || down("shift")
     }
-    private fn move(next: Int) {
+    protected fn move(next: Int) {
         this.caret = next
+        this.change = 0
         if !this.extend() { this.mark = next }
     }
     override fn adjust(step: Int) {
@@ -536,25 +654,23 @@ class TextInput extends Control {
         this.scroll = min(this.scroll, max(0, this.theme.measure(this.value) - room))
         return cursorX
     }
-    override fn update() {
-        if !this.focused { this.dragging = false; return }
-        this.sync()
-        if !down("mouse1") { this.dragging = false }
-        if this.dragging { this.caret = this.hitOffset(mouseX()) }
-        if pressed("home") { this.move(0) }
-        if pressed("end") { this.move(this.value.length) }
+    protected fn edit(lines: Bool) {
         // AltGr counts as Ctrl on some systems and types characters.
         let ctrl = (down("ctrl") || down("left ctrl") || down("right ctrl") || down("left gui") ||
                     down("right gui")) && !down("right alt")
         if ctrl && pressed("a") { this.selectAll() }
-        let old = this.value
+        if ctrl && typed("z") { if this.extend() { this.redo() } else { this.undo() } return }
+        if ctrl && typed("y") { this.redo(); return }
+        let before = Edit(this.value, this.caret, this.mark)
+        var change = 0
         if ctrl && (pressed("c") || pressed("x")) && this.caret != this.mark {
             system.setClipboard(this.selection())
             if pressed("x") { this.replaceSelection("") }
         }
         if ctrl && typed("v") {
-            let pasted = strings.replace(system.clipboard(), "\r\n", " ")
-            this.replaceSelection(strings.replace(strings.replace(pasted, "\n", " "), "\t", " "))
+            let pasted = strings.replace(strings.replace(system.clipboard(), "\r\n", "\n"), "\t", " ")
+            if lines { this.replaceSelection(pasted) }
+            else { this.replaceSelection(strings.replace(pasted, "\n", " ")) }
         }
         let back = typed("backspace")
         if back || typed("delete") {
@@ -562,11 +678,28 @@ class TextInput extends Control {
                 var direction = 1
                 if back { direction = -1 }
                 this.mark = fonts.boundary(this.value, this.caret, direction)
+                change = 2
             }
             this.replaceSelection("")
         }
         let entered = input.typedText()
-        if entered.length > 0 && !ctrl { this.replaceSelection(entered) }
+        if entered.length > 0 && !ctrl {
+            // Every word is a step of its own.
+            if this.caret == this.mark && entered != " " { change = 1 }
+            this.replaceSelection(entered)
+        }
+        if lines && !ctrl && typed("enter") { this.replaceSelection("\n"); change = 0 }
+        if this.value != before.value { this.remember(before, change) }
+    }
+    override fn update() {
+        if !this.focused { this.dragging = false; return }
+        this.sync()
+        if !down("mouse1") { this.dragging = false }
+        if this.dragging { this.caret = this.hitOffset(mouseX()) }
+        if pressed("home") { this.move(0) }
+        if pressed("end") { this.move(this.value.length) }
+        let old = this.value
+        this.edit(false)
         if this.value != old { this.changed.emit(this.value) }
         input.textInputArea(this.x, this.y, this.width, this.height,
                             clamp(this.scrollToCaret() + 6 - this.scroll, 0, this.width))
@@ -598,6 +731,187 @@ class TextInput extends Control {
     }
 }
 
+// Text with several lines that wrap at its width. Ctrl and Enter submit it.
+class TextArea extends TextInput {
+    // Where the lines start in the text.
+    private var starts: [Int] = [0]
+    private var laid: String = ""
+    private var laidWidth: Float = -1
+    private var top: Float = 0
+    private var shownCaret: Int = -1
+    // The column that the cursor keeps while it moves up and down.
+    private var wish: Float = -1
+
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        super(x, y, width, height)
+        this.maxBytes = 4096
+    }
+    private fn rowHeight() -> Float {
+        return this.theme.wrappedHeight("M\nM", 1000) - this.theme.lineHeight()
+    }
+    private fn rows() {
+        let room = max(1, this.width - 14)
+        if this.laid == this.value && this.laidWidth == room { return }
+        this.laid = this.value
+        this.laidWidth = room
+        this.starts = [0]
+        var start = 0
+        // The end of the last word that fits.
+        var fits = 0
+        let letters = strings.chars(this.value)
+        for i in 0..letters.length + 1 {
+            let ends = i == letters.length || letters[i] == "\n"
+            if !ends && letters[i] != " " { continue }
+            while this.theme.measure(substring(this.value, start, i - start)) > room {
+                if fits > start { start = fits }
+                else {
+                    var end = start + 1
+                    while end < i && this.theme.measure(substring(this.value, start, end + 1 - start)) <= room { end += 1 }
+                    start = end
+                }
+                this.starts.push(start)
+                fits = start
+            }
+            fits = i + 1
+            if ends && i < letters.length { start = i + 1; this.starts.push(start); fits = start }
+        }
+    }
+    private fn rowOf(offset: Int) -> Int {
+        var row = this.starts.length - 1
+        while row > 0 && this.starts[row] > offset { row -= 1 }
+        return row
+    }
+    // The end of a line without its line break.
+    private fn rowEnd(row: Int) -> Int {
+        if row == this.starts.length - 1 { return this.value.length }
+        let end = this.starts[row + 1]
+        if substring(this.value, end - 1, 1) == "\n" || substring(this.value, end - 1, 1) == " " { return end - 1 }
+        return end
+    }
+    private fn columnAt(offset: Int) -> Float {
+        let start = this.starts[this.rowOf(offset)]
+        return this.theme.measure(substring(this.value, start, offset - start))
+    }
+    private fn offsetAt(row: Int, x: Float) -> Int {
+        let start = this.starts[row]
+        var lo = start
+        var hi = this.rowEnd(row)
+        while lo < hi {
+            let mid = int(max(start, fonts.boundary(this.value, (lo + hi) / 2, 0)))
+            let after = int(max(mid + 1, fonts.boundary(this.value, mid, 1)))
+            let middle = (this.theme.measure(substring(this.value, start, mid - start)) +
+                          this.theme.measure(substring(this.value, start, after - start))) * 0.5
+            if x < middle { hi = mid } else { lo = after }
+        }
+        return lo
+    }
+    private fn pointed(x: Float, y: Float) -> Int {
+        this.rows()
+        let row = int(clamp(floor((y - this.y - 5 + this.top) / this.rowHeight()), 0, this.starts.length - 1))
+        return this.offsetAt(row, x - this.x - 6)
+    }
+    fn lineCount() -> Int { this.sync(); this.rows(); return this.starts.length }
+    override fn pointerClick(x: Float, y: Float) {
+        this.sync()
+        this.dragging = true
+        this.wish = -1
+        this.move(this.pointed(x, y))
+    }
+    override fn adjust(step: Int) { this.wish = -1; super.adjust(step) }
+    override fn navigate(step: Int) -> Bool {
+        this.sync()
+        this.rows()
+        let row = this.rowOf(this.caret)
+        let next = row + step
+        if next < 0 || next >= this.starts.length {
+            var edge = 0
+            if step > 0 { edge = this.value.length }
+            if this.caret == edge && !this.extend() { return false }
+            this.move(edge)
+            return true
+        }
+        if this.wish < 0 { this.wish = this.columnAt(this.caret) }
+        this.move(this.offsetAt(next, this.wish))
+        return true
+    }
+    override fn update() {
+        this.sync()
+        this.rows()
+        if this.hovered { this.top -= mouseWheelY() * this.rowHeight() * 2 }
+        if !this.focused { this.dragging = false }
+        else {
+            if !down("mouse1") { this.dragging = false }
+            if this.dragging { this.caret = this.pointed(mouseX(), mouseY()) }
+            let ctrl = down("ctrl") || down("left ctrl") || down("right ctrl") || down("left gui") || down("right gui")
+            let row = this.rowOf(this.caret)
+            if pressed("home") {
+                this.wish = -1
+                if ctrl { this.move(0) } else { this.move(this.starts[row]) }
+            }
+            if pressed("end") {
+                this.wish = -1
+                if ctrl { this.move(this.value.length) } else { this.move(this.rowEnd(row)) }
+            }
+            let old = this.value
+            this.edit(true)
+            this.rows()
+            if this.value != old { this.wish = -1; this.changed.emit(this.value) }
+            if ctrl && pressed("enter") { this.submitted.emit(this.value) }
+        }
+        let height = this.rowHeight()
+        let line = this.rowOf(this.caret) * height
+        let room = max(height, this.height - 10)
+        if this.focused && this.shownCaret != this.caret {
+            this.shownCaret = this.caret
+            this.top = clamp(this.top, line + height - room, line)
+        }
+        this.top = clamp(this.top, 0, max(0, this.starts.length * height - room))
+        if this.focused {
+            input.textInputArea(this.x, this.y + 5 + line - this.top, this.width, height, this.columnAt(this.caret) + 6)
+        }
+    }
+    override fn draw() {
+        this.sync()
+        this.rows()
+        this.surface(this.theme.field)
+        let height = this.rowHeight()
+        let x = this.x + 6
+        gfx.push()
+        gfx.clip(this.x + 4, this.y + 3, max(0, this.width - 8), max(0, this.height - 6))
+        if this.value.length == 0 && !this.focused {
+            this.theme.write(this.placeholder, x, this.y + 5, this.theme.muted)
+        }
+        let first = this.selectionStart()
+        let last = this.selectionEnd()
+        let from = int(max(0, floor(this.top / height)))
+        let to = int(min(this.starts.length, from + this.height / height + 2))
+        for row in from..to {
+            let y = this.y + 5 + row * height - this.top
+            let start = this.starts[row]
+            let end = this.rowEnd(row)
+            if this.focused && first < last && first <= end && last > start {
+                let a = this.theme.measure(substring(this.value, start, int(max(0, first - start))))
+                let b = this.theme.measure(substring(this.value, start, int(min(end, last)) - start))
+                // An empty line shows that it is selected too.
+                gfx.rectangle(x + a, y, max(3, b - a), height, gfx.Color(this.theme.accent, 0.35))
+            }
+            this.theme.write(substring(this.value, start, end - start), x, y, this.foreground())
+        }
+        if this.focused && frame() % 60 < 36 {
+            rect(x + this.columnAt(this.caret) + 1, this.y + 5 + this.rowOf(this.caret) * height - this.top, 1,
+                 this.theme.lineHeight(), this.theme.accent)
+        }
+        gfx.pop()
+        let whole = this.starts.length * height
+        let room = this.height - 10
+        if whole > room {
+            let length = max(8, this.height * room / whole)
+            gfx.roundedRect(this.x + this.width - 3, this.y + (this.height - length) * this.top / (whole - room), 2, length, 1,
+                            gfx.Color(this.theme.muted, 0.7))
+        }
+    }
+}
+
 class Tooltip extends Control {
     var target: Control
     var value: String
@@ -624,49 +938,149 @@ class Container extends Control {
     var contentHeight: Float = 0
     var scrollY: Float = 0
     var autoSize: Bool = true
+    // Paint the surface of the theme behind the children.
+    var filled: Bool = false
+    // Children continue in the next line when the room or the largest width ends.
+    var wraps: Bool = false
+    // START, CENTER, END or STRETCH in the cells, unless a child has its own.
+    var itemsX: Int = 0
+    var itemsY: Int = 0
+    // START, CENTER, END or BETWEEN for the free room along the children.
+    var spread: Int = 0
     private var widths: [Float] = []
     private var heights: [Float] = []
+    // The number of children in each line.
+    private var counts: [Int] = []
 
+    protected override fn innerRoom() -> Vec2 {
+        let p = this.style.padding
+        var width = this.width
+        var height = this.height
+        if this.autoSize {
+            if this.sizing.partWidth <= 0 { width = limited(this.roomWidth, 0, this.sizing.maxWidth) }
+            if this.sizing.partHeight <= 0 { height = limited(this.roomHeight, 0, this.sizing.maxHeight) }
+        }
+        return Vec2(max(0, width - p.left - p.right), max(0, height - p.top - p.bottom))
+    }
+    private fn shown() -> [Control] {
+        let result: [Control] = []
+        for child in this.children { if child.visible { result.push(child) } }
+        return result
+    }
     override fn measure() {
         let p = this.style.padding
-        let cols = int(max(1, this.columns))
+        let items = this.shown()
         this.widths.clear()
         this.heights.clear()
-        var index = 0
-        for child in this.children {
-            if !child.visible { continue }
-            let row = index / cols
-            let col = index % cols
-            if col == this.widths.length { this.widths.push(0) }
-            if row == this.heights.length { this.heights.push(0) }
-            this.widths[col] = max(this.widths[col], child.width)
-            this.heights[row] = max(this.heights[row], child.height)
-            index += 1
+        this.counts.clear()
+        this.contentWidth = 0
+        this.contentHeight = p.top + p.bottom
+        if this.wraps {
+            let room = this.innerRoom().x
+            var line = 0.0
+            for child in items {
+                let last = this.counts.length - 1
+                if last < 0 || room > 0 && line + this.spacing + child.width > room + 0.001 {
+                    this.counts.push(1)
+                    this.heights.push(child.height)
+                    line = child.width
+                } else {
+                    this.counts[last] += 1
+                    this.heights[last] = max(this.heights[last], child.height)
+                    line += this.spacing + child.width
+                }
+                this.contentWidth = max(this.contentWidth, line)
+            }
+            this.contentWidth += p.left + p.right
+        } else {
+            let cols = int(max(1, this.columns))
+            for index in 0..items.length {
+                let child = items[index]
+                let row = index / cols
+                let col = index % cols
+                if col == this.widths.length { this.widths.push(0) }
+                if row == this.heights.length { this.heights.push(0); this.counts.push(0) }
+                this.widths[col] = max(this.widths[col], child.width)
+                this.heights[row] = max(this.heights[row], child.height)
+                this.counts[row] += 1
+            }
+            this.contentWidth = p.left + p.right + max(0, this.widths.length - 1) * this.spacing
+            for w in this.widths { this.contentWidth += w }
         }
-        this.contentWidth = p.left + p.right + max(0, this.widths.length - 1) * this.spacing
-        this.contentHeight = p.top + p.bottom + max(0, this.heights.length - 1) * this.spacing
-        for w in this.widths { this.contentWidth += w }
+        this.contentHeight += max(0, this.heights.length - 1) * this.spacing
         for h in this.heights { this.contentHeight += h }
         if this.autoSize { this.width = this.contentWidth; this.height = this.contentHeight }
+        this.limitSize()
         this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
     }
-    override fn arrange() {
-        var x = this.x + this.style.padding.left
-        var y = this.y + this.style.padding.top - this.scrollY
-        var index = 0
-        let cols = int(max(1, this.columns))
-        for child in this.children {
-            if !child.visible { continue }
-            let col = index % cols
-            if col == 0 && index > 0 {
-                x = this.x + this.style.padding.left
-                y += this.heights[index / cols - 1] + this.spacing
-            }
-            child.x = x
-            child.y = y
-            x += this.widths[col] + this.spacing
-            index += 1
+    // Gives free room to the sizes that grow. Returns the start and the extra space between.
+    private fn share(sizes: [Float], shares: [Float], room: Float) -> Vec2 {
+        var free = room - max(0, sizes.length - 1) * this.spacing
+        for size in sizes { free -= size }
+        if free <= 0 || sizes.length == 0 { return Vec2() }
+        var total = 0.0
+        for share in shares { total += share }
+        if total > 0 {
+            for i in 0..sizes.length { sizes[i] += free * shares[i] / total }
+            return Vec2()
         }
+        if this.spread == CENTER { return Vec2(free / 2, 0) }
+        if this.spread == END { return Vec2(free, 0) }
+        if this.spread == BETWEEN && sizes.length > 1 { return Vec2(0, free / (sizes.length - 1)) }
+        return Vec2()
+    }
+    override fn arrange() {
+        let p = this.style.padding
+        let room = Vec2(this.width - p.left - p.right, this.height - p.top - p.bottom)
+        let items = this.shown()
+        let single = !this.wraps && this.columns <= 1
+        let heights: [Float] = []
+        for h in this.heights { heights.push(h) }
+        var down = Vec2()
+        if single {
+            let shares: [Float] = []
+            for child in items { shares.push(max(0, child.sizing.grow)) }
+            if shares.length == heights.length { down = this.share(heights, shares, room.y) }
+        } else if heights.length == 1 { heights[0] = max(heights[0], room.y) }
+        var y = this.y + p.top - this.scrollY + down.x
+        var index = 0
+        for line in 0..heights.length {
+            let count = int(min(this.counts[line], items.length - index))
+            let widths: [Float] = []
+            var across = Vec2()
+            if this.wraps { for i in 0..count { widths.push(items[index + i].width) } }
+            else { for w in this.widths { widths.push(w) } }
+            if single { if widths.length > 0 { widths[0] = max(widths[0], room.x) } }
+            else {
+                let shares: [Float] = []
+                for w in widths { shares.push(0) }
+                if this.wraps { for i in 0..count { shares[i] = max(0, items[index + i].sizing.grow) } }
+                else {
+                    for i in 0..items.length {
+                        let col = i % int(max(1, this.columns))
+                        shares[col] = max(shares[col], items[i].sizing.grow)
+                    }
+                }
+                across = this.share(widths, shares, room.x)
+            }
+            var x = this.x + p.left + across.x
+            for i in 0..count {
+                let child = items[index + i]
+                var ax = this.itemsX
+                var ay = this.itemsY
+                if child.sizing.grow > 0 { if single { ay = STRETCH } else { ax = STRETCH } }
+                child.fit(x, y, widths[i], heights[line], ax, ay)
+                x += widths[i] + this.spacing + across.y
+            }
+            index += count
+            y += heights[line] + this.spacing + down.y
+        }
+    }
+    override fn draw() {
+        if !this.filled { return }
+        var fill = this.theme.surface
+        if this.style.fill >= 0 { fill = this.style.fill }
+        this.surface(fill)
     }
 }
 

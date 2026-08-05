@@ -16,6 +16,7 @@ extern fn castrelImageHeight(handle: Int) -> Int
 extern fn castrelScaleMode(mode: String)
 extern fn castrelRestored() -> Bool
 extern fn castrelSharpness() -> Float
+extern fn castrelPathHas(commands: [Float], x: Float, y: Float) -> Bool
 extern fn castrelPath(commands: [Float], thickness: Float, rgb: Int, alpha: Float, paint: [Float])
 
 const ALPHA = 1
@@ -177,6 +178,8 @@ class Path {
     fn close() -> Path { return this.put([5]) }
     fn clear() { this.commands.clear() }
     fn values() -> [Float] { return this.commands }
+    // Whether a place lies inside.
+    fn contains(x: Float, y: Float) -> Bool { return castrelPathHas(this.commands, x, y) }
     fn fill(color: Color) { castrelPath(this.commands, 0, color.rgb, color.alpha, []) }
     fn stroke(thickness: Float, color: Color) {
         if thickness > 0 { castrelPath(this.commands, thickness, color.rgb, color.alpha, []) }

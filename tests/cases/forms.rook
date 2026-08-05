@@ -1,0 +1,168 @@
+import game
+import game.drop as drop
+import game.graphics as gfx
+import game.pointing as pointing
+import game.ui as ui
+
+fn close(a: Float, b: Float) -> Bool { return abs(a - b) < 0.01 }
+fn at(control: ui.Control, x: Float, y: Float, width: Float, height: Float, name: String) {
+    assert(close(control.x, x) && close(control.y, y) && close(control.width, width) && close(control.height, height),
+           "${name}: ${control.x} ${control.y} ${control.width} ${control.height}")
+}
+fn button(width: Float, height: Float) -> ui.Button { return ui.Button("", 0, 0, width, height) }
+
+fn layouts() {
+    let root = ui.Root()
+    root.place(0, 0, 200, 100)
+    let bar = ui.Row(0, 0, 4)
+    bar.sizing.partWidth = 1
+    bar.sizing.minHeight = 30
+    bar.itemsY = ui.CENTER
+    bar.style.padding = ui.Padding(10, 2, 10, 2)
+    let a = bar.add(button(20, 10))
+    let b = bar.add(button(20, 10))
+    let c = bar.add(button(20, 20))
+    b.sizing.grow = 1
+    c.sizing.alignY = ui.STRETCH
+    root.add(bar)
+    root.reflow()
+    at(bar, 0, 0, 200, 30, "bar")
+    at(a, 10, 10, 20, 10, "centered")
+    at(b, 34, 10, 132, 10, "grown")
+    at(c, 170, 2, 20, 26, "stretched")
+    // Its own size counts again when there is less room.
+    root.width = 120
+    root.reflow()
+    at(b, 34, 10, 52, 10, "smaller")
+    b.sizing.maxWidth = 40
+    root.reflow()
+    at(b, 34, 10, 40, 10, "largest width")
+    b.sizing.grow = 0
+    b.sizing.maxWidth = 0
+    bar.spread = ui.BETWEEN
+    root.reflow()
+    at(b, 50, 10, 20, 10, "between")
+    bar.spread = ui.END
+    root.reflow()
+    at(c, 90, 2, 20, 26, "end")
+    root.clear()
+
+    root.width = 200
+    let flow = ui.Row(5, 5, 4)
+    flow.wraps = true
+    flow.sizing.maxWidth = 70
+    for i in 0..5 { flow.add(button(20, 10 + i)) }
+    root.add(flow)
+    root.reflow()
+    at(flow, 5, 5, 68, 30, "wrapped")
+    at(flow.childAt(3), 5, 21, 20, 13, "second line")
+    at(flow.childAt(4), 29, 21, 20, 14, "end of the second line")
+    root.clear()
+
+    let page = ui.Column(0, 0, 2)
+    page.itemsX = ui.STRETCH
+    page.sizing.partWidth = 0.5
+    page.sizing.maxWidth = 90
+    page.setAnchor(ui.Anchor(0.5, 0))
+    let note = ui.Label("one two three four five six", 0, 0)
+    note.wrap = ui.FIT
+    page.add(note)
+    let wide = page.add(button(10, 12))
+    root.add(page)
+    root.reflow()
+    at(page, 55, 0, 90, 31, "page")
+    at(note, 55, 0, 90, 17, "note")
+    at(wide, 55, 19, 90, 12, "wide")
+    root.width = 100
+    root.reflow()
+    at(page, 25, 0, 50, 51, "narrow page")
+
+    let old = ui.Grid(0, 0, 2, 3)
+    old.add(button(10, 10))
+    old.add(button(20, 5))
+    old.add(button(30, 8))
+    root.clear()
+    root.add(old)
+    root.reflow()
+    at(old, 0, 0, 53, 21, "grid")
+    at(old.childAt(1), 33, 0, 20, 5, "cell")
+}
+
+class Shape extends Node2D {
+    var path: gfx.Path
+    var color: Int
+    constructor(path: gfx.Path, color: Int) { this.path = path; this.color = color }
+    override fn draw() { this.path.fill(gfx.Color(this.color)) }
+}
+class Log { var text: String = "" }
+
+fn main() {
+    window(200, 120, "Forms", 1)
+    layouts()
+
+    let world = Node2D()
+    let ring = gfx.Path()
+    ring.ellipse(0, 0, 20, 20)
+    ring.ellipse(0, 0, 10, 10)
+    let below = Shape(gfx.Path(), 0x3050a0)
+    below.path.rectangle(-15, -15, 30, 30)
+    let above = Shape(ring, 0xffaa30)
+    world.addChild(above)
+    world.addChild(below)
+    above.drawLayer = 1
+    above.position = Vec2(40, 90)
+    below.position = Vec2(40, 90)
+    below.scale = Vec2(1.2, 1.2)
+    let pointer = pointing.Pointer2D(world)
+    let a = pointer.watch(above, ring)
+    let b = pointer.watch(below, below.path)
+    a.draggable = true
+    let log = Log()
+    a.entered.connect(fn(at: Vec2) { log.text += "A" })
+    a.left.connect(fn(at: Vec2) { log.text += "a" })
+    a.clicked.connect(fn(at: Vec2) { log.text += "!" })
+    a.dropped.connect(fn(at: Vec2) { log.text += "." })
+    b.entered.connect(fn(at: Vec2) { log.text += "B" })
+    b.left.connect(fn(at: Vec2) { log.text += "b" })
+    b.clicked.connect(fn(at: Vec2) { log.text += "?" })
+
+    let root = ui.Root()
+    root.place(0, 0, 200, 120)
+    let area = ui.TextArea(100, 4, 86, 44)
+    root.add(area)
+    for tick in 0..40 {
+        root.update()
+        pointer.update()
+        if tick == 5 { assert(log.text == "BbA!", "hover and click: ${log.text}") }
+        if tick == 8 {
+            assert(log.text == "BbA!.", "drag: ${log.text}")
+            assert(above.position == Vec2(60, 80), "followed the pointer")
+        }
+        if tick == 9 { assert(log.text == "BbA!.aB", "uncovered") }
+        if tick == 11 {
+            let files = drop.files()
+            assert(files.length == 2 && files[0].name == "note.txt" && files[1].name == "b c.png", "dropped files")
+            assert(files[0].read().length == 5, "contents")
+        }
+        if tick == 12 { assert(drop.files().length == 0, "only once") }
+        if tick == 13 { assert(area.value == "hello brave" && area.lineCount() == 1, "typed") }
+        if tick == 16 { assert(area.value == "hello brave new\nx" && area.lineCount() == 3, "wrapped ${area.lineCount()}") }
+        if tick == 17 { assert(area.cursor() == 13, "up ${area.cursor()}") }
+        if tick == 18 { assert(area.cursor() == 15, "end of the line ${area.cursor()}") }
+        if tick == 19 { assert(area.cursor() == 3, "keeps its column ${area.cursor()}") }
+        if tick == 20 { assert(area.cursor() == 17, "end of the text") }
+        if tick == 21 { assert(area.value == "hello brave new\n", "erased") }
+        if tick == 22 { assert(area.value == "hello brave new\nx", "undone") }
+        if tick == 24 { assert(area.value == "hello brave new\n", "undone the letter") }
+        if tick == 25 { assert(area.value == "hello brave new\nx", "done again") }
+        if tick == 26 { assert(area.cursor() == 3, "click ${area.cursor()}") }
+        if tick == 27 { assert(area.selection() == "lo brave ne", "drag over lines: ${area.selection()}") }
+        if tick == 29 { assert(area.value == "hel-w\nx", "replaced: ${area.value}") }
+        clear(0x182236)
+        world.drawTree()
+        root.draw()
+        present()
+        if tick == 29 { break }
+    }
+    print("ok")
+}

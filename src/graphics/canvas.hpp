@@ -28,6 +28,8 @@ struct Affine {
     Affine compose(Affine local) const;
 };
 
+// Whether a place lies inside the outlines of a path.
+bool inPath(std::span<const double> commands, Point2 at);
 class Canvas {
     using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     Surface read(const SDL_Rect& area) const;
