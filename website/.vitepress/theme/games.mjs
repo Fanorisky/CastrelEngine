@@ -187,6 +187,11 @@ export const sampleGroups = [
         help: 'Drag the pieces to the empty slots', keys: [],
         modules: ['game']
       },
+      tangram: {
+        title: 'Tangram', text: 'Pieces of any shape that react to the pointer and snap into a square.',
+        help: 'Drag the pieces into the square', keys: [],
+        modules: ['game.pointing', 'game.graphics']
+      },
       interface: {
         title: 'Interface', text: 'Connect a slider, a check box and a button to a drawing.',
         help: 'Use the mouse, or Tab and the arrow keys', keys: [],
@@ -195,6 +200,11 @@ export const sampleGroups = [
       form: {
         title: 'Form', text: 'Lay out a text field, tabs and a list in columns.',
         help: 'Click a field and type, or use Tab', keys: [],
+        modules: ['game.ui', 'game.text']
+      },
+      settings: {
+        title: 'Settings', text: 'A page that adapts to its width, with a text field of several lines.',
+        help: 'Drag the handle on the right', keys: [],
         modules: ['game.ui', 'game.text']
       },
       dialog: {

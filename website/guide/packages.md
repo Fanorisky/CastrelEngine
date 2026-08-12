@@ -28,6 +28,8 @@ Some packages for games:
 | [`netplay`](https://github.com/Fanorisky/rook-netplay) | Multiplayer rooms with a Rook server |
 | [`sync`](https://github.com/Fanorisky/RookLang/tree/main/examples/sync) | [Send only the changes](/guide/multiplayer#send-only-what-changed) of a struct |
 | [`cdb`](https://github.com/Fanorisky/RookLang/tree/main/examples/cdb) | Read files of the [CastleDB editor](/guide/tables#edit-the-data-in-castledb) as structs |
+| [`panels`](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/panels) | [Interfaces from files](/guide/ui-files) with style sheets and hot reload |
+| [`geometry`](https://github.com/Fanorisky/RookLang/tree/main/examples/geometry) | Noise, triangles, cells and polygons |
 | [`locale`](https://github.com/Fanorisky/rook-locale) | Several languages, with plural forms |
 
 `rook.json` now lists the package, and `rook.lock` records the exact version. Commit both files.

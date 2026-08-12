@@ -42,6 +42,10 @@ def template():
     assert Path("window.png").read_bytes() == Path("offline.png").read_bytes()
     assert "Castrel Engine" in Path("sample/src/main.rook").read_text()
     assert "3 passed, 0 failed" in run(rook, "test", repo / "examples/runner").stdout
+    shutil.copytree(repo / "examples/panels", "panels")
+    os.chdir("panels")
+    assert "3 passed, 0 failed" in run(rook, "test", "tests/panels.rook").stdout
+    os.chdir("..")
     path = source("""
 test "first" { window(8, 8, "first", 1); present(); assert(frame() == 1, "tick") }
 test "second" { window(8, 8, "second", 1); assert(frame() == 0, "fresh VM") }

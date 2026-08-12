@@ -7,16 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.7: Interface and interaction
-
-- 2D objects of any shape that react to hovering, clicks and dragging
-- Layouts with smallest and largest sizes, wrapping, and alignment for each child
-- Text fields with several lines and undo
-- Interfaces described in a file with styles that reload while the game runs, as a package
-- Files dropped on the window
-
-Done when a settings screen fits a phone and a wide monitor without sizes computed by the game.
-
 ## 2.8: Characters and large worlds
 
 - Shape keys, for example for faces

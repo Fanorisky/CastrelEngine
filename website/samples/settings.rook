@@ -1,0 +1,89 @@
+import game
+import game.graphics as gfx
+import game.text as fonts
+import game.ui as ui
+
+class Settings extends App {
+    var root: ui.Root = ui.Root()
+    var page: ui.Column = ui.Column(0, 0, 12)
+    var music: ui.Slider = ui.Slider(0, 0, 60)
+    var player: ui.TextInput = ui.TextInput(0, 0, 60, 28)
+    var note: ui.TextArea = ui.TextArea(0, 0, 100, 74)
+    var width: Float = 600
+    var moving: Bool = false
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 15))
+        this.root.theme.surface = 0x34507a
+        this.root.theme.field = 0x16202f
+        this.root.theme.accent = 0x7ad7f0
+
+        this.page.filled = true
+        this.page.style.fill = 0x243349
+        this.page.style.radius = 10
+        this.page.style.padding = ui.Padding(18, 16, 18, 16)
+        this.page.itemsX = ui.STRETCH
+        this.page.sizing.partWidth = 0.94
+        this.page.sizing.maxWidth = 440
+        this.page.setAnchor(ui.Anchor(0.5, 0.5))
+        this.root.add(this.page)
+
+        this.music.value = 0.6
+        this.line("Music", this.music)
+        this.line("Player", this.player)
+        this.player.placeholder = "Your name"
+        this.note.value = "Write as many lines\nas you like."
+        this.line("Notes", this.note)
+
+        let help = ui.Label("Drag the handle on the right. The page keeps a readable width, and lines break where they have to.", 0, 0)
+        help.wrap = ui.FIT
+        help.style.foreground = 0x9fb4cf
+        this.page.add(help)
+
+        let buttons = ui.Row(0, 0, 8)
+        buttons.wraps = true
+        buttons.spread = ui.END
+        for label in ["Undo", "Redo", "Reset"] {
+            let button = ui.Button(label, 0, 0, 96, 30)
+            button.clicked.connect(fn(click: Int) { this.act(label) })
+            buttons.add(button)
+        }
+        this.page.add(buttons)
+    }
+
+    fn act(label: String) {
+        if label == "Undo" { this.note.undo() }
+        if label == "Redo" { this.note.redo() }
+        if label == "Reset" { this.music.value = 0.6; this.player.value = "" }
+    }
+
+    fn line(name: String, control: ui.Control) {
+        let row = ui.Row(0, 0, 10)
+        row.itemsY = ui.CENTER
+        let label = ui.Label(name, 0, 0)
+        label.sizing.minWidth = 64
+        row.add(label)
+        row.add(control)
+        control.sizing.grow = 1
+        this.page.add(row)
+    }
+
+    override fn update(dt: Float) {
+        if pressed("mouse1") && abs(mouseX() - this.width - 14) < 22 { this.moving = true }
+        if !down("mouse1") { this.moving = false }
+        if this.moving { this.width = clamp(mouseX() - 14, 230, 600) }
+        this.root.place(8, 8, this.width - 8, 344)
+        this.root.update()
+    }
+
+    override fn draw() {
+        clear(0x0f1622)
+        gfx.roundedRect(8, 8, this.width - 8, 344, 12, gfx.Color(0x1a2536))
+        gfx.roundedRect(this.width + 10, 150, 8, 60, 4, gfx.Color(0x7ad7f0))
+        this.root.draw()
+    }
+}
+
+fn main() { run(Settings(), 640, 360, "Settings", 2) }

@@ -44,12 +44,14 @@ export const guide = [
     { text: 'Keyboard and mouse', link: '/guide/keyboard-mouse' },
     { text: 'Actions and gamepads', link: '/guide/actions' },
     { text: 'Touch', link: '/guide/touch' },
+    { text: 'Hover, click and drag', link: '/guide/pointing' },
     { text: 'Typing and device', link: '/guide/device' }
   ] },
   { text: 'Interface and sound', collapsed: true, items: [
     { text: 'User interface', link: '/guide/ui' },
     { text: 'Controls', link: '/guide/ui-controls' },
     { text: 'Layout and themes', link: '/guide/ui-layout' },
+    { text: 'Interfaces from files', link: '/guide/ui-files' },
     { text: 'Sound and music', link: '/guide/audio' },
     { text: 'Several languages', link: '/guide/localization' }
   ] },

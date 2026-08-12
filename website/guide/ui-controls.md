@@ -87,9 +87,11 @@ class Login extends App {
 fn main() { run(Login(), 320, 180, "Login", 3) }
 ```
 
-The field supports accents, selection with **Shift** or the mouse, copying with **Ctrl+C**, **Ctrl+X** and **Ctrl+V**, **Ctrl+A**, **Home** and **End**. Line breaks in pasted text become spaces. **Enter** sends `submitted`. On a phone the keyboard opens with the focus. Set a [font](/guide/ui-layout#colors-and-fonts) with the letters your players need, because the built-in one has only capitals.
+The field supports accents, undo with **Ctrl+Z** and **Ctrl+Y**, selection with **Shift** or the mouse, copying with **Ctrl+C**, **Ctrl+X** and **Ctrl+V**, **Ctrl+A**, **Home** and **End**. Line breaks in pasted text become spaces. **Enter** sends `submitted`. On a phone the keyboard opens with the focus. Set a [font](/guide/ui-layout#colors-and-fonts) with the letters your players need, because the built-in one has only capitals.
 
 `maxBytes` limits the stored size. Plain English letters take one byte and others up to four.
+
+`TextArea(x, y, width, height)` is the same field with several lines. Long lines break, and the text scrolls. **Enter** starts a new line there, and **Ctrl+Enter** sends `submitted`. Call `undo()` and `redo()` for buttons on a phone.
 
 ## Dialogs
 

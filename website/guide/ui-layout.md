@@ -69,6 +69,68 @@ fn main() { run(Title(), 320, 180, "Title", 3) }
 
 A `ScrollView` moves with the mouse wheel, follows the focus, and glides when a finger or the mouse drags it. Buttons inside of a list that scrolls react when the finger lifts, so a swipe never presses one. A thin bar at the right shows the position. Set `scrollbar` to `false` to hide it.
 
+## Sizes that adapt
+
+The same page can fit a phone and a wide monitor. Every control has a `sizing` with limits and a share of the room, and containers can align, stretch and wrap what they hold.
+
+<LiveSample id="settings" />
+
+```rook
+import game
+import game.ui as ui
+
+class Options extends App {
+    var root: ui.Root = ui.Root()
+
+    override fn init() {
+        let page = ui.Column(0, 0, 8)
+        page.filled = true
+        page.style.padding = ui.Padding(12, 12, 12, 12)
+        page.itemsX = ui.STRETCH
+        page.sizing.partWidth = 0.9
+        page.sizing.maxWidth = 240
+        page.setAnchor(ui.Anchor(0.5, 0.5))
+
+        let line = ui.Row(0, 0, 8)
+        line.itemsY = ui.CENTER
+        line.add(ui.Label("MUSIC", 0, 0))
+        let music = ui.Slider(0, 0, 40)
+        music.sizing.grow = 1
+        line.add(music)
+        page.add(line)
+
+        let note = ui.Label("THIS TEXT BREAKS WHERE THE PAGE ENDS.", 0, 0)
+        note.wrap = ui.FIT
+        page.add(note)
+        this.root.add(page)
+    }
+
+    override fn update(dt: Float) {
+        this.root.place(0, 0, canvasWidth(), canvasHeight())
+        this.root.update()
+    }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(Options(), 320, 180, "Options", 3) }
+```
+
+| Field of `sizing` | Effect |
+| --- | --- |
+| `partWidth`, `partHeight` | A share of the room, so 0.5 is half of it |
+| `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | Limits in pixels, where 0 means none |
+| `grow` | Takes the room that is left in a row or column, shared by weight |
+| `alignX`, `alignY` | Places this child itself, instead of `itemsX` and `itemsY` |
+
+| Field of a container | Effect |
+| --- | --- |
+| `itemsX`, `itemsY` | `ui.START`, `CENTER`, `END` or `STRETCH` for all children |
+| `spread` | Where the line goes when there is room left. `ui.BETWEEN` shares it between the children |
+| `wraps` | Continues on the next line when a row is full |
+| `filled` | Draws a background in the color `style.fill` |
+
+`Label.wrap = ui.FIT` breaks the text at the width that its container gives it.
+
 ## Anchors
 
 An anchor ties a control to a spot of its parent, which keeps an interface in place when the canvas changes size. The first two numbers go from 0 (left, top) to 1 (right, bottom). The other two shift it in pixels.

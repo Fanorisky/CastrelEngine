@@ -2,6 +2,13 @@
 
 ## 0.5.0
 
+- `game.pointing` lets objects of any shape react to hovering, clicks and dragging.
+- Controls have smallest and largest sizes, a share of the room and an alignment. Rows can wrap, and labels
+  break lines at the width they get.
+- `ui.TextArea` holds several lines, and text fields can undo and redo.
+- `game.drop` gives the files that a player drops on the window.
+- The package `panels` builds interfaces from a file and a style sheet that reload while the game runs.
+
 - `game.filters` gives objects and groups a blur, a glow, a shadow, an outline, ripples or other colors, and
   filters can be combined. `gfx.mask()` limits drawing to any shape.
 - `particles.Effect2D` has gradients, animation frames, rotation, five shapes to start from, and recipes in

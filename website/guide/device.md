@@ -67,6 +67,28 @@ In a browser, `setClipboard` returns before the browser has decided, so `true` m
 
 Read the clipboard only when the player asks for it. A browser may show a permission question, and the game waits for the answer.
 
+## Files dropped on the window
+
+Players on a computer can drag files from their folders onto the game, also in a browser. `drop.files()` lists them in the step in which they arrive, and is empty otherwise.
+
+```rook
+import bytes
+import game
+import game.drop as drop
+
+class Import extends App {
+    var note: String = "DROP A FILE"
+    override fn update(dt: Float) {
+        for file in drop.files() { this.note = "${file.name}: ${bytes.length(file.read())} BYTES" }
+    }
+    override fn draw() { clear(0x1b1f2e); text(this.note, 20, 80, 0xffffff, 8) }
+}
+
+fn main() { run(Import(), 320, 180, "Import", 3) }
+```
+
+Read a file at once. In a later step it may be gone. The mouse is where the files were dropped. Files from players can hold anything, so check them before you use them.
+
 ## Open a page
 
 `system.openUrl("https://example.com")` shows a page in the browser and returns `false` when that fails. Only `http` and `https` addresses are accepted. In a web build, call it right after a click or a key, or the browser blocks it.
