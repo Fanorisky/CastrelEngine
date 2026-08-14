@@ -47,3 +47,5 @@ target_link_options(compiler PRIVATE
     -sEXPORTED_RUNTIME_METHODS=FS
     "SHELL:--embed-file ${rook}/lib@/lib"
     "SHELL:--embed-file ${engine}/lib@/lib")
+file(GLOB_RECURSE modules CONFIGURE_DEPENDS "${rook}/lib/*.rook" "${engine}/lib/*.rook")
+set_property(TARGET compiler PROPERTY LINK_DEPENDS "${modules}")
