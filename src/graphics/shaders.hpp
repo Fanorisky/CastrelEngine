@@ -132,6 +132,12 @@ uniform vec2 lampShadow[16];
 uniform vec2 lampGrid;
 uniform samplerCube surroundings;
 uniform float reflections;
+// Lights beyond the first ones, and panels of light: a set of them for every tile of the picture and every depth.
+uniform int lampCount;
+uniform mat4 lampView;
+uniform vec2 lampDepth;
+layout(std140) uniform CastrelLamps { vec4 lampData[960]; };
+layout(std140) uniform CastrelCells { uvec4 lampCells[640]; };
 #else
 out vec4 pixel;
 #endif
@@ -205,11 +211,10 @@ float visibility(float cosine) {
 }
 
 // The light of a lamp at this place, where `away` leads from the lamp to the surface.
-float reached(int light, vec3 away, vec3 n) {
-    float tile = lampShadow[light].x;
+float reached(vec2 shade, float radius, vec3 forward, vec3 away, vec3 n) {
+    float tile = shade.x;
     if (tile < 0.0) return 1.0;
-    float cone = lampShadow[light].y;
-    float radius = lightPosition[light].w;
+    float cone = shade.y;
     // Wide steps from the surface where the light grazes it.
     vec3 way = normalize(away);
     float slant = sqrt(max(1.0 - dot(n, way) * dot(n, way), 0.0));
@@ -217,7 +222,6 @@ float reached(int light, vec3 away, vec3 n) {
     vec2 uv;
     float ahead;
     if (cone > 0.0) {
-        vec3 forward = lightDirection[light].xyz;
         vec3 right = normalize(cross(abs(forward.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), forward));
         ahead = dot(away, forward);
         if (ahead <= 0.0) return 1.0;
@@ -291,6 +295,83 @@ vec3 illuminate(vec3 base, vec3 n, vec3 v, vec3 l, vec3 intensity,
     vec3 diffuse = (1.0 - fresnel) * (1.0 - metal) * base / 3.14159265;
     return (diffuse + specular) * intensity * cosine;
 }
+#ifdef CASTREL_RICH
+vec3 side(vec3 a, vec3 b) {
+    vec3 across = cross(a, b);
+    float sine = length(across);
+    return across * (sine > 1e-4 ? atan(sine, dot(a, b)) / sine : 1.0);
+}
+// A panel shines to one side, with the power of a point of light far away from it.
+vec3 panel(vec3 base, vec3 n, vec3 v, vec3 middle, vec3 right, vec3 up, vec3 color, float roughness, float metal) {
+    vec3 ahead = cross(up, right);
+    float area = length(ahead);
+    ahead /= area;
+    area *= 4.0;
+    float gap = -dot(middle, ahead);
+    if (gap <= 0.0) return vec3(0.0);
+    vec3 a = normalize(middle - right - up), b = normalize(middle + right - up);
+    vec3 c = normalize(middle + right + up), d = normalize(middle - right + up);
+    vec3 flow = (side(a, b) + side(b, c) + side(c, d) + side(d, a)) / 6.28318531;
+    if (dot(flow, middle) < 0.0) flow = -flow;
+    float size = length(flow);
+    // The part below the surface does not count.
+    float share = max((size * size + dot(flow, n)) / (size + 1.0), 0.0);
+    vec3 diffuse = (1.0 - metal) * 0.96 * base * color * share / area;
+    // The shine comes from the place of the panel closest to the mirrored view.
+    vec3 r = reflect(-v, n);
+    float slope = -dot(r, ahead);
+    vec3 hit = slope > 1e-3 ? r * (gap / slope) : r * 1e3;
+    vec3 off = hit - middle;
+    vec2 place = clamp(vec2(dot(off, right) / dot(right, right), dot(off, up) / dot(up, up)), -1.0, 1.0);
+    vec3 l = middle + right * place.x + up * place.y;
+    float dist2 = max(dot(l, l), 1e-6);
+    l *= inversesqrt(dist2);
+    float cosine = dot(n, l);
+    if (cosine <= 0.0) return diffuse;
+    roughness = max(roughness, 0.07);
+    float alpha = roughness * roughness;
+    float wide = min(alpha + 0.25 * sqrt(area / dist2), 1.0);
+    vec3 h = normalize(l + v);
+    float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 0.0001), vh = clamp(dot(v, h), 0.0, 1.0);
+    float s = nh * nh * (alpha * alpha - 1.0) + 1.0;
+    float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+    vec3 f0 = mix(vec3(0.04), base, metal);
+    vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    float shine = alpha * alpha / max(3.14159265 * s * s, 1e-7) * (alpha * alpha) / (wide * wide) /
+        (4.0 * (nv * (1.0 - k) + k) * (cosine * (1.0 - k) + k));
+    return diffuse + color * fresnel * (shine * cosine * max(-dot(l, ahead), 0.0) / (dist2 + area / 3.14159265));
+}
+vec3 lamps(vec3 base, vec3 n, vec3 v, float roughness, float metal) {
+    vec4 seen = lampView * vec4(world, 1.0);
+    ivec2 tile = ivec2(clamp((seen.xy / seen.w * 0.5 + 0.5) * 16.0, 0.0, 15.0));
+    int near2 = (tile.y * 16 + tile.x) * 2;
+    int deep = 512 + int(clamp((seen.z - lampDepth.x) * lampDepth.y, 0.0, 63.0)) * 2;
+    vec3 sum = vec3(0.0);
+    for (int word = 0; word * 32 < lampCount; ++word) {
+        uint bits = lampCells[near2 + word / 4][word % 4] & lampCells[deep + word / 4][word % 4];
+        while (bits != 0u) {
+            uint lowest = bits & (~bits + 1u);
+            bits ^= lowest;
+            int at = (word * 32 + ((floatBitsToInt(float(lowest)) >> 23) & 255) - 127) * 4;
+            vec4 place = lampData[at], dye = lampData[at + 1], way = lampData[at + 2], more = lampData[at + 3];
+            vec3 delta = place.xyz - world;
+            float dist2 = max(dot(delta, delta), 1e-6);
+            float falloff = max(1.0 - dist2 / (place.w * place.w), 0.0);
+            if (falloff == 0.0) continue;
+            vec3 power = dye.rgb * dye.a * falloff * falloff;
+            if (more.w > 0.0) {
+                sum += panel(base, n, v, delta, way.xyz, more.xyz, power, roughness, metal);
+                continue;
+            }
+            float cone = way.w < 0.0 ? 1.0 : smoothstep(way.w, more.x, dot(-delta * inversesqrt(dist2), way.xyz));
+            power *= cone / (1.0 + dist2);
+            if (cone > 0.0 && dot(n, delta) > 0.0) power *= reached(more.yz, place.w, way.xyz, -delta, n);
+            sum += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
+        }
+    }
+    return sum;
+}
+#endif
 #endif
 
 void main() {
@@ -381,10 +462,14 @@ void main() {
                        dot(-delta * inversesqrt(dist2), lightDirection[i].xyz));
         vec3 power = lightColor[i].rgb * lightColor[i].a * falloff * falloff * cone / (1.0 + dist2);
 #ifdef CASTREL_RICH
-        if (!unlit && falloff * cone > 0.0 && dot(n, delta) > 0.0) power *= reached(i, -delta, n);
+        if (!unlit && falloff * cone > 0.0 && dot(n, delta) > 0.0) 
+            power *= reached(lampShadow[i], radius, lightDirection[i].xyz, -delta, n);
 #endif
         if (!unlit) color += illuminate(base, n, v, delta * inversesqrt(dist2), power, roughness, metal);
     }
+#ifdef CASTREL_RICH
+    if (!unlit && lampCount > 0) color += lamps(base, n, v, roughness, metal);
+#endif
     color += emission;
     if (film == 0) {
         if (!unlit) color = color / (1.0 + color * 0.52);
@@ -456,6 +541,19 @@ void main() {
 }
 )glsl"
 constexpr auto screenVertex = CASTREL_SCREEN_MAIN;
+// A cube from one strip, for questions about what hides it.
+constexpr auto boxVertex = CASTREL_VERT_HEADER R"glsl(
+uniform mat4 matrix;
+void main() {
+    int bit = 1 << gl_VertexID;
+    gl_Position = matrix * vec4((0x287a & bit) != 0 ? 1.0 : -1.0, (0x02af & bit) != 0 ? 1.0 : -1.0,
+                                (0x31e3 & bit) != 0 ? 1.0 : -1.0, 1.0);
+}
+)glsl";
+constexpr auto boxFragment = CASTREL_FRAG_HEADER R"glsl(
+out vec4 pixel;
+void main() { pixel = vec4(1.0); }
+)glsl";
 constexpr auto skyVertex = CASTREL_VERT_HEADER CASTREL_SCREEN_MAIN;
 constexpr auto skyFragment = CASTREL_FRAG_HEADER R"glsl(
 in vec2 screen;

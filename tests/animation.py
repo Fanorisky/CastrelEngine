@@ -526,9 +526,11 @@ def shaped(path):
 
 MOVES = """import bytes
 import game
+import game.debug as debug
 import three
 import three.animation as animation
 import three.effects as effects
+import three.outline as edges
 import three.ray as ray
 import three.scene as scene
 
@@ -576,6 +578,25 @@ fn silhouette(rigs: [animation.Rig], where: String) {
         }
     }
     assert(inside > 60 && wrong <= 2, "${where}: ${wrong} of ${inside} differ")
+    world.sky.background = false
+    for child in 0..world.root.childCount() { edges.show(world.root.childAt(child), 0x00ff00, 2) }
+    target.begin()
+    target.clear(0, 0)
+    world.draw()
+    target.end()
+    let lines = target.pixels()
+    var close = 0
+    var lost = 0
+    for y in 4..76 {
+        for x in 4..76 {
+            let at = (y * 80 + x) * 4
+            if bytes.get(lines, at + 1) < 100 || bytes.get(lines, at) > 0 { continue }
+            var beside = false
+            for i in -3..4 { for j in -3..4 { if bytes.get(pixels, ((y + i) * 80 + x + j) * 4 + 3) > 0 { beside = true } } }
+            if beside { close += 1 } else { lost += 1 }
+        }
+    }
+    assert(close > 100 && lost == 0, "${where}: outline ${close} ${lost}")
 }
 
 fn main() {
@@ -603,7 +624,18 @@ fn main() {
     near(knee[0] * 2, mine[0], "knee of the bend")
     a.setPose("bend", 0.9)
     b.setPose("hop", 0.7)
-    if GL { silhouette([a, b, hop], "skins") }
+    if GL {
+        silhouette([a, b, hop], "skins")
+        // Another pose sends no vertices to the graphics card.
+        let world = scene.World()
+        world.addChild(a.node())
+        world.draw()
+        let before = debug.stats()
+        a.setPose("bend", 0.8)
+        world.draw()
+        assert(debug.stats().since(before).uploads == 0, "uploads")
+        a.setPose("bend", 0.9)
+    }
     a.rest()
     b.rest()
     a.turnBone(a.find("knee"), Vec3(0, 0, 0.5))

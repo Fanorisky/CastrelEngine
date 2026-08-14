@@ -115,11 +115,15 @@ Pipeline::Lit::Lit(const Program& p, bool complete) : pass(p, complete), colors(
     const std::pair<GLint&, const char*> extras[] = {
         {cascades, "cascades"},          {cascadeMatrix, "cascadeMatrix[0]"}, {cascadeBias, "cascadeBias"},
         {lampShadow, "lampShadow[0]"},   {lampGrid, "lampGrid"},              {reflections, "reflections"},
+        {lampCount, "lampCount"},        {lampView, "lampView"},              {lampDepth, "lampDepth"},
     };
     for (auto [input, name] : extras)
         input = location(p, name, false);
     glUniform1i(location(p, "lampMap", false), lampUnit);
     glUniform1i(location(p, "surroundings", false), skyUnit);
+    for (const auto& [name, binding] : {std::pair{"CastrelLamps", 0u}, std::pair{"CastrelCells", 1u}})
+        if (const auto index = glGetUniformBlockIndex(p.name(), name); index != GL_INVALID_INDEX)
+            glUniformBlockBinding(p.name(), index, binding);
     GLint unit = 1;
     for (auto name : {"shadowMap", "surfaceMap", "normalMap", "emissiveMap", "occlusionMap"})
         glUniform1i(location(p, name, complete), unit++);
@@ -291,12 +295,105 @@ void Pipeline::filter(int amount) {
                         std::clamp(amount, 1, std::max(1, int(most))));
 }
 
+// A light as four rows of the shader.
+static std::array<float, 16> pack(const Light& light, const std::pair<int, float>& shade) {
+    std::array<float, 16> row{light.position.x, light.position.y, light.position.z, light.radius,
+                              light.color.x, light.color.y, light.color.z, light.power};
+    row[11] = -1;
+    if (light.panel()) {
+        std::copy_n(&light.right.x, 3, &row[8]);
+        std::copy_n(&light.up.x, 3, &row[12]);
+        row[15] = 1;
+        return row;
+    }
+    if (light.outer >= 0) {
+        const auto d = light.direction.unit();
+        std::copy_n(&d.x, 3, &row[8]);
+        row[11] = std::max(0.f, std::cos(light.outer));
+        row[12] = std::max(row[11] + 1e-6f, std::cos(light.inner));
+    }
+    row[13] = float(shade.first);
+    row[14] = shade.second;
+    return row;
+}
+void Pipeline::sort(const View& frame) {
+    close.clear();
+    more.clear();
+    for (size_t i = 0; i < frame.lights.size(); ++i)
+        (frame.lights[i].panel() || close.size() == 16 ? more : close).push_back(i);
+}
+// Notes which of the other lights reach each tile of the picture and each depth.
+void Pipeline::share(const View& frame) {
+    constexpr size_t tiles = 16, depths = 64, most = 240;
+    if (!lamps) {
+        lamps = Lamps{};
+        glBindBuffer(GL_UNIFORM_BUFFER, lamps->data);
+        glBufferData(GL_UNIFORM_BUFFER, most * 64, nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_UNIFORM_BUFFER, lamps->cells);
+        glBufferData(GL_UNIFORM_BUFFER, (tiles * tiles + depths) * 32, nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBindBufferBase(GL_UNIFORM_BUFFER, 0, lamps->data);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 1, lamps->cells);
+    if (more.empty()) return;
+    std::vector<std::array<float, 16>> rows;
+    std::vector<std::array<uint32_t, 8>> cells(tiles * tiles + depths);
+    struct Reach {
+        std::array<float, 6> range;
+        bool whole;
+    };
+    std::vector<Reach> reaches;
+    float low = 1e30f, high = -1e30f;
+    for (const auto index : more) {
+        const auto& light = frame.lights[index];
+        rows.push_back(pack(light, frame.lamps[index]));
+        Reach reach{{1e30f, -1e30f, 1e30f, -1e30f, 1e30f, -1e30f}, false};
+        const auto middle = frame.view.point(light.position);
+        const auto& p = frame.projection.v;
+        for (int corner = 0; corner < 8; ++corner) {
+            const float r = light.radius;
+            const Vec3 at = middle + Vec3{corner & 1 ? r : -r, corner & 2 ? r : -r, corner & 4 ? r : -r};
+            const float w = p[3] * at.x + p[7] * at.y + p[11] * at.z + p[15];
+            const auto place = frame.projection.point(at);
+            reach.whole = reach.whole || w < 1e-3f;
+            const std::array<float, 3> spots{place.x / w, place.y / w, place.z};
+            for (size_t i = 0; i < 3; ++i) {
+                reach.range[i * 2] = std::min(reach.range[i * 2], spots[i]);
+                reach.range[i * 2 + 1] = std::max(reach.range[i * 2 + 1], spots[i]);
+            }
+        }
+        low = std::min(low, reach.range[4]);
+        high = std::max(high, reach.range[5]);
+        reaches.push_back(reach);
+    }
+    // A little more on both sides, against rounding.
+    const float gap = (high - low) * 1e-3f + 1e-3f;
+    lampStart = low - gap;
+    lampSteps = float(depths) / (high - low + 2 * gap);
+    const auto slot = [](float value, size_t count) { return size_t(std::clamp(value, 0.f, float(count - 1))); };
+    for (size_t i = 0; i < more.size(); ++i) {
+        const auto& [range, whole] = reaches[i];
+        const uint32_t bit = 1u << (i % 32);
+        for (size_t d = slot((range[4] - lampStart) * lampSteps - 0.01f, depths); d <= slot((range[5] - lampStart) * lampSteps + 0.01f, depths); ++d)
+            cells[tiles * tiles + d][i / 32] |= bit;
+        const auto tile = [&](size_t side, float shift) {
+            return whole ? (shift < 0 ? size_t(0) : tiles - 1) : slot((range[side] * 0.5f + 0.5f) * float(tiles) + shift, tiles);
+        };
+        for (size_t y = tile(2, -0.01f); y <= tile(3, 0.01f); ++y)
+            for (size_t x = tile(0, -0.01f); x <= tile(1, 0.01f); ++x)
+                cells[y * tiles + x][i / 32] |= bit;
+    }
+    glBindBuffer(GL_UNIFORM_BUFFER, lamps->data);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, GLsizeiptr(rows.size() * 64), rows.data());
+    glBindBuffer(GL_UNIFORM_BUFFER, lamps->cells);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, GLsizeiptr(cells.size() * 32), cells.data());
+}
+
 // Puts the joints of all skins into a picture that the vertices read.
 void Pipeline::carry(const View& frame) {
     if (frame.bones.empty()) return;
     auto& state = device.state;
     if (!bones) {
-        bones.emplace();
+        bones = Bones{};
         state.texture(boneUnit, bones->map);
         state.select(boneUnit);
         sampling(GL_NEAREST);
@@ -459,6 +556,7 @@ void Pipeline::between(const View& frame) {
         film->touch(frame, around);
         maps(frame);
     }
+    ask(frame);
     draw(frame.lines, frame, true);
 }
 void Pipeline::outline(const View& frame) {
@@ -537,7 +635,9 @@ void Pipeline::render(const View& frame) {
         if (!surroundings) surroundings.emplace(device);
         around = surroundings->show(env, picture, panorama ? panorama->light.get() : nullptr);
     }
-    rich = colorful && (around || env.cascades > 1 || env.lens.mirror > 0 || !frame.tiles.empty());
+    sort(frame);
+    rich = colorful && (!more.empty() || around || env.cascades > 1 || env.lens.mirror > 0 || !frame.tiles.empty());
+    if (rich) share(frame);
     carry(frame);
     castShadows(frame);
 
@@ -622,14 +722,19 @@ void Pipeline::illuminate(const Lit& to, const View& frame, const Matrix& projec
         glUniform4fv(to.cascadeBias, 1, frame.sunBias.data());
     }
     if (to.lampShadow >= 0) {
-        std::array<GLfloat, 32> lamps{};
-        for (size_t i = 0; i < size_t(frame.count); ++i) {
-            lamps[i * 2] = float(frame.lamps[i].first);
-            lamps[i * 2 + 1] = frame.lamps[i].second;
+        std::array<GLfloat, 32> shades{};
+        for (size_t i = 0; i < close.size(); ++i) {
+            shades[i * 2] = float(frame.lamps[close[i]].first);
+            shades[i * 2 + 1] = frame.lamps[close[i]].second;
         }
-        glUniform2fv(to.lampShadow, std::max(1, frame.count), lamps.data());
+        glUniform2fv(to.lampShadow, std::max(1, int(close.size())), shades.data());
         glUniform2f(to.lampGrid, float(std::max(1, lampMap.height * lampTilesPerRow / std::max(1, lampMap.width))),
                     1.f / float(env.lampSize));
+    }
+    if (to.lampCount >= 0) {
+        glUniform1i(to.lampCount, int(more.size()));
+        glUniform2f(to.lampDepth, lampStart, lampSteps);
+        matrix(to.lampView, projection);
     }
     glUniform1f(to.reflections, around ? env.reflections : 0);
     vector(to.eye, frame.camera.eye);
@@ -643,31 +748,18 @@ void Pipeline::illuminate(const Lit& to, const View& frame, const Matrix& projec
 
     std::array<GLfloat, 16> cones{};
     std::array<GLfloat, 64> pos{}, power{}, direction{};
-    for (int i = 0; i < frame.count; ++i) {
-        const auto& light = frame.lights[i];
-        int o = i * 4;
-        pos[o] = light.position.x;
-        pos[o + 1] = light.position.y;
-        pos[o + 2] = light.position.z;
-        pos[o + 3] = light.radius;
-        power[o] = light.color.x;
-        power[o + 1] = light.color.y;
-        power[o + 2] = light.color.z;
-        power[o + 3] = light.power;
-        direction[o + 3] = -1;
-        if (light.outer >= 0) {
-            const auto d = light.direction.unit();
-            direction[o] = d.x;
-            direction[o + 1] = d.y;
-            direction[o + 2] = d.z;
-            direction[o + 3] = std::max(0.f, std::cos(light.outer));
-            cones[i] = std::max(direction[o + 3] + 1e-6f, std::cos(light.inner));
-        }
+    for (size_t i = 0; i < close.size(); ++i) {
+        const auto lamp = pack(frame.lights[close[i]], frame.lamps[close[i]]);
+        std::copy_n(&lamp[0], 4, &pos[i * 4]);
+        std::copy_n(&lamp[4], 4, &power[i * 4]);
+        std::copy_n(&lamp[8], 4, &direction[i * 4]);
+        cones[i] = lamp[12];
     }
-    glUniform1i(to.lightCount, frame.count);
-    glUniform4fv(to.positions, frame.count, pos.data());
-    glUniform4fv(to.powers, frame.count, power.data());
-    glUniform4fv(to.directions, frame.count, direction.data());
-    glUniform1fv(to.inner, frame.count, cones.data());
+    const int count = int(close.size());
+    glUniform1i(to.lightCount, count);
+    glUniform4fv(to.positions, count, pos.data());
+    glUniform4fv(to.powers, count, power.data());
+    glUniform4fv(to.directions, count, direction.data());
+    glUniform1fv(to.inner, count, cones.data());
 }
 } // namespace castrel

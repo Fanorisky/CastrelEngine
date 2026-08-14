@@ -47,7 +47,7 @@ class Pipeline {
         GLint surfaceMapEnabled, normalMapEnabled, emissionMapEnabled, occlusionMapEnabled;
         GLint unlit, inner, fogRange, shadowBias, film;
         // Only in rich programs.
-        GLint cascades, cascadeMatrix, cascadeBias, lampShadow, lampGrid, reflections;
+        GLint cascades, cascadeMatrix, cascadeBias, lampShadow, lampGrid, reflections, lampCount, lampView, lampDepth;
         Lit(const Program&, bool complete);
     } surfaces;
     Pass shadowPass;
@@ -92,6 +92,25 @@ class Pipeline {
     };
     std::optional<Bones> bones;
     void carry(const View&);
+    // The lights in the inputs of the programs, and those that the programs look up.
+    std::vector<size_t> close, more;
+    struct Lamps {
+        Buffer data, cells;
+    };
+    std::optional<Lamps> lamps;
+    float lampStart = 0, lampSteps = 0;
+    // Boxes that something may hide, and whether the last answer was that they show.
+    struct Veil {
+        Query query;
+        bool waiting = false, seen = true;
+        uint64_t used = 0;
+    };
+    std::unordered_map<int64_t, Veil> veils;
+    std::optional<Program> box;
+    Layout boxes;
+    void ask(const View&);
+    void sort(const View&);
+    void share(const View&);
     void open(DepthMap&, int width, int height);
     void castShadows(const View&);
     void illuminate(const Lit&, const View&, const Matrix&) const;
@@ -112,6 +131,8 @@ class Pipeline {
     const Pass& select(const View&);
 
   public:
+    void reveal(int64_t veil);
+    bool seen(int64_t veil);
     explicit Pipeline(Device&);
     std::unique_ptr<GpuMesh> upload(const Geometry& data);
     void update(const GpuMesh&, const std::vector<Vertex>&);

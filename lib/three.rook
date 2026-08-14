@@ -162,6 +162,9 @@ extern fn castrelSurfaces(items: [Float], handle: Int, color: Int, emission: Flo
 extern fn castrelSpotLight(x: Float, y: Float, z: Float, radius: Float, color: Int,
                            power: Float, dx: Float, dy: Float, dz: Float,
                            outer: Float, inner: Float)
+extern fn castrelAreaLight(x: Float, y: Float, z: Float, radius: Float, color: Int, power: Float,
+                           directionX: Float, directionY: Float, directionZ: Float,
+                           upX: Float, upY: Float, upZ: Float, width: Float, height: Float)
 
 // GPU-backed indexed meshes and instanced 3D scenes.
 class Mesh3DModel {
@@ -272,6 +275,14 @@ class SpotLight3D extends Light3D {
     var direction: Vec3 = Vec3(0, -1, 0)
     var outerAngle: Float = 0.6
     var innerAngle: Float = 0.4
+}
+
+// A panel such as a window or a screen. It shines to one side and casts no shadows.
+class AreaLight3D extends Light3D {
+    var direction: Vec3 = Vec3(0, -1, 0)
+    var up: Vec3 = Vec3(0, 1, 0)
+    var width: Float = 1
+    var height: Float = 1
 }
 
 class Material3D {
@@ -430,6 +441,13 @@ class GpuScene3D {
         castrelSpotLight(source.position.x, source.position.y, source.position.z,
                          source.radius, source.color, source.power, source.direction.x,
                          source.direction.y, source.direction.z, source.outerAngle, source.innerAngle)
+    }
+
+    fn areaLight(source: AreaLight3D) {
+        if source.castsShadow { castrelLampCasts() }
+        castrelAreaLight(source.position.x, source.position.y, source.position.z, source.radius, source.color,
+                         source.power, source.direction.x, source.direction.y, source.direction.z,
+                         source.up.x, source.up.y, source.up.z, source.width, source.height)
     }
 
     fn draw(mesh: Mesh3DModel, position: Vec3, rotation: Vec3, scale: Vec3,

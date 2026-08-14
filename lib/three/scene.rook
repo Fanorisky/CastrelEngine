@@ -172,6 +172,7 @@ class World extends Scene {
     var root: Node3D = Node3D()
     var lights: [Light3D] = []
     var spotlights: [SpotLight3D] = []
+    var areaLights: [AreaLight3D] = []
     private var pass: GpuScene3D = GpuScene3D()
 
     fn addChild(node: Node3D) -> Node3D { return this.root.addChild(node) }
@@ -179,7 +180,8 @@ class World extends Scene {
     fn setCamera(next: Camera3D) { this.camera = next }
     fn addLight(light: Light3D) { this.lights.push(light) }
     fn addSpotLight(light: SpotLight3D) { this.spotlights.push(light) }
-    fn clearLights() { this.lights.clear(); this.spotlights.clear() }
+    fn addAreaLight(light: AreaLight3D) { this.areaLights.push(light) }
+    fn clearLights() { this.lights.clear(); this.spotlights.clear(); this.areaLights.clear() }
 
     override fn update(dt: Float) { this.root.updateTree(dt) }
     override fn draw() {
@@ -188,6 +190,7 @@ class World extends Scene {
         this.pass.begin()
         for light in this.lights { this.pass.light(light) }
         for spot in this.spotlights { this.pass.spotlight(spot) }
+        for panel in this.areaLights { this.pass.areaLight(panel) }
         this.root.drawTree()
         this.pass.end()
     }

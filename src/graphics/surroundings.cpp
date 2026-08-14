@@ -99,6 +99,7 @@ Contours::Contours(Device& d)
     glUniform1i(spread.uniform("source"), 0);
     shape.use();
     glUniform1i(shape.uniform("baseMap"), 0);
+    glUniform1i(shape.uniform("castrelBones"), 16);
     device.state.forget();
 }
 void Contours::open() {

@@ -144,6 +144,7 @@ EXT(castrelScene, "fffffffffiiffffffifbfiifff", CV_VOID, (g.beginScene(a,true),c
 EXT(castrelSpotLight, "ffffiffffff", CV_VOID,
     (g.illuminate({g.vector(a),float(a[3].f),castrel::rgb(uint32_t(a[4].i)),
                            float(a[5].f),g.vector(a+6),float(a[9].f),float(a[10].f)}),cv_void()))
+EXT(castrelAreaLight, "ffffifffffffff", CV_VOID, (g.panelLight(a),cv_void()))
 EXT(castrelNode, "fffffffff", CV_FLOAT, cv_float(g.scene().push(g.pose(a))))
 EXT(castrelNodeEnd, "", CV_VOID, (g.scene().pop(),cv_void()))
 EXT(castrelImported, "ib", CV_VOID, (g.scene().draw(a[0].i,g.scene().current(),nullptr,a[1].i),cv_void()))
@@ -241,6 +242,10 @@ EXT(castrelBuffer, "isi", CV_INT, cv_int(g.shading.createBuffer(a[0].i,cv_chars(
 EXT(castrelBufferWrite, "iia", CV_VOID, (g.writeBuffer(a),cv_void()), "arg2:[Float]")
 EXT(castrelBufferRead, "i", CV_ARRAY, g.readBuffer(c,a[0].i), "result:[Float]")
 EXT(castrelBufferFree, "i", CV_VOID, (g.shading.freeBuffer(a[0].i),cv_void()))
+EXT(castrelDecal, "iaaffffffffff", CV_ARRAY, g.floats(c,g.scene().decal(a[0].i,g.matrix(a[1]),g.matrix(a[2]),g.vector(a+3),g.vector(a+6),float(a[9].f),g.vector(a+10))), "arg1:[Float];arg2:[Float];result:[Float]")
+EXT(castrelMerge, "aa", CV_INT, cv_int(g.merge(a)), "arg0:[Int];arg1:[Float]")
+EXT(castrelVeil, "iffffff", CV_INT, cv_int(g.scene().veil(a[0].i,g.vector(a+1),g.vector(a+4))))
+EXT(castrelUnveil, "", CV_VOID, (g.scene().unveil(),cv_void()))
 EXT(castrelMany, "i", CV_VOID, (g.scene().many(dim(a[0].i,0,1<<24)),cv_void()))
 EXT(castrelShaderOwn, "isa", CV_VOID, (g.setShaderOwn(a),cv_void()), "arg2:[Float]")
 EXT(castrelShaderStack, "a", CV_INT, cv_int(g.stackShaders(a)), "arg0:[Int]")

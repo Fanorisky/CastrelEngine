@@ -401,6 +401,21 @@ struct Game final : Platform {
         light.casts = std::exchange(lampCasts, false);
         scene().illuminate(light);
     }
+    void panelLight(const CvValue* a) {
+        const auto ahead = vector(a + 6);
+        auto up = vector(a + 9);
+        const float width = float(a[12].f), height = float(a[13].f);
+        if (!(width > 0 && width <= 1e5f && height > 0 && height <= 1e5f)) throw std::runtime_error("invalid size of an area light");
+        if (!ahead.valid() || !up.valid() || ahead.length() < 1e-6f) throw std::runtime_error("invalid light");
+        const auto forward = ahead.unit();
+        if (forward.cross(up).length() < 1e-3f * up.length() || up.length() < 1e-6f)
+            up = std::abs(forward.y) > 0.9f ? castrel::Vec3{0, 0, 1} : castrel::Vec3{0, 1, 0};
+        const auto right = forward.cross(up).unit();
+        castrel::Light light{vector(a), float(a[3].f), castrel::rgb(uint32_t(a[4].i)), float(a[5].f)};
+        light.right = right * (width / 2);
+        light.up = right.cross(forward) * (height / 2);
+        illuminate(light);
+    }
     static castrel::Matrix matrix(const CvValue& value) {
         const auto numbers = rook::elements<double>(value);
         if (numbers.size() != 16) throw std::runtime_error("a matrix has sixteen numbers");
@@ -485,11 +500,10 @@ struct Game final : Platform {
         return nodes[size_t(index)];
     }
     static CvValue floats(CvContext* ctx, std::span<const float> numbers) {
-        std::array<CvValue, 16> values;
-        if (numbers.size() > values.size()) throw std::runtime_error("invalid vector length");
-        for (size_t i = 0; i < numbers.size(); ++i)
-            values[i] = cv_float(numbers[i]);
-        return cv_array(ctx, int(numbers.size()), values.data());
+        std::vector<CvValue> values;
+        for (const float number : numbers)
+            values.push_back(cv_float(number));
+        return cv_array(ctx, int(values.size()), values.data());
     }
     CvValue modelBounds(CvContext* ctx, int64_t handle) {
         const auto& b = scene().exact(handle).bounds;
@@ -1424,6 +1438,13 @@ struct Game final : Platform {
         for (const auto& name : scene().shapes(id))
             result += name + '\n';
         return result;
+    }
+    int64_t merge(const CvValue* a) {
+        const auto numbers = rook::elements<double>(a[1]);
+        std::vector<castrel::Matrix> places(numbers.size() / 16);
+        for (size_t i = 0; i < places.size() * 16; ++i)
+            places[i / 16].v[i % 16] = float(numbers[i]);
+        return scene().merge(rook::elements<int64_t>(a[0]), places);
     }
     void sway(const CvValue* a) {
         const auto place = rook::elements<double>(a[2]);

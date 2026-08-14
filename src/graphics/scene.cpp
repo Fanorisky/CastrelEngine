@@ -337,7 +337,10 @@ void Scene::release(int64_t handle) {
     if (--found->second.references) return;
     clearTextures(found->second);
     const auto source = found->second.source;
+    const auto holds = std::move(found->second.holds);
     models.erase(found);
+    for (const auto held : holds)
+        release(held);
     if (source) release(source);
 }
 
@@ -386,7 +389,10 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     frame.camera = camera;
     frame.sky = sky;
     frame.sky.sun = sky.sun.unit();
-    frame.count = 0;
+    frame.lights.clear();
+    frame.veils.clear();
+    veiled = 0;
+    frame.lamps.clear();
     transforms.clear();
     transforms.push_back(Matrix::identity());
     frame.draws.clear();
@@ -485,11 +491,28 @@ void Scene::billboard(Vec3 position, float size, const Material& material) {
                       v[10], 0, origin.x, origin.y, origin.z, 1}};
     queue(0, 0, *particle, particle->bounds, transform, material);
 }
+// The light of a panel that a surface gets, as in the shader.
+static float panelShare(const Light& light, Vec3 place, Vec3 normal) {
+    const auto middle = light.position - place;
+    auto ahead = light.up.cross(light.right);
+    const float area = ahead.length();
+    if (middle.dot(ahead) >= 0) return 0;
+    const std::array<Vec3, 4> corners{(middle - light.right - light.up).unit(), (middle + light.right - light.up).unit(),
+                                      (middle + light.right + light.up).unit(), (middle - light.right + light.up).unit()};
+    Vec3 flow{};
+    for (size_t i = 0; i < 4; ++i) {
+        const auto across = corners[i].cross(corners[(i + 1) % 4]);
+        const float sine = across.length();
+        flow = flow + across * (sine > 1e-4f ? std::atan2(sine, corners[i].dot(corners[(i + 1) % 4])) / sine : 1);
+    }
+    flow = flow * ((flow.dot(middle) < 0 ? -1.f : 1.f) / (2 * pi));
+    const float size = flow.length();
+    return std::max(0.f, (size * size + flow.dot(normal)) / (size + 1)) / (area * 4);
+}
 void Scene::illuminate(const Light& light) {
     requirePass();
-    if (frame.count >= int(frame.lights.size()))
-        throw std::runtime_error("a scene supports up to 16 local lights");
-    if (!light.position.valid() || !light.direction.valid())
+    if (frame.lights.size() >= 256) throw std::runtime_error("a scene supports up to 256 local lights");
+    if (!light.position.valid() || !light.direction.valid() || !light.right.valid() || !light.up.valid())
         throw std::runtime_error("invalid light");
     range(light.radius, 0.001f, 1e6f, "invalid light radius");
     range(light.power, 0, 1e6f, "invalid light power");
@@ -497,12 +520,18 @@ void Scene::illuminate(const Light& light) {
         range(light.outer, 0.001f, pi * 0.5f, "spotlight outer angle must be below 90 degrees");
         range(light.inner, 0, light.outer, "spotlight inner angle must be within the outer cone");
     }
-    auto& stored = frame.lights[frame.count++];
-    stored = light;
+    auto& stored = frame.lights.emplace_back(light);
     if (light.outer >= 0) stored.direction = light.direction.unit();
-    auto& [first, cone] = frame.lamps[size_t(frame.count) - 1];
+    auto& [first, cone] = frame.lamps.emplace_back();
     first = -1;
     cone = 0;
+    if (light.panel()) {
+        size_t panels = 0;
+        for (const auto& other : frame.lights)
+            panels += other.panel();
+        if (light.casts) throw std::runtime_error("an area light casts no shadows");
+        if (panels > 128) throw std::runtime_error("a scene supports up to 128 area lights");
+    }
     if (!light.casts || !device || light.power == 0) return;
     const bool narrow = light.outer >= 0 && light.outer <= widestCone;
     first = int(frame.tiles.size());
@@ -563,7 +592,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Sphe
     }
     auto center = transform.point(bounds.center);
     auto radius = bounds.radius * transform.radiusScale();
-    bool visible = copies || cameraVolume->visible({center, radius});
+    bool visible = !veiled && (copies || cameraVolume->visible({center, radius}));
     const auto shadow = shadows(material, {center, radius});
     if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
@@ -660,7 +689,7 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             transform.affine();
             if (transform.flat()) continue;
             const Sphere bounds{transform.point(around.center), around.radius * transform.radiusScale()};
-            const bool visible = cameraVolume->visible(bounds);
+            const bool visible = !veiled && cameraVolume->visible(bounds);
             const auto shadow = shadows(material, bounds);
             if (!visible) ++(device ? device->stats : previewStats).culled;
             if (!visible && !shadow) continue;
@@ -895,12 +924,15 @@ void Scene::preview() {
             float direct = std::max(0.f, normal.dot(sky.sun)) * sky.intensity / pi;
             float base = sky.ambient + item.emission;
             Vec3 brightness = sky.light * direct + Vec3{base, base, base};
-            for (int j = 0; j < frame.count; ++j) {
-                const auto& light = frame.lights[j];
+            for (const auto& light : frame.lights) {
                 auto diff = light.position - center;
                 float distance = diff.length();
                 if (distance < 1e-5f || distance >= light.radius) continue;
                 float falloff = 1 - distance * distance / (light.radius * light.radius);
+                if (light.panel()) {
+                    brightness = brightness + light.color * (panelShare(light, center, normal) * light.power * falloff * falloff);
+                    continue;
+                }
                 float cone = 1;
                 if (light.outer != -1) {
                     float c = light.direction.dot(diff * (-1.f / distance));

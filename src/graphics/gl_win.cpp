@@ -155,6 +155,20 @@ using Fn_glVertexAttribIPointer = void(APIENTRY*)(GLuint index, GLint size, GLen
 Fn_glVertexAttribIPointer pfn_glVertexAttribIPointer = nullptr;
 using Fn_glUniform3i = void(APIENTRY*)(GLint location, GLint v0, GLint v1, GLint v2);
 Fn_glUniform3i pfn_glUniform3i = nullptr;
+using Fn_glGetUniformBlockIndex = GLuint(APIENTRY*)(GLuint program, const GLchar* name);
+Fn_glGetUniformBlockIndex pfn_glGetUniformBlockIndex = nullptr;
+using Fn_glUniformBlockBinding = void(APIENTRY*)(GLuint program, GLuint index, GLuint binding);
+Fn_glUniformBlockBinding pfn_glUniformBlockBinding = nullptr;
+using Fn_glGenQueries = void(APIENTRY*)(GLsizei n, GLuint* ids);
+Fn_glGenQueries pfn_glGenQueries = nullptr;
+using Fn_glDeleteQueries = void(APIENTRY*)(GLsizei n, const GLuint* ids);
+Fn_glDeleteQueries pfn_glDeleteQueries = nullptr;
+using Fn_glBeginQuery = void(APIENTRY*)(GLenum target, GLuint id);
+Fn_glBeginQuery pfn_glBeginQuery = nullptr;
+using Fn_glEndQuery = void(APIENTRY*)(GLenum target);
+Fn_glEndQuery pfn_glEndQuery = nullptr;
+using Fn_glGetQueryObjectuiv = void(APIENTRY*)(GLuint id, GLenum name, GLuint* value);
+Fn_glGetQueryObjectuiv pfn_glGetQueryObjectuiv = nullptr;
 
 void* requireProc(const char* name) {
     void* proc = reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
@@ -235,6 +249,13 @@ void castrelLoadGL() {
     pfn_glUnmapBuffer = reinterpret_cast<Fn_glUnmapBuffer>(requireProc("glUnmapBuffer"));
     pfn_glVertexAttribIPointer = reinterpret_cast<Fn_glVertexAttribIPointer>(requireProc("glVertexAttribIPointer"));
     pfn_glUniform3i = reinterpret_cast<Fn_glUniform3i>(requireProc("glUniform3i"));
+    pfn_glGetQueryObjectuiv = reinterpret_cast<Fn_glGetQueryObjectuiv>(requireProc("glGetQueryObjectuiv"));
+    pfn_glEndQuery = reinterpret_cast<Fn_glEndQuery>(requireProc("glEndQuery"));
+    pfn_glBeginQuery = reinterpret_cast<Fn_glBeginQuery>(requireProc("glBeginQuery"));
+    pfn_glDeleteQueries = reinterpret_cast<Fn_glDeleteQueries>(requireProc("glDeleteQueries"));
+    pfn_glGenQueries = reinterpret_cast<Fn_glGenQueries>(requireProc("glGenQueries"));
+    pfn_glUniformBlockBinding = reinterpret_cast<Fn_glUniformBlockBinding>(requireProc("glUniformBlockBinding"));
+    pfn_glGetUniformBlockIndex = reinterpret_cast<Fn_glGetUniformBlockIndex>(requireProc("glGetUniformBlockIndex"));
 }
 
 void APIENTRY castrel_glActiveTexture(GLenum texture) { pfn_glActiveTexture(texture); }
@@ -308,4 +329,11 @@ void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeip
 GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target) { return pfn_glUnmapBuffer(target); }
 void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer) { pfn_glVertexAttribIPointer(index, size, type, stride, pointer); }
 void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2) { pfn_glUniform3i(location, v0, v1, v2); }
+void APIENTRY castrel_glGetQueryObjectuiv(GLuint id, GLenum name, GLuint* value) { pfn_glGetQueryObjectuiv(id, name, value); }
+void APIENTRY castrel_glEndQuery(GLenum target) { pfn_glEndQuery(target); }
+void APIENTRY castrel_glBeginQuery(GLenum target, GLuint id) { pfn_glBeginQuery(target, id); }
+void APIENTRY castrel_glDeleteQueries(GLsizei n, const GLuint* ids) { pfn_glDeleteQueries(n, ids); }
+void APIENTRY castrel_glGenQueries(GLsizei n, GLuint* ids) { pfn_glGenQueries(n, ids); }
+void APIENTRY castrel_glUniformBlockBinding(GLuint program, GLuint index, GLuint binding) { pfn_glUniformBlockBinding(program, index, binding); }
+GLuint APIENTRY castrel_glGetUniformBlockIndex(GLuint program, const GLchar* name) { return pfn_glGetUniformBlockIndex(program, name); }
 #endif

@@ -60,6 +60,7 @@ template <auto generate, auto destroy> class Name {
 };
 using Texture = Name<glGenTextures, glDeleteTextures>;
 using Buffer = Name<glGenBuffers, glDeleteBuffers>;
+using Query = Name<glGenQueries, glDeleteQueries>;
 using Sampler = Name<glGenSamplers, glDeleteSamplers>;
 using Layout = Name<glGenVertexArrays, glDeleteVertexArrays>;
 using Framebuffer = Name<glGenFramebuffers, glDeleteFramebuffers>;

@@ -51,6 +51,9 @@ struct Light {
     Vec3 direction{};
     float outer = -1, inner = -1;
     bool casts = false;
+    // Half of the sides of a panel, which shines along cross(up, right).
+    Vec3 right{}, up{};
+    bool panel() const { return right.dot(right) > 0; }
 };
 struct Pose {
     Vec3 position, rotation, scale;
@@ -118,6 +121,8 @@ struct Model {
     Sphere bounds;
     // The model whose meshes and textures this copy uses, or zero.
     int64_t source = 0;
+    // Models whose textures a merged one uses.
+    std::vector<int64_t> holds{};
     std::vector<Layer> stance{};
     std::vector<Lent> lent{};
     std::map<std::string, float, std::less<>> shapes{};
@@ -182,12 +187,11 @@ struct View {
     std::array<float, maxCascades> sunBias{};
     std::vector<Matrix> tiles;
     // The first tile of each light, or -1, and the scale of a cone.
-    std::array<std::pair<int, float>, 16> lamps{};
+    std::vector<std::pair<int, float>> lamps;
     std::shared_ptr<const std::vector<uint16_t>> panorama;
     int panoramaWidth = 0, panoramaHeight = 0;
     std::vector<Contour> contours;
-    std::array<Light, 16> lights{};
-    int count = 0;
+    std::vector<Light> lights;
     std::vector<Draw> draws;
     std::vector<std::array<float, 16>> own;
     // Three rows for each joint of the skins in the picture.
@@ -197,6 +201,8 @@ struct View {
     std::vector<CloudDraw> clouds;
     // Triangles of trails, and those that add their light.
     std::array<std::vector<RibbonVertex>, 2> ribbons;
+    // Boxes that something may hide.
+    std::vector<std::pair<int64_t, Matrix>> veils;
     Pass pass = Pass::Color;
     bool nearest = false;
 };
@@ -215,6 +221,8 @@ class Scene {
     std::optional<Frustum> cameraVolume;
     std::vector<Frustum> sunVolumes, lampVolumes;
     uint32_t shadows(const Material&, const Sphere&) const;
+    int64_t nextVeil = 0;
+    int veiled = 0;
     int contour = -1;
     std::vector<int> outerContours;
     bool active = false;
@@ -285,6 +293,13 @@ class Scene {
     int64_t rig(int64_t handle);
     void pose(int64_t handle, std::vector<Layer>);
     // Adds the clips of a model whose nodes have the same names.
+    std::vector<float> decal(int64_t handle, const Matrix& place, const Matrix& group, Vec3 point, Vec3 normal, float turn,
+                             Vec3 size);
+    int64_t merge(std::span<const int64_t> handles, std::span<const Matrix> places);
+    // Objects until unveil() only cast shadows while something hides the box. Returns the number of the
+    // box, which is negative then.
+    int64_t veil(int64_t id, Vec3 low, Vec3 high);
+    void unveil();
     void learn(int64_t handle, int64_t from);
     // The clips of a model and those it learned.
     std::vector<const Clip*> clips(int64_t handle);

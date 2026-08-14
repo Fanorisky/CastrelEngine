@@ -146,6 +146,20 @@ void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum ty
 #define glVertexAttribIPointer castrel_glVertexAttribIPointer
 void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2);
 #define glUniform3i castrel_glUniform3i
+GLuint APIENTRY castrel_glGetUniformBlockIndex(GLuint program, const GLchar* name);
+#define glGetUniformBlockIndex castrel_glGetUniformBlockIndex
+void APIENTRY castrel_glUniformBlockBinding(GLuint program, GLuint index, GLuint binding);
+#define glUniformBlockBinding castrel_glUniformBlockBinding
+void APIENTRY castrel_glGenQueries(GLsizei n, GLuint* ids);
+#define glGenQueries castrel_glGenQueries
+void APIENTRY castrel_glDeleteQueries(GLsizei n, const GLuint* ids);
+#define glDeleteQueries castrel_glDeleteQueries
+void APIENTRY castrel_glBeginQuery(GLenum target, GLuint id);
+#define glBeginQuery castrel_glBeginQuery
+void APIENTRY castrel_glEndQuery(GLenum target);
+#define glEndQuery castrel_glEndQuery
+void APIENTRY castrel_glGetQueryObjectuiv(GLuint id, GLenum name, GLuint* value);
+#define glGetQueryObjectuiv castrel_glGetQueryObjectuiv
 
 void castrelLoadGL();
 #endif

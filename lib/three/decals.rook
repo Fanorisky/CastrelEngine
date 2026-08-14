@@ -1,0 +1,116 @@
+namespace three.decals
+import three
+import three.material as materials
+import three.math as math
+import three.mesh as mesh
+import three.scene as scene
+
+extern fn castrelDecal(handle: Int, place: [Float], group: [Float], x: Float, y: Float, z: Float,
+                       normalX: Float, normalY: Float, normalZ: Float, turn: Float,
+                       width: Float, height: Float, depth: Float) -> [Float]
+
+private class Piece {
+    var vertices: [Float]
+}
+
+// Not a mesh of the node, so that rays and other decals do not find it.
+private class Cover extends scene.Node3D {
+    private var pool: Decals
+    private var pieces: [Piece] = []
+    private var shown: Mesh3DModel = Mesh3DModel()
+
+    constructor(pool: Decals) { this.pool = pool }
+
+    fn put(piece: Piece) { this.pieces.push(piece); this.rebuild() }
+    fn drop() {
+        let rest: [Piece] = []
+        for i in 1..this.pieces.length { rest.push(this.pieces[i]) }
+        this.pieces = rest
+        this.rebuild()
+    }
+    private fn rebuild() {
+        if this.pieces.length == 0 { this.shown.release(); return }
+        let builder = mesh.Builder()
+        for piece in this.pieces {
+            for value in piece.vertices { builder.vertices.push(value) }
+        }
+        for i in 0..builder.count() { builder.corners.push(i) }
+        builder.apply(this.shown)
+    }
+    override fn draw() {
+        if this.shown.handle != 0 { this.pool.material.submit(this.shown.handle, false) }
+    }
+    override fn dispose() {
+        this.shown.release()
+        this.pieces.clear()
+        super.dispose()
+    }
+}
+
+// Bullet holes, footprints, blood and signs that lie on the surfaces of other objects.
+class Decals {
+    var material: Material3D = Material3D()
+    // The oldest ones go when there are more.
+    var limit: Int
+    private var covers: [Cover] = []
+    private var order: [Cover] = []
+
+    constructor(texture: Int = 0, limit: Int = 200) {
+        this.limit = limit
+        this.material.texture = texture
+        this.material.alphaMode = materials.BLEND
+        this.material.castsShadow = false
+        this.material.roughness = 1
+    }
+
+    // Covers an object and everything below it around a point, and moves with the object. The point and
+    // the normal are those of a hit of a ray. Returns false when nothing is there.
+    fn add(node: scene.Node3D, point: Vec3, normal: Vec3, width: Float, height: Float, turn: Float = 0,
+           depth: Float = 0) -> Bool {
+        var deep = depth
+        if deep <= 0 { deep = max(width, height) }
+        let vertices: [Float] = []
+        let group = node.globalTransform()
+        this.collect(node, group, group, point, normal, turn, Vec3(width, height, deep), vertices)
+        if vertices.length == 0 { return false }
+        var cover = this.on(node)
+        cover.put(Piece(vertices))
+        this.order.push(cover)
+        while this.order.length > this.limit { this.removeOldest() }
+        return true
+    }
+    private fn on(node: scene.Node3D) -> Cover {
+        for cover in this.covers {
+            if cover.attached() && cover.parentNode() == node { return cover }
+        }
+        let cover = Cover(this)
+        node.addChild(cover)
+        this.covers.push(cover)
+        return cover
+    }
+    private fn collect(node: scene.Node3D, place: math.Matrix4, group: math.Matrix4, point: Vec3, normal: Vec3,
+                       turn: Float, size: Vec3, to: [Float]) {
+        if !node.visible { return }
+        if node.mesh.handle != 0 {
+            for value in castrelDecal(node.mesh.handle, place.values, group.values, point.x, point.y, point.z,
+                                      normal.x, normal.y, normal.z, turn, size.x, size.y, size.z) { to.push(value) }
+        }
+        for i in 0..node.childCount() {
+            let child = node.childAt(i)
+            this.collect(child, place.multiply(child.localTransform()), group, point, normal, turn, size, to)
+        }
+    }
+    fn count() -> Int { return this.order.length }
+    fn removeOldest() {
+        if this.order.length == 0 { return }
+        let rest: [Cover] = []
+        for i in 1..this.order.length { rest.push(this.order[i]) }
+        this.order[0].drop()
+        this.order = rest
+    }
+    fn clear() {
+        for cover in this.covers { cover.dispose() }
+        this.covers.clear()
+        this.order.clear()
+    }
+}

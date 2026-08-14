@@ -1,0 +1,166 @@
+namespace three.level
+import three
+import three.math as math
+import three.scene as scene
+
+extern fn castrelMerge(handles: [Int], places: [Float]) -> Int
+extern fn castrelVeil(id: Int, lowX: Float, lowY: Float, lowZ: Float, highX: Float, highY: Float, highZ: Float) -> Int
+extern fn castrelUnveil()
+
+private class Group {
+    var material: [Material3D]
+    var cellX: Int
+    var cellZ: Int
+    var wireframe: Bool
+    var handles: [Int] = []
+    var places: [Float] = []
+
+    constructor(material: [Material3D], cellX: Int, cellZ: Int, wireframe: Bool) {
+        this.material = material
+        this.cellX = cellX
+        this.cellZ = cellZ
+        this.wireframe = wireframe
+    }
+}
+
+private fn gather(node: scene.Node3D, place: math.Matrix4, cell: Float, groups: [Group]) {
+    if !node.visible { return }
+    if node.mesh.handle != 0 {
+        var x = 0
+        var z = 0
+        if cell > 0 {
+            x = int(floor(place.values[12] / cell))
+            z = int(floor(place.values[14] / cell))
+        }
+        let material: [Material3D] = []
+        if !node.imported { material.push(node.material) }
+        var found = -1
+        for i in 0..groups.length {
+            let group = groups[i]
+            if group.cellX != x || group.cellZ != z || group.wireframe != node.wireframe ||
+               group.material.length != material.length { continue }
+            if material.length == 0 || group.material[0] == material[0] { found = i; break }
+        }
+        if found < 0 {
+            found = groups.length
+            groups.push(Group(material, x, z, node.wireframe))
+        }
+        groups[found].handles.push(node.mesh.handle)
+        for value in place.values { groups[found].places.push(value) }
+    }
+    for i in 0..node.childCount() { gather(node.childAt(i), place.multiply(node.childAt(i).localTransform()), cell, groups) }
+}
+
+// Joins everything below a node that never moves. Objects with the same Material3D become one mesh, and so
+// do equal materials of imported models. With a cell size, objects far from each other stay apart, so that
+// the ones outside of the picture still cost nothing. Dispose of the node afterwards.
+fn merge(root: scene.Node3D, cell: Float = 0) -> scene.Node3D {
+    let groups: [Group] = []
+    gather(root, math.identity(), cell, groups)
+    let result = scene.Node3D()
+    result.position = root.position
+    result.rotation = root.rotation
+    result.scale = root.scale
+    for group in groups {
+        let node = scene.Node3D()
+        node.mesh.handle = castrelMerge(group.handles, group.places)
+        node.wireframe = group.wireframe
+        node.imported = group.material.length == 0
+        if !node.imported { node.material = group.material[0] }
+        result.addChild(node)
+    }
+    return result
+}
+
+// Leaves out what is below it while other objects hide the box around it. The graphics card answers a few
+// frames later, so give the box some room. Shadows stay.
+class Hideable extends scene.Node3D {
+    var low: Vec3
+    var high: Vec3
+    // Whether the last frame left it out.
+    var hidden: Bool = false
+    private var number: Int = 0
+
+    constructor(low: Vec3, high: Vec3) {
+        this.low = low
+        this.high = high
+    }
+    override fn drawTree() {
+        if !this.visible { return }
+        let p = this.position
+        let r = this.rotation
+        let s = this.scale
+        castrelNode(p.x, p.y, p.z, r.x, r.y, r.z, s.x, s.y, s.z)
+        let answer = castrelVeil(this.number, this.low.x, this.low.y, this.low.z, this.high.x, this.high.y, this.high.z)
+        castrelNodeEnd()
+        this.hidden = answer < 0
+        this.number = int(abs(answer))
+        super.drawTree()
+        if this.hidden { castrelUnveil() }
+    }
+}
+
+private class Chunk {
+    var x: Int
+    var z: Int
+    var node: scene.Node3D
+}
+
+// Makes the squares of a large level around the camera and drops those far away.
+class Chunks extends scene.Node3D {
+    var size: Float
+    // How many squares to show in each direction.
+    var reach: Int
+    // How many squares one update can make.
+    var budget: Int = 1
+    private var make: fn(Int, Int) -> scene.Node3D
+    private var made: [Chunk] = []
+
+    // `make` gets the numbers of a square and returns its objects, placed from the corner of the square.
+    constructor(size: Float, reach: Int, make: fn(Int, Int) -> scene.Node3D) {
+        assert(size > 0 && reach >= 0, "invalid size of the chunks")
+        this.size = size
+        this.reach = reach
+        this.make = make
+    }
+    fn count() -> Int { return this.made.length }
+    private fn known(x: Int, z: Int) -> Bool {
+        for chunk in this.made { if chunk.x == x && chunk.z == z { return true } }
+        return false
+    }
+    fn has(x: Int, z: Int) -> Bool { return this.known(x, z) }
+    // Call it with the place of the camera. Returns true once all squares around it are there.
+    fn follow(eye: Vec3) -> Bool {
+        let here = this.toLocal(eye)
+        let x = int(floor(here.x / this.size))
+        let z = int(floor(here.z / this.size))
+        let keep: [Chunk] = []
+        // One more square stays, so that a camera at a border does not make the same ones again and again.
+        for chunk in this.made {
+            if abs(chunk.x - x) > this.reach + 1 || abs(chunk.z - z) > this.reach + 1 { chunk.node.dispose() }
+            else { keep.push(chunk) }
+        }
+        this.made = keep
+        var left = this.budget
+        for ring in 0..this.reach + 1 {
+            for i in -ring..ring + 1 {
+                for j in -ring..ring + 1 {
+                    if int(max(abs(i), abs(j))) != ring || this.known(x + i, z + j) { continue }
+                    if left == 0 { return false }
+                    left -= 1
+                    let node = this.make(x + i, z + j)
+                    let holder = scene.Node3D()
+                    holder.position = Vec3((x + i) * this.size, 0, (z + j) * this.size)
+                    holder.addChild(node)
+                    this.addChild(holder)
+                    this.made.push(Chunk(x + i, z + j, holder))
+                }
+            }
+        }
+        return true
+    }
+    override fn dispose() {
+        this.made.clear()
+        super.dispose()
+    }
+}

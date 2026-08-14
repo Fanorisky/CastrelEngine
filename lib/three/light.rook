@@ -1,7 +1,7 @@
 namespace three.light
 import three
 
-const MAX_LOCAL = 16
+const MAX_LOCAL = 256
 
 class Sun {
     var direction: Vec3
