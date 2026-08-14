@@ -3,6 +3,7 @@
 #include "collide.hpp"
 #include "model.hpp"
 #include "shadows.hpp"
+#include <map>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -67,7 +68,8 @@ struct Instance {
 enum class Pass { Color, Albedo, Normal, Depth, MaterialId };
 struct GpuMesh {
     Layout layout;
-    Buffer vertices, indices;
+    Buffer vertices, indices, influences;
+    bool skinned = false;
     GLsizei count;
     GpuMesh(const Geometry&, GLuint instances, GLuint own);
     void update(const std::vector<Vertex>&) const;
@@ -78,11 +80,31 @@ struct Mesh {
     std::unique_ptr<Geometry> cpu;
     // Finds triangles quickly. Built with the first question.
     std::unique_ptr<Tree> tree;
+    // Around the vertices that each joint moves, before it moves them.
+    std::vector<std::pair<size_t, Sphere>> reach;
+    // The vertices with these weights of the shapes, before a skin moves them.
+    std::vector<Vertex> shaped;
+    std::vector<float> weights;
 };
-// Two clips that blend into each other. Without a clip, a model rests.
-struct Stance {
-    std::string clip, other;
-    float time = 0, otherTime = 0, amount = 0;
+// One clip of a pose. Those without a node share the whole model by weight. The others cover a node and
+// what hangs on it.
+struct Layer {
+    std::string clip;
+    float time = 0, weight = 1;
+    int node = -1;
+};
+// The clips of another model with the same names for its nodes.
+struct Lent {
+    int64_t source;
+    std::shared_ptr<const Motion> motion;
+    std::vector<ModelNode> nodes;
+    // The node of this model for each one there, or -1.
+    std::vector<int> to;
+};
+// Bones that follow the movement of a model like hair or a tail.
+struct Swing {
+    std::vector<size_t> bones;
+    std::vector<Vec3> tips, speeds;
 };
 struct Model {
     uint64_t references = 1;
@@ -96,8 +118,19 @@ struct Model {
     Sphere bounds;
     // The model whose meshes and textures this copy uses, or zero.
     int64_t source = 0;
-    Stance stance;
+    std::vector<Layer> stance{};
+    std::vector<Lent> lent{};
+    std::map<std::string, float, std::less<>> shapes{};
+    // Turned after the clips, and placed by a swing instead of a clip.
+    std::map<size_t, Matrix> turned{}, swung{};
+    std::vector<Swing> swings{};
     bool moved = false;
+    // The joints of each skin, and where a frame keeps them for the graphics card.
+    std::vector<std::vector<Matrix>> joints{};
+    std::vector<int> bones{};
+    uint64_t bonesFrame = 0;
+    // Whether the vertices on the processor are those of an earlier pose.
+    bool stale = false;
 };
 struct Maps {
     int64_t shader;
@@ -157,6 +190,8 @@ struct View {
     int count = 0;
     std::vector<Draw> draws;
     std::vector<std::array<float, 16>> own;
+    // Three rows for each joint of the skins in the picture.
+    std::vector<std::array<float, 12>> bones;
     // Hidden behind objects, and in front of everything.
     std::vector<Segment> lines, marks;
     std::vector<CloudDraw> clouds;
@@ -194,15 +229,29 @@ class Scene {
     void previewLines(const std::vector<Segment>&, bool hidden);
     const Tree& tree(const Mesh&, bool moving, std::optional<Tree>& temporary) const;
     void requirePass() const;
-    void queue(int64_t handle, size_t part, const Mesh&, const Matrix&, const Material&);
+    void queue(int64_t handle, size_t part, const Mesh&, const Sphere& bounds, const Matrix&, const Material&,
+               int bones = 0);
     void clearTextures(Model&);
     void store(Mesh&, Geometry);
     // The first number of the materials that the next objects show in Pass::MaterialId.
     int64_t look = 0;
     Model& find(int64_t handle);
+    uint64_t frames = 1;
     void separate(Model&);
+    // Whether the graphics card moves the vertices of a part.
+    bool light(const Model&, const Part&) const;
+    std::vector<Matrix> stand(const Model&, std::vector<std::vector<float>>* weights) const;
     void settle(Model&);
+    void reshape(Mesh& own, const Mesh& rest, const std::vector<float>& weights);
+    // Moves the vertices on the processor, which rays and exact bounds need.
+    void bend(Model&);
+    void measure(Model&);
+    int boneRow(Model&, size_t skin);
     Model copy(int64_t handle);
+    Model& rigged(int64_t handle);
+    Lent lend(const Model& to, int64_t from);
+    static std::pair<const Clip*, const Lent*> clip(const Model&, std::string_view name);
+    size_t nodeOf(const Model&, int64_t node) const;
 
   public:
     void retarget(SDL_Surface* pixels, SDL_Renderer* software) {
@@ -234,7 +283,18 @@ class Scene {
     const Model& model(int64_t handle);
     // A copy with its own pose. It keeps the original alive.
     int64_t rig(int64_t handle);
-    void pose(int64_t handle, Stance);
+    void pose(int64_t handle, std::vector<Layer>);
+    // Adds the clips of a model whose nodes have the same names.
+    void learn(int64_t handle, int64_t from);
+    // The clips of a model and those it learned.
+    std::vector<const Clip*> clips(int64_t handle);
+    std::vector<std::string> shapes(int64_t handle);
+    void shape(int64_t handle, const std::string& name, float weight);
+    void turn(int64_t handle, int64_t node, Vec3 angles);
+    int64_t swing(int64_t handle, int64_t node);
+    void sway(int64_t handle, int64_t swing, const Matrix& place, float dt, std::span<const double> settings);
+    // The model with vertices and bounds that fit its pose exactly.
+    const Model& exact(int64_t handle);
     Sphere partBounds(int64_t handle, size_t part);
     void show(int64_t handle, size_t part, bool visible);
     void filter(int64_t handle, bool nearest);

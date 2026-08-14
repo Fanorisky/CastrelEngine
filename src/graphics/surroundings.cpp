@@ -94,7 +94,7 @@ Contours::Contours(Device& d)
     : device(d), spread(shader::skyVertex, shader::contourFragment), texel(spread.uniform("texel")),
       reach(spread.uniform("width")), shape(shader::vertex, shader::silhouetteFragment),
       matrix(shape.uniform("viewProjection")), textured(shape.uniform("textured")),
-      alphaMode(shape.uniform("alphaMode")), many(0), mark(shape.uniform("mark")) {
+      alphaMode(shape.uniform("alphaMode")), many(0), skinned(shape.uniform("castrelSkinned")), mark(shape.uniform("mark")) {
     spread.use();
     glUniform1i(spread.uniform("source"), 0);
     shape.use();

@@ -2,6 +2,7 @@
 #include "canvas.hpp"
 #include "geometry.hpp"
 #include <functional>
+#include <span>
 
 namespace castrel {
 enum AlphaMode { Opaque, Mask, Blend };
@@ -54,6 +55,8 @@ struct Part {
     size_t rest = SIZE_MAX;
     std::string name;
     bool visible = true;
+    // How strongly each shape of the mesh shows in the file.
+    std::vector<float> weights{};
 };
 
 struct Transform {
@@ -76,10 +79,13 @@ struct Skin {
     std::vector<Matrix> inverse;
 };
 struct Channel {
-    enum Target { Position, Rotation, Scale } target;
+    enum Target { Position, Rotation, Scale, Weights } target;
     enum Curve { Step, Linear, Cubic } curve;
     size_t node;
     std::vector<float> times, values;
+    // The number of values that the curve moves.
+    size_t width() const;
+    void sample(float time, std::span<float> to) const;
     void apply(float time, Transform& to) const;
 };
 struct Clip {
@@ -92,10 +98,12 @@ struct Motion {
     std::vector<Skin> skins;
     std::vector<Clip> clips;
     std::vector<std::string> looks;
-    const Clip& clip(const std::string& name) const;
 };
+std::array<float, 4> times(const std::array<float, 4>& a, const std::array<float, 4>& b);
+Vec3 lerp(Vec3 a, Vec3 b, float t);
 // Moves the vertices of `rest` into `result`, which already has their texture coordinates.
-Sphere deform(const Geometry& rest, const std::vector<Matrix>& joints, std::vector<Vertex>& result);
+Sphere deform(const std::vector<Vertex>& rest, const std::vector<Influence>&, const std::vector<Matrix>& joints,
+              std::vector<Vertex>& result);
 
 // CPU-only interchange. Imported texture indices start at one until publication.
 struct ModelData {

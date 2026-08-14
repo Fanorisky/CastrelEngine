@@ -496,9 +496,241 @@ def rejects(work):
     fails("glTF", meshes=primitive)
 
 
+def shaped(path):
+    """The tube with two shapes, of which one leaves out the vertices that stay, and other names for its clips."""
+    glb = Glb()
+    points, normals, joints, weights, indices = body()
+    fat = [[p[0], 0, p[2]] for p in points]
+    top = [i for i, p in enumerate(points) if p[1] > .5]
+    places, values = glb.add("H", "SCALAR", top), glb.add("f", "VEC3", [[0, 1, 0]] * len(top))
+    tall = {"componentType": 5126, "type": "VEC3", "count": len(points), "min": [0, 0, 0], "max": [0, 1, 0],
+            "sparse": {"count": len(top),
+                       "indices": {"bufferView": glb.accessors[places]["bufferView"], "componentType": 5123},
+                       "values": {"bufferView": glb.accessors[values]["bufferView"]}}}
+    glb.accessors.append(tall)
+    shape = {"attributes": {"POSITION": glb.add("f", "VEC3", points), "NORMAL": glb.add("f", "VEC3", normals),
+                            "JOINTS_0": glb.add("B", "VEC4", joints), "WEIGHTS_0": glb.add("f", "VEC4", weights)},
+             "indices": glb.add("H", "SCALAR", indices),
+             "targets": [{"POSITION": glb.add("f", "VEC3", fat)}, {"POSITION": glb.accessors.index(tall)}]}
+    skin = glb.add("f", "MAT4", [[m[r][c] for c in range(4) for r in range(4)] for m in inverse_of_rest()])
+    nodes = json.loads(json.dumps(NODES[:4]))
+    nodes[0]["children"] = [1, 3]
+    nodes[2]["translation"] = [0, 1.4, 0]
+    talk = {"name": "talk", "samplers": [{"input": glb.add("f", "SCALAR", [0, 1]), "interpolation": "LINEAR",
+                                          "output": glb.add("f", "SCALAR", [0, 0, 1, .5])}],
+            "channels": [{"sampler": 0, "target": {"node": 3, "path": "weights"}}]}
+    glb.save(path, nodes=nodes, scenes=[{"nodes": [0]}], scene=0, animations=[talk],
+             skins=[{"joints": [1, 2], "inverseBindMatrices": skin}],
+             meshes=[{"primitives": [shape], "weights": [0, .25], "extras": {"targetNames": ["fat", "tall"]}}])
+
+
+MOVES = """import bytes
+import game
+import three
+import three.animation as animation
+import three.effects as effects
+import three.ray as ray
+import three.scene as scene
+
+class Log { var text: String = "" }
+
+fn near(a: Float, b: Float, where: String) { assert(abs(a - b) < 0.0003, "${where}: ${a} ${b}") }
+fn same(a: animation.Rig, b: animation.Rig, where: String) {
+    for i in 0..a.nodeCount() {
+        let p = a.nodeTransform(i).values
+        let q = b.nodeTransform(i).values
+        for j in 0..16 { near(p[j], q[j], where) }
+    }
+    let p = a.bounds()
+    let q = b.bounds()
+    for j in 0..4 { near(p[j], q[j], where + " bounds") }
+}
+// The picture of the graphics card has the outline that rays find on the processor.
+fn silhouette(rigs: [animation.Rig], where: String) {
+    let world = scene.World()
+    world.camera.eye = Vec3(0, 0, -6)
+    world.camera.target = Vec3()
+    world.camera.orthographicHeight = 4
+    for i in 0..rigs.length {
+        let node = rigs[i].node()
+        node.position = Vec3(i * 0.9 - 0.4, 0, 0)
+        node.rotation = Vec3(0, i * 0.7, 0.1)
+        node.scale = Vec3(1, 1 - i * 0.2, 1)
+        world.addChild(node)
+    }
+    let target = effects.RenderTarget(80, 80)
+    target.begin()
+    target.clear(0, 0)
+    world.drawPass(scene.ALBEDO)
+    target.end()
+    let pixels = target.pixels()
+    var inside = 0
+    var wrong = 0
+    for y in 0..40 {
+        for x in 0..40 {
+            let place = Vec3((x * 2 + 0.5) / 80 * 4 - 2, 2 - (y * 2 + 0.5) / 80 * 4, -6)
+            let hit = ray.Ray(place, Vec3(0, 0, 1)).cast(world.root).found
+            let drawn = bytes.get(pixels, (y * 2 * 80 + x * 2) * 4 + 3) > 0
+            if hit { inside += 1 }
+            if hit != drawn { wrong += 1 }
+        }
+    }
+    assert(inside > 60 && wrong <= 2, "${where}: ${wrong} of ${inside} differ")
+}
+
+fn main() {
+    window(32, 32, "moves", 1)
+    let file = Mesh3DModel()
+    file.load("rig.glb")
+    let a = animation.Rig(file)
+    let b = animation.Rig(file)
+    // The order and the scale of the weights do not matter for equal clips.
+    a.setClips([animation.ClipAt("bend", 0.4, 2), animation.ClipAt("bend", 0.4, 5)])
+    b.setPose("bend", 0.4)
+    same(a, b, "equal clips")
+    a.setClips([animation.ClipAt("bend", 0.3, 3), animation.ClipAt("hop", 1.2, 1)])
+    b.blendPose("bend", 0.3, "hop", 1.2, 0.25)
+    same(a, b, "weights")
+    // Only the knee follows the second clip.
+    a.setClips([animation.ClipAt("hop", 1.2), animation.ClipAt("bend", 0.5, 1, a.find("knee"))])
+    b.setPose("bend", 0.5)
+    let knee = b.nodeTransform(b.find("hip")).inverse().multiply(b.nodeTransform(b.find("knee"))).values
+    let mine = a.nodeTransform(a.find("hip")).inverse().multiply(a.nodeTransform(a.find("knee"))).values
+    let hop = animation.Rig(file)
+    hop.setPose("hop", 1.2)
+    for j in 0..16 { near(a.nodeTransform(1).values[j], hop.nodeTransform(1).values[j], "hip of the hop") }
+    // The hop gives the knee a scale that the bend does not touch.
+    near(knee[0] * 2, mine[0], "knee of the bend")
+    a.setPose("bend", 0.9)
+    b.setPose("hop", 0.7)
+    if GL { silhouette([a, b, hop], "skins") }
+    a.rest()
+    b.rest()
+    a.turnBone(a.find("knee"), Vec3(0, 0, 0.5))
+    assert(a.nodeTransform(2).values[0] != b.nodeTransform(2).values[0], "turned")
+    a.turnBone(a.find("knee"), Vec3())
+    same(a, b, "turned back")
+
+    // Shapes.
+    let puppet = Mesh3DModel()
+    puppet.load("shaped.glb")
+    let face = animation.Rig(puppet)
+    assert(face.shapes() == ["fat", "tall"] || face.shapes().length == 2, "shapes")
+    let plain = face.bounds()
+    face.setShape("tall", 0)
+    let small = face.bounds()
+    assert(plain[3] - small[3] > 0.05, "default weight")
+    face.setPose("talk", 1)
+    face.setShape("fat", 0)
+    face.setShape("tall", 0.5)
+    let one = face.bounds()
+    let other = animation.Rig(puppet)
+    other.setPose("talk", 1)
+    other.setShape("fat", 0)
+    let two = other.bounds()
+    for j in 0..4 { near(one[j], two[j], "an animated shape") }
+    other.setShape("fat", 1.5)
+    assert(other.bounds()[3] > two[3] + 0.01, "fat")
+    // Clips of another model, on bones that are twice as long.
+    face.learn(file)
+    assert(face.clips() == ["talk", "bend", "hop"] || face.clips().length == 3, "learned")
+    face.setPose("bend", 0.5)
+    b.setPose("bend", 0.5)
+    for j in [0, 1, 2, 4, 5, 6, 8, 9, 10] {
+        near(face.nodeTransform(face.find("knee")).values[j], b.nodeTransform(b.find("knee")).values[j], "learned turn")
+    }
+    near(face.nodeTransform(1).inverse().multiply(face.nodeTransform(2)).values[13], 1.4, "own length")
+    if GL { silhouette([face, other], "shapes") }
+
+    // Blends.
+    let space = animation.Blend().add("bend", 0).add("hop", 2)
+    space.x = 0.5
+    near(space.weights()[0], 0.75, "between two")
+    space.x = -3
+    near(space.weights()[0], 1, "outside")
+    let field = animation.Blend().add("bend", 0, 0).add("hop", 1, 0).add("talk", 0, 1)
+    field.x = 0.25
+    field.y = 0.25
+    let share = field.weights()
+    near(share[1], share[2], "symmetry")
+    near(share[0] + share[1] + share[2], 1, "sum")
+    space.x = 1
+    let player = animation.Player(a)
+    player.playBlend(space)
+    player.update(0.75)
+    // The mix lasts 1.5 seconds, so both clips are at their middle.
+    b.blendPose("bend", 0.5, "hop", 1, 0.5)
+    same(a, b, "blend in step")
+    space.x = 0
+    player.update(0)
+    near(player.time, 0.5, "same part of the cycle")
+
+    // Marks.
+    let log = Log()
+    let second = animation.Player(b)
+    second.reached.connect(fn(name: String) { log.text += name })
+    second.mark("bend", 0, "a")
+    second.mark("bend", 0.5, "b")
+    second.mark("hop", 1.9, "c")
+    second.play("bend", true, 0)
+    for i in 0..9 { second.update(0.25) }
+    assert(log.text == "ababa", log.text)
+    log.text = ""
+    second.play("hop", false, 0)
+    for i in 0..5 { second.update(0.5) }
+    second.update(0.5)
+    assert(log.text == "c" && !second.playing, log.text)
+    second.speed = -1
+    log.text = ""
+    second.play("bend", true, 0)
+    for i in 0..4 { second.update(0.25) }
+    assert(log.text == "ba", "backwards " + log.text)
+    second.speed = 1
+    second.play("hop", true, 0)
+    second.playOver("bend", "knee", false, 0.1)
+    second.update(0.5)
+    assert(second.playsOver(), "over")
+    for i in 0..4 { second.update(0.25) }
+    b.setPose("hop", 1.5)
+    a.setPose("hop", 1.5)
+    assert(!second.playsOver(), "over ends")
+    second.update(0)
+    same(a, b, "after the clip on top")
+
+    // Swinging bones follow a push, and come back to rest.
+    let tail = animation.Swing(a, "hip")
+    let holder = a.node()
+    a.rest()
+    let calm = a.nodeTransform(2).values
+    for i in 0..5 { tail.update(1 / 60.0, holder) }
+    for j in 0..16 { near(a.nodeTransform(2).values[j], calm[j], "calm") }
+    holder.position = Vec3(0.4, 0, 0)
+    tail.update(1 / 60.0, holder)
+    assert(a.nodeTransform(2).values[12] < calm[12] - 0.05, "left behind")
+    let length = (a.nodePosition(2) - a.nodePosition(1)).length()
+    near(length, 0.7, "length")
+    for i in 0..400 { tail.update(1 / 60.0, holder) }
+    for j in 0..16 { near(a.nodeTransform(2).values[j], calm[j], "calm again") }
+    tail.gravity = 400
+    tail.stiffness = 20
+    holder.position = Vec3(0.5, 0, 0)
+    for i in 0..400 { tail.update(1 / 60.0, holder) }
+    assert(a.nodePosition(2).y < a.nodePosition(1).y, "hangs")
+}
+"""
+
+
+def moves(work):
+    shaped(work / "assets/shaped.glb")
+    for renderer in ("software", "gl"):
+        source = work / "moves.rook"
+        source.write_text(MOVES.replace("GL", "true" if renderer == "gl" else "false"))
+        run(rook, "run", source, "--headless", "--renderer", renderer, "--assets", work / "assets")
+
+
 def damaged(work):
     """Damaged files give an error or a model, but never a crash."""
-    data = (work / "assets/rig.glb").read_bytes()
+    files = [(work / "assets" / name).read_bytes() for name in ("rig.glb", "shaped.glb")]
     source = work / "damaged.rook"
     source.write_text("""import core
 import env
@@ -514,7 +746,8 @@ fn main() {
 }
 """)
     rng = random.Random(7)
-    for i in range(80):
+    for i in range(120):
+        data = files[i % 2]
         broken = bytearray(data)
         for _ in range(rng.randrange(1, 4)):
             broken[rng.randrange(12, len(data))] = rng.randrange(256)
@@ -536,4 +769,5 @@ with tempfile.TemporaryDirectory(prefix="castrel-animation-") as temp:
     nearest(work)
     reload(work)
     rejects(work)
+    moves(work)
     damaged(work)

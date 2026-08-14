@@ -24,7 +24,10 @@ layout(location=7) in vec4 albedoEmission;
 layout(location=8) in vec3 surface;
 layout(location=9) in vec4 emissiveOpacityIn;
 layout(location=10) in vec3 materialSettingsIn;
+layout(location=15) in vec4 castrelJoints;
 uniform mat4 viewProjection;
+uniform bool castrelSkinned;
+uniform highp sampler2D castrelBones;
 out vec3 world;
 out vec3 direction;
 out vec2 texcoord;
@@ -35,16 +38,41 @@ flat out vec3 materialSettings;
 )glsl"
 #define CASTREL_VERTEX_MAIN R"glsl(
 void main() {
-    vec4 point = model * vec4(position, 1.0);
+    mat4 placed = model;
+    vec3 spot = position, upright = normal;
+    if (castrelSkinned) {
+        int first = int(placed[0].w) - 1;
+        placed[0].w = 0.0;
+        vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);
+        float total = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            float weight = fract(castrelJoints[i]);
+            if (weight == 0.0) continue;
+            int bone = first + int(castrelJoints[i]);
+            ivec2 at = ivec2(bone % 512 * 3, bone / 512);
+            a += texelFetch(castrelBones, at, 0) * weight;
+            b += texelFetch(castrelBones, at + ivec2(1, 0), 0) * weight;
+            c += texelFetch(castrelBones, at + ivec2(2, 0), 0) * weight;
+            total += weight;
+        }
+        a /= total; b /= total; c /= total;
+        vec4 whole = vec4(position, 1.0);
+        spot = vec3(dot(a, whole), dot(b, whole), dot(c, whole));
+        // The cofactors keep normals upright under uneven scales.
+        vec3 bent = vec3(dot(cross(b.xyz, c.xyz), normal), dot(cross(c.xyz, a.xyz), normal), dot(cross(a.xyz, b.xyz), normal));
+        float size = length(bent);
+        if (size > 1e-20) upright = bent * ((dot(a.xyz, cross(b.xyz, c.xyz)) < 0.0 ? -1.0 : 1.0) / size);
+    }
+    vec4 point = placed * vec4(spot, 1.0);
     // A scaled parent and a rotated child can introduce shear.
-    direction = normalize(transpose(inverse(mat3(model))) * normal);
+    direction = normalize(transpose(inverse(mat3(placed))) * upright);
     texcoord = uv * surface.z;
 #ifdef CASTREL_INSTANCE
     CASTREL_INSTANCE
 #endif
 #ifdef CASTREL_VERTEX_STAGE
     CASTREL_VARYINGS
-    point.xyz = fn_main(SurfaceVertex(point.xyz, direction, texcoord, position));
+    point.xyz = fn_main(SurfaceVertex(point.xyz, direction, texcoord, spot));
 #endif
     world = point.xyz;
     tint = albedoEmission;

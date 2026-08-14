@@ -13,7 +13,7 @@ void attribute(GLuint index, int count, size_t stride, size_t offset, bool perIn
     if (perInstance) glVertexAttribDivisor(index, 1);
 }
 // Behind the images of game shaders.
-constexpr GLuint lampUnit = 14, skyUnit = 15;
+constexpr GLuint lampUnit = 14, skyUnit = 15, boneUnit = 16;
 void matrix(GLint location, const Matrix& m) {
     glUniformMatrix4fv(location, 1, GL_FALSE, m.v.data());
 }
@@ -39,6 +39,17 @@ GpuMesh::GpuMesh(const Geometry& g, GLuint instances, GLuint own) : count(GLsize
     attribute(0, 3, sizeof(Vertex), offsetof(Vertex, position), false);
     attribute(1, 3, sizeof(Vertex), offsetof(Vertex, normal), false);
     attribute(2, 2, sizeof(Vertex), offsetof(Vertex, u), false);
+    if (!g.influences.empty()) {
+        // A joint is the whole part of a number and its weight the rest.
+        std::vector<std::array<float, 4>> packed(g.influences.size());
+        for (size_t i = 0; i < packed.size(); ++i)
+            for (size_t j = 0; j < 4; ++j)
+                packed[i][j] = float(g.influences[i].joints[j]) + std::min(g.influences[i].weights[j], 0.9999f);
+        glBindBuffer(GL_ARRAY_BUFFER, influences);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(packed.size() * sizeof(packed[0])), packed.data(), GL_STATIC_DRAW);
+        attribute(15, 4, sizeof(packed[0]), 0, false);
+        skinned = true;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, instances);
     for (int i = 0; i < 4; ++i)
         attribute(3 + i, 4, sizeof(Instance), offsetof(Instance, model) + i * 4 * sizeof(float),
@@ -62,8 +73,9 @@ GLint location(const Program& p, const char* name, bool complete) {
 Pipeline::Pass::Pass(const Program& p, bool complete)
     : matrix(location(p, "viewProjection", complete)), textured(location(p, "textured", complete)),
       alphaMode(location(p, "alphaMode", complete)),
-      many(glGetUniformLocation(p.name(), "castrelMany")) {
+      many(glGetUniformLocation(p.name(), "castrelMany")), skinned(glGetUniformLocation(p.name(), "castrelSkinned")) {
     p.use();
+    glUniform1i(glGetUniformLocation(p.name(), "castrelBones"), boneUnit);
     glUniform1i(location(p, "baseMap", complete), 0);
 }
 
@@ -279,6 +291,31 @@ void Pipeline::filter(int amount) {
                         std::clamp(amount, 1, std::max(1, int(most))));
 }
 
+// Puts the joints of all skins into a picture that the vertices read.
+void Pipeline::carry(const View& frame) {
+    if (frame.bones.empty()) return;
+    auto& state = device.state;
+    if (!bones) {
+        bones.emplace();
+        state.texture(boneUnit, bones->map);
+        state.select(boneUnit);
+        sampling(GL_NEAREST);
+    }
+    constexpr int across = 512;
+    const int rows = int((frame.bones.size() + across - 1) / across);
+    state.texture(boneUnit, bones->map);
+    state.sampler(boneUnit, 0);
+    state.select(boneUnit);
+    if (rows > bones->rows) {
+        bones->rows = rows + rows / 2;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, across * 3, bones->rows, 0, GL_RGBA, GL_FLOAT, nullptr);
+    }
+    const int whole = int(frame.bones.size() / across), rest = int(frame.bones.size() % across);
+    if (whole) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, across * 3, whole, GL_RGBA, GL_FLOAT, frame.bones.data());
+    if (rest)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, whole, rest * 3, 1, GL_RGBA, GL_FLOAT, frame.bones.data() + whole * across);
+}
+
 void Pipeline::batches(const View& frame, const Cast* casting) {
     auto& state = device.state;
     const Lit* material = nullptr;
@@ -290,7 +327,7 @@ void Pipeline::batches(const View& frame, const Cast* casting) {
     const bool every =
         !casting || std::ranges::any_of(frame.draws, [](const Draw& d) { return d.maps.shader != 0; });
     // Consecutive batches usually share their material switches.
-    std::array<int, 7> switches;
+    std::array<int, 8> switches;
     switches.fill(-1);
     auto set = [&](size_t index, GLint location, int value) {
         if (switches[index] == value) return;
@@ -344,6 +381,7 @@ void Pipeline::batches(const View& frame, const Cast* casting) {
                      GL_STREAM_DRAW);
         set(0, pass->textured, first.maps.base != 0);
         set(1, pass->alphaMode, first.maps.alphaMode);
+        set(7, pass->skinned, mesh.skinned);
         state.texture(0, first.maps.base ? picture(first.maps.base) : shader ? device.white() : 0);
         if (material) {
             std::array<int64_t, 4> maps{first.maps.surface, first.maps.normal, first.maps.emission,
@@ -454,6 +492,7 @@ void Pipeline::outline(const View& frame) {
         glBufferData(GL_ARRAY_BUFFER, sizeof(Instance), &item.instance, GL_STREAM_DRAW);
         glUniform1i(contours->textured, item.maps.base != 0);
         glUniform1i(contours->alphaMode, item.maps.alphaMode);
+        glUniform1i(contours->skinned, item.mesh->gpu->skinned);
         state.sampler(0, samplers[item.maps.nearest]);
         state.texture(0, item.maps.base ? device.texture(item.maps.base) : device.white());
         glUniform4f(contours->mark, line.color.x, line.color.y, line.color.z, std::min(width, 255.f) / 256.f);
@@ -499,6 +538,7 @@ void Pipeline::render(const View& frame) {
         around = surroundings->show(env, picture, panorama ? panorama->light.get() : nullptr);
     }
     rich = colorful && (around || env.cascades > 1 || env.lens.mirror > 0 || !frame.tiles.empty());
+    carry(frame);
     castShadows(frame);
 
     exposing = 0;

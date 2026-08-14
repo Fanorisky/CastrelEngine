@@ -104,7 +104,7 @@ void sampling(GLint filter);
 // Names can be reused after a deletion, so call forget() after creating GL objects.
 class State {
     static constexpr GLuint unknown = ~GLuint(0);
-    static constexpr size_t units = 16;
+    static constexpr size_t units = 17;
     GLuint program, layout, unit;
     std::array<GLuint, units> textures, cubes, samplers;
     std::array<int, 4> toggles;

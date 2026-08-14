@@ -36,8 +36,8 @@ Scene::~Scene() {
 }
 
 void Scene::store(Mesh& mesh, Geometry geometry) {
-    // Geometry with joints only serves as the start of a pose.
-    if (pipeline && geometry.influences.empty()) mesh.gpu = pipeline->upload(geometry);
+    if (pipeline) mesh.gpu = pipeline->upload(geometry);
+    mesh.reach.clear();
     mesh.cpu = std::make_unique<Geometry>(std::move(geometry));
     mesh.tree.reset();
 }
@@ -54,9 +54,13 @@ void Scene::restore() {
         if (particle) particle->gpu.reset();
     }
     pipeline = std::make_unique<Pipeline>(*device);
-    for (auto& [id, model] : models)
+    for (auto& [id, model] : models) {
         for (auto& mesh : model.meshes)
-            if (!mesh->gpu && mesh->cpu->influences.empty()) mesh->gpu = pipeline->upload(*mesh->cpu);
+            if (!mesh->gpu && mesh->cpu) mesh->gpu = pipeline->upload(*mesh->cpu);
+        for (auto& part : model.parts)
+            if (part.rest != SIZE_MAX) model.meshes[part.geometry]->gpu.reset(), model.meshes[part.geometry]->weights.clear();
+        if (std::ranges::any_of(model.parts, [](const Part& p) { return p.rest != SIZE_MAX; })) model.moved = true;
+    }
     if (particle) particle->gpu = pipeline->upload(*particle->cpu);
 }
 
@@ -143,13 +147,22 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
             fresh.references = other.references;
             keep(other, fresh);
             fresh.stance = std::move(other.stance);
+            fresh.shapes = std::move(other.shapes);
             fresh.moved = true;
             try {
+                for (const auto& lent : other.lent)
+                    fresh.lent.push_back(lend(fresh, lent.source));
+                if (fresh.nodes.size() == other.nodes.size()) {
+                    fresh.turned = std::move(other.turned);
+                    fresh.swung = std::move(other.swung);
+                    fresh.swings = std::move(other.swings);
+                }
                 settle(fresh);
             } catch (const std::exception& error) {
                 SDL_Log("Castrel resets a pose: %s", error.what());
-                fresh.stance = {};
-                fresh.moved = true;
+                fresh = copy(replace);
+                fresh.references = other.references;
+                keep(other, fresh);
                 settle(fresh);
             }
             other = std::move(fresh);
@@ -190,7 +203,7 @@ const Tree& Scene::tree(const Mesh& mesh, bool moving, std::optional<Tree>& temp
 std::optional<RayHit> Scene::cast(int64_t handle, const Matrix& place, Vec3 origin, Vec3 direction,
                                   float limit) {
     if (!origin.valid() || !direction.valid()) throw std::runtime_error("invalid ray");
-    const auto& loaded = model(handle);
+    const auto& loaded = exact(handle);
     std::optional<RayHit> best;
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
@@ -205,7 +218,7 @@ std::optional<RayHit> Scene::cast(int64_t handle, const Matrix& place, Vec3 orig
         const auto miss = gap - along * std::clamp(middle, 0.f, limit);
         if (miss.dot(miss) > mesh.bounds.radius * mesh.bounds.radius * 1.0001f + 1e-12f) continue;
         std::optional<Tree> temporary;
-        const auto hit = tree(mesh, part.skin != SIZE_MAX, temporary).cast(from, along, limit);
+        const auto hit = tree(mesh, part.rest != SIZE_MAX, temporary).cast(from, along, limit);
         if (!hit) continue;
         limit = hit->distance;
         const auto& geometry = *mesh.cpu;
@@ -225,7 +238,7 @@ std::optional<RayHit> Scene::cast(int64_t handle, const Matrix& place, Vec3 orig
 std::optional<RayHit> Scene::touch(int64_t handle, const Matrix& place, Vec3 center, float radius) {
     if (!center.valid()) throw std::runtime_error("invalid position");
     range(radius, 0, 1e6f, "invalid radius");
-    const auto& loaded = model(handle);
+    const auto& loaded = exact(handle);
     std::optional<RayHit> best;
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
@@ -234,7 +247,7 @@ std::optional<RayHit> Scene::touch(int64_t handle, const Matrix& place, Vec3 cen
         const auto back = world.inverse();
         const auto& mesh = *loaded.meshes[part.geometry];
         std::optional<Tree> temporary;
-        tree(mesh, part.skin != SIZE_MAX, temporary)
+        tree(mesh, part.rest != SIZE_MAX, temporary)
             .around(back.point(center), radius * back.radiusScale(), [&](std::array<Vec3, 3> corners, size_t) {
                 for (auto& corner : corners)
                     corner = world.point(corner);
@@ -289,115 +302,8 @@ const Model& Scene::model(int64_t handle) {
     settle(found);
     return found;
 }
-// Gives every part with a skin its own vertices to move.
-void Scene::separate(Model& model) {
-    for (auto& part : model.parts) {
-        if (part.skin == SIZE_MAX) continue;
-        if (part.skin >= model.motion->skins.size()) throw std::runtime_error("invalid model skin");
-        if (part.rest == SIZE_MAX) part.rest = part.geometry;
-        auto geometry = *model.meshes[part.rest]->cpu;
-        if (geometry.influences.empty()) throw std::runtime_error("invalid model skin");
-        geometry.influences.clear();
-        auto mesh = std::make_shared<Mesh>();
-        if (pipeline) mesh->gpu = pipeline->upload(geometry);
-        mesh->cpu = std::make_unique<Geometry>(std::move(geometry));
-        part.geometry = model.meshes.size();
-        model.meshes.push_back(std::move(mesh));
-    }
-    model.moved = true;
-}
-void Scene::settle(Model& model) {
-    if (!model.moved) return;
-    const auto& motion = *model.motion;
-    std::vector<Matrix> local;
-    local.reserve(model.nodes.size());
-    for (const auto& node : model.nodes)
-        local.push_back(node.local);
-    if (!model.stance.clip.empty()) {
-        const auto& stance = model.stance;
-        std::vector<Transform> from;
-        std::vector<bool> changed(model.nodes.size());
-        for (const auto& node : model.nodes)
-            from.push_back(node.place);
-        const auto take = [&](const std::string& name, float time, std::vector<Transform>& to) {
-            for (const auto& channel : motion.clip(name).channels) {
-                channel.apply(time, to[channel.node]);
-                changed[channel.node] = true;
-            }
-        };
-        auto to = from;
-        take(stance.clip, stance.time, from);
-        if (stance.amount > 0) take(stance.other, stance.otherTime, to);
-        for (size_t i = 0; i < local.size(); ++i)
-            if (changed[i]) local[i] = (stance.amount > 0 ? from[i].mix(to[i], stance.amount) : from[i]).matrix();
-    }
-    std::vector<Matrix> places;
-    places.reserve(local.size());
-    for (size_t i = 0; i < local.size(); ++i) {
-        const int parent = model.nodes[i].parent;
-        places.push_back((parent < 0 ? Matrix::identity() : places[size_t(parent)]) * local[i]);
-        places.back().affine();
-    }
-    std::vector<std::vector<Matrix>> joints(motion.skins.size());
-    for (const auto& part : model.parts) {
-        if (part.skin == SIZE_MAX || !joints[part.skin].empty()) continue;
-        const auto& skin = motion.skins[part.skin];
-        for (size_t i = 0; i < skin.joints.size(); ++i)
-            joints[part.skin].push_back(places.at(skin.joints[i]) * skin.inverse[i]);
-    }
-    for (auto& part : model.parts) {
-        if (part.skin == SIZE_MAX) {
-            if (part.node != SIZE_MAX) part.transform = places[part.node];
-            continue;
-        }
-        auto& mesh = *model.meshes[part.geometry];
-        mesh.bounds = deform(*model.meshes[part.rest]->cpu, joints[part.skin], mesh.cpu->vertices);
-        if (mesh.gpu) pipeline->update(*mesh.gpu, mesh.cpu->vertices);
-    }
-    model.bounds = {};
-    for (const auto& part : model.parts) {
-        const auto& bounds = model.meshes[part.geometry]->bounds;
-        const auto center = part.transform.point(bounds.center);
-        const float radius = bounds.radius * part.transform.radiusScale();
-        if (model.parts.size() == 1)
-            model.bounds = {center, radius};
-        else
-            model.bounds.radius = std::max(model.bounds.radius, (center - Vec3{}).length() + radius);
-    }
-    model.places = std::move(places);
-    model.moved = false;
-}
-Model Scene::copy(int64_t handle) {
-    const auto& from = find(handle);
-    Model model;
-    model.meshes.assign(from.meshes.begin(), from.meshes.end());
-    model.parts = from.parts;
-    model.nodes = from.nodes;
-    model.motion = from.motion;
-    model.source = handle;
-    separate(model);
-    return model;
-}
-int64_t Scene::rig(int64_t handle) {
-    if (active) throw std::runtime_error("finish the scene before copying a model");
-    if (models.size() >= 65536) throw std::runtime_error("mesh limit exceeded");
-    if (const auto source = find(handle).source) handle = source;
-    auto model = copy(handle);
-    retain(handle);
-    models.emplace(++next, std::move(model));
-    return next;
-}
-void Scene::pose(int64_t handle, Stance stance) {
-    if (active) throw std::runtime_error("finish the scene before changing a pose");
-    auto& model = find(handle);
-    if (!model.source) throw std::runtime_error("only a rig has a pose");
-    if (!stance.clip.empty()) model.motion->clip(stance.clip);
-    if (stance.amount > 0) model.motion->clip(stance.other);
-    model.stance = std::move(stance);
-    model.moved = true;
-}
 Sphere Scene::partBounds(int64_t handle, size_t index) {
-    const auto& loaded = model(handle);
+    const auto& loaded = exact(handle);
     const auto& part = loaded.parts.at(index);
     const auto& bounds = loaded.meshes[part.geometry]->bounds;
     return {part.transform.point(bounds.center), bounds.radius * part.transform.radiusScale()};
@@ -485,6 +391,8 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     transforms.push_back(Matrix::identity());
     frame.draws.clear();
     frame.own.clear();
+    frame.bones.clear();
+    ++frames;
     frame.lines.clear();
     frame.marks.clear();
     frame.clouds.clear();
@@ -575,7 +483,7 @@ void Scene::billboard(Vec3 position, float size, const Material& material) {
     float s = size * current().radiusScale();
     Matrix transform{{v[0] * s, v[4] * s, v[8] * s, 0, v[1] * s, v[5] * s, v[9] * s, 0, v[2], v[6],
                       v[10], 0, origin.x, origin.y, origin.z, 1}};
-    queue(0, 0, *particle, transform, material);
+    queue(0, 0, *particle, particle->bounds, transform, material);
 }
 void Scene::illuminate(const Light& light) {
     requirePass();
@@ -639,8 +547,8 @@ void Scene::outline(Vec3 color, float width, bool onTop) {
     contour = int(found - frame.contours.begin());
     if (found == frame.contours.end()) frame.contours.push_back(next);
 }
-void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matrix& transform,
-                  const Material& material) {
+void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Sphere& bounds, const Matrix& transform,
+                  const Material& material, int bones) {
     material.validate();
     transform.affine();
     if (transform.flat()) return;
@@ -653,8 +561,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
         if (!material.shader) throw std::runtime_error("copies need a material with a shader");
         device->shading->requireMany(material.shader);
     }
-    auto center = transform.point(mesh.bounds.center);
-    auto radius = mesh.bounds.radius * transform.radiusScale();
+    auto center = transform.point(bounds.center);
+    auto radius = bounds.radius * transform.radiusScale();
     bool visible = copies || cameraVolume->visible({center, radius});
     const auto shadow = shadows(material, {center, radius});
     if (!visible) ++(device ? device->stats : previewStats).culled;
@@ -682,11 +590,14 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                            own,
                            copies,
                            contour});
+    // The row that is always zero tells the shader where the joints are.
+    frame.draws.back().instance.model.v[3] = float(bones);
 }
 void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMaterial,
                  bool wireframe) {
     requirePass();
-    const auto& loaded = model(handle);
+    auto& loaded = find(handle);
+    settle(loaded);
     for (size_t i = 0; i < loaded.parts.size(); ++i) {
         const auto& part = loaded.parts[i];
         if (!part.visible) continue;
@@ -695,13 +606,22 @@ void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMat
         material.wireframe = material.wireframe || wireframe;
         if (frame.pass == Pass::MaterialId)
             material.emission = float(look + (overrideMaterial || part.look == SIZE_MAX ? 1 : int64_t(part.look) + 1));
-        queue(handle, part.geometry, *loaded.meshes[part.geometry], transform, material);
+        const auto& own = *loaded.meshes[part.geometry];
+        if (light(loaded, part)) {
+            // Copies with the same vertices share a draw call.
+            const bool shaped = own.gpu != nullptr;
+            queue(shaped || !loaded.source ? handle : loaded.source, shaped ? part.geometry : part.rest,
+                  shaped ? own : *loaded.meshes[part.rest], own.bounds, transform, material, boneRow(loaded, part.skin));
+        } else {
+            queue(handle, part.geometry, own, own.bounds, transform, material);
+        }
     }
 }
 void Scene::each(int64_t handle, std::span<const double> items, const Material& material) {
     const auto root = current();
     const bool nested = transforms.size() > 1;
-    const auto& loaded = model(handle);
+    auto& loaded = find(handle);
+    settle(loaded);
     const size_t count = items.size() / copyStride;
     if (count > 1000000 - std::min<size_t>(1000000, frame.draws.size()))
         throw std::runtime_error("scene instance limit exceeded");
@@ -711,6 +631,11 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
         if (!part.visible) continue;
         // Only what differs between the copies is calculated again.
         size_t first = SIZE_MAX;
+        const auto& placed = *loaded.meshes[part.geometry];
+        const bool skinned = light(loaded, part);
+        const auto& mesh = skinned && !placed.gpu ? *loaded.meshes[part.rest] : placed;
+        const auto& around = placed.bounds;
+        const int bones = skinned ? boneRow(loaded, part.skin) : 0;
         for (size_t j = 0; j < items.size(); j += copyStride) {
             const auto* p = &items[j];
             const auto vector = [&](size_t at) {
@@ -723,20 +648,18 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             const auto tint = rgb(uint32_t(p[9]));
             const Vec3 albedo{material.albedo.x * tint.x, material.albedo.y * tint.y,
                               material.albedo.z * tint.z};
-            const auto& mesh = *loaded.meshes[part.geometry];
             if (first == SIZE_MAX || material.shader || copies) {
                 auto own = material;
                 own.albedo = albedo;
                 if (frame.pass == Pass::MaterialId) own.emission = float(look + 1);
                 const auto before = frame.draws.size();
-                queue(handle, part.geometry, mesh, transform, own);
+                queue(handle, part.geometry, mesh, around, transform, own, bones);
                 if (frame.draws.size() > before) first = before;
                 continue;
             }
             transform.affine();
             if (transform.flat()) continue;
-            const Sphere bounds{transform.point(mesh.bounds.center),
-                                mesh.bounds.radius * transform.radiusScale()};
+            const Sphere bounds{transform.point(around.center), around.radius * transform.radiusScale()};
             const bool visible = cameraVolume->visible(bounds);
             const auto shadow = shadows(material, bounds);
             if (!visible) ++(device ? device->stats : previewStats).culled;
@@ -746,6 +669,7 @@ void Scene::each(int64_t handle, std::span<const double> items, const Material& 
             draw.shadow = shadow;
             draw.distance = (bounds.center - frame.camera.eye).length();
             draw.instance.model = transform;
+            draw.instance.model.v[3] = float(bones);
             draw.instance.albedo = albedo;
             draw.maps.mirrored = material.rules.cull != 0 && transform.mirrored();
         }

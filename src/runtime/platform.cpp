@@ -492,7 +492,7 @@ struct Game final : Platform {
         return cv_array(ctx, int(numbers.size()), values.data());
     }
     CvValue modelBounds(CvContext* ctx, int64_t handle) {
-        const auto& b = scene().model(handle).bounds;
+        const auto& b = scene().exact(handle).bounds;
         return floats(ctx, std::array{b.center.x, b.center.y, b.center.z, b.radius});
     }
     // Draw part of an image at a whole number of pixels.
@@ -1393,9 +1393,44 @@ struct Game final : Platform {
         return index >= 0 && size_t(index) < looks.size() ? looks[size_t(index)] : "";
     }
     const castrel::Clip& clip(int64_t id, int64_t index) {
-        const auto& clips = scene().model(id).motion->clips;
+        const auto clips = scene().clips(id);
         if (index < 0 || size_t(index) >= clips.size()) throw std::runtime_error("invalid animation clip");
-        return clips[size_t(index)];
+        return *clips[size_t(index)];
+    }
+    void stand(const CvValue* a) {
+        std::vector<castrel::Layer> layers;
+        const float amount = float(a[5].f);
+        if (*cv_chars(a[1])) {
+            layers.push_back({cv_chars(a[1]), float(a[2].f), 1 - amount});
+            if (amount > 0) layers.push_back({cv_chars(a[3]), float(a[4].f), amount});
+        }
+        scene().pose(a[0].i, std::move(layers));
+    }
+    // A name on each line, with a time, a weight and a node or -1 for each.
+    void poses(const CvValue* a) {
+        const auto numbers = rook::elements<double>(a[2]);
+        std::string_view names = cv_chars(a[1]);
+        std::vector<castrel::Layer> layers;
+        for (size_t i = 0; i + 2 < numbers.size(); i += 3) {
+            const auto end = names.find('\n');
+            if (end == names.npos) throw std::runtime_error("invalid layers of a pose");
+            layers.push_back({std::string(names.substr(0, end)), float(numbers[i]), float(numbers[i + 1]), int(numbers[i + 2])});
+            names.remove_prefix(end + 1);
+        }
+        scene().pose(a[0].i, std::move(layers));
+    }
+    std::string shapes(int64_t id) {
+        std::string result;
+        for (const auto& name : scene().shapes(id))
+            result += name + '\n';
+        return result;
+    }
+    void sway(const CvValue* a) {
+        const auto place = rook::elements<double>(a[2]);
+        if (place.size() != 16) throw std::runtime_error("a transform has sixteen numbers");
+        castrel::Matrix matrix;
+        std::ranges::transform(place, matrix.v.begin(), [](double v) { return float(v); });
+        scene().sway(a[0].i, a[1].i, matrix, float(a[3].f), rook::elements<double>(a[4]));
     }
     CvValue nodePlace(CvContext* ctx, int64_t id, int64_t index) {
         modelNode(id, index);

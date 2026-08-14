@@ -1,5 +1,7 @@
 namespace three.animation
 import game
+import game.events as events
+import strings
 import three
 import three.math as math
 import three.scene as scene
@@ -10,6 +12,22 @@ extern fn castrelClipCount(handle: Int) -> Int
 extern fn castrelClipName(handle: Int, clip: Int) -> String
 extern fn castrelClipDuration(handle: Int, clip: Int) -> Float
 extern fn castrelNodePlace(handle: Int, node: Int) -> [Float]
+extern fn castrelPoses(handle: Int, clips: String, numbers: [Float])
+extern fn castrelLearn(handle: Int, source: Int)
+extern fn castrelShapes(handle: Int) -> String
+extern fn castrelShape(handle: Int, name: String, weight: Float)
+extern fn castrelBoneTurn(handle: Int, node: Int, x: Float, y: Float, z: Float)
+extern fn castrelSwing(handle: Int, node: Int) -> Int
+extern fn castrelSway(handle: Int, swing: Int, place: [Float], dt: Float, settings: [Float])
+
+// A clip at a time in seconds. Clips for the whole body share it by weight. With a node, a clip only
+// moves that node and what hangs on it, on top of the others.
+struct ClipAt {
+    var clip: String
+    var time: Float
+    var weight: Float = 1
+    var node: Int = -1
+}
 
 // A copy of a model with a pose of its own. Copies share textures and everything that stays still.
 class Rig extends Mesh3DModel {
@@ -39,6 +57,32 @@ class Rig extends Mesh3DModel {
     fn blendPose(clip: String, time: Float, other: String, otherTime: Float, amount: Float) {
         castrelPose(this.handle, clip, time, other, otherTime, clamp(amount, 0, 1))
     }
+    // Mix any number of clips.
+    fn setClips(clips: [ClipAt]) {
+        var names = ""
+        let numbers: [Float] = []
+        for item in clips {
+            names += item.clip + "\n"
+            numbers.push(item.time)
+            numbers.push(item.weight)
+            numbers.push(item.node)
+        }
+        castrelPoses(this.handle, names, numbers)
+    }
+    // Use the clips of another model too, whose bones have the same names. They can have other lengths.
+    fn learn(model: Mesh3DModel) { castrelLearn(this.handle, model.handle) }
+
+    // The names of the shapes that can bend the mesh, such as a smile.
+    fn shapes() -> [String] {
+        let names = strings.split(castrelShapes(this.handle), "\n")
+        names.pop()
+        return names
+    }
+    // 0 hides a shape and 1 shows it fully. It replaces what clips do with this shape.
+    fn setShape(name: String, amount: Float) { castrelShape(this.handle, name, amount) }
+    // Turn a bone further than its clip does, for example to let a head follow something.
+    fn turnBone(index: Int, rotation: Vec3) { castrelBoneTurn(this.handle, index, rotation.x, rotation.y, rotation.z) }
+
     // Back to the pose of the file.
     fn rest() { castrelPose(this.handle, "", 0, "", 0, 0) }
 
@@ -62,6 +106,94 @@ class Rig extends Mesh3DModel {
     }
 }
 
+// Walking, running and turning as places on a map. The closest clips mix, in step with each other.
+class Blend {
+    var x: Float = 0
+    var y: Float = 0
+    private var clips: [String] = []
+    private var places: [Vec2] = []
+
+    fn add(clip: String, x: Float, y: Float = 0) -> Blend {
+        for place in this.places { assert(place.x != x || place.y != y, "two clips of a blend are at the same place") }
+        this.clips.push(clip)
+        this.places.push(Vec2(x, y))
+        return this
+    }
+    fn count() -> Int { return this.clips.length }
+    fn clip(index: Int) -> String { return this.clips[index] }
+    // How much each clip counts now. All together are 1.
+    fn weights() -> [Float] {
+        assert(this.clips.length > 0, "a blend needs clips")
+        let result: [Float] = []
+        var sum = 0.0
+        for i in 0..this.places.length {
+            let from = this.places[i]
+            var weight = 1.0
+            for j in 0..this.places.length {
+                if i == j { continue }
+                let wayX = this.places[j].x - from.x
+                let wayY = this.places[j].y - from.y
+                let along = ((this.x - from.x) * wayX + (this.y - from.y) * wayY) / (wayX * wayX + wayY * wayY)
+                weight = min(weight, clamp(1 - along, 0, 1))
+            }
+            result.push(weight)
+            sum += weight
+        }
+        for i in 0..result.length { result[i] /= sum }
+        return result
+    }
+}
+
+private struct Mark {
+    var clip: String
+    var time: Float
+    var name: String
+}
+
+// A clip or a blend with its place in time.
+private class Track {
+    var clip: String = ""
+    var blend: [Blend] = []
+    var time: Float = 0
+    var length: Float = 0
+    var loop: Bool = true
+
+    fn copy() -> Track {
+        let other = Track()
+        other.clip = this.clip
+        other.blend = this.blend
+        other.time = this.time
+        other.length = this.length
+        other.loop = this.loop
+        return other
+    }
+    // Finds the length of the mix, and stays at the same part of it.
+    fn measure(rig: Rig) {
+        if this.blend.length == 0 { return }
+        let blend = this.blend[0]
+        let weights = blend.weights()
+        var part = 0.0
+        if this.length > 0 { part = this.time / this.length }
+        this.length = 0
+        var most = -1.0
+        for i in 0..weights.length {
+            this.length += weights[i] * rig.duration(blend.clip(i))
+            if weights[i] > most { most = weights[i]; this.clip = blend.clip(i) }
+        }
+        this.time = part * this.length
+    }
+    fn show(rig: Rig, amount: Float, to: [ClipAt]) {
+        if this.blend.length == 0 { to.push(ClipAt(this.clip, this.time, amount)); return }
+        let blend = this.blend[0]
+        let weights = blend.weights()
+        var part = 0.0
+        if this.length > 0 { part = this.time / this.length }
+        for i in 0..weights.length {
+            if weights[i] > 0 { to.push(ClipAt(blend.clip(i), part * rig.duration(blend.clip(i)), weights[i] * amount)) }
+        }
+    }
+}
+
 // Plays the clips of a rig and fades from one to the next.
 class Player {
     var rig: Rig
@@ -69,31 +201,55 @@ class Player {
     var clip: String = ""
     var time: Float = 0
     var playing: Bool = false
+    // Sends the names given to mark().
+    var reached: events.Signal<String> = events.Signal<String>()
     private var length: Float = 0
     private var loop: Bool = true
-    private var before: String = ""
-    private var beforeTime: Float = 0
-    private var beforeLength: Float = 0
-    private var beforeLoop: Bool = true
+    private var blend: [Blend] = []
+    private var before: Track = Track()
     private var fade: Float = 0
     private var faded: Float = 0
+    private var marks: [Mark] = []
+    private var fresh: Bool = false
+    private var over: [Track] = []
+    private var overNode: Int = -1
+    private var overFade: Float = 0
+    private var overAmount: Float = 0
+    private var overEnds: Bool = false
 
     constructor(rig: Rig) { this.rig = rig }
 
     // A clip that already plays goes on.
     fn play(clip: String, loop: Bool = true, fade: Float = 0.2) {
-        if this.playing && this.clip == clip && this.loop == loop { return }
-        this.start(clip, loop, fade)
+        if this.playing && this.blend.length == 0 && this.clip == clip && this.loop == loop { return }
+        this.start(clip, loop, fade, [])
     }
-    fn restart(clip: String, loop: Bool = true, fade: Float = 0) { this.start(clip, loop, fade) }
-    private fn start(clip: String, loop: Bool, fade: Float) {
+    fn restart(clip: String, loop: Bool = true, fade: Float = 0) { this.start(clip, loop, fade, []) }
+    // Repeats a mix of clips that follows the x and y of the blend.
+    fn playBlend(blend: Blend, fade: Float = 0.2) {
+        if this.playing && this.blend.length > 0 && this.blend[0] == blend { return }
+        this.start(blend.clip(0), true, fade, [blend])
+    }
+    private fn current() -> Track {
+        let track = Track()
+        track.clip = this.clip
+        track.blend = this.blend
+        track.time = this.time
+        track.length = this.length
+        track.loop = this.loop
+        return track
+    }
+    private fn follow(track: Track) {
+        track.measure(this.rig)
+        this.clip = track.clip
+        this.time = track.time
+        this.length = track.length
+    }
+    private fn start(clip: String, loop: Bool, fade: Float, blend: [Blend]) {
         let length = this.rig.duration(clip)
         this.fade = 0
         if this.clip != "" && fade > 0 {
-            this.before = this.clip
-            this.beforeTime = this.time
-            this.beforeLength = this.length
-            this.beforeLoop = this.loop
+            this.before = this.current()
             this.fade = fade
         }
         this.faded = 0
@@ -101,27 +257,106 @@ class Player {
         this.length = length
         this.loop = loop
         this.time = 0
+        this.blend = blend
         this.playing = true
+        this.fresh = true
+        this.follow(this.current())
         this.show()
     }
     fn stop() { this.playing = false }
     // True after the last frame of a clip that does not repeat.
     fn finished() -> Bool { return !this.loop && this.clip != "" && this.time >= this.length }
+
+    // Sends a name through `reached` whenever a clip passes a time, such as the step of a foot.
+    fn mark(clip: String, time: Float, name: String) {
+        assert(time >= 0 && time <= this.rig.duration(clip), "a mark lies inside of its clip")
+        this.marks.push(Mark(clip, time, name))
+    }
+
+    // Plays a clip only for a bone and what hangs on it, such as a wave while the legs walk on. Without
+    // a loop it fades out at the end.
+    fn playOver(clip: String, bone: String, loop: Bool = false, fade: Float = 0.2) {
+        let node = this.rig.find(bone)
+        assert(node >= 0, "no bone has the name ${bone}")
+        let track = Track()
+        track.clip = clip
+        track.length = this.rig.duration(clip)
+        track.loop = loop
+        if this.over.length == 0 || this.overNode != node { this.overAmount = 0 }
+        this.over = [track]
+        this.overNode = node
+        this.overFade = fade
+        this.overEnds = false
+        if fade <= 0 { this.overAmount = 1 }
+        this.show()
+    }
+    fn stopOver() { this.overEnds = true }
+    fn playsOver() -> Bool { return this.over.length > 0 && !this.overEnds }
+
     fn update(dt: Float) {
-        if !this.playing { return }
-        this.time = advance(this.time, dt * this.speed, this.length, this.loop)
-        if this.fade > 0 {
-            this.beforeTime = advance(this.beforeTime, dt * this.speed, this.beforeLength, this.beforeLoop)
-            this.faded += dt
-            if this.faded >= this.fade { this.fade = 0 }
+        let names: [String] = []
+        if this.playing {
+            this.follow(this.current())
+            let step = dt * this.speed
+            this.collect(this.clip, this.time, step, this.length, this.loop, this.fresh, names)
+            this.fresh = false
+            this.time = advance(this.time, step, this.length, this.loop)
+            if this.fade > 0 {
+                let before = this.before
+                before.measure(this.rig)
+                before.time = advance(before.time, step, before.length, before.loop)
+                this.faded += dt
+                if this.faded >= this.fade { this.fade = 0 }
+            }
         }
+        if this.over.length > 0 {
+            let track = this.over[0]
+            let step = dt * this.speed
+            this.collect(track.clip, track.time, step, track.length, track.loop, track.time == 0, names)
+            track.time = advance(track.time, step, track.length, track.loop)
+            if !track.loop && track.time >= track.length - this.overFade { this.overEnds = true }
+            var goal = 1.0
+            if this.overEnds { goal = 0 }
+            var most = 1.0
+            if this.overFade > 0 { most = dt / this.overFade }
+            this.overAmount += clamp(goal - this.overAmount, -most, most)
+            if this.overEnds && this.overAmount <= 0 { this.over = [] }
+        } else if !this.playing { return }
         this.show()
         if this.finished() && this.fade == 0 { this.playing = false }
+        for name in names { this.reached.emit(name) }
+    }
+    private fn collect(clip: String, from: Float, step: Float, length: Float, loop: Bool, fresh: Bool, to: [String]) {
+        for item in this.marks {
+            if item.clip != clip { continue }
+            var count = 0
+            if loop && length > 0 {
+                // The scale of a blend does not matter, because marks count in the time of their clip.
+                let own = this.rig.duration(clip)
+                let start = from / length * own - item.time
+                let end = start + step / length * own
+                if step >= 0 { count = int(floor(end / own) - floor(start / own)) }
+                else { count = int(ceil(start / own) - ceil(end / own)) }
+            } else {
+                let end = from + step
+                if step >= 0 && item.time > from && item.time <= end || step < 0 && item.time < from && item.time >= end { count = 1 }
+            }
+            if fresh && item.time == from && step >= 0 { count += 1 }
+            for i in 0..count { to.push(item.name) }
+        }
     }
     private fn show() {
-        if this.fade > 0 {
-            this.rig.blendPose(this.before, this.beforeTime, this.clip, this.time, this.faded / this.fade)
-        } else { this.rig.setPose(this.clip, this.time) }
+        let clips: [ClipAt] = []
+        if this.clip != "" {
+            var amount = 1.0
+            if this.fade > 0 {
+                amount = this.faded / this.fade
+                this.before.show(this.rig, 1 - amount, clips)
+            }
+            this.current().show(this.rig, amount, clips)
+        }
+        if this.over.length > 0 { clips.push(ClipAt(this.over[0].clip, this.over[0].time, this.overAmount, this.overNode)) }
+        this.rig.setClips(clips)
     }
 }
 
@@ -130,4 +365,36 @@ private fn advance(time: Float, step: Float, length: Float, loop: Bool) -> Float
     if !loop { return clamp(next, 0, length) }
     if length <= 0 { return 0 }
     return next - floor(next / length) * length
+}
+
+// Lets a bone and the first bone below each follow the movement like hair, a tail or a cape.
+class Swing {
+    var rig: Rig
+    // How strongly the bones return to the pose, and how quickly they calm down.
+    var stiffness: Float = 120
+    var damping: Float = 6
+    // Pulls down in units per second squared.
+    var gravity: Float = 0
+    private var index: Int
+    private var balls: [Float] = []
+
+    constructor(rig: Rig, bone: String) {
+        this.rig = rig
+        let node = rig.find(bone)
+        assert(node >= 0, "no bone has the name ${bone}")
+        this.index = castrelSwing(rig.handle, node)
+    }
+    // Keeps the ends of the bones out of a ball around another bone, such as a head.
+    fn avoid(bone: String, radius: Float) {
+        let node = this.rig.find(bone)
+        assert(node >= 0, "no bone has the name ${bone}")
+        this.balls.push(node)
+        this.balls.push(radius)
+    }
+    // Call it after the player. The node is the object that shows the rig.
+    fn update(dt: Float, node: scene.Node3D) {
+        let settings = [this.stiffness, this.damping, this.gravity]
+        for value in this.balls { settings.push(value) }
+        castrelSway(this.rig.handle, this.index, node.globalTransform().values, dt, settings)
+    }
 }

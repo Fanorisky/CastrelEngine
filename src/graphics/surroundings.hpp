@@ -46,7 +46,7 @@ class Contours {
 
   public:
     Program shape;
-    GLint matrix, textured, alphaMode, many, mark;
+    GLint matrix, textured, alphaMode, many, skinned, mark;
     explicit Contours(Device&);
     void open();
     void draw(float widest);

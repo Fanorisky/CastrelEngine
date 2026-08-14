@@ -31,7 +31,7 @@ class Pipeline {
     bool rich = false;
     Program lit, depth, sky;
     struct Pass {
-        GLint matrix, textured, alphaMode, many;
+        GLint matrix, textured, alphaMode, many, skinned;
         Pass(const Program&, bool complete);
     };
     struct Atmosphere {
@@ -86,6 +86,12 @@ class Pipeline {
         Matrix matrix;
         uint32_t bits;
     };
+    struct Bones {
+        Texture map;
+        int rows = 0;
+    };
+    std::optional<Bones> bones;
+    void carry(const View&);
     void open(DepthMap&, int width, int height);
     void castShadows(const View&);
     void illuminate(const Lit&, const View&, const Matrix&) const;

@@ -4,6 +4,7 @@
 #define CGLTF_IMPLEMENTATION
 #include "../../deps/cgltf/cgltf.h"
 #include <cctype>
+#include <cstring>
 #include <map>
 #include <span>
 #include <tuple>
@@ -277,6 +278,24 @@ void Material::validate() const {
         throw std::runtime_error("invalid drawing rules of a material");
 }
 namespace {
+void inside(const cgltf_buffer_view* view, size_t offset, size_t bytes) {
+    if (!view || offset > view->size || bytes > view->size - offset) throw std::runtime_error("unsupported or invalid glTF accessor");
+}
+// Only the shapes of a mesh may leave out values that are zero.
+void sparse(const cgltf_accessor& a) {
+    const auto& s = a.sparse;
+    if (!a.count || a.count > Geometry::maxVertices || s.count > a.count || a.type != cgltf_type_vec3 ||
+        a.component_type != cgltf_component_type_r_32f ||
+        (s.indices_component_type != cgltf_component_type_r_8u && s.indices_component_type != cgltf_component_type_r_16u &&
+         s.indices_component_type != cgltf_component_type_r_32u))
+        throw std::runtime_error("unsupported or invalid glTF accessor");
+    if (a.buffer_view) {
+        if (a.stride < 12) throw std::runtime_error("unsupported or invalid glTF accessor");
+        inside(a.buffer_view, a.offset, a.stride * (a.count - 1) + 12);
+    }
+    inside(s.indices_buffer_view, s.indices_byte_offset, cgltf_component_size(s.indices_component_type) * s.count);
+    inside(s.values_buffer_view, s.values_byte_offset, 12 * s.count);
+}
 // Keep the document and external buffers alive until all accessors have been read.
 // cgltf owns the parsed metadata. The vectors own the actual bytes.
 void loadBuffers(cgltf_data& data, Resources& files, std::vector<std::vector<uint8_t>>& storage) {
@@ -303,9 +322,13 @@ void loadBuffers(cgltf_data& data, Resources& files, std::vector<std::vector<uin
     for (size_t i = 0; i < data.accessors_count; ++i) {
         const auto& a = data.accessors[i];
         const auto* view = a.buffer_view;
+        if (a.is_sparse) {
+            sparse(a);
+            continue;
+        }
         size_t component = cgltf_component_size(a.component_type);
         size_t bytes = cgltf_calc_size(a.type, a.component_type);
-        if (!bytes || !component || !a.count || a.is_sparse || !view || a.stride < bytes ||
+        if (!bytes || !component || !a.count || !view || a.stride < bytes ||
             a.stride % component || a.offset > view->size ||
             (view->offset + a.offset) % component || bytes > view->size - a.offset ||
             a.count - 1 > (view->size - a.offset - bytes) / a.stride)
@@ -316,12 +339,12 @@ void loadBuffers(cgltf_data& data, Resources& files, std::vector<std::vector<uin
 }
 
 struct Import {
-    using Shape = std::tuple<int, size_t, size_t, size_t, size_t, size_t, size_t>;
+    using Key = std::tuple<int, size_t, size_t, size_t, size_t, size_t, size_t, const void*>;
     const cgltf_data& data;
     ModelData& result;
     Resources& files;
     std::vector<int64_t> images;
-    std::map<Shape, size_t> geometry;
+    std::map<Key, size_t> geometry;
     std::vector<bool> visited;
     // Where the nodes of the document are in the model.
     std::vector<size_t> places;
@@ -330,23 +353,70 @@ struct Import {
         : data(data), result(result), files(files), images(data.images_count),
           visited(data.nodes_count), places(data.nodes_count, SIZE_MAX) {}
 
-    size_t shape(const cgltf_primitive& source, const cgltf_skin* skin) {
-        if (source.targets_count || source.has_draco_mesh_compression)
-            throw std::runtime_error("morph targets and Draco-compressed meshes are unsupported");
+    std::vector<Vec3> moves(const cgltf_accessor& source, size_t count) {
+        if (source.type != cgltf_type_vec3 || source.count != count) throw std::runtime_error("invalid glTF shape");
+        std::vector<Vec3> result(count);
+        files.consume(count * sizeof(Vec3));
+        const auto take = [&](size_t index, const uint8_t* bytes) {
+            if (index >= count) throw std::runtime_error("invalid glTF shape");
+            std::memcpy(&result[index], bytes, sizeof(Vec3));
+        };
+        if (!source.is_sparse) {
+            for (size_t i = 0; i < count; ++i) {
+                const auto v = attribute(&source, i);
+                result[i] = {v[0], v[1], v[2]};
+            }
+        } else {
+            if (source.buffer_view)
+                for (size_t i = 0; i < count; ++i)
+                    take(i, cgltf_buffer_view_data(source.buffer_view) + source.offset + i * source.stride);
+            const auto& s = source.sparse;
+            const auto* indices = cgltf_buffer_view_data(s.indices_buffer_view) + s.indices_byte_offset;
+            const auto* values = cgltf_buffer_view_data(s.values_buffer_view) + s.values_byte_offset;
+            for (size_t i = 0; i < s.count; ++i) {
+                const size_t size = cgltf_component_size(s.indices_component_type);
+                size_t index = 0;
+                for (size_t j = 0; j < size; ++j)
+                    index |= size_t(indices[i * size + j]) << (8 * j);
+                take(index, values + i * 12);
+            }
+        }
+        for (const auto& v : result)
+            if (!v.valid()) throw std::runtime_error("invalid glTF shape");
+        return result;
+    }
+    void shapes(const cgltf_primitive& source, const cgltf_mesh& mesh, Geometry& to) {
+        if (source.targets_count > 256) throw std::runtime_error("a glTF mesh has up to 256 shapes");
+        for (size_t i = 0; i < source.targets_count; ++i) {
+            Shape shape;
+            if (i < mesh.target_names_count && mesh.target_names[i]) shape.name = mesh.target_names[i];
+            if (shape.name.empty()) shape.name = "shape" + std::to_string(i);
+            for (size_t j = 0; j < source.targets[i].attributes_count; ++j) {
+                const auto& item = source.targets[i].attributes[j];
+                if (item.type == cgltf_attribute_type_position) shape.positions = moves(*item.data, to.vertices.size());
+                if (item.type == cgltf_attribute_type_normal) shape.normals = moves(*item.data, to.vertices.size());
+            }
+            to.shapes.push_back(std::move(shape));
+        }
+    }
+    size_t shape(const cgltf_primitive& source, const cgltf_skin* skin, const cgltf_mesh& mesh) {
+        if (source.has_draco_mesh_compression) throw std::runtime_error("Draco-compressed meshes are unsupported");
         auto index = [&](const cgltf_accessor* p) {
             return p ? size_t(p - data.accessors) + 1 : 0;
         };
-        Shape key{int(source.type), index(source.indices),
+        Key key{int(source.type), index(source.indices),
                   index(cgltf_find_accessor(&source, cgltf_attribute_type_position, 0)),
                   index(cgltf_find_accessor(&source, cgltf_attribute_type_normal, 0)),
                   index(cgltf_find_accessor(&source, cgltf_attribute_type_texcoord, 0)),
                   skin ? index(cgltf_find_accessor(&source, cgltf_attribute_type_joints, 0)) : 0,
-                  skin ? index(cgltf_find_accessor(&source, cgltf_attribute_type_weights, 0)) : 0};
+                  skin ? index(cgltf_find_accessor(&source, cgltf_attribute_type_weights, 0)) : 0,
+                source.targets_count ? source.targets : nullptr};
         auto [it, added] = geometry.try_emplace(key, result.meshes.size());
         if (added) {
             if (geometry.size() > 4096) throw std::runtime_error("glTF primitive limit exceeded");
             auto g = primitive(source);
             if (skin) g.influences = influences(source, g.vertices.size(), skin->joints_count);
+            shapes(source, mesh, g);
             files.consume(g.vertices.size() * sizeof(Vertex) + g.indices.size() * sizeof(uint32_t) +
                           g.influences.size() * sizeof(Influence));
             result.meshes.push_back(std::move(g));
@@ -388,7 +458,14 @@ struct Import {
                     throw std::runtime_error("glTF mesh part limit exceeded");
                 const auto& source = node->mesh->primitives[i];
                 Part part;
-                part.geometry = shape(source, node->skin);
+                part.geometry = shape(source, node->skin, *node->mesh);
+                part.weights.resize(source.targets_count);
+                const bool own = node->weights_count != 0;
+                const auto* weights = own ? node->weights : node->mesh->weights;
+                for (size_t j = 0; j < std::min(part.weights.size(), own ? node->weights_count : node->mesh->weights_count); ++j) {
+                    if (!(std::abs(weights[j]) <= 100)) throw std::runtime_error("invalid weight of a glTF shape");
+                    part.weights[j] = weights[j];
+                }
                 part.node = current;
                 part.name = node->mesh->name ? node->mesh->name : "";
                 if (node->skin) part.skin = size_t(node->skin - data.skins);
@@ -444,15 +521,20 @@ struct Import {
         result.name = source.name && *source.name ? source.name : "clip" + std::to_string(index);
         for (size_t i = 0; i < source.channels_count; ++i) {
             const auto& from = source.channels[i];
-            if (!from.target_node || from.target_path == cgltf_animation_path_type_weights) continue;
+            if (!from.target_node) continue;
+            const bool face = from.target_path == cgltf_animation_path_type_weights;
+            const auto* mesh = from.target_node->mesh;
+            const size_t many = face && mesh && mesh->primitives_count ? mesh->primitives[0].targets_count : 0;
+            if (face && !many) continue;
             const auto place = places.at(size_t(from.target_node - data.nodes));
             if (place == SIZE_MAX) continue;
-            if (from.target_node->has_matrix)
+            if (!face && from.target_node->has_matrix)
                 throw std::runtime_error("an animated glTF node cannot have a matrix");
             Channel channel;
             channel.node = place;
             channel.target = from.target_path == cgltf_animation_path_type_translation ? Channel::Position
                              : from.target_path == cgltf_animation_path_type_rotation  ? Channel::Rotation
+                             : face ? Channel::Weights
                              : from.target_path == cgltf_animation_path_type_scale
                                  ? Channel::Scale
                                  : throw std::runtime_error("unsupported glTF animation");
@@ -461,13 +543,13 @@ struct Import {
                             : sampler.interpolation == cgltf_interpolation_type_linear ? Channel::Linear
                                                                                        : Channel::Cubic;
             const bool turns = channel.target == Channel::Rotation;
-            const size_t width = turns ? 4 : 3, group = channel.curve == Channel::Cubic ? 3 : 1;
+            const size_t width = face ? many : turns ? 4 : 3, group = channel.curve == Channel::Cubic ? 3 : 1;
             if (!sampler.input || !sampler.output || sampler.input->type != cgltf_type_scalar ||
-                sampler.output->type != (turns ? cgltf_type_vec4 : cgltf_type_vec3) ||
-                sampler.output->count != sampler.input->count * group)
+                sampler.output->type != (face ? cgltf_type_scalar : turns ? cgltf_type_vec4 : cgltf_type_vec3) ||
+                sampler.output->count != sampler.input->count * group * (face ? many : 1))
                 throw std::runtime_error("invalid glTF animation");
             channel.times = numbers(*sampler.input, 1);
-            channel.values = numbers(*sampler.output, width);
+            channel.values = numbers(*sampler.output, face ? 1 : width);
             for (size_t j = 0; j < channel.times.size(); ++j)
                 if (channel.times[j] < 0 || (j && channel.times[j] < channel.times[j - 1]))
                     throw std::runtime_error("glTF animation times must not go back");

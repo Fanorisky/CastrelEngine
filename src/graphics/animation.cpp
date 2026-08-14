@@ -30,10 +30,16 @@ Quaternion slerp(const Quaternion& a, Quaternion b, float t) {
         result[i] = a[i] * from + b[i] * to;
     return unit(result);
 }
+} // namespace
 Vec3 lerp(Vec3 a, Vec3 b, float t) {
     return a * (1 - t) + b * t;
 }
-} // namespace
+std::array<float, 4> times(const std::array<float, 4>& a, const std::array<float, 4>& b) {
+    return {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+}
 
 Matrix Transform::matrix() const {
     const auto [x, y, z, w] = rotation;
@@ -48,55 +54,56 @@ Transform Transform::mix(const Transform& other, float amount) const {
             lerp(scale, other.scale, amount)};
 }
 
-void Channel::apply(float time, Transform& to) const {
-    const size_t width = target == Rotation ? 4 : 3, group = curve == Cubic ? 3 : 1;
+size_t Channel::width() const {
+    if (target == Rotation) return 4;
+    if (target != Weights) return 3;
+    return values.size() / times.size() / (curve == Cubic ? 3 : 1);
+}
+void Channel::sample(float time, std::span<float> to) const {
+    const size_t width = to.size(), group = curve == Cubic ? 3 : 1;
     const auto next = size_t(std::upper_bound(times.begin(), times.end(), time) - times.begin());
     const size_t b = std::min(next, times.size() - 1), a = next ? next - 1 : 0;
     // In a cubic curve, each key is an incoming tangent, a value and an outgoing tangent.
     const auto key = [&](size_t index, size_t part, size_t axis) {
         return values[(index * group + part) * width + axis];
     };
-    std::array<float, 4> result{};
     if (a == b || curve == Step) {
         for (size_t i = 0; i < width; ++i)
-            result[i] = key(a, group / 2, i);
-    } else {
-        const float span = times[b] - times[a], t = (time - times[a]) / span;
-        if (curve == Cubic) {
-            const float t2 = t * t, t3 = t2 * t;
-            for (size_t i = 0; i < width; ++i)
-                result[i] = (2 * t3 - 3 * t2 + 1) * key(a, 1, i) + (t3 - 2 * t2 + t) * span * key(a, 2, i) +
-                            (3 * t2 - 2 * t3) * key(b, 1, i) + (t3 - t2) * span * key(b, 0, i);
-            if (target == Rotation) result = unit(result);
-        } else if (target == Rotation) {
-            result = slerp({key(a, 0, 0), key(a, 0, 1), key(a, 0, 2), key(a, 0, 3)},
-                           {key(b, 0, 0), key(b, 0, 1), key(b, 0, 2), key(b, 0, 3)}, t);
-        } else {
-            for (size_t i = 0; i < width; ++i)
-                result[i] = key(a, 0, i) * (1 - t) + key(b, 0, i) * t;
-        }
+            to[i] = key(a, group / 2, i);
+        return;
     }
-    if (target == Rotation)
-        to.rotation = result;
-    else
-        (target == Position ? to.position : to.scale) = Vec3{result[0], result[1], result[2]};
+    const float span = times[b] - times[a], t = (time - times[a]) / span;
+    if (curve == Cubic) {
+        const float t2 = t * t, t3 = t2 * t;
+        for (size_t i = 0; i < width; ++i)
+            to[i] = (2 * t3 - 3 * t2 + 1) * key(a, 1, i) + (t3 - 2 * t2 + t) * span * key(a, 2, i) +
+                    (3 * t2 - 2 * t3) * key(b, 1, i) + (t3 - t2) * span * key(b, 0, i);
+        if (target == Rotation) {
+            const auto q = unit({to[0], to[1], to[2], to[3]});
+            std::ranges::copy(q, to.begin());
+        }
+    } else if (target == Rotation) {
+        const auto q = slerp({key(a, 0, 0), key(a, 0, 1), key(a, 0, 2), key(a, 0, 3)},
+                             {key(b, 0, 0), key(b, 0, 1), key(b, 0, 2), key(b, 0, 3)}, t);
+        std::ranges::copy(q, to.begin());
+    } else {
+        for (size_t i = 0; i < width; ++i)
+            to[i] = key(a, 0, i) * (1 - t) + key(b, 0, i) * t;
+    }
+}
+void Channel::apply(float time, Transform& to) const {
+    if (target == Rotation) return sample(time, to.rotation);
+    std::array<float, 3> v;
+    sample(time, v);
+    (target == Position ? to.position : to.scale) = Vec3{v[0], v[1], v[2]};
 }
 
-const Clip& Motion::clip(const std::string& name) const {
-    for (const auto& clip : clips)
-        if (clip.name == name) return clip;
-    std::string names;
-    for (const auto& clip : clips)
-        names += (names.empty() ? "" : ", ") + clip.name;
-    throw std::runtime_error("unknown animation clip: " + name +
-                             (names.empty() ? ". The model has none" : ". The model has " + names));
-}
-
-Sphere deform(const Geometry& rest, const std::vector<Matrix>& joints, std::vector<Vertex>& result) {
+Sphere deform(const std::vector<Vertex>& rest, const std::vector<Influence>& influences,
+              const std::vector<Matrix>& joints, std::vector<Vertex>& result) {
     Vec3 low{1e30f, 1e30f, 1e30f}, high = low * -1;
-    for (size_t i = 0; i < rest.vertices.size(); ++i) {
-        const auto& from = rest.vertices[i];
-        const auto& influence = rest.influences[i];
+    for (size_t i = 0; i < rest.size(); ++i) {
+        const auto& from = rest[i];
+        const auto& influence = influences[i];
         std::array<float, 16> m{};
         for (size_t j = 0; j < 4; ++j) {
             const float weight = influence.weights[j];
