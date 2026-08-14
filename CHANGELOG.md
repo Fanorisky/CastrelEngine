@@ -2,6 +2,17 @@
 
 ## 0.5.0
 
+- The graphics card moves the vertices of animated models, so a crowd hardly takes processor time.
+- Models can have shape keys, for example for faces. Clips move them, and so does `rig.setShape()`.
+- `animation.Blend` mixes clips by speed or direction, in step with each other. `playOver()` plays a clip only for
+  some bones, `mark()` reports moments such as steps, `turnBone()` lets a head follow something, and `learn()`
+  uses the clips of another model.
+- `animation.Swing` moves hair, tails and capes like springs.
+- A scene can have 256 lights instead of 16. `AreaLight3D` is a panel of light, such as a window or a sign.
+- `three.decals` puts marks on the surfaces of other objects.
+- `three.level` joins objects that never move, makes the parts of a large level around the camera, and leaves
+  out what other objects hide.
+
 - `game.pointing` lets objects of any shape react to hovering, clicks and dragging.
 - Controls have smallest and largest sizes, a share of the room and an alignment. Rows can wrap, and labels
   break lines at the width they get.

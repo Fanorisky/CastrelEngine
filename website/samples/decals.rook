@@ -1,0 +1,97 @@
+import bytes
+import core
+import game
+import game.image as image
+import game.math as math
+import three
+import three.camera as camera
+import three.decals as decals
+import three.material as material
+import three.mesh as mesh
+import three.ray as ray
+import three.scene as scene
+
+class Paint extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var toys: scene.Node3D = scene.Node3D()
+    var spots: [decals.Decals] = []
+    var random: math.RandomStream = math.RandomStream(3)
+    var time: Float = 0
+    var wait: Float = 0
+
+    // A splash with drops around it.
+    fn splash() -> Int {
+        let size = 64
+        let data: [Int] = []
+        for y in 0..size {
+            for x in 0..size {
+                let dx = (x + 0.5) / size * 2 - 1
+                let dy = (y + 0.5) / size * 2 - 1
+                let far = sqrt(dx * dx + dy * dy)
+                let turn = atan2(dy, dx)
+                let edge = 0.66 + 0.09 * sin(turn * 4) + 0.08 * sin(turn * 7 + 1) + 0.06 * sin(turn * 12 + 2)
+                for value in [255, 255, 255, int(clamp((edge - far) * 14, 0, 1) * 255)] { data.push(value) }
+            }
+        }
+        return image.create(size, size, core.expect(bytes.fromArray(data)))
+    }
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(30, 1, 30)
+        floor.setMaterial(material.pbr(0xd9dde8, 0.8, 0))
+        this.world.addChild(this.toys)
+        let shapes = [mesh.sphere(40, 24), mesh.cube(), mesh.cylinder(40), mesh.torus(48, 24, 0.2)]
+        for i in 0..4 {
+            let toy = this.toys.addChild(shapes[i])
+            toy.scale = Vec3(1.7, 1.7, 1.7)
+            toy.position = Vec3(cos(i * 1.57) * 1.7, 0.95, sin(i * 1.57) * 1.7)
+            toy.setMaterial(material.pbr(0xf4f5fa, 0.4, 0))
+        }
+        let drop = this.splash()
+        for color in [0xff4f79, 0x2fb8ff, 0xffc02e, 0x3ccf7e] {
+            let pool = decals.Decals(drop, 40)
+            pool.material.color = color
+            pool.material.roughness = 0.25
+            this.spots.push(pool)
+        }
+        this.world.sky.shadowSize = 2048
+        this.world.sky.shadowRadius = 6
+        this.view.target = Vec3(0, 0.8, 0)
+        this.view.distance = 7
+        this.view.pitch = 0.6
+        this.world.camera = this.view
+    }
+
+    fn throw(line: ray.Ray) {
+        let hit = line.cast(this.world.root)
+        if !hit.found { return }
+        let size = 0.6 + this.random.nextFloat() * 0.7
+        // On the toys the paint turns with them.
+        let target = hit.node
+        this.spots[this.random.nextInt(4)].add(target, hit.point, hit.normal, size, size, this.random.nextFloat() * 6.28)
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.toys.rotation.y += dt * 0.35
+        this.view.apply()
+        if pressed("pointer") {
+            this.wait = 4
+            this.throw(ray.pointer(this.view))
+        }
+        this.wait -= dt
+        if this.wait <= 0 {
+            this.wait = 0.12
+            this.throw(ray.through(this.view, 190 + this.random.nextFloat() * 260, 80 + this.random.nextFloat() * 180))
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Paint(), 640, 360, "Decals", 2) }

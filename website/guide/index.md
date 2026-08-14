@@ -102,7 +102,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 Knowing the limits early can save you a rewrite.
 
 - The canvas is scaled up to the window, so edges look blocky when it is small. [Sharp drawing](/guide/window#sharp-or-pixelated) avoids that, but only with a graphics card.
-- 3D models cannot use morph targets or Draco compression.
+- 3D models cannot use Draco compression.
 - [Shaders](/guide/shaders) are written in RKSL. GLSL and HLSL files are not supported.
 - There is no built-in physics engine. [Collisions](/guide/collisions) covers boxes and tiles, and the [Box2D plugin](/guide/plugins) adds rigid bodies.
 - There is no visual editor. Scenes and levels are made in code or loaded from your own files.

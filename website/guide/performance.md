@@ -42,15 +42,9 @@ fn main() {
 
 ## Animated models
 
-The processor moves the vertices of each [rig](/guide/models#animated-models). This is the time for one frame of `hero.glb`, with 1844 vertices and 11 bones, on one core of a 2.3 GHz server processor:
+The graphics card moves the vertices of each [rig](/guide/models#animated-models), and the processor only its bones. Fifty characters like `hero.glb`, with 11 bones, take 0.13 milliseconds of a 2.3 GHz server processor in each frame.
 
-| Characters | Milliseconds |
-| --- | --- |
-| 1 | 0.04 |
-| 10 | 0.4 |
-| 50 | 2.4 |
-
-A phone takes several times longer. Update distant characters only every second or third frame, and hide those that are off screen.
+The processor moves the vertices as well when a game asks for `bounds()`, `partBounds()` or a [ray](/guide/3d-picking) against a rig, for skins with more than 1023 bones, and with the software renderer. For fifty of these characters that adds 1.7 milliseconds. Test against a sphere or a capsule around a character instead of its mesh.
 
 ## Sharpness that adapts
 

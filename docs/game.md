@@ -73,9 +73,9 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 ### 3D models
 
-`Mesh3DModel` loads OBJ, glTF 2.0, and GLB assets. glTF import retains static node hierarchy, indexed triangle geometry, UV coordinates, base color, metallic and roughness factors, and embedded or external base color images. The GPU renderer uses instancing and physically based lighting with up to 16 point or spot lights. Static meshes can also use normal, surface, emissive, and occlusion maps when loaded from glTF.
+`Mesh3DModel` loads OBJ, glTF 2.0, and GLB assets. glTF import retains static node hierarchy, indexed triangle geometry, UV coordinates, base color, metallic and roughness factors, and embedded or external base color images. The GPU renderer uses instancing and physically based lighting with up to 256 point, spot or area lights. Static meshes can also use normal, surface, emissive, and occlusion maps when loaded from glTF.
 
-The software renderer draws 3D meshes with depth testing, perspective or orthographic projection, base color, UV base color textures, basic lighting, and fog. It does not apply GPU shadow maps or the additional PBR texture channels. glTF skeletal animation, morph targets, and Draco compression are outside this static model loader.
+The software renderer draws 3D meshes with depth testing, perspective or orthographic projection, base color, UV base color textures, basic lighting, and fog. It does not apply GPU shadow maps or the additional PBR texture channels. Draco compression is outside this model loader.
 
 ## Input maps and UTF-8 text
 
@@ -474,7 +474,7 @@ Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an of
 
 ## Indexed 3D scenes
 
-The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to 16 local point or spot lights can be submitted in one scene pass.
+The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to 256 local lights can be submitted in one scene pass.
 
 ```rook
 import game

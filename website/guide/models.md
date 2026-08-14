@@ -19,7 +19,7 @@ All of them are one unit in size and centered on their node. Segments go from 3 
 
 ## Load a model
 
-Put a `.glb`, `.gltf` or `.obj` file in `assets`.
+Put a `.glb`, `.gltf` or `.obj` file in `assets`. The example uses `hamlet.glb` from the [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game
@@ -33,7 +33,7 @@ class Viewer extends App {
     var view: camera.Orbit = camera.Orbit()
 
     override fn init() {
-        let model = this.world.addChild(mesh.load("island.glb"))
+        let model = this.world.addChild(mesh.load("hamlet.glb"))
         let bounds = model.mesh.bounds()
         this.world.camera = this.view
         this.view.target = Vec3(bounds[0], bounds[1], bounds[2])
@@ -59,8 +59,8 @@ A glTF model brings its own materials and textures. `setMaterial` replaces them 
 
 | Supported | Not supported |
 | --- | --- |
-| Node hierarchy, any number of meshes | Morph targets (shape keys) |
-| Skins with four bones for each vertex, and animations of nodes | Draco and other mesh compression |
+| Node hierarchy, any number of meshes | Draco and other mesh compression |
+| Skins with four bones for each vertex, animations of nodes, and up to 256 shape keys for each mesh | |
 | Base color, surface, normal, emissive and occlusion maps | GPU instancing in the file |
 | Opaque, masked and transparent materials | Cameras and lights in the file |
 | Unlit and emissive strength extensions | |
@@ -128,7 +128,7 @@ fn main() { run(Walk(), 640, 360, "Walk", 2) }
 
 A rig needs no skin. Doors, wheels and other nodes with animations work the same way. Animated models cast shadows, take [materials](/guide/materials) and [shaders](/guide/shaders), and work with both renderers.
 
-Each rig is moved by the processor and drawn on its own, so the [cost](/guide/performance#animated-models) grows with the number of characters and their vertices.
+The graphics card moves the vertices, so a crowd costs the processor [very little](/guide/performance#animated-models). [Moving characters](/guide/3d-animation) shows how to mix clips, react to steps, and move faces and hair.
 
 ## Parts of a model
 

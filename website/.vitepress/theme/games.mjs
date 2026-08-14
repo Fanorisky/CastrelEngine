@@ -282,6 +282,16 @@ export const sampleGroups = [
   {
     title: 'Light and materials',
     samples: {
+      'moving-character': {
+        title: 'Moving character', text: 'Mix standing, walking and running by speed, and attack with the arms only.',
+        help: 'Drag along the bar, Space to slash', keys: [['Space', 'Slash', 'Slash']],
+        modules: ['three.animation', 'three.scene']
+      },
+      decals: {
+        title: 'Decals', text: 'Throw paint that wraps around toys and turns with them.',
+        help: 'Click or tap to throw', keys: [],
+        modules: ['three.decals', 'three.ray']
+      },
       'lights-3d': {
         title: 'Lights in 3D', text: 'Light three PBR shapes with colored lamps, then add bloom.',
         help: 'Runs by itself', keys: [],

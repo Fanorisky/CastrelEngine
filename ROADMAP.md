@@ -7,17 +7,6 @@ Two rules hold for every item:
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
 
-## 2.8: Characters and large worlds
-
-- Shape keys, for example for faces
-- Blending between several animations, events inside animations, bones that swing, and animations shared between models
-- Characters animated by the graphics card
-- More lights, and lights with an area
-- Decals
-- Large levels that join meshes and load in pieces, with culling on the graphics card
-
-Done when fifty animated characters no longer take processor time for their vertices.
-
 ## 2.9: Assets
 
 - Conversion of assets while a game is built, with compressed textures

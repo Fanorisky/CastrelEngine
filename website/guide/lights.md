@@ -100,6 +100,35 @@ fn main() {
 }
 ```
 
+## Light with an area
+
+An `AreaLight3D` is a panel, such as a window, a screen or a neon sign. It lights softly to one side, and smooth surfaces show its shape.
+
+```rook
+import game
+import three
+import three.mesh as mesh
+import three.scene as scene
+
+fn main() {
+    window(64, 64, "Window", 1)
+    let world = scene.World()
+    world.addChild(mesh.plane()).scale = Vec3(10, 1, 10)
+    let panel = AreaLight3D()
+    panel.position = Vec3(0, 2, 3)
+    panel.direction = Vec3(0, -0.3, -1)
+    panel.width = 3
+    panel.height = 1.5
+    panel.color = 0xbfd8ff
+    panel.power = 40
+    panel.radius = 12
+    world.addAreaLight(panel)
+    world.draw()
+}
+```
+
+The panel itself is invisible. Put an unlit object at its place. From far away it is as bright as a lamp with the same `power`. Area lights cast no shadows.
+
 ## Shadows of lamps
 
 <LiveSample id="lamp-shadows" />
@@ -144,7 +173,8 @@ fn main() { run(Room(), 640, 360, "Room", 2) }
 
 ## Limits
 
-- Up to 16 lamps and spotlights can be active in one frame. In a large level, add the nearest ones after `world.clearLights()`.
+- Up to 256 lights can be active in one frame, and up to 128 of them can be area lights. Each pixel only calculates the lights that reach it, so many small lights are cheap and many large ones are not.
+- The first 16 lamps and spotlights are the exception: every pixel looks at them. More than that, and every area light, needs a larger shader, which old phones notice.
 - A scene can hold 24 lamp shadows. A lamp needs 6 of them, a spotlight 1, and one with a cone wider than 1.2 also 6.
 - Lamps shine through walls until you set `castsShadow`.
 - `power` goes from 0 to 1,000,000. Double the distance needs about four times the power.

@@ -1,0 +1,82 @@
+import game
+import three
+import three.animation as animation
+import three.camera as camera
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Runner extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var player: [animation.Player] = []
+    var moves: animation.Blend = animation.Blend()
+    var tail: [animation.Swing] = []
+    var hero: scene.Node3D = scene.Node3D()
+    var dust: [scene.Node3D] = []
+    var time: Float = 0
+    var auto: Bool = true
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(40, 1, 40)
+        floor.setMaterial(material.pbr(0x3d4a6b, 0.9, 0))
+        for i in 0..24 {
+            let stone = this.world.addChild(mesh.cube())
+            stone.position = Vec3((i % 2) * 5 - 2.5, 0.1, i / 2 * 3 - 18)
+            stone.scale = Vec3(0.3, 0.2 + (i * 7 % 5) * 0.12, 0.3)
+            stone.setMaterial(material.pbr(0x7d8ec4, 0.7, 0))
+            this.dust.push(stone)
+        }
+        let rig = animation.Rig(mesh.load("hero.glb").mesh)
+        this.hero = this.world.addChild(rig.node())
+        // Standing, walking and running lie on one line, and the speed picks the place on it.
+        this.moves.add("idle", 0).add("walk", 1).add("run", 2.6)
+        let player = animation.Player(rig)
+        player.playBlend(this.moves)
+        player.mark("slash", 0, "swing")
+        player.reached.connect(fn(name: String) { this.time = 0 })
+        this.player = [player]
+        this.world.addLight(lights.Point(Vec3(2, 3, -2), 0xffc080, 30, 9))
+        this.world.sky.shadowSize = 1024
+        this.world.sky.shadowRadius = 8
+        this.view.target = Vec3(0, 0.8, 0)
+        this.view.distance = 4.4
+        this.view.yaw = 0.9
+        this.view.pitch = 0.35
+        this.world.camera = this.view
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        if down("pointer") || down("up") || down("down") { this.auto = false }
+        var goal = this.moves.x
+        if this.auto { goal = 1.3 + sin(this.time * 0.7) * 1.3 }
+        if down("pointer") { goal = clamp(mouseX() / 640, 0, 1) * 2.6 }
+        if down("up") { goal += dt * 2 }
+        if down("down") { goal -= dt * 2 }
+        this.moves.x = clamp(goal, 0, 2.6)
+        let player = this.player[0]
+        // The arms and the head swing while the legs go on.
+        if pressed("space") { player.playOver("slash", "chest") }
+        player.update(dt)
+        for stone in this.dust {
+            stone.position.z -= this.moves.x * dt * 1.6
+            if stone.position.z < -18 { stone.position.z += 36 }
+        }
+        this.view.apply()
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        rect(24, 330, 592, 6, 0x26314f)
+        rect(24, 330, int(592 * this.moves.x / 2.6), 6, 0xffc65c)
+        text("STAND", 24, 308, 0xd5def5, 2)
+        text("WALK", 232, 308, 0xd5def5, 2)
+        text("RUN", 580, 308, 0xd5def5, 2)
+    }
+}
+
+fn main() { run(Runner(), 640, 360, "Moving character", 2) }
