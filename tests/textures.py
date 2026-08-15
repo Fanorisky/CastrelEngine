@@ -45,11 +45,9 @@ fn main() {
     var last = 1
     while running() {
         clear(0x203040)
-        gfx.push()
         gfx.transform(0, 0, 0, 0.25, 0.25)
         blit(photo.handle, 0, 0, 512, 256, 0, 0, 1, false)
         gfx.pop()
-        gfx.push()
         gfx.transform(140, 0, 0, 0.5, 0.5)
         blit(glass.handle, 0, 0, 128, 128, 0, 0, 1, false)
         gfx.pop()
