@@ -97,6 +97,10 @@ using Fn_glRenderbufferStorageMultisample = void(APIENTRY*)(GLenum target, GLsiz
 Fn_glRenderbufferStorageMultisample pfn_glRenderbufferStorageMultisample = nullptr;
 using Fn_glRenderbufferStorage = void(APIENTRY*)(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
 Fn_glRenderbufferStorage pfn_glRenderbufferStorage = nullptr;
+using Fn_glCompressedTexImage2D = void(APIENTRY*)(GLenum target, GLint level, GLenum format, GLsizei width, GLsizei height, GLint border, GLsizei size, const void* data);
+Fn_glCompressedTexImage2D pfn_glCompressedTexImage2D = nullptr;
+using Fn_glCompressedTexSubImage2D = void(APIENTRY*)(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLsizei size, const void* data);
+Fn_glCompressedTexSubImage2D pfn_glCompressedTexSubImage2D = nullptr;
 using Fn_glSamplerParameteri = void(APIENTRY*)(GLuint sampler, GLenum pname, GLint param);
 Fn_glSamplerParameteri pfn_glSamplerParameteri = nullptr;
 using Fn_glShaderSource = void(APIENTRY*)(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length);
@@ -220,6 +224,8 @@ void castrelLoadGL() {
     pfn_glLinkProgram = reinterpret_cast<Fn_glLinkProgram>(requireProc("glLinkProgram"));
     pfn_glRenderbufferStorageMultisample = reinterpret_cast<Fn_glRenderbufferStorageMultisample>(requireProc("glRenderbufferStorageMultisample"));
     pfn_glRenderbufferStorage = reinterpret_cast<Fn_glRenderbufferStorage>(requireProc("glRenderbufferStorage"));
+    pfn_glCompressedTexImage2D = reinterpret_cast<Fn_glCompressedTexImage2D>(requireProc("glCompressedTexImage2D"));
+    pfn_glCompressedTexSubImage2D = reinterpret_cast<Fn_glCompressedTexSubImage2D>(requireProc("glCompressedTexSubImage2D"));
     pfn_glSamplerParameteri = reinterpret_cast<Fn_glSamplerParameteri>(requireProc("glSamplerParameteri"));
     pfn_glShaderSource = reinterpret_cast<Fn_glShaderSource>(requireProc("glShaderSource"));
     pfn_glUniform1f = reinterpret_cast<Fn_glUniform1f>(requireProc("glUniform1f"));
@@ -300,6 +306,8 @@ GLint APIENTRY castrel_glGetUniformLocation(GLuint program, const GLchar* name) 
 void APIENTRY castrel_glLinkProgram(GLuint program) { pfn_glLinkProgram(program); }
 void APIENTRY castrel_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height) { pfn_glRenderbufferStorageMultisample(target, samples, internalformat, width, height); }
 void APIENTRY castrel_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) { pfn_glRenderbufferStorage(target, internalformat, width, height); }
+void APIENTRY castrel_glCompressedTexImage2D(GLenum target, GLint level, GLenum format, GLsizei width, GLsizei height, GLint border, GLsizei size, const void* data) { pfn_glCompressedTexImage2D(target, level, format, width, height, border, size, data); }
+void APIENTRY castrel_glCompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLsizei size, const void* data) { pfn_glCompressedTexSubImage2D(target, level, x, y, width, height, format, size, data); }
 void APIENTRY castrel_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param) { pfn_glSamplerParameteri(sampler, pname, param); }
 void APIENTRY castrel_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length) { pfn_glShaderSource(shader, count, string, length); }
 void APIENTRY castrel_glUniform1f(GLint location, GLfloat v0) { pfn_glUniform1f(location, v0); }

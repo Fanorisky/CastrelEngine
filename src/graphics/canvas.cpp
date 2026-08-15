@@ -67,8 +67,9 @@ void Canvas::restore() {
     }
     for (size_t i = 0; i < images.size(); ++i)
         if (images[i].width)
-            gpu->restore(int64_t(i + 1), images[i].width, images[i].height,
-                         images[i].pixels.data());
+            gpu->compressed(int64_t(i + 1))
+                ? gpu->repeat(int64_t(i + 1))
+                : gpu->restore(int64_t(i + 1), images[i].width, images[i].height, images[i].pixels.data());
     for (const auto& known : gradients)
         gpu->smooth(known.image);
     for (const auto handle : filtered)
@@ -80,11 +81,36 @@ void Canvas::smooth(int64_t handle) {
     gpu->smooth(handle);
 }
 
+int64_t Canvas::memory() const {
+    if (gpu) return int64_t(gpu->memory());
+    size_t bytes = 0;
+    for (const auto& sprite : images)
+        bytes += sprite.pixels.size();
+    return int64_t(bytes);
+}
+void Canvas::steps(int64_t bytes) {
+    if (bytes < 0) throw std::runtime_error("a frame loads 0 or more bytes of textures");
+    if (gpu) gpu->hurry(uint64_t(bytes));
+}
+void Canvas::limit(int64_t side) {
+    if (side < 0 || side > 8192) throw std::runtime_error("the limit for the side of textures is from 0 to 8192");
+    if (gpu) gpu->limit(int(side));
+}
+
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     if (replace) image(replace);
     Sprite sprite;
     sprite.light = bitmap.light;
     auto w = bitmap.width, h = bitmap.height;
+    if (gpu && bitmap.packed) {
+        gpu->activate();
+        gpu->upload(std::move(bitmap.packed), replace);
+        sprite.width = w;
+        sprite.height = h;
+        if (replace) return images[size_t(replace - 1)] = std::move(sprite), replace;
+        images.push_back(std::move(sprite));
+        return int64_t(images.size());
+    }
     if (w <= 0 || w > 8192 || h <= 0 || h > 8192 || bitmap.pixels.size() != size_t(w) * h * 4)
         throw std::runtime_error("invalid texture dimensions");
     if (gpu) {
@@ -118,6 +144,8 @@ void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
     auto* data = bitmap.pixels.data() + offset;
     if (gpu) {
         gpu->activate();
+        if (gpu->recoverable && gpu->compressed(handle))
+            images[size_t(handle - 1)].pixels = gpu->read(handle, dest.width, dest.height);
         gpu->update(handle, area, data, dest.width);
         if (!gpu->recoverable) return;
     } else {

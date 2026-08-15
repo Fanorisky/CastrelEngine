@@ -88,6 +88,10 @@ void APIENTRY castrel_glRenderbufferStorageMultisample(GLenum target, GLsizei sa
 #define glRenderbufferStorageMultisample castrel_glRenderbufferStorageMultisample
 void APIENTRY castrel_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
 #define glRenderbufferStorage castrel_glRenderbufferStorage
+void APIENTRY castrel_glCompressedTexImage2D(GLenum target, GLint level, GLenum format, GLsizei width, GLsizei height, GLint border, GLsizei size, const void* data);
+#define glCompressedTexImage2D castrel_glCompressedTexImage2D
+void APIENTRY castrel_glCompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLsizei size, const void* data);
+#define glCompressedTexSubImage2D castrel_glCompressedTexSubImage2D
 void APIENTRY castrel_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param);
 #define glSamplerParameteri castrel_glSamplerParameteri
 void APIENTRY castrel_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length);

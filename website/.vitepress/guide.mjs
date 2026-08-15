@@ -17,6 +17,7 @@ export const guide = [
     { text: 'Scene graph', link: '/guide/nodes' },
     { text: 'Window and display', link: '/guide/window' },
     { text: 'Assets', link: '/guide/assets' },
+    { text: 'Compressed textures', link: '/guide/textures' },
     { text: 'Data tables', link: '/guide/tables' },
     { text: 'Save data', link: '/guide/save-data' },
     { text: 'Signals', link: '/guide/signals' },

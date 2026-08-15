@@ -180,6 +180,8 @@ uniform float lightInner[16];
             tangent = normalize(tangent) * sign(determinant);
             bitangent = normalize(bitangent) * sign(determinant);
             vec3 sampleNormal = texture(normalMap,texcoord).xyz * 2.0 - 1.0;
+            // Compressed images keep only two of the three numbers.
+            if (sampleNormal.z < -0.999) sampleNormal.z = sqrt(max(1.0 - dot(sampleNormal.xy, sampleNormal.xy), 0.0));
             sampleNormal.xy *= materialSettings.y;
             n = normalize(mat3(tangent,bitangent,n) * sampleNormal);
         }

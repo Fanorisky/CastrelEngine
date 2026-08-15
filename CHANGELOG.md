@@ -2,6 +2,13 @@
 
 ## 0.5.0
 
+- `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
+  quarter of the graphics memory or less, also inside GLB models. Android and the web get the format of
+  phones, and bundles that of desktops.
+- `assets.stepTextures()` shows small versions of compressed textures at once and sends the rest over the next
+  frames. `assets.limitTextures()` leaves out large versions on weak devices.
+- `debug.textureMemory()` counts the bytes of all pictures on the graphics card.
+
 - The graphics card moves the vertices of animated models, so a crowd hardly takes processor time.
 - Models can have shape keys, for example for faces. Clips move them, and so does `rig.setShape()`.
 - `animation.Blend` mixes clips by speed or direction, in step with each other. `playOver()` plays a clip only for

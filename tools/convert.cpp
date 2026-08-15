@@ -1,4 +1,5 @@
 #include "convert.hpp"
+#include "../src/runtime/images.hpp"
 #include "../src/runtime/pack.hpp"
 #include "platform.hpp"
 #include <algorithm>
@@ -237,8 +238,13 @@ Conversion Conversion::parse(const Json& settings) {
                 !std::ranges::all_of(value, [](auto& v) { return v.is_string(); }))
                 fail("needs a list of files and folders for 'keep'");
             result.keep = value.get<std::vector<std::string>>();
+        } else if (name == "compress") {
+            if (!value.is_array() ||
+                !std::ranges::all_of(value, [](auto& v) { return v.is_string(); }))
+                fail("needs a list of files and folders for 'compress'");
+            result.compress = value.get<std::vector<std::string>>();
         } else {
-            fail("has the unknown field '" + name + "'. It knows ogg, png and keep");
+            fail("has the unknown field '" + name + "'. It knows ogg, png, compress and keep");
         }
     }
 #ifdef CASTREL_SNDFILE
@@ -250,12 +256,132 @@ Conversion Conversion::parse(const Json& settings) {
     if (result.ogg && !writes) fail("asks for Ogg Vorbis, which this SDK cannot write");
     return result;
 }
-bool Conversion::wants(std::string_view name) const {
-    if (!(ogg && ends(name, ".wav")) && !(png && ends(name, ".png"))) return false;
-    return std::ranges::none_of(keep, [&](const std::string& kept) {
+static bool lists(const std::vector<std::string>& list, std::string_view name) {
+    return std::ranges::any_of(list, [&](const std::string& kept) {
         return name == kept ||
                (name.starts_with(kept) && (kept.ends_with('/') || name[kept.size()] == '/'));
     });
+}
+bool Conversion::compresses(std::string_view name) const {
+    return std::ranges::any_of(std::array{".png", ".jpg", ".jpeg", ".glb"}, [&](auto type) { return ends(name, type); }) &&
+           lists(compress, name) && !lists(keep, name);
+}
+bool Conversion::wants(std::string_view name) const {
+    if (compresses(name)) return true;
+    if (!(ogg && ends(name, ".wav")) && !(png && ends(name, ".png"))) return false;
+    return !lists(keep, name);
+}
+
+std::optional<std::string> compressedImage(std::string_view image, BlockFamily family, bool normals) {
+    const std::span bytes(reinterpret_cast<const uint8_t*>(image.data()), image.size());
+    if (isPacked(bytes)) return std::nullopt;
+    Bitmap pixels;
+    try {
+        pixels = decodeImage(bytes);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (pixels.light || pixels.width % 4 || pixels.height % 4) return std::nullopt;
+    return packImage(pixels.pixels, pixels.width, pixels.height, family, normals);
+}
+std::optional<std::string> compressedModel(std::string_view glb, BlockFamily family) {
+    const auto number = [&](size_t at) {
+        uint32_t value = 0;
+        for (size_t i = 0; i < 4; ++i)
+            value |= uint32_t(uint8_t(glb[at + i])) << (8 * i);
+        return size_t(value);
+    };
+    if (glb.size() < 20 || !glb.starts_with("glTF") || number(4) != 2 || number(16) != 0x4E4F534A) return std::nullopt;
+    const size_t head = number(12);
+    if (head > glb.size() - 20 || glb.size() - 20 - head < 8 || number(24 + head) != 0x004E4942) return std::nullopt;
+    const size_t start = 28 + head, size = number(20 + head);
+    if (size > glb.size() - start) return std::nullopt;
+    auto json = Json::parse(glb.substr(20, head), nullptr, false);
+    if (!json.is_object() || !json.contains("images") || !json.contains("bufferViews")) return std::nullopt;
+    try {
+        std::map<size_t, std::string> changed;
+        std::map<size_t, int> uses; // One for normal maps, two for everything else.
+        const auto use = [&](const Json& view, int kind) {
+            const auto& texture = json.at("textures").at(view.at("index").get<size_t>());
+            if (texture.contains("source")) uses[texture["source"].get<size_t>()] |= kind;
+        };
+        for (const auto& material : json.value("materials", Json::array())) {
+            if (material.contains("normalTexture")) use(material["normalTexture"], 1);
+            for (auto name : {"emissiveTexture", "occlusionTexture"})
+                if (material.contains(name)) use(material[name], 2);
+            if (material.contains("pbrMetallicRoughness"))
+                for (auto name : {"baseColorTexture", "metallicRoughnessTexture"})
+                    if (material["pbrMetallicRoughness"].contains(name)) use(material["pbrMetallicRoughness"][name], 2);
+        }
+        auto& views = json["bufferViews"];
+        const auto part = [&](size_t index) {
+            const auto& view = views.at(index);
+            const auto at = view.value("byteOffset", size_t(0)), length = view.at("byteLength").get<size_t>();
+            if (view.value("buffer", size_t(0)) || at > size || length > size - at) throw std::runtime_error("buffer");
+            return glb.substr(start + at, length);
+        };
+        for (size_t i = 0; i < json["images"].size(); ++i) {
+            auto& image = json["images"][i];
+            if (!image.contains("bufferView")) continue;
+            const auto view = image["bufferView"].get<size_t>();
+            if (changed.contains(view)) continue;
+            if (auto made = compressedImage(part(view), family, uses[i] == 1)) changed[view] = std::move(*made);
+        }
+        if (changed.empty()) return std::nullopt;
+        std::string body;
+        for (size_t i = 0; i < views.size(); ++i) {
+            const auto found = changed.find(i);
+            const auto data = found == changed.end() ? part(i) : std::string_view(found->second);
+            body.resize((body.size() + 3) / 4 * 4);
+            views[i]["byteOffset"] = body.size();
+            views[i]["byteLength"] = data.size();
+            body += data;
+        }
+        body.resize((body.size() + 3) / 4 * 4);
+        json.at("buffers").at(0)["byteLength"] = body.size();
+        auto text = json.dump();
+        text.resize((text.size() + 3) / 4 * 4, ' ');
+        std::string result = "glTF";
+        const auto put = [&](size_t value) {
+            for (int i = 0; i < 4; ++i)
+                result += char(value >> (8 * i));
+        };
+        put(2), put(28 + text.size() + body.size());
+        put(text.size()), put(0x4E4F534A);
+        result += text;
+        put(body.size()), put(0x004E4942);
+        return result + body;
+    } catch (const std::exception&) {
+        return std::nullopt; // The game reports what is wrong with the model.
+    }
+}
+std::vector<std::string> normalMaps(std::string_view name, std::string_view gltf) {
+    const auto json = Json::parse(gltf, nullptr, false);
+    std::map<std::string, bool> only;
+    const std::string folder(name.substr(0, name.rfind('/') + 1));
+    const auto visit = [&](auto& self, const Json& value) -> void {
+        if (!value.is_object()) return;
+        for (auto& [key, inner] : value.items())
+            if (key.ends_with("Texture") && inner.is_object() && inner.contains("index")) {
+                const auto& image = json.at("images").at(json.at("textures").at(inner["index"].template get<size_t>()).at("source").template get<size_t>());
+                if (!image.contains("uri")) continue;
+                const auto file = folder + image["uri"].template get<std::string>();
+                const bool now = key == "normalTexture";
+                only[file] = only.contains(file) ? only[file] && now : now;
+            } else {
+                self(self, inner);
+            }
+    };
+    try {
+        for (const auto& material : json.at("materials"))
+            visit(visit, material);
+    } catch (const std::exception&) {
+        return {};
+    }
+    std::vector<std::string> result;
+    for (auto& [file, yes] : only)
+        if (yes) result.push_back(file);
+    return result;
 }
 
 std::optional<std::string> smallerSound([[maybe_unused]] std::string_view wav) {
@@ -314,8 +440,11 @@ std::optional<std::string> smallerImage(std::string_view png) {
 }
 
 std::optional<std::string> convert(std::string_view name, std::string_view data,
-                                   const fs::path& folder) {
-    const std::string_view kind = ends(name, ".wav") ? "ogg" : "png";
+                                   const Conversion& settings, const fs::path& folder) {
+    if (name.starts_with("assets/")) name.remove_prefix(7);
+    const bool blocks = settings.compresses(name), normal = std::ranges::find(settings.normals, name) != settings.normals.end();
+    const std::string kind = blocks ? std::string(settings.family == BlockFamily::Phone ? "phone" : "desktop") + (normal ? "-normals" : "")
+                             : ends(name, ".wav") ? "ogg" : "png";
     std::error_code error;
     const auto cached = folder / cacheName(kind, data);
     // An entry starts with the checksum of the rest, which is empty for a file that stays as it is.
@@ -328,7 +457,8 @@ std::optional<std::string> convert(std::string_view name, std::string_view data,
             return entry.size() == 4 ? std::nullopt : std::optional(entry.substr(4));
         }
     }
-    auto result = kind == "ogg" ? smallerSound(data) : smallerImage(data);
+    auto result = blocks ? ends(name, ".glb") ? compressedModel(data, settings.family) : compressedImage(data, settings.family, normal)
+                  : kind == "ogg" ? smallerSound(data) : smallerImage(data);
     if (!folder.empty()) {
         static std::atomic<int> count = 0;
         const auto body = result.value_or("");

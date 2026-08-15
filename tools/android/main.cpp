@@ -813,7 +813,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     // Android reads the pack inside the package, so it stays uncompressed.
     Pack pack;
     pack.addAssets(file(project.at("assets").get<std::string>()));
-    if (release) pack.prepare(project);
+    if (release) pack.prepare(project, castrel::BlockFamily::Phone);
     const auto packed = work / "stored/assets/castrel";
     fs::create_directories(packed);
     pack.save(packed / "game.pak");

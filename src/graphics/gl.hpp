@@ -1,5 +1,6 @@
 #pragma once
 #include "../runtime/viewport.hpp"
+#include "blocks.hpp"
 #include <SDL3/SDL.h>
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #include <GLES3/gl3.h>
@@ -12,6 +13,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -247,6 +249,21 @@ class Device {
     // The textures with smaller versions of their pixels.
     std::set<int64_t> shrunk;
     std::unordered_map<int64_t, uint64_t> edits;
+    // Compressed images. `level` is the next one to send, and all smaller ones are there.
+    struct Steps {
+        std::shared_ptr<const Packed> image;
+        size_t skip = 0, level = 0, strip = 0;
+        bool smooth = false;
+        bool done() const { return level == skip; }
+    };
+    std::map<int64_t, Steps> packs;
+    std::vector<uint64_t> sizes;
+    void begin(int64_t handle, Steps& steps);
+    // Sends what the budget allows, and gives back what is left of it.
+    uint64_t feed(int64_t handle, Steps& steps, uint64_t budget);
+    void step();
+    // Turns a compressed image into one that can change.
+    void expand(int64_t handle);
     Texture blank;
     GLint modeUniform, scaleUniform, mixUniform;
     // Keeps its memory, and hands out room without filling it first.
@@ -282,6 +299,8 @@ class Device {
     std::optional<Layout> corners;
     std::unordered_map<const void*, TileWindow> tileWindows;
     uint64_t presents = 0;
+    int most = 0;
+    uint64_t pace = 0;
     GLuint target = 0;
     // Whether the canvas holds depth values since its last clear, and whether they were dropped.
     bool deep = true, stale = false;
@@ -352,6 +371,17 @@ class Device {
     // The pixels of an image, from its first row.
     std::vector<uint8_t> read(int64_t handle, int width, int height);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
+    void upload(std::shared_ptr<const Packed> image, int64_t replace = 0);
+    bool compressed(int64_t handle) const { return packs.contains(handle); }
+    // Starts a compressed image again in a new context.
+    void repeat(int64_t handle);
+    // How many bytes of compressed images each frame sends, or zero for all at once.
+    void hurry(uint64_t bytes);
+    // The longest side of compressed images, or zero for any.
+    void limit(int side);
+    int waiting() const;
+    // The bytes of all images on the graphics card.
+    uint64_t memory() const;
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
     // Needs no active context. The caller fills six vertices for each shape.
@@ -367,6 +397,8 @@ class Device {
     void many(int64_t shader, int64_t handle, int count, float w, float h,
               std::array<uint8_t, 4> color, const Placement& at, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
+    // The same with all its pixels, for shaders that count them.
+    GLuint whole(int64_t handle);
     // A texture with smaller versions of its pixels, made at the first use after a change.
     GLuint mipmapped(int64_t handle);
     void changed(int64_t handle) {

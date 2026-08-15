@@ -5,6 +5,7 @@
 #include <stdexcept>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 #ifdef __ANDROID__
 #include <EGL/egl.h>
@@ -412,6 +413,36 @@ Program::Program(const char* source) {
     throw std::runtime_error(std::string("GLSL link failed: ") + log);
 }
 
+namespace {
+GLenum blockKind(Blocks format) {
+    constexpr GLenum kinds[]{0x9274, 0x9278, 0x9272, 0x83F0, 0x83F3, 0x8DBD};
+    return kinds[size_t(format) - 1];
+}
+// Notes which compressed images the graphics card reads itself.
+void detectBlocks() {
+    bool phone = false, desktop = false;
+#if defined(__EMSCRIPTEN__)
+    const auto context = emscripten_webgl_get_current_context();
+    phone = emscripten_webgl_enable_extension(context, "WEBGL_compressed_texture_etc");
+    desktop = emscripten_webgl_enable_extension(context, "WEBGL_compressed_texture_s3tc") &&
+              emscripten_webgl_enable_extension(context, "EXT_texture_compression_rgtc");
+#elif defined(__ANDROID__)
+    phone = true;
+#else
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    desktop = SDL_GL_ExtensionSupported("GL_EXT_texture_compression_s3tc");
+    // Desktop drivers mostly unpack the format of phones, which saves nothing.
+    const char* want = SDL_getenv("CASTREL_TEXTURES");
+    const std::string_view only = want ? want : "";
+    if (only == "plain") desktop = false;
+    if (only == "phone") desktop = false, phone = major * 10 + minor >= 43 || SDL_GL_ExtensionSupported("GL_ARB_ES3_compatibility");
+#endif
+    blockSupport = (phone ? 1u : 0u) | (desktop ? 2u : 0u);
+}
+} // namespace
+
 Device::Compute::Compute() {
     const auto load = [](auto& to, const char* name) {
         to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(SDL_GL_GetProcAddress(name));
@@ -432,6 +463,7 @@ Device::Compute::Compute() {
     load(storage, "glTexStorage2D");
 }
 void Device::bindTarget(GLuint unit, int64_t handle, int w, int h) {
+    expand(handle);
     const auto old = texture(handle);
     if (!writable.contains(handle)) {
         // ES only writes textures whose storage is fixed.
@@ -498,6 +530,7 @@ Device::Own::Own(GLuint stream) {
 }
 
 void Device::initialize() {
+    detectBlocks();
     glDisable(GL_DITHER);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -835,7 +868,7 @@ void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip,
 void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
                       SDL_Rect bounds, int64_t shader) {
     const auto extra = shader ? shading->own(shader) : Shading::Own{};
-    prepare(false, handle ? texture(handle) : 0, mode, bounds, shader, extra.vectors != 0);
+    prepare(false, handle ? shader ? whole(handle) : texture(handle) : 0, mode, bounds, shader, extra.vectors != 0);
     if (extra.vectors && !own) {
         own.emplace(stream);
         state.forget();
@@ -872,11 +905,143 @@ void Device::fill(GLuint name, int w, int h, const unsigned char* pixels) {
     state.forget();
 }
 
+void Device::begin(int64_t handle, Steps& steps) {
+    const auto& image = *steps.image;
+    steps.skip = 0;
+    while (most > 0 && steps.skip + 1 < image.levels.size()) {
+        const auto& now = image.levels[steps.skip];
+        const auto& next = image.levels[steps.skip + 1];
+        if (std::max(now.width, now.height) <= most || next.width % 4 || next.height % 4) break;
+        ++steps.skip;
+    }
+    steps.level = image.levels.size();
+    steps.strip = 0;
+    Texture t;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, t);
+    const auto kind = blockKind(image.format);
+    const auto count = GLint(image.levels.size() - steps.skip);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    glTexStorage2D(GL_TEXTURE_2D, count, kind, image.levels[steps.skip].width, image.levels[steps.skip].height);
+#endif
+    uint64_t bytes = 0;
+    for (size_t i = steps.skip; i < image.levels.size(); ++i) {
+        const auto& level = image.levels[i];
+        const auto size = level.bytes(image.format);
+        bytes += size;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+        glCompressedTexImage2D(GL_TEXTURE_2D, GLint(i - steps.skip), kind, level.width, level.height, 0, GLsizei(size), nullptr);
+#endif
+    }
+    castrel::sampling(steps.smooth ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, count - 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, count - 1);
+    checkGL("making a compressed texture");
+    state.forget();
+    textures[size_t(handle - 1)] = std::move(t);
+    sizes[size_t(handle - 1)] = bytes;
+    writable.erase(handle);
+    changed(handle);
+}
+uint64_t Device::feed(int64_t handle, Steps& steps, uint64_t budget) {
+    if (steps.done()) return budget;
+    const auto& image = *steps.image;
+    state.edit(texture(handle));
+    while (!steps.done() && budget) {
+        const auto& level = image.levels[steps.level - 1];
+        const auto blocks = image.strip(steps.level - 1, steps.strip);
+        const int top = int(steps.strip) * image.stripRows(level) * 4;
+        const int rows = std::min(image.stripRows(level) * 4, level.height - top);
+        glCompressedTexSubImage2D(GL_TEXTURE_2D, GLint(steps.level - 1 - steps.skip), 0, top, level.width, rows,
+                                  blockKind(image.format), GLsizei(blocks.size()), blocks.data());
+        ++stats.uploads;
+        stats.uploadBytes += blocks.size();
+        budget -= std::min<uint64_t>(budget, blocks.size());
+        if (++steps.strip < level.strips.size()) continue;
+        steps.strip = 0;
+        --steps.level;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, GLint(steps.level - steps.skip));
+        changed(handle);
+    }
+    checkFrame("sending a compressed texture");
+    return budget;
+}
+void Device::step() {
+    if (!pace) return;
+    auto budget = pace;
+    while (budget) {
+        // The smallest pictures first, so everything has some detail before anything has all of it.
+        std::pair<const int64_t, Steps>* next = nullptr;
+        size_t least = SIZE_MAX;
+        for (auto& entry : packs)
+            if (const auto& s = entry.second; !s.done())
+                if (const auto size = s.image->levels[s.level - 1].bytes(s.image->format); size < least) next = &entry, least = size;
+        if (!next) return;
+        budget = feed(next->first, next->second, std::min<uint64_t>(budget, least)) + budget - std::min<uint64_t>(budget, least);
+    }
+}
+void Device::hurry(uint64_t bytes) {
+    pace = bytes;
+    if (pace) return;
+    activate();
+    flush();
+    for (auto& [handle, steps] : packs)
+        feed(handle, steps, UINT64_MAX);
+}
+int Device::waiting() const {
+    return int(std::ranges::count_if(packs, [](auto& entry) { return !entry.second.done(); }));
+}
+void Device::limit(int side) {
+    if (side == most) return;
+    most = side;
+    activate();
+    flush();
+    for (auto& [handle, steps] : packs) {
+        begin(handle, steps);
+        feed(handle, steps, pace ? 4096 : UINT64_MAX);
+    }
+}
+uint64_t Device::memory() const {
+    uint64_t result = 0;
+    for (size_t i = 0; i < sizes.size(); ++i)
+        result += shrunk.contains(int64_t(i + 1)) ? sizes[i] * 4 / 3 : sizes[i];
+    return result;
+}
+void Device::expand(int64_t handle) {
+    const auto found = packs.find(handle);
+    if (found == packs.end()) return;
+    flush();
+    const auto steps = std::move(found->second);
+    packs.erase(found);
+    const auto& image = *steps.image;
+    Texture t;
+    fill(t, image.width(), image.height(), image.pixels().data());
+    textures[size_t(handle - 1)] = std::move(t);
+    sizes[size_t(handle - 1)] = uint64_t(image.width()) * uint64_t(image.height()) * 4;
+    changed(handle);
+    if (steps.smooth) smooth(handle);
+}
+GLuint Device::whole(int64_t handle) {
+    if (const auto found = packs.find(handle); found != packs.end()) {
+        auto& steps = found->second;
+        if (steps.skip) {
+            flush();
+            const auto before = std::exchange(most, 0);
+            begin(handle, steps);
+            most = before;
+        }
+        feed(handle, steps, UINT64_MAX);
+    }
+    return texture(handle);
+}
+
 void Device::smooth(int64_t handle) {
+    if (const auto found = packs.find(handle); found != packs.end()) found->second.smooth = true;
     state.edit(texture(handle));
     castrel::sampling(GL_LINEAR);
 }
 std::vector<uint8_t> Device::read(int64_t handle, int w, int h) {
+    if (const auto found = packs.find(handle); found != packs.end()) return found->second.image->pixels();
     std::vector<uint8_t> pixels(size_t(w) * size_t(h) * 4);
     const Framebuffer frame;
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
@@ -904,12 +1069,36 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     if (replace)
         textures[replace - 1] = std::move(t), writable.erase(replace), changed(replace);
     else
-        textures.emplace_back(std::move(t));
+        textures.emplace_back(std::move(t)), sizes.push_back(0);
+    if (replace) packs.erase(replace);
+    sizes[replace ? size_t(replace - 1) : sizes.size() - 1] = uint64_t(w) * uint64_t(h) * 4;
     ++stats.uploads;
     stats.uploadBytes += uint64_t(w) * h * 4;
 }
 
+void Device::upload(std::shared_ptr<const Packed> image, int64_t replace) {
+    if (replace) {
+        texture(replace);
+        flush();
+        packs.erase(replace);
+    } else {
+        textures.emplace_back();
+        sizes.push_back(0);
+        replace = int64_t(textures.size());
+    }
+    auto& steps = packs[replace];
+    steps.image = std::move(image);
+    begin(replace, steps);
+    feed(replace, steps, pace ? 4096 : UINT64_MAX);
+}
+void Device::repeat(int64_t handle) {
+    auto& steps = packs.at(handle);
+    begin(handle, steps);
+    feed(handle, steps, pace ? 4096 : UINT64_MAX);
+}
+
 void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength) {
+    expand(handle);
     auto id = texture(handle);
     if (pending(id)) flush();
     changed(handle);
@@ -932,7 +1121,7 @@ TileWindow& Device::tileWindow(const void* map) {
 }
 void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity,
                    uint32_t color, int mode, SDL_Rect clip) {
-    const auto atlas = texture(grid.image);
+    const auto atlas = whole(grid.image);
     flush();
     if (!tileProgram) {
         tileProgram.emplace(tileVertex, tileFragment);
@@ -986,7 +1175,7 @@ void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at
 
 void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
                   std::array<uint8_t, 4> color, const Placement& at, int mode, SDL_Rect clip) {
-    const auto image = handle ? texture(handle) : GLuint(blank);
+    const auto image = handle ? whole(handle) : GLuint(blank);
     flush();
     const float x = w / 2, y = h / 2;
     const Vertex a{-x, -y, 0, 0, 0, color}, b{x, -y, 0, 1, 0, color}, c{-x, y, 0, 0, 1, color},
@@ -1034,6 +1223,7 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
 
 GLuint Device::mipmapped(int64_t handle) {
     const auto name = texture(handle);
+    if (packs.contains(handle)) return name;
     if (shrunk.insert(handle).second) {
         state.edit(name);
         glGenerateMipmap(GL_TEXTURE_2D);
@@ -1049,6 +1239,8 @@ GLuint Device::texture(int64_t handle) const {
 void Device::release(int64_t handle) {
     if (pending(texture(handle))) flush();
     textures[handle - 1].reset();
+    packs.erase(handle);
+    sizes[size_t(handle - 1)] = 0;
     changed(handle);
 }
 
@@ -1085,6 +1277,7 @@ static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height,
 
 void Device::present(bool visible, rook::ScaleMode mode) {
     flush();
+    step();
     // Forget maps that are no longer drawn.
     ++presents;
     std::erase_if(tileWindows, [&](const auto& entry) {

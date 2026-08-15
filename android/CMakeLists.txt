@@ -24,6 +24,7 @@ set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SDL3_SOURCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/sdl3")
 
+find_package(ZLIB REQUIRED)
 find_package(PNG REQUIRED)
 find_package(JPEG REQUIRED)
 find_package(Freetype REQUIRED)
@@ -55,6 +56,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/rig.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/world.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/blocks.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/collide.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/layers.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/clouds.cpp"
@@ -75,7 +77,7 @@ target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:SDL3::SDL3>
-    $<BUILD_INTERFACE:PNG::PNG>
+    $<BUILD_INTERFACE:PNG::PNG> $<BUILD_INTERFACE:ZLIB::ZLIB>
     $<BUILD_INTERFACE:JPEG::JPEG>
     $<BUILD_INTERFACE:Freetype::Freetype>
     $<BUILD_INTERFACE:Vorbis::vorbisfile>

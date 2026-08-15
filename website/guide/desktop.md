@@ -57,6 +57,7 @@ A folder named `assets` beside the program lies on top of `game.pak`. Put a chan
 | --- | --- |
 | `ogg` | Store WAV files as Ogg Vorbis, often a tenth of the size. You lose a little quality, but the length stays exact |
 | `png` | Compress PNG files again. Every pixel stays the same |
+| `compress` | Files and folders whose pictures become [compressed textures](/guide/textures), which take much less graphics memory |
 | `keep` | Files and folders to leave alone |
 
 Your files do not change, and neither do the names in your code: `sound("chime.wav")` still works. A file that would not get smaller is stored as it is. The settings apply to `rook bundle` and to Android and web builds with `--release`. Later builds reuse the results from a cache.

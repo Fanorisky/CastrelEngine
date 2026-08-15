@@ -81,6 +81,10 @@ fn main() { run(Heavy(), 640, 360, "Sharpness", 2) }
 
 The two numbers are the lowest and highest sharpness. Set `sharp.fps` when your game does not aim for 60 frames each second. `rate()` and `lateness()` return what it measured.
 
+## Less texture memory
+
+Large pictures slow a phone down even when they look simple. [Compressed textures](/guide/textures) take a quarter of the memory or less, and `assets.limitTextures(1024)` halves the pictures of weak devices.
+
 ## Less work in update
 
 - Create objects once and reuse them. Many new objects per frame give the memory cleaner more to do.

@@ -1,22 +1,11 @@
 # Roadmap
 
-What the next versions of Castrel add, in order. There are no dates, and the order can change. The [release notes](CHANGELOG.md) list what is done.
+What could come to Castrel next. There are no dates. The [release notes](CHANGELOG.md) list what is done.
 
 Two rules hold for every item:
 
 - Existing games look and behave as before. A change that would alter a picture is a setting.
 - Effects that cost much on a phone are off until a game turns them on.
-
-## 2.9: Assets
-
-- Conversion of assets while a game is built, with compressed textures
-- Textures that load in steps
-
-Done when the textures of a phone game take a quarter of the memory or less.
-
-## At any time
-
-- A package with smooth noise, triangulation, Voronoi cells, convex hulls and operations on polygons
 
 ## Waiting for a game that needs it
 

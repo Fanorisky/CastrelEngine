@@ -201,10 +201,10 @@ Bitmap image(const cgltf_image& source, Resources& files) {
         auto* first = cgltf_buffer_view_data(source.buffer_view);
         if (!first || source.buffer_view->size > 256ull << 20)
             throw std::runtime_error("invalid embedded glTF image");
-        return decodeImage({first, source.buffer_view->size});
+        return decodeTexture({first, source.buffer_view->size});
     }
     if (!source.uri) throw std::runtime_error("glTF image has no data");
-    return decodeImage(resource(source.uri, files));
+    return decodeTexture(resource(source.uri, files));
 }
 
 int64_t imageIndex(const cgltf_texture_view& view, const cgltf_data& data,
@@ -220,7 +220,8 @@ int64_t imageIndex(const cgltf_texture_view& view, const cgltf_data& data,
         if (result.images.size() >= 1024) throw std::runtime_error("glTF image limit exceeded");
         remap[index] = result.images.size() + 1;
         result.images.push_back(image(*source, files));
-        files.consume(result.images.back().pixels.size());
+        const auto& added = result.images.back();
+        files.consume(added.packed ? added.packed->data.size() : added.pixels.size());
     }
     return remap[index];
 }

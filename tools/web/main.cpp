@@ -85,7 +85,7 @@ void pack(const Json& project, const fs::path& bytecode, const fs::path& output)
     }
     pack.addAssets(file(project.at("assets").get<std::string>()));
     const bool release = project.value("release", false);
-    if (release) pack.prepare(project);
+    if (release) pack.prepare(project, castrel::BlockFamily::Phone);
     pack.save(output);
     if (release) pack.report();
 }

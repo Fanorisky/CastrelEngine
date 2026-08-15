@@ -13,6 +13,7 @@ if(CASTREL_PORTABLE)
 else()
     find_package(SDL3 CONFIG REQUIRED)
 endif()
+find_package(ZLIB REQUIRED)
 find_package(PNG REQUIRED)
 find_package(JPEG REQUIRED)
 find_package(Freetype REQUIRED)
@@ -42,14 +43,14 @@ add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.c
     src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
     src/runtime/documents.cpp src/runtime/files.cpp src/runtime/panel.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/aseprite.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/shapes.cpp src/graphics/effects.cpp
-    src/graphics/geometry.cpp src/graphics/collide.cpp src/graphics/film.cpp src/graphics/layers.cpp src/graphics/clouds.cpp src/graphics/surroundings.cpp src/graphics/gltf.cpp src/graphics/animation.cpp src/graphics/scene.cpp src/graphics/rig.cpp src/graphics/world.cpp src/graphics/pipeline.cpp
+    src/graphics/blocks.cpp src/graphics/geometry.cpp src/graphics/collide.cpp src/graphics/film.cpp src/graphics/layers.cpp src/graphics/clouds.cpp src/graphics/surroundings.cpp src/graphics/gltf.cpp src/graphics/animation.cpp src/graphics/scene.cpp src/graphics/rig.cpp src/graphics/world.cpp src/graphics/pipeline.cpp
     src/graphics/compute.cpp src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
 if(WIN32)
     target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)
 endif()
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
-target_link_libraries(castrel_platform PRIVATE PNG::PNG OpenGL::GL Freetype::Freetype
+target_link_libraries(castrel_platform PRIVATE PNG::PNG ZLIB::ZLIB OpenGL::GL Freetype::Freetype
     PkgConfig::CASTREL_AUDIO nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
 set(shared_flags -lSDL3 -ljpeg)
@@ -99,7 +100,7 @@ if(WIN32)
         -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
         -ldinput8 -lgdi32 -luser32)
 else()
-    set(ROOK_EXTRA_NATIVE_FLAGS ${shared_flags} -lpng -lGL ${audio_libraries} -lfreetype -lm)
+    set(ROOK_EXTRA_NATIVE_FLAGS ${shared_flags} -lpng -lz -lGL ${audio_libraries} -lfreetype -lm)
 endif()
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)
@@ -143,10 +144,11 @@ install(FILES src/rksl/rksl.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel
 # The tools that pack assets share this code. Without libsndfile, they cannot write Ogg Vorbis.
 pkg_check_modules(CASTREL_SNDFILE IMPORTED_TARGET sndfile)
 find_package(Threads REQUIRED)
-add_library(castrel_packing STATIC tools/convert.cpp)
+add_library(castrel_packing STATIC tools/convert.cpp src/graphics/blocks.cpp
+    src/runtime/images.cpp src/runtime/aseprite.cpp src/runtime/files.cpp)
 target_compile_features(castrel_packing PUBLIC cxx_std_20)
 target_link_libraries(castrel_packing PUBLIC castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json
-    PRIVATE PNG::PNG Threads::Threads)
+    PRIVATE PNG::PNG ZLIB::ZLIB JPEG::JPEG OpenGL::GL Threads::Threads)
 if(CASTREL_SNDFILE_FOUND)
     target_compile_definitions(castrel_packing PRIVATE CASTREL_SNDFILE)
     target_link_libraries(castrel_packing PRIVATE PkgConfig::CASTREL_SNDFILE)

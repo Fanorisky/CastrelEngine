@@ -50,6 +50,7 @@ add_graphics_test(gltf_api gltf.py)
 add_graphics_test(animation animation.py)
 add_graphics_test(spritebake spritebake.py)
 add_graphics_test(world_api world.py)
+add_graphics_test(textures textures.py)
 add_graphics_test(effects_api effects.py)
 add_graphics_test(shader shader.py $<TARGET_FILE:rkslc>)
 add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}

@@ -29,6 +29,17 @@ extern fn castrelAssetText(path: String) -> String
 extern fn castrelText(path: String) -> Int
 extern fn castrelTextRead(id: Int) -> String
 extern fn castrelTextVersion(id: Int) -> Int
+extern fn castrelTextureSteps(bytes: Int)
+extern fn castrelTextureLimit(side: Int)
+extern fn castrelTexturesWaiting() -> Int
+
+// Compressed textures show a small version at once, and each frame adds up to this many kilobytes
+// of the larger ones. Zero sends everything at once.
+fn stepTextures(kilobytes: Int) { castrelTextureSteps(kilobytes * 1024) }
+// How many textures still wait for a larger version.
+fn texturesWaiting() -> Int { return castrelTexturesWaiting() }
+// Leaves out the versions of compressed textures with a longer side. Zero keeps all.
+fn limitTextures(side: Int) { castrelTextureLimit(side) }
 
 class Texture2D {
     var handle: Int

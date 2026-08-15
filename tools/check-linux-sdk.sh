@@ -7,7 +7,7 @@ dist=$(realpath "$1")
 native=${2:-}
 # Ubuntu 24.04 is the oldest supported system.
 max_GLIBC=2.39 max_GLIBCXX=3.4.33 max_CXXABI=1.3.15
-allowed='^(ld-linux-x86-64|libc|libm|libdl|libpthread|libgcc_s|libstdc\+\+|libGL|libpng16|libfreetype|libsndfile)\.so'
+allowed='^(ld-linux-x86-64|libc|libm|libdl|libpthread|libgcc_s|libstdc\+\+|libGL|libpng16|libz|libfreetype|libsndfile)\.so'
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 fail() { echo "SDK check failed: $1" >&2; exit 1; }

@@ -479,6 +479,7 @@ void Pipeline::batches(const View& frame, const Cast* casting) {
         set(0, pass->textured, first.maps.base != 0);
         set(1, pass->alphaMode, first.maps.alphaMode);
         set(7, pass->skinned, mesh.skinned);
+        if (shader && first.maps.base) device.whole(first.maps.base);
         state.texture(0, first.maps.base ? picture(first.maps.base) : shader ? device.white() : 0);
         if (material) {
             std::array<int64_t, 4> maps{first.maps.surface, first.maps.normal, first.maps.emission,
@@ -629,7 +630,7 @@ void Pipeline::render(const View& frame) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         checkGL("uploading a panorama");
     }
-    const GLuint picture = panorama ? GLuint(panorama->image) : env.panorama ? device.texture(env.panorama) : 0;
+    const GLuint picture = panorama ? GLuint(panorama->image) : env.panorama ? device.whole(env.panorama) : 0;
     around = 0;
     if (colorful && env.reflections > 0) {
         if (!surroundings) surroundings.emplace(device);
@@ -661,7 +662,7 @@ void Pipeline::render(const View& frame) {
         glUniform1i(usePanorama, env.panorama != 0);
         glUniform1i(skyFilm, exposing);
         glUniform1i(ranged_, panorama && exposing);
-        state.texture(0, exposing || !env.panorama ? picture : device.texture(env.panorama));
+        state.texture(0, exposing || !env.panorama ? picture : device.whole(env.panorama));
         state.bind(fullscreen);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         ++device.stats.draws;

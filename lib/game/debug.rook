@@ -6,6 +6,7 @@ import strings
 extern fn castrelStats() -> [Int]
 extern fn castrelFrameMillis() -> Float
 extern fn castrelDriver() -> String
+extern fn castrelTextureMemory() -> Int
 extern fn castrelTune(kind: Int, name: String, value: Float, low: Float, high: Float) -> Float
 extern fn castrelCommand(name: String) -> Bool
 extern fn castrelCommandWords() -> String
@@ -58,6 +59,8 @@ fn stats() -> Stats {
     let s = castrelStats()
     return Stats(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7])
 }
+// The bytes that all loaded images take on the graphics card.
+fn textureMemory() -> Int { return castrelTextureMemory() }
 fn driver() -> String { return castrelDriver() }
 fn supports(feature: String) -> Bool {
     if feature == "renderTargets" || feature == "postProcessing" ||

@@ -766,7 +766,7 @@ Shading::Program& Shading::bind(int64_t id, Stage stage, size_t pass) {
                                 : nullptr;
         if (uniform.type == Type::Sampler2D || rksl::isChannel(uniform.type)) {
             state.sampler(unit, value && value->smooth ? samplers->smooth : samplers->sharp);
-            state.texture(unit++, value && value->image ? device->texture(value->image) : device->white());
+            state.texture(unit++, value && value->image ? device->whole(value->image) : device->white());
             continue;
         }
         if (uniform.type == Type::SamplerCube) {

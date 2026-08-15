@@ -1,4 +1,5 @@
 #pragma once
+#include "blocks.hpp"
 #include "layers.hpp"
 #include <cmath>
 #include <memory>
@@ -10,6 +11,8 @@ struct Bitmap {
     std::vector<uint8_t> pixels;
     // Red, green and blue as 16-bit floating point light, for images with a high dynamic range.
     std::shared_ptr<const std::vector<uint16_t>> light{};
+    // The image in a form for the graphics card. Then there are no pixels.
+    std::shared_ptr<const Packed> packed{};
 };
 
 using SoftwareTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
@@ -142,6 +145,9 @@ class Canvas {
     bool shapesLetters() const { return gpu && !state.shader; }
     // Filters an image that is drawn larger or smaller.
     void smooth(int64_t handle);
+    int64_t memory() const;
+    void steps(int64_t bytes);
+    void limit(int64_t side);
     // How much larger the current transform draws.
     double magnification() const {
         const auto& t = state.transform;

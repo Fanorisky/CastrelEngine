@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from PIL import Image
+
 tool = Path(sys.argv[1])
 PNG = b"\x89PNG\r\n\x1a\nicon"
 
@@ -115,6 +117,12 @@ def main(root):
     report = run("build", output=str(root / "release"), release=True, **packing)
     assert "Largest files" in report and "Not named in the code" in report, report
     assert unpack(root / "release/game.data")["assets/beep.wav"].startswith(b"OggS")
+    picture = game / "assets/art/ground.png"
+    Image.new("RGB", (32, 32), (90, 140, 60)).save(picture)
+    run("build", output=str(root / "phone"), release=True, packing={"compress": ["art/"], "keep": []})
+    ground = unpack(root / "phone/game.data")["assets/art/ground.png"]
+    assert ground[:4] == b"CTEX" and ground[5] == 1, ground[:16]  # ETC2, the format of phones
+    picture.unlink()
     sound.unlink()
     shader.write_text(source.replace("input.color", "input.uv"))
     assert "assets/look.rksl:1:109: 'c' needs Vec4, not Vec2" in run("build", code=1)

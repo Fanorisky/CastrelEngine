@@ -133,7 +133,19 @@ Bitmap decodeRadiance(std::span<const uint8_t> bytes) {
 }
 } // namespace
 
+Bitmap decodeTexture(std::span<const uint8_t> bytes) {
+    if (!isPacked(bytes)) return decodeImage(bytes);
+    auto packed = readPacked(bytes);
+    Bitmap result{packed->width(), packed->height(), {}};
+    result.packed = fitting(packed);
+    if (!result.packed) result.pixels = packed->pixels();
+    return result;
+}
 Bitmap decodeImage(std::span<const uint8_t> bytes) {
+    if (isPacked(bytes)) {
+        const auto packed = readPacked(bytes);
+        return {packed->width(), packed->height(), packed->pixels()};
+    }
     if (bytes.size() >= 2 && bytes[0] == '#' && bytes[1] == '?') return decodeRadiance(bytes);
     if (bytes.size() >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8) {
         Jpeg file;
@@ -174,6 +186,6 @@ Bitmap readImage(const std::filesystem::path& path) {
     const auto size = files::size(path);
     if (!size || size > 256 * 1024 * 1024) throw std::runtime_error("invalid image size");
     const auto bytes = files::read(path);
-    return decodeImage({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()});
+    return decodeTexture({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()});
 }
 } // namespace castrel

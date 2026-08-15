@@ -18,6 +18,7 @@ class Pack {
         fs::path path;
         std::optional<std::string> data;
         uint64_t before = 0;
+        bool plain = false;
         std::string load() const { return data ? *data : read(path); }
     };
     std::vector<Item> items;
@@ -47,13 +48,19 @@ class Pack {
         }
     }
     // Makes a release smaller. Files keep their names, because the engine looks at their content.
-    void convert(const Conversion& settings) {
-        for (auto& kept : settings.keep)
+    void convert(Conversion settings) {
+        for (auto* list : {&settings.keep, &settings.compress})
+        for (auto& kept : *list)
             if (std::ranges::none_of(items, [&](const Item& item) {
                     return item.name.starts_with("assets/" + kept);
                 }))
-                throw std::runtime_error("rook.json: 'keep' names " + kept +
+                throw std::runtime_error(std::string("rook.json: '") + (list == &settings.keep ? "keep" : "compress") + "' names " + kept +
                                          ", which is not in assets");
+        if (!settings.compress.empty())
+            for (auto& item : items)
+                if (item.name.starts_with("assets/") && item.name.ends_with(".gltf"))
+                    for (auto& name : normalMaps(std::string_view(item.name).substr(7), item.load()))
+                        settings.normals.push_back(name);
         std::vector<Item*> work;
         for (auto& item : items)
             if (item.name.starts_with("assets/") && settings.wants(item.name.substr(7)))
@@ -71,9 +78,11 @@ class Pack {
                     try {
                         auto& item = *work[at];
                         const auto original = item.load();
-                        if (auto smaller = tools::convert(item.name, original, cache)) {
+                        if (auto smaller = tools::convert(item.name, original, settings, cache)) {
                             item.before = original.size();
                             item.data = std::move(smaller);
+                        } else {
+                            item.plain = settings.compresses(item.name.substr(7));
                         }
                     } catch (const std::exception& error) {
                         errors[at] = error.what();
@@ -143,6 +152,12 @@ class Pack {
         out << "Largest files:\n";
         for (size_t i = 0; i < std::min<size_t>(5, files.size()); ++i)
             line(files[i].first, files[i].second);
+        bool first = true;
+        for (auto& item : items)
+            if (item.plain) {
+                if (std::exchange(first, false)) out << "Not compressed. The sides of a picture must be multiples of four:\n";
+                out << "  " << item.name.substr(7) << "\n";
+            }
         std::vector<std::string> unnamed;
         for (auto& name : unused)
             if (std::ranges::find(files, name, &std::pair<uint64_t, std::string>::second) !=
@@ -156,8 +171,10 @@ class Pack {
         if (unnamed.size() > 10) out << "  and " << unnamed.size() - 10 << " more\n";
     }
     // Reads the settings and names that `rook` puts into project.json.
-    void prepare(const Json& project) {
-        convert(Conversion::parse(project.value("packing", Json())));
+    void prepare(const Json& project, BlockFamily family) {
+        auto settings = Conversion::parse(project.value("packing", Json()));
+        settings.family = family;
+        convert(std::move(settings));
         unused = project.value("unused", std::vector<std::string>());
     }
     void report() const { report(std::cerr, unused); }
