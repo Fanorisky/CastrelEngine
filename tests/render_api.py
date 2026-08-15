@@ -10,7 +10,8 @@ import tempfile
 
 from PIL import Image, ImageChops
 
-rook, vm = sys.argv[1:]
+rook, vm = sys.argv[1:3]
+half = sys.argv[3] if len(sys.argv) > 3 else ""
 repo = Path(__file__).resolve().parents[1]
 
 
@@ -338,24 +339,22 @@ def resources():
             assert stats["uploads"] < 6, "glyphs should share pages"
 
 
+def controls():
+    replay = repo / "tests/cases/edit.input"
+    for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
+        assert image.getpixel((22, 18)) != (24, 34, 54), "selection highlight"
+    replay = repo / "tests/cases/widgets.input"
+    for _, image, _ in compare("widgets", Path.cwd(), ("--input", replay), frames=16):
+        assert image.getpixel((26, 41)) == (96, 226, 187)  # checked
+        assert image.getpixel((255, 28)) == (96, 226, 187)  # selected tab
+        assert image.getpixel((180, 70)) == (36, 48, 71)
+        assert image.getpixel((168, 74)) == (16, 21, 34)  # clipped below viewport
+
+
 if __name__ == "__main__":
+    halves = {"basics": (canvas, batches, resources, shapes, controls),
+              "effects": (letters, filters, sprays, forms, sharp)}
     with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
         os.chdir(directory)
-        canvas()
-        batches()
-        resources()
-        shapes()
-        letters()
-        filters()
-        sprays()
-        forms()
-        sharp()
-        replay = repo / "tests/cases/edit.input"
-        for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
-            assert image.getpixel((22, 18)) != (24, 34, 54), "selection highlight"
-        replay = repo / "tests/cases/widgets.input"
-        for _, image, _ in compare("widgets", Path.cwd(), ("--input", replay), frames=16):
-            assert image.getpixel((26, 41)) == (96, 226, 187)  # checked
-            assert image.getpixel((255, 28)) == (96, 226, 187)  # selected tab
-            assert image.getpixel((180, 70)) == (36, 48, 71)
-            assert image.getpixel((168, 74)) == (16, 21, 34)  # clipped below viewport
+        for test in halves[half]:
+            test()
