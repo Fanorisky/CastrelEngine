@@ -914,18 +914,20 @@ void Device::begin(int64_t handle, Steps& steps) {
         if (std::max(now.width, now.height) <= most || next.width % 4 || next.height % 4) break;
         ++steps.skip;
     }
-    steps.level = image.levels.size();
+    steps.chain = steps.deep || pace;
+    const auto end = steps.chain ? image.levels.size() : steps.skip + 1;
+    steps.level = end;
     steps.strip = 0;
     Texture t;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, t);
     const auto kind = blockKind(image.format);
-    const auto count = GLint(image.levels.size() - steps.skip);
+    const auto count = GLint(end - steps.skip);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     glTexStorage2D(GL_TEXTURE_2D, count, kind, image.levels[steps.skip].width, image.levels[steps.skip].height);
 #endif
     uint64_t bytes = 0;
-    for (size_t i = steps.skip; i < image.levels.size(); ++i) {
+    for (size_t i = steps.skip; i < end; ++i) {
         const auto& level = image.levels[i];
         const auto size = level.bytes(image.format);
         bytes += size;
@@ -1076,7 +1078,7 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     stats.uploadBytes += uint64_t(w) * h * 4;
 }
 
-void Device::upload(std::shared_ptr<const Packed> image, int64_t replace) {
+void Device::upload(std::shared_ptr<const Packed> image, int64_t replace, bool deep) {
     if (replace) {
         texture(replace);
         flush();
@@ -1088,6 +1090,7 @@ void Device::upload(std::shared_ptr<const Packed> image, int64_t replace) {
     }
     auto& steps = packs[replace];
     steps.image = std::move(image);
+    steps.deep = deep;
     begin(replace, steps);
     feed(replace, steps, pace ? 4096 : UINT64_MAX);
 }
@@ -1222,8 +1225,12 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
 }
 
 GLuint Device::mipmapped(int64_t handle) {
+    if (const auto found = packs.find(handle); found != packs.end()) {
+        found->second.deep = true;
+        if (!found->second.chain) flush(), repeat(handle);
+        return texture(handle);
+    }
     const auto name = texture(handle);
-    if (packs.contains(handle)) return name;
     if (shrunk.insert(handle).second) {
         state.edit(name);
         glGenerateMipmap(GL_TEXTURE_2D);

@@ -13,6 +13,7 @@ struct Bitmap {
     std::shared_ptr<const std::vector<uint16_t>> light{};
     // The image in a form for the graphics card. Then there are no pixels.
     std::shared_ptr<const Packed> packed{};
+    bool deep = false; // Whether 3D draws it.
 };
 
 using SoftwareTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;

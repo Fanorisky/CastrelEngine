@@ -85,6 +85,7 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
     model.textures.reserve(source.images.size());
     try {
         for (auto& bitmap : source.images) {
+            bitmap.deep = true;
             auto handle = canvas.upload(std::move(bitmap));
             model.textures.push_back(handle);
         }

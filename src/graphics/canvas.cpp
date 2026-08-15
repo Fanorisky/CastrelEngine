@@ -104,7 +104,7 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     auto w = bitmap.width, h = bitmap.height;
     if (gpu && bitmap.packed) {
         gpu->activate();
-        gpu->upload(std::move(bitmap.packed), replace);
+        gpu->upload(std::move(bitmap.packed), replace, bitmap.deep);
         sprite.width = w;
         sprite.height = h;
         if (replace) return images[size_t(replace - 1)] = std::move(sprite), replace;

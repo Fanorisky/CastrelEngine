@@ -254,6 +254,8 @@ class Device {
         std::shared_ptr<const Packed> image;
         size_t skip = 0, level = 0, strip = 0;
         bool smooth = false;
+        // Whether 3D uses it, which needs the smaller versions too.
+        bool deep = false, chain = false;
         bool done() const { return level == skip; }
     };
     std::map<int64_t, Steps> packs;
@@ -371,7 +373,7 @@ class Device {
     // The pixels of an image, from its first row.
     std::vector<uint8_t> read(int64_t handle, int width, int height);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
-    void upload(std::shared_ptr<const Packed> image, int64_t replace = 0);
+    void upload(std::shared_ptr<const Packed> image, int64_t replace = 0, bool deep = false);
     bool compressed(int64_t handle) const { return packs.contains(handle); }
     // Starts a compressed image again in a new context.
     void repeat(int64_t handle);

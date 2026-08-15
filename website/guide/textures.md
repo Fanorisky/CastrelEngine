@@ -2,12 +2,16 @@
 
 A picture on the graphics card takes four bytes for each pixel, however small its file is. A texture of 2048 × 2048 pixels needs 16 MB, or 22 MB with the smaller versions that 3D draws from afar. A phone game with a few dozen of them runs out of memory, or gets slow because the card keeps fetching pixels.
 
-Compressed textures stay small on the card. The game reads them faster, and they already hold their smaller versions.
+Compressed textures stay small on the card. The game reads them faster, and they hold their smaller versions already.
 
-| Picture | Plain, with smaller versions | Compressed |
+| 2048 × 2048 pixels | Plain | Compressed |
 | --- | --- | --- |
-| 2048 × 2048 without transparency | 22 MB | 2.8 MB |
-| 2048 × 2048 with transparency | 22 MB | 5.6 MB |
+| In 2D, without transparency | 16 MB | 2 MB |
+| In 2D, with transparency | 16 MB | 4 MB |
+| In 3D, without transparency | 22 MB | 2.7 MB |
+| In 3D, with transparency | 22 MB | 5.3 MB |
+
+The pictures of the example game Gust go from 28.5 MB to 7.5 MB, and that includes the letters, which stay plain.
 
 ## Turn it on
 
@@ -78,7 +82,7 @@ class Level extends App {
 fn main() { run(Level(), 320, 180, "Steps", 3) }
 ```
 
-A step is at most 256 kB of a picture, so a smaller number still sends that much. `stepTextures(0)` sends everything at once, as without the setting.
+A step is at most 256 kB of a picture, so a smaller number can still send that much. Pictures in 2D also keep their small versions then, which adds a third to their memory. `stepTextures(0)` sends everything at once, as without the setting.
 
 Combine it with [a loading screen](/guide/assets#a-loading-screen): `preload` reads the files in the background, and the steps keep the frame that receives them short.
 
