@@ -177,6 +177,7 @@ int64_t Scene::upload(ModelData source, int64_t replace) {
 }
 int64_t Scene::make(Geometry geometry, int64_t replace) {
     if (active) throw std::runtime_error("finish the scene before changing a mesh");
+    geometry.fromBuilder = true;
     geometry.complete();
     if (replace) {
         auto& model = find(replace);
