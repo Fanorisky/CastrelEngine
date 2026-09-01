@@ -11,7 +11,8 @@ class Crates extends App {
     var time: Float = 0
 
     override fn init() {
-        gfx.sharp()
+        // Keep smooth edges without multisampling the entire screen on dense displays.
+        gfx.sharp(2)
         gfx.antialias()
     }
 
