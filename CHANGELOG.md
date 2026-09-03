@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
+  Adaptive quality accounts for short and long refresh intervals that average out over a full window.
+- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
+- The Collisions sample limits how many pixels it draws on dense screens. Sprites plays the full run
+  animation, and Render Passes uses a shader to display all four pictures without reading pixels back.
+
 ## 0.5.0
 
 - `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
