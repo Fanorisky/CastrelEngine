@@ -26,18 +26,19 @@ EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval, int* ticks), {
     let pace = Module.castrelPace;
     if (!pace) {
         pace = Module.castrelPace = {next : null, interval : 0, resolve : null};
-        // A callback already in progress may predate initialization of the game.
-        const started = performance.now();
+        let last = performance.now();
         const finish = (time, count) => {
             const resolve = pace.resolve;
             if (!resolve) return;
             pace.resolve = null;
             pace.count = count;
+            last = time;
             resolve(time);
         };
         const refresh = (time) => {
             if (!pace.resolve) return;
-            if (time < started) return pace.wait();
+            // A callback can predate startup or the last hidden-tab timer.
+            if (time < last) return pace.wait();
             const period = pace.interval;
             if (!period) return finish(time, 0);
             // A 90 Hz display alternates short and long gaps at 60 fps. Use one
@@ -47,10 +48,15 @@ EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval, int* ticks), {
                 pace.next = time + period;
                 return finish(time, 0);
             }
-            const late = time - pace.next + Math.min(2, period / 4);
-            if (late < 0) return pace.wait();
-            const count = 1 + Math.floor(late / period);
+            const tolerance = Math.min(2, period / 4);
+            const offset = time - pace.next;
+            if (offset < -tolerance) return pace.wait();
+            const count = 1 + Math.floor((offset + tolerance) / period);
             pace.next += count * period;
+            // A 59.94 Hz clock drifts past a 60 Hz deadline by a whole frame
+            // every 17 seconds. Follow small offsets gradually so timestamp
+            // rounding does not shift the schedule by a full refresh.
+            if (Math.abs(offset) <= tolerance) pace.next += offset / 32;
             finish(time, count);
         };
         pace.wait = () => {

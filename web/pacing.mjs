@@ -39,6 +39,9 @@ try {
     });
     await page.goto(url + variant);
     await page.waitForFunction(() => window.__castrel?.frame === 1, null, { polling: 50 });
+    const runtime = await page.locator('script[src]').getAttribute('src');
+    assert.equal(runtime, variant ? 'index.compat.js' : 'index.js',
+      'the default pacing test needs a browser with JSPI support');
     const counts = await page.evaluate(async () => {
       // This callback predates the game. It must not produce a negative frame duration.
       await refresh(990);
@@ -52,16 +55,22 @@ try {
       await refresh(6012 + 1000 / 30);
       await refresh(6012 + 1000 / 30 + 500);
       const stalled = __castrel.frame;
-      for (let i = 1; i <= 160; ++i) await refresh(6012 + 500 + (i + 1) * 1000 / 30);
+      const resume = 6012 + 1000 / 30 + 500;
+      for (let i = 1; i <= 160; ++i) await refresh(resume + i * 1000 / 30);
       const slow = __castrel.frame;
+      // Twenty seconds at 59.94 Hz crosses the point where a rigid 60 Hz
+      // deadline would count an extra update on an ordinary display interval.
+      const begin = resume + 160 * 1000 / 30;
+      for (let i = 1; i <= 1200; ++i) await refresh(begin + i * 1001 / 60);
+      const near = __castrel.frame;
       const visibility = [true, false].map(hidden => {
         Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
         document.dispatchEvent(new Event('visibilitychange'));
         return waiting();
       });
-      return { start, first, second, stalled, slow, visibility };
+      return { start, first, second, stalled, slow, near, visibility };
     });
-    assert.equal(frames.length, counts.slow);
+    assert.equal(frames.length, counts.near);
     const steady = frames.slice(counts.start + 1, counts.second);
     assert.ok(steady.every(([steps]) => steps === 1), 'one update per scheduled frame');
     assert.equal(counts.start, 1, 'ignore old display callbacks at startup');
@@ -72,8 +81,10 @@ try {
     assert.ok(frames[counts.first - 1][2] > frames[0][2], 'steady 60 FPS allows sharper rendering');
     assert.deepEqual(frames.slice(counts.second, counts.stalled).map(f => f[0]), [2, 8]);
     assert.equal(counts.slow - counts.stalled, 160);
-    assert.ok(frames.slice(counts.stalled).every(([steps]) => steps === 2));
-    assert.equal(frames.at(-1)[2], 0.5, 'sustained 30 FPS lowers quality');
+    assert.ok(frames.slice(counts.stalled, counts.slow).every(([steps]) => steps === 2));
+    assert.equal(frames[counts.slow - 1][2], 0.5, 'sustained 30 FPS lowers quality');
+    assert.equal(counts.near - counts.slow, 1200);
+    assert.ok(frames.slice(counts.slow).every(([steps]) => steps === 1), 'no drift at 59.94 Hz');
     assert.deepEqual(counts.visibility, [0, 1], 'a single callback after resuming');
     await page.close();
     console.log(`Frame pacing (${variant || 'default'}) passed`);
