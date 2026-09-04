@@ -395,6 +395,12 @@ void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alp
     if (!gpu || state.shader) {
         auto a = vertex(corners[0], ink, u0, v0), b = vertex(corners[1], ink, u1, v0),
              c = vertex(corners[2], ink, u1, v1), d = vertex(corners[3], ink, u0, v1);
+        // SDL cuts off the fractions of an upright picture, while OpenGL takes the nearest pixel.
+        if (!gpu && handle && a.position.y == b.position.y && b.position.x == c.position.x &&
+            c.position.y == d.position.y && d.position.x == a.position.x)
+            for (auto* corner : {&a, &b, &c, &d})
+                corner->position = {std::floor(corner->position.x + 0.5f),
+                                    std::floor(corner->position.y + 0.5f)};
         return triangles(std::array{a, b, c, a, c, d}, handle);
     }
     rgb = dye(rgb);

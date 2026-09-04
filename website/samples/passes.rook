@@ -23,9 +23,9 @@ class Passes extends App {
         this.player[0].play("run")
         this.world.camera.eye = Vec3(0, 1.2, 5)
         this.world.camera.target = Vec3(0, 0.75, 0)
-        this.world.camera.orthographicHeight = 1.9
-        this.world.camera.nearPlane = 4.2
-        this.world.camera.farPlane = 5.8
+        this.world.camera.orthographicHeight = 2.5
+        this.world.camera.nearPlane = 4
+        this.world.camera.farPlane = 6
         this.target = [effects.RenderTarget(76, 140)]
         for i in 0..4 { this.pictures.push(image.create(76, 140, this.target[0].pixels())) }
     }

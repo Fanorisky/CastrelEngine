@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The software renderer puts pictures at part pixels on the same pixel as OpenGL.
+- The knight of `examples/spritebake` holds its sword in front of the body.
+
 ## 0.5.0
 
 - `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a

@@ -129,8 +129,9 @@ for side, x in (("L", 1), ("R", -1)):
                  (x * .12, .28, 0, .07, .07), (x * .12, .20, 0, .066, .066)], knee, 10)
     tube("leather", [(x * .12, .25, 0, .085, .085), (x * .12, .12, .005, .075, .08), (x * .12, .02, .02, .082, .12),
                      (x * .12, 0, .02, .08, .118)], only(f"foot.{side}"), 12)
-# The sword points up from the right hand.
+# The sword is built upright, then turned forward in the fist.
 hold = only("hand.R")
+before = {name: len(part[0]) for name, part in parts.items()}
 tube("leather", [(-.32, .72, .04, .018, .018), (-.32, .56, .04, .018, .018)], hold, 8)
 ball("gold", (-.32, .55, .04), (.03, .03, .03), hold, rows=4, sides=8)
 box("gold", (-.41, .72, .02), (-.23, .75, .06), hold)
@@ -139,6 +140,13 @@ for sx in (1, -1):
         [(sx * .4, 0, 1)] * 5, [(0, 1, 2), (0, 2, 4), (4, 2, 3)] if sx > 0 else [(0, 2, 1), (0, 4, 2), (4, 3, 2)], hold)
     add("steel", [(-.32, .75, .022), (-.32 + sx * .038, .75, .04), (-.32 + sx * .034, 1.25, .04), (-.32, 1.36, .04), (-.32, 1.24, .024)],
         [(sx * .4, 0, -1)] * 5, [(0, 2, 1), (0, 4, 2), (4, 3, 2)] if sx > 0 else [(0, 1, 2), (0, 2, 4), (4, 2, 3)], hold)
+cosine, sine = math.cos(math.radians(75)), math.sin(math.radians(75))
+for name, (positions, directions, *_) in parts.items():
+    for i in range(before[name], len(positions)):
+        x, y, z = positions[i][0], positions[i][1] - .64, positions[i][2] - .04
+        positions[i] = (x, .64 + y * cosine - z * sine, .015 + y * sine + z * cosine)
+        x, y, z = directions[i]
+        directions[i] = [x, y * cosine - z * sine, y * sine + z * cosine]
 
 
 def turn(x=0, y=0, z=0):
@@ -174,11 +182,14 @@ def stride(t, reach, bend, lean, bounce, swing):
         pose[f"foot.{side}"] = turn(bend * max(0, wave(t, shift + .3)) + 5)
         pose[f"arm.{side}"] = turn(swing * wave(t, shift), 0, 6 if side == "L" else -6)
         pose[f"hand.{side}"] = turn(-20 - swing * .5 * (1 - wave(t, shift)))
+    # The sword arm swings less, so that the blade stays in front.
+    pose["arm.R"] = turn(-swing * .5 + swing * .35 * wave(t, .5), 0, -9)
+    pose["hand.R"] = turn(-34 - swing * .1 * (1 - wave(t, .5)))
     return pose
 
 
 def slash(t):
-    keys = [(0, -20, 0, -40, 0, 0), (.3, -165, -25, -60, -28, -6), (.45, -60, 25, -10, 25, 14), (.6, 10, 40, -5, 34, 16), (1, -20, 0, -40, 0, 0)]
+    keys = [(0, -6, 0, -30, 0, 0), (.3, -130, -25, 0, -28, -6), (.45, -60, 25, 0, 25, 14), (.6, 5, 40, 10, 34, 16), (1, -6, 0, -30, 0, 0)]
     for a, b in zip(keys, keys[1:]):
         if t <= b[0]:
             u = (t - a[0]) / (b[0] - a[0])
