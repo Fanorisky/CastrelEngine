@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Masks show their object again on the web when `gfx.antialias()` is on.
 - The software renderer puts pictures at part pixels on the same pixel as OpenGL.
 - The knight of `examples/spritebake` holds its sword in front of the body.
 

@@ -332,6 +332,11 @@ void Layers::resolve(Stage& stage, const Surface& to) {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to.frame);
     device.state.toggle(GL_SCISSOR_TEST, false);
     glBlitFramebuffer(0, 0, wide, high, 0, 0, wide, high, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    // Without this, a clear right after can also empty the copy in some browsers.
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, 1, &attachment);
+#endif
 }
 void Layers::begin() {
     device.flush();

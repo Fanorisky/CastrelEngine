@@ -141,6 +141,7 @@ async fn main() {
     flock.setBuffer("others", swarm)
     let dots = shader.load("flockdots.rksl")
     dots.setBuffer("particles", swarm)
+    gfx.antialias()
     while running() {
         frames[0] += 1
         if !task.done() { task.resume() }
@@ -172,6 +173,10 @@ async fn main() {
         dots.drawMany(green, 3, 6, 6)
         rect(80, 10, 10, 20, status(early))
         rect(100, 10, 10, 20, status(late))
+        gfx.push()
+        gfx.mask(gfx.Path().rectangle(100, 45, 14, 14))
+        rect(96, 41, 22, 22, 0x00ff00)
+        gfx.pop()
         mirror.apply()
         present()
     }
