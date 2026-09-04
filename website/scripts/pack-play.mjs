@@ -4,12 +4,15 @@ import path from 'node:path'
 
 const [work, out] = process.argv.slice(2)
 const site = path.resolve(import.meta.dirname, '..')
+const files = new Set(await readdir(path.join(site, 'samples')))
 const packs = {}
 for (const id of (await readdir(path.join(work, 'packs'))).sort()) {
-  const source = await readFile(path.join(site, 'samples', id + '.rook')).catch(() => null)
+  const source = files.has(id + '.rook') && await readFile(path.join(site, 'samples', id + '.rook'))
+  const shader = files.has(id + '.rksl') && await readFile(path.join(site, 'samples', id + '.rksl'))
   packs[id] = {
     title: await readFile(path.join(work, 'packs', id, 'title'), 'utf8'),
     ...(source && { source: createHash('sha256').update(source).digest('hex') }),
+    ...(shader && { shader: createHash('sha256').update(shader).digest('hex') }),
     size: (await stat(path.join(out, id + '.data'))).size,
     // The playground takes the files that a program names from these packs.
     assets: (await readdir(path.join(work, 'packs', id, 'assets'), { recursive: true, withFileTypes: true }))

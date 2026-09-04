@@ -11,7 +11,8 @@ const packs = JSON.parse(await readFile(path.join(play, 'packs.json'), 'utf8'))
 const ids = [...Object.keys(games), ...Object.keys(samples)]
 assert.deepEqual(Object.keys(packs).sort(), [...ids].sort(), 'Every demo needs one pack')
 
-const sources = (await readdir(path.join(site, 'samples'))).filter(f => f.endsWith('.rook')).map(f => f.slice(0, -5))
+const files = await readdir(path.join(site, 'samples'))
+const sources = files.filter(f => f.endsWith('.rook')).map(f => f.slice(0, -5))
 assert.deepEqual(sources.sort(), Object.keys(samples).sort(), 'Every sample needs an entry in games.mjs')
 
 for (const id of ids) {
@@ -21,6 +22,10 @@ for (const id of ids) {
 for (const id of Object.keys(samples)) {
   const hash = createHash('sha256').update(await readFile(path.join(site, 'samples', id + '.rook'))).digest('hex')
   assert.equal(packs[id].source, hash, 'Run build-play.sh again: ' + id + '.rook has changed')
+  const shader = files.includes(id + '.rksl') && await readFile(path.join(site, 'samples', id + '.rksl'))
+  const shaderHash = shader ? createHash('sha256').update(shader).digest('hex') : undefined
+  assert.equal(packs[id].shader, shaderHash, 'Run build-play.sh again for the shader of ' + id)
+  if (shader) assert.ok(packs[id].assets.includes(id + '.rksl'))
   await access(path.join(media, 'sample-' + id + '.webp'))
 }
 for (const id of Object.keys(games)) {

@@ -30,18 +30,24 @@ jobs:
             "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
           cmake --build build
           cmake --install build --prefix "$RUNNER_TEMP/sdk"
-      - name: Build Platformer with the installed SDK
+      - name: Build Chess with the installed SDK
         run: |
           "$RUNNER_TEMP/sdk/bin/rook" doctor web
-          "$RUNNER_TEMP/sdk/bin/rook" build examples/platformer --target web -o platformer
-      - name: Play Platformer in Chromium
+          "$RUNNER_TEMP/sdk/bin/rook" build examples/chess --target web -o chess
+      - name: Play Chess in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" playwright
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
-            node web/verify.mjs --dist platformer --screenshot check/platformer.png
+            node web/verify.mjs --dist chess --screenshot check/chess.png
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
-            node web/verify.mjs --dist platformer --compat --phone --screenshot check/phone.png
+            node web/verify.mjs --dist chess --compat --phone --screenshot check/phone.png
+      - name: Verify fixed updates at different display rates
+        run: |
+          "$RUNNER_TEMP/sdk/bin/rook" build web/pacing --target web -o pacing
+          PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" node web/pacing.mjs pacing
+      - name: Check the published samples in Chromium
+        run: PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" node website/scripts/check-rendering.mjs
       - name: Run the tests of a game in Chromium
         run: |
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
@@ -67,5 +73,5 @@ jobs:
         with:
           name: web
           path: |
-            platformer
+            chess
             check

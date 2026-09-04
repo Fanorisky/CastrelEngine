@@ -26,7 +26,9 @@ python3 tests/site_guides.py build/rook sprites tiles
 
 ## Demos and samples
 
-`samples/*.rook` are the programs on the Samples pages. Titles, help text and touch buttons live in `.vitepress/theme/games.mjs`.
+`samples/*.rook` are the programs on the Samples pages. An optional shader with the same base name,
+such as `samples/passes.rksl`, appears alongside the code on the page and in the playground.
+The pack includes the shader as an asset. Titles, help text and touch buttons live in `.vitepress/theme/games.mjs`.
 
 `public/play` holds one browser runtime and a data pack for each game and sample. After changing a sample, a game or the engine, rebuild it with an active Emscripten SDK. The script takes an optional path to another engine checkout.
 
@@ -35,6 +37,8 @@ ROOK_BIN=/path/to/castrel/bin/rook website/scripts/build-play.sh
 ```
 
 `public/play/engine-revision.txt` records the engine commit used. `node scripts/check-play.mjs` checks that every demo has its pack and images, and that each pack matches its sample source. `node scripts/check-loading.mjs` watches the loading bar with a slow server and needs Playwright.
+`node scripts/check-rendering.mjs` runs Collisions, Sprites, Render Passes and Decals in Chromium
+with Playwright and checks their rendering behavior.
 
 ## Playground
 

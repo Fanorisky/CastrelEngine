@@ -61,7 +61,6 @@ GpuMesh::GpuMesh(const Geometry& g, GLuint instances, GLuint own) : count(GLsize
     glBindBuffer(GL_ARRAY_BUFFER, own);
     for (int i = 0; i < 4; ++i)
         attribute(11 + i, 4, 16 * sizeof(float), i * 4 * sizeof(float), true);
-    checkGL("uploading a mesh");
 }
 
 namespace {
@@ -153,6 +152,12 @@ Pipeline::Pipeline(Device& d)
 std::unique_ptr<GpuMesh> Pipeline::upload(const Geometry& data) {
     auto mesh = std::make_unique<GpuMesh>(data, instances, own);
     device.state.forget();
+    // WebGL's synchronous error query can wait for all queued draws. Keep it
+    // for asset uploads, initialization and debug builds.
+#if defined(__EMSCRIPTEN__) && defined(NDEBUG)
+    if (!frames || !data.fromBuilder)
+#endif
+        checkGL("uploading a mesh");
     ++device.stats.uploads;
     device.stats.uploadBytes +=
         data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
