@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { copyFile, mkdir, readdir } from 'node:fs/promises'
-import { guide, release } from './guide.mjs'
+import { guide } from './guide.mjs'
 import rookGrammar, { rksl } from './rook-grammar.mjs'
 
 const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/api-index.json'), 'utf8'))
@@ -19,7 +19,8 @@ function playable(token) {
   if (engineOnly.test(token.content.replace(/ as \w+$/gm, ''))) return false
   return [...token.content.matchAll(/"([\w/-]+\.(?:png|jpg|wav|ogg|ttf|obj|gltf|glb|rksl|json|tmj|ldtk|csv|tsv|txt))"/g)].every(match => siteAssets.has(match[1]))
 }
-const icon = path => `<svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="${path}"/></svg>`
+const icons = JSON.parse(readFileSync(path.resolve('.vitepress/generated/icons.json'), 'utf8'))
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 
 export default defineConfig({
   title: 'Castrel Engine',
@@ -50,6 +51,8 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: base + 'generated/castrel.svg' }],
     ['meta', { name: 'theme-color', content: '#231733' }],
+    // A click on Run counts even if it comes before the page is ready. DemoPlayer.vue and GameGrid.vue look at it.
+    ['script', {}, "addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.player-start,.player-run,[data-game]');if(b)window.castrelClick=b})"],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Castrel Engine' }],
     ['meta', { property: 'og:image', content: origin + base + 'media/social.jpg' }],
@@ -65,13 +68,12 @@ export default defineConfig({
     logo: '/generated/castrel.svg',
     siteTitle: 'Castrel',
     nav: [
-      { text: icon('M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z') + 'Samples', link: '/samples/', activeMatch: '^/samples/' },
-      { text: icon('M7 6l-4 4 4 4M13 6l4 4-4 4') + 'Playground', link: '/playground' },
-      { text: icon('M4 7h12a2 2 0 012 2l-1 6h-3l-2-3H8l-2 3H3L2 9a2 2 0 012-2zM7 9v2M6 10h2') + 'Showcase', link: '/showcase' },
-      { text: icon('M10 5c-2-1.5-5-1.5-7-1v11c2-.5 5-.5 7 1 2-1.500 5-1.500 7-1V4c-2-.5-5-.5-7 1zM10 5v11') + 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
-      { text: icon('M7 3C5 3 5 5 5 7s0 3-2 3c2 0 2 1 2 3s0 4 2 4M13 3c2 0 2 2 2 4s0 3 2 3c-2 0-2 1-2 3s0 4-2 4') + 'API', link: '/api/', activeMatch: '^/api/' },
-      { text: icon('M10 3l6 3.500v7L10 17l-6-3.500v-7zM4 6.500l6 3.500 6-3.500M10 10v7') + 'Ecosystem', link: '/ecosystem' },
-      { text: 'v' + release, link: 'https://github.com/Fanorisky/CastrelEngine/blob/main/CHANGELOG.md', noIcon: true }
+      { text: icon('layout-grid') + 'Samples', link: '/samples/', activeMatch: '^/samples/' },
+      { text: icon('code') + 'Playground', link: '/playground' },
+      { text: icon('trophy') + 'Showcase', link: '/showcase' },
+      { text: icon('book-open') + 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
+      { text: icon('braces') + 'API', link: '/api/', activeMatch: '^/api/' },
+      { text: icon('boxes') + 'Ecosystem', link: '/ecosystem' }
     ],
     sidebar: {
       '/guide/': guide,

@@ -3,9 +3,11 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import linux from 'simple-icons/icons/linux.svg?raw'
 import android from 'simple-icons/icons/android.svg?raw'
+import github from 'simple-icons/icons/github.svg?raw'
 import web from 'simple-icons/icons/html5.svg?raw'
 import { release } from '../guide.mjs'
 import GameGrid from './GameGrid.vue'
+import Icon from './Icon.vue'
 
 const root = ref(null)
 const grid = ref(null)
@@ -57,22 +59,28 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <main ref="root" class="castrel">
     <section class="hero" :style="{ backgroundImage: `url(${withBase('/castrel-horizon.svg')})` }">
-      <div class="wrap">
-        <h1 class="lockup"><img :src="withBase('/generated/castrel.svg')" alt="" width="132" height="132">Castrel</h1>
+      <div class="wrap hero-row">
+        <div>
+        <h1 class="lockup"><img :src="withBase('/generated/castrel.svg')" alt="" width="96" height="96">Castrel</h1>
         <p class="hero-line">Make 2D and 3D games in Rook</p>
         <p class="hero-text">Castrel is a free game engine for people who like to write code. Change your game while it runs, then build it for desktop, Android and the web.</p>
         <div class="actions">
-          <button type="button" class="button" @click="grid.show('mercusuar')">Play a game</button>
-          <a class="button quiet" :href="withBase('/guide/installation.html')">Install</a>
+          <button type="button" class="button" data-game="mercusuar" @click="grid.show('mercusuar')"><Icon name="play" />Play a game</button>
+          <a class="button quiet" :href="withBase('/guide/installation.html')"><Icon name="download" />Install</a>
         </div>
         <p class="hero-version"><a :href="repo + '/blob/main/CHANGELOG.md'">Version {{ release }}</a>, open source under the MIT License</p>
+        </div>
+        <GameGrid ref="grid" :ids="['mercusuar']" />
       </div>
     </section>
 
     <section class="games">
       <div class="wrap">
-        <GameGrid ref="grid" />
-        <p class="note">All of them run in your browser. Click one to play it here.</p>
+        <div class="section-head">
+          <h2>Play them in your browser</h2>
+          <a class="button quiet" :href="withBase('/showcase.html')">All games<Icon name="arrow-right" /></a>
+        </div>
+        <GameGrid :ids="['gust', 'lentera', 'swarm']" />
       </div>
     </section>
 
@@ -97,14 +105,17 @@ rook build gust --target web</code></pre>
 
     <section class="band">
       <div class="wrap">
-        <h2>What it does for you</h2>
+        <div class="section-head">
+          <h2>What it does for you</h2>
+          <a class="button quiet" :href="withBase('/playground.html')"><Icon name="code" />Open the playground</a>
+        </div>
         <ul class="cards">
           <li v-for="card in cards" :key="card.title" class="rise">
             <video v-if="card.video" :src="withBase('/media/' + card.video + '.mp4')" :poster="withBase('/media/' + card.video + '.webp')" muted loop playsinline preload="none" :aria-label="card.alt"></video>
             <img v-else :src="withBase('/media/' + card.image + '.webp')" width="640" height="360" :alt="card.alt" loading="lazy">
             <h3>{{ card.title }}</h3>
             <p>{{ card.text }}</p>
-            <a :href="withBase(card.link)">{{ card.action }}</a>
+            <a class="more" :href="withBase(card.link)">{{ card.action }}<Icon name="arrow-right" /></a>
           </li>
         </ul>
       </div>
@@ -116,8 +127,8 @@ rook build gust --target web</code></pre>
           <h2>Start your own game</h2>
           <p>The template gives you a window, a square you can move, and a test. Edit it while it runs.</p>
           <div class="actions">
-            <a class="button" :href="withBase('/guide/quick-start.html')">Quick start</a>
-            <a class="button quiet" :href="repo">View on GitHub</a>
+            <a class="button" :href="withBase('/guide/quick-start.html')">Quick start<Icon name="arrow-right" /></a>
+            <a class="button quiet" :href="repo"><i class="brand" aria-hidden="true" v-html="github"></i>View on GitHub</a>
           </div>
         </div>
         <pre tabindex="0"><code>curl -fsSL \

@@ -40,7 +40,7 @@ export const games = {
 
 export const sampleGroups = [
   {
-    title: '2D graphics',
+    title: '2D graphics', icon: 'image',
     samples: {
       sprites: {
         title: 'Sprites', text: 'Animate a sprite sheet and move it with an input map.',
@@ -95,7 +95,7 @@ export const sampleGroups = [
     }
   },
   {
-    title: 'Worlds',
+    title: 'Worlds', icon: 'map',
     samples: {
       camera: {
         title: 'Camera', text: 'Follow a ship smoothly, zoom in, and shake the view.',
@@ -135,7 +135,7 @@ export const sampleGroups = [
     }
   },
   {
-    title: 'Motion and logic',
+    title: 'Motion and logic', icon: 'activity',
     samples: {
       tweens: {
         title: 'Tweens', text: 'Compare six easing curves over the same distance and time.',
@@ -175,7 +175,7 @@ export const sampleGroups = [
     }
   },
   {
-    title: 'Input, UI and sound',
+    title: 'Input, UI and sound', icon: 'sliders-horizontal',
     samples: {
       'input-map': {
         title: 'Input map', text: 'Bind one action to a key, a mouse button and a gamepad.',
@@ -225,7 +225,7 @@ export const sampleGroups = [
     }
   },
   {
-    title: '3D scenes',
+    title: '3D scenes', icon: 'box',
     samples: {
       cube: {
         title: 'Cube', text: 'Start here: one mesh, one material and one camera.',
@@ -280,7 +280,7 @@ export const sampleGroups = [
     }
   },
   {
-    title: 'Light and materials',
+    title: 'Light and materials', icon: 'sun',
     samples: {
       'moving-character': {
         title: 'Moving character', text: 'Mix standing, walking and running by speed, and attack with the arms only.',

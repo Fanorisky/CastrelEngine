@@ -1,4 +1,5 @@
 import game
+import game.graphics as gfx
 import game.state as state
 
 class Title extends Scene {
@@ -50,6 +51,8 @@ class Pause extends Scene {
 
 class Game extends App {
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         let stack = state.SceneStack()
         stack.push(Title(stack))
         this.setScene(stack)

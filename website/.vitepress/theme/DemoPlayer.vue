@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
+import Icon from './Icon.vue'
 import { games, samples } from './games.mjs'
 
 const props = defineProps({ id: { type: String, required: true }, autostart: Boolean })
@@ -38,7 +39,9 @@ async function expand() {
 onMounted(() => {
   canExpand.value = !!document.fullscreenEnabled
   window.addEventListener('castrel-play', yieldTo)
-  if (props.autostart) play()
+  const early = player.value.contains(window.castrelClick)
+  if (early) window.castrelClick = null
+  if (props.autostart || early) play()
 })
 onBeforeUnmount(() => window.removeEventListener('castrel-play', yieldTo))
 </script>
@@ -65,10 +68,10 @@ onBeforeUnmount(() => window.removeEventListener('castrel-play', yieldTo))
     <div class="player-bar">
       <p>{{ demo.help }}</p>
       <template v-if="playing">
-        <button type="button" @click="play">Restart</button>
-        <button v-if="canExpand" type="button" @click="expand">Full screen</button>
+        <button type="button" @click="play"><Icon name="rotate-ccw" />Restart</button>
+        <button v-if="canExpand" type="button" @click="expand"><Icon name="maximize" />Full screen</button>
       </template>
-      <button v-else type="button" class="player-run" :aria-label="'Run ' + demo.title" @click="play">Run</button>
+      <button v-else type="button" class="player-run" :aria-label="'Run ' + demo.title" @click="play"><Icon name="play" />Run</button>
     </div>
   </div>
 </template>

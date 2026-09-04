@@ -1,11 +1,16 @@
 import game
+import game.graphics as gfx
 import game.tasks as tasks
 
 class Lights extends App {
     var jobs: tasks.Scheduler = tasks.Scheduler()
     var lit: [Bool] = [false, false, false, false, false]
 
-    override fn init() { this.jobs.start(this.sequence()) }
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.jobs.start(this.sequence())
+    }
 
     // Each yield waits for the next simulation tick.
     coroutine fn sequence() {

@@ -1,15 +1,19 @@
 <script setup>
 import { withBase } from 'vitepress'
 import { games } from './games.mjs'
+import Icon from './Icon.vue'
 import DemoPlayer from './DemoPlayer.vue'
 </script>
 
 <template>
   <main class="castrel page">
     <header class="page-head">
-      <div class="wrap">
-        <h1>Showcase</h1>
-        <p>Projects that ship with Castrel. Play them here, or run them from the repository with the Castrel SDK on your PATH.</p>
+      <div class="wrap section-head">
+        <div>
+          <h1>Showcase</h1>
+          <p>Projects that ship with Castrel. Play them here, or run them from the repository with the Castrel SDK on your PATH.</p>
+        </div>
+        <a class="button" :href="withBase('/guide/example-games.html')"><Icon name="book-open" />About these games</a>
       </div>
     </header>
     <div class="wrap">
@@ -19,7 +23,7 @@ import DemoPlayer from './DemoPlayer.vue'
           <h2>{{ game.title }}</h2>
           <p>{{ game.text }}</p>
           <pre tabindex="0"><code>{{ game.run }}</code></pre>
-          <p class="show-links"><a :href="game.source">Read the source</a><a v-if="game.guide" :href="withBase(game.guide)">Learn how it works</a></p>
+          <div class="actions"><a class="button quiet small" :href="game.source"><Icon name="code" />Read the source</a><a v-if="game.guide" class="button quiet small" :href="withBase(game.guide)"><Icon name="book-open" />How it works</a></div>
         </div>
       </section>
       <section class="show-extra">

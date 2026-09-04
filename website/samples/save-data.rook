@@ -1,4 +1,5 @@
 import game
+import game.graphics as gfx
 import game.save as save
 
 class Counter extends App {
@@ -7,7 +8,11 @@ class Counter extends App {
     var note: String = "TAP TO PLANT"
 
     // Open the file after the window exists.
-    override fn init() { this.slot = [save.SaveData("castrel-samples", "counter")] }
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.slot = [save.SaveData("castrel-samples", "counter")]
+    }
 
     override fn update(dt: Float) {
         if pressed("pointer") && mouseY() < 150 { this.trees.push(Vec2(mouseX(), mouseY())) }

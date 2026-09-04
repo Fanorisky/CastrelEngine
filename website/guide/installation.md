@@ -36,7 +36,7 @@ A window opens with a square that you can move with **Left** and **Right**. Pres
 ```sh
 rook upgrade
 rook upgrade --check
-rook upgrade --version 0.3.0
+rook upgrade --version 0.5.0
 ```
 
 The first command installs the newest release, the second one only looks for it, and the third one selects a version. The version before stays on disk. Once a day, `rook` looks for a new version and mentions it, but never installs it. `rook upgrade --notify off` stops that.

@@ -1,4 +1,5 @@
 import game
+import game.graphics as gfx
 import game.input as input
 
 class Actions extends App {
@@ -9,6 +10,8 @@ class Actions extends App {
 
     // One action can have a key, a mouse button and a gamepad button.
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.keys.bind("jump", "space")
         this.keys.bindGamepad("jump", 0, "a")
         this.keys.bind("fire", "x")

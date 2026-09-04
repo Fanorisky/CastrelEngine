@@ -60,11 +60,11 @@ async function desktop() {
   assert.equal(await page.locator('.doc-tools nav').innerText().then(text => text.replace(/\s+/g, ' ')), 'Docs 3D graphics Lights')
   await shoot(page, 'page')
 
-  await page.click('.doc-tools button')
+  await page.click('.aside .doc-actions button')
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + 'guide/lights.html')
-  const plain = await page.request.get(await page.locator('.doc-tools a:has-text("Markdown")').evaluate(a => a.href))
+  const plain = await page.request.get(await page.locator('.aside .doc-actions a:has-text("Markdown")').evaluate(a => a.href))
   assert.match(await plain.text(), /^# Lights/m)
-  assert.match(await page.locator('.doc-tools a:has-text("GitHub")').getAttribute('href'), /edit\/main\/website\/guide\/lights\.md$/)
+  assert.match(await page.locator('.aside .doc-actions a:has-text("GitHub")').getAttribute('href'), /edit\/main\/website\/guide\/lights\.md$/)
 
   const code = await page.locator('.open-code').first().evaluate(button => button.parentElement.querySelector('pre code').textContent)
   await page.click('.open-code >> nth=0')

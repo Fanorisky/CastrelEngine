@@ -14,6 +14,11 @@ import ApiFinder from './ApiFinder.vue'
 import SiteFooter from './SiteFooter.vue'
 import DocTools from './DocTools.vue'
 import GuideFilter from './GuideFilter.vue'
+import DocActions from './DocActions.vue'
+import Ecosystem from './Ecosystem.vue'
+import Icon from './Icon.vue'
+import NotFound from './NotFound.vue'
+import VersionLink from './VersionLink.vue'
 import PhoneMenu from './PhoneMenu.vue'
 import './style.css'
 
@@ -24,6 +29,10 @@ const Layout = {
       'sidebar-nav-before': () => page.value.relativePath.startsWith('api/') ? h(ApiFinder) : h(GuideFilter),
       'doc-before': () => h(DocTools),
       'nav-screen-content-before': () => h(PhoneMenu),
+      'nav-screen-content-after': () => h(VersionLink),
+      'nav-bar-content-before': () => h(VersionLink),
+      'aside-outline-after': () => h(DocActions),
+      'not-found': () => h(NotFound),
       'layout-bottom': () => h(SiteFooter)
     })
   }
@@ -52,6 +61,8 @@ export default {
   enhanceApp({ app, router }) {
     if (!import.meta.env.SSR) fade(router)
     app.component('CastrelHome', CastrelHome)
+    app.component('Ecosystem', Ecosystem)
+    app.component('Icon', Icon)
     app.component('LiveSample', LiveSample)
     app.component('SampleIndex', SampleIndex)
     app.component('SamplePage', SamplePage)

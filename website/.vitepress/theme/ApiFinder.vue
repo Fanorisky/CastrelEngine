@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { withBase } from 'vitepress'
+import Icon from './Icon.vue'
 import modules from '../generated/api-index.json'
 
 const dialog = ref(null)
@@ -46,7 +47,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown))
 </script>
 
 <template>
-  <button class="api-finder-button" type="button" @click="open">API search <kbd>Ctrl P</kbd></button>
+  <button class="api-finder-button" type="button" @click="open"><Icon name="search" />API search <kbd>Ctrl P</kbd></button>
   <dialog ref="dialog" class="api-finder-dialog" @click.self="close">
     <div class="api-finder-inner">
       <div class="api-finder-top">

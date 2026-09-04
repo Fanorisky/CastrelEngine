@@ -1,4 +1,5 @@
 import game
+import game.graphics as gfx
 import game.input as input
 
 class Knight extends App {
@@ -7,6 +8,8 @@ class Knight extends App {
     var speedY: Float = 0
 
     override fn init() {
+        gfx.sharp()
+        gfx.antialias()
         this.hero = Sprite(texture("sprites.png"), 24, 24, 148, 112)
         this.keys.bindAxis("move", "left", "right")
         this.keys.bind("jump", "space")

@@ -13,7 +13,11 @@ class Chimes extends App {
     var auto: Float = 0
     var step: Int = 0
 
-    override fn init() { this.chime = audio.load("chime.wav") }
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
+        this.chime = audio.load("chime.wav")
+    }
 
     // Horizontal position sets the pan and height sets the pitch.
     fn strike(x: Float, y: Float) {

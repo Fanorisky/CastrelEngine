@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { withBase } from 'vitepress'
 import { sampleGroups, samples } from './games.mjs'
+import Icon from './Icon.vue'
 import { ask, assetNames, decode, encode, loadPrograms, pack, project, savePrograms, validName } from './playground.mjs'
 
 const shaderPrograms = {
@@ -485,7 +486,7 @@ onBeforeUnmount(() => {
     <h1 class="visually-hidden">Playground</h1>
     <div class="pg-bar">
       <button v-if="!embed" type="button" class="pg-name" :aria-expanded="library" @click="library = !library">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9" /></svg>
+        <Icon name="menu" />
         <span>{{ title || 'Programs' }}</span>
       </button>
       <strong v-else class="pg-title">{{ title }}</strong>
@@ -493,18 +494,18 @@ onBeforeUnmount(() => {
       <button v-if="embed" type="button" @click="whole">Open in Playground</button>
       <div v-else class="pg-more">
         <button type="button" aria-label="More" :aria-expanded="menu" @click="menu = !menu">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01M10 10h.01M16 10h.01" /></svg>
+          <Icon name="ellipsis" />
         </button>
         <div v-if="menu" class="pg-menu">
-          <button type="button" @click="share">Copy link</button>
-          <button type="button" @click="download">Download as a project</button>
-          <button type="button" @click="menu = false; editor.format()">Format the code</button>
-          <button type="button" @click="menu = false; shortcuts.showModal()">Keyboard shortcuts</button>
+          <button type="button" @click="share"><Icon name="link" />Copy link</button>
+          <button type="button" @click="download"><Icon name="download" />Download as a project</button>
+          <button type="button" @click="menu = false; editor.format()"><Icon name="braces" />Format the code</button>
+          <button type="button" @click="menu = false; shortcuts.showModal()"><Icon name="keyboard" />Keyboard shortcuts</button>
         </div>
       </div>
-      <button v-if="!embed" type="button" class="pg-share" @click="share">Copy link</button>
-      <button v-if="state !== 'idle'" type="button" class="pg-stop" @click="run++; stop()">Stop</button>
-      <button type="button" class="pg-run" title="Ctrl+Enter" @click="start">{{ state === 'idle' ? 'Run' : 'Restart' }}</button>
+      <button v-if="!embed" type="button" class="pg-share" @click="share"><Icon name="link" />Copy link</button>
+      <button v-if="state !== 'idle'" type="button" class="pg-stop" @click="run++; stop()"><Icon name="square" />Stop</button>
+      <button type="button" class="pg-run" title="Ctrl+Enter" @click="start"><Icon :name="state === 'idle' ? 'play' : 'rotate-ccw'" />{{ state === 'idle' ? 'Run' : 'Restart' }}</button>
     </div>
     <div class="pg-switch" role="tablist" aria-label="View">
       <button v-for="[id, name] in [['code', 'Code'], ['game', 'Game'], ['output', 'Output']]" :key="id" type="button" role="tab" :aria-selected="pane === id" @click="pane = id">
@@ -513,12 +514,12 @@ onBeforeUnmount(() => {
     </div>
     <div ref="panes" class="pg-panes" :style="{ '--editor': layout.editor + 'fr', '--rest': 100 - layout.editor + 'fr' }">
       <aside v-if="library" class="pg-library" aria-label="Programs">
-        <button type="button" class="pg-new" @click="newProgram">New program</button>
+        <button type="button" class="pg-new" @click="newProgram"><Icon name="plus" />New program</button>
         <h2 v-if="programs.length">Yours</h2>
         <div v-for="entry in programs" :key="entry.id" class="pg-entry" :class="{ on: entry.id === program }">
           <button type="button" @click="openProgram(entry.id)">{{ entry.name }}</button>
-          <button type="button" :aria-label="'Rename ' + entry.name" title="Rename" @click="rename(entry)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l1-4 8-8 3 3-8 8z" /></svg></button>
-          <button type="button" :aria-label="'Delete ' + entry.name" title="Delete" @click="removeProgram(entry)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
+          <button type="button" :aria-label="'Rename ' + entry.name" title="Rename" @click="rename(entry)"><Icon name="pencil" /></button>
+          <button type="button" :aria-label="'Delete ' + entry.name" title="Delete" @click="removeProgram(entry)"><Icon name="trash-2" /></button>
         </div>
         <h2>Examples</h2>
         <input v-model="find" type="search" placeholder="Find an example" aria-label="Find an example">
@@ -535,7 +536,7 @@ onBeforeUnmount(() => {
             v-for="(_, name) in files" :key="name" type="button" role="tab" :aria-selected="name === active"
             :class="{ bad: problems.some(p => p.error && p.file === name) }" @click="openFile(name)"
           >{{ name }}</button>
-          <button type="button" class="pg-small" aria-label="Add a file" title="Add a file" @click="addFile">+</button>
+          <button type="button" class="pg-small" aria-label="Add a file" title="Add a file" @click="addFile"><Icon name="plus" /></button>
           <button v-if="active !== 'main.rook'" type="button" class="pg-small" @click="removeFile">Remove</button>
         </div>
         <div ref="host" class="pg-code"></div>
@@ -552,7 +553,7 @@ onBeforeUnmount(() => {
               title="Your game" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"
             ></iframe>
             <button v-else type="button" class="pg-start" :disabled="state === 'compiling'" @click="start">
-              {{ state === 'compiling' ? 'Compiling' : 'Run' }}
+              <Icon v-if="state !== 'compiling'" name="play" />{{ state === 'compiling' ? 'Compiling' : 'Run' }}
             </button>
           </div>
           <div v-if="state === 'running' && keys.length" class="player-keys">

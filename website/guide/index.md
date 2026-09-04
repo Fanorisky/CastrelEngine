@@ -8,6 +8,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 
 <div class="doc-cards">
 <section>
+<Icon name="rocket" />
 <h2 id="start-here">Start here</h2>
 <p>From nothing to a small game that you can test.</p>
 <ul>
@@ -19,6 +20,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 </ul>
 </section>
 <section>
+<Icon name="image" />
 <h2 id="make-a-2d-game">Make a 2D game</h2>
 <p>Pictures, levels, movement and light.</p>
 <ul>
@@ -32,6 +34,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 </ul>
 </section>
 <section>
+<Icon name="box" />
 <h2 id="make-a-3d-game">Make a 3D game</h2>
 <p>Models, materials, lights and cameras.</p>
 <ul>
@@ -44,6 +47,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 </ul>
 </section>
 <section>
+<Icon name="sliders-horizontal" />
 <h2 id="add-controls,-menus-and-sound">Add controls, menus and sound</h2>
 <p>For keyboard, mouse, touch and gamepad.</p>
 <ul>
@@ -57,6 +61,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 </ul>
 </section>
 <section>
+<Icon name="zap" />
 <h2 id="go-further">Go further</h2>
 <p>Shaders, online play and tests.</p>
 <ul>
@@ -69,6 +74,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 </ul>
 </section>
 <section>
+<Icon name="package" />
 <h2 id="publish">Publish</h2>
 <p>One project for every platform.</p>
 <ul>

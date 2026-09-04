@@ -1,5 +1,6 @@
 <script setup>
 import { withBase } from 'vitepress'
+import Icon from './Icon.vue'
 import { sampleGroups, samples } from './games.mjs'
 
 const count = Object.keys(samples).length
@@ -9,14 +10,17 @@ const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 <template>
   <main class="castrel page">
     <header class="page-head">
-      <div class="wrap">
-        <h1>Samples</h1>
-        <p>{{ count }} small programs that each show one part of the engine. Read the code and run it on the same page.</p>
+      <div class="wrap section-head">
+        <div>
+          <h1>Samples</h1>
+          <p>{{ count }} small programs that each show one part of the engine. Read the code and run it on the same page.</p>
+        </div>
+        <a class="button" :href="withBase('/playground.html')"><Icon name="code" />Open the playground</a>
       </div>
     </header>
     <nav class="sample-tabs" aria-label="Topics">
       <div class="wrap">
-        <a v-for="group in sampleGroups" :key="group.title" :href="'#' + slug(group.title)">{{ group.title }}</a>
+        <a v-for="group in sampleGroups" :key="group.title" :href="'#' + slug(group.title)"><Icon :name="group.icon" />{{ group.title }}</a>
       </div>
     </nav>
     <div class="wrap">

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRouter, withBase } from 'vitepress'
 import modules from '../generated/api-index.json'
 import { sampleGroups, samples } from './games.mjs'
+import Icon from './Icon.vue'
 import DemoPlayer from './DemoPlayer.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -36,14 +37,16 @@ const links = computed(() => sample.value.modules.map(name => modules.find(m => 
         <div class="code-pane"><slot /></div>
         <div class="sample-side">
           <DemoPlayer :id="id" :key="id" />
-          <p><a :href="withBase('/playground.html') + '#' + id">Edit this sample in the playground</a></p>
+          <div class="actions">
+            <a class="button quiet small" :href="withBase('/playground.html') + '#' + id"><Icon name="pencil" />Edit in the playground</a>
+            <a class="button quiet small" :href="'https://github.com/Fanorisky/CastrelEngine/blob/main/website/samples/' + id + '.rook'"><Icon name="file-text" />View the file</a>
+          </div>
           <p>Uses <template v-for="(m, i) in links" :key="m.name"><template v-if="i">, </template><a :href="withBase(m.href)"><code>{{ m.name }}</code></a></template></p>
-          <p><a :href="'https://github.com/Fanorisky/CastrelEngine/blob/main/website/samples/' + id + '.rook'">View the file on GitHub</a></p>
         </div>
       </div>
       <nav class="sample-next" aria-label="More samples">
-        <a v-if="previous" :href="page(previous)"><span>Previous</span>{{ samples[previous].title }}</a>
-        <a v-if="next" class="forward" :href="page(next)"><span>Next</span>{{ samples[next].title }}</a>
+        <a v-if="previous" :href="page(previous)"><span><Icon name="arrow-right" class="back" />Previous</span>{{ samples[previous].title }}</a>
+        <a v-if="next" class="forward" :href="page(next)"><span>Next<Icon name="arrow-right" /></span>{{ samples[next].title }}</a>
       </nav>
     </div>
   </main>

@@ -1,4 +1,5 @@
 import game
+import game.graphics as gfx
 
 class Piano extends App {
     var keys: [String] = ["a", "s", "d", "f", "g", "h", "j", "k"]
@@ -12,6 +13,11 @@ class Piano extends App {
     fn play(index: Int) {
         tone(this.notes[index], 0.3)
         this.glow[index] = 1
+    }
+
+    override fn init() {
+        gfx.sharp()
+        gfx.antialias()
     }
 
     override fn update(dt: Float) {

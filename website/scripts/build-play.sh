@@ -43,12 +43,26 @@ pack mercusuar "Mercusuar" "$games/mercusuar" "$games/mercusuar/assets/."
 pack gust "Gust" "$games/gust" "$games/gust/assets/."
 pack village "Village" "$games/village" "$games/village/assets/."
 pack swarm "Swarm" "$games/swarm" "$games/swarm/assets/."
+# Platformer's files come first, as guide/assets.md says. Other names must mean one picture.
+borrow() {
+    local found
+    if [[ -f "$games/platformer/assets/$1" ]]; then
+        echo "$games/platformer/assets/$1"
+        return
+    fi
+    found=$(find "$games" -path "*/assets/$1" | sort)
+    if [[ -z "$found" || $(xargs -d '\n' sha256sum <<< "$found" | cut -d' ' -f1 | sort -u | wc -l) != 1 ]]; then
+        echo "No single file is called $1: $found" >&2
+        return 1
+    fi
+    head -1 <<< "$found"
+}
 for source in "$site"/samples/*.rook; do
     id=$(basename "$source" .rook)
     assets=
     # Samples borrow the asset files of the example games.
     for name in $(grep -oE '"[A-Za-z0-9_-]+\.(png|wav|ttf|glb|hdr)"' "$source" | tr -d '"' | sort -u); do
-        assets+=" $(find "$games" -path "*/assets/$name" | sort | head -1)"
+        assets+=" $(borrow "$name")"
         if [[ "$name" == *.ttf ]]; then assets+=" $games/form/assets/DejaVu-LICENSE.txt"; fi
     done
     pack "$id" "$id" "$source" "$assets"
