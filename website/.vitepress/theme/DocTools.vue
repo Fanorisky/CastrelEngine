@@ -3,11 +3,10 @@ import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useData, useRouter, withBase } from 'vitepress'
 import modules from '../generated/api-index.json'
 import { guide } from '../guide.mjs'
-import DocActions from './DocActions.vue'
 import Icon from './Icon.vue'
 import { encode } from './playground.mjs'
 
-const { page, frontmatter } = useData()
+const { page } = useData()
 const router = useRouter()
 const file = computed(() => page.value.relativePath)
 const area = computed(() => file.value.split('/')[0])
@@ -34,13 +33,12 @@ onBeforeUnmount(() => document.removeEventListener('click', openCode))
 </script>
 
 <template>
-  <div v-if="written || trail.length" class="doc-tools">
-    <nav v-if="trail.length" aria-label="Location">
+  <div v-if="trail.length" class="doc-tools">
+    <nav aria-label="Location">
       <a class="home" :href="withBase('/')" aria-label="Home"><Icon name="house" /></a>
       <template v-for="[text, link] in trail" :key="link"><Icon name="chevron-right" /><a :href="withBase(link)">{{ text }}</a></template>
       <Icon name="chevron-right" />
       <span aria-current="page">{{ page.title }}</span>
     </nav>
-    <DocActions :class="{ beside: frontmatter.aside !== false }" />
   </div>
 </template>

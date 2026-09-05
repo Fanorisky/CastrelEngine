@@ -39,7 +39,7 @@ const parts = [...['autocomplete', 'commands', 'language', 'lint', 'search', 'st
 
 // The icons that the site uses, as the inside of a 24 x 24 drawing.
 const icons = {}
-for (const name of `activity arrow-right arrow-up-right book-open box boxes braces check chevron-right code copy download ellipsis file-text gamepad-2 house image
+for (const name of `activity arrow-right arrow-up arrow-up-right book-open box boxes braces check chevron-right code copy download ellipsis file-text gamepad-2 house image
   joystick keyboard layout-grid link map maximize menu package pencil play plus rocket rotate-ccw search server sliders-horizontal
   square sun tag trash-2 trophy x zap`.split(/\s+/)) {
   const svg = await readFile(path.join(modules, 'lucide-static/icons', name + '.svg'), 'utf8')

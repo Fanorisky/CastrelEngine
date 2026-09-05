@@ -37,7 +37,7 @@ async function open(address, options = {}) {
   return page
 }
 const done = async page => {
-  assert.deepEqual(page.problems, [])
+  assert.deepEqual(page.problems, [], page.problems.join('\n'))
   await page.context().close()
 }
 
@@ -66,6 +66,11 @@ async function desktop() {
   assert.match(await plain.text(), /^# Lights/m)
   assert.match(await page.locator('.aside .doc-actions a:has-text("GitHub")').getAttribute('href'), /edit\/main\/website\/guide\/lights\.md$/)
 
+  await page.evaluate(() => scrollTo(0, innerHeight * 1.5))
+  await page.click('.back-to-top')
+  await page.waitForFunction(() => scrollY === 0)
+  await page.locator('.back-to-top').waitFor({ state: 'detached' })
+
   const code = await page.locator('.open-code').first().evaluate(button => button.parentElement.querySelector('pre code').textContent)
   await page.click('.open-code >> nth=0')
   await page.waitForFunction(() => document.querySelector('.pg-code')?.view?.state.doc.length)
@@ -77,19 +82,44 @@ async function phone() {
   const page = await open('guide/drawing.html', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No sideways scrolling')
   await shoot(page, 'phone')
+  assert.ok(await page.locator('.vp-doc h1').evaluate(h => h.getBoundingClientRect().bottom < 300), 'The title shows at once')
+  assert.equal(await page.locator('.VPDocFooter .doc-actions a:visible, .VPDocFooter .doc-actions button:visible').count(), 3)
+
+  // The button at the top right always opens the menu of the site, and the one on the left lists the pages.
+  const main = ['Samples', 'Playground', 'Showcase', 'Docs', 'API', 'Ecosystem']
   await page.tap('.VPNavBarHamburger')
-  await page.waitForSelector('.phone-menu details[open] a[aria-current]')
   await page.waitForTimeout(350)
-  await shoot(page, 'phone-docs')
-  await page.tap('.phone-back')
-  assert.ok(await page.locator('.VPNavScreenMenu').isVisible())
+  assert.deepEqual((await page.locator('.VPNavScreenMenuLink').allInnerTexts()).map(text => text.trim()), main)
+  assert.equal(await page.locator('.VPNavScreen a:has-text("Sprites")').count(), 0)
   await shoot(page, 'phone-main')
   await page.touchscreen.tap(20, 500)
   await page.waitForSelector('.VPNavScreen', { state: 'detached' })
-  await page.tap('.VPNavBarHamburger')
-  await page.tap('.phone-menu details[open] a:has-text("Sprites")')
+
+  const list = page.locator('.VPSidebar.open')
+  assert.equal((await page.locator('.VPLocalNav .menu').innerText()).trim(), 'Pages')
+  await page.tap('.VPLocalNav .menu')
+  await list.locator('.is-active a:has-text("Drawing")').waitFor()
+  await page.waitForTimeout(500)
+  await shoot(page, 'phone-docs')
+  await page.tap('.sidebar-title button')
+  await list.waitFor({ state: 'detached' })
+  await page.tap('.VPLocalNav .menu')
+  await list.waitFor()
+  await page.waitForTimeout(500)
+  await page.touchscreen.tap(380, 500)
+  await list.waitFor({ state: 'detached' })
+  await page.tap('.VPLocalNav .menu')
+  await page.waitForTimeout(500)
+  await list.locator('a:has-text("Sprites")').tap()
   await page.waitForURL('**/guide/sprites.html')
-  await page.waitForSelector('.VPNavScreen', { state: 'detached' })
+  await list.waitFor({ state: 'detached' })
+
+  for (const other of ['api/', '']) {
+    await page.goto(root + other)
+    await page.tap('.VPNavBarHamburger')
+    await page.waitForTimeout(350)
+    assert.deepEqual((await page.locator('.VPNavScreenMenuLink').allInnerTexts()).map(text => text.trim()), main, other || 'front page')
+  }
   await done(page)
 }
 

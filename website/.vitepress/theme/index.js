@@ -1,6 +1,5 @@
 import DefaultTheme from 'vitepress/theme-without-fonts'
 import { h } from 'vue'
-import { useData } from 'vitepress'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/saira/wght.css'
 import CastrelHome from './CastrelHome.vue'
@@ -10,10 +9,10 @@ import SamplePage from './SamplePage.vue'
 import Showcase from './Showcase.vue'
 import Playground from './Playground.vue'
 import ApiDirectory from './ApiDirectory.vue'
-import ApiFinder from './ApiFinder.vue'
 import SiteFooter from './SiteFooter.vue'
 import DocTools from './DocTools.vue'
-import GuideFilter from './GuideFilter.vue'
+import SidebarTop from './SidebarTop.vue'
+import BackToTop from './BackToTop.vue'
 import DocActions from './DocActions.vue'
 import Ecosystem from './Ecosystem.vue'
 import Icon from './Icon.vue'
@@ -24,16 +23,16 @@ import './style.css'
 
 const Layout = {
   setup() {
-    const { page } = useData()
     return () => h(DefaultTheme.Layout, null, {
-      'sidebar-nav-before': () => page.value.relativePath.startsWith('api/') ? h(ApiFinder) : h(GuideFilter),
+      'sidebar-nav-before': () => h(SidebarTop),
       'doc-before': () => h(DocTools),
+      'doc-footer-before': () => h(DocActions),
       'nav-screen-content-before': () => h(PhoneMenu),
       'nav-screen-content-after': () => h(VersionLink),
       'nav-bar-content-before': () => h(VersionLink),
       'aside-outline-after': () => h(DocActions),
       'not-found': () => h(NotFound),
-      'layout-bottom': () => h(SiteFooter)
+      'layout-bottom': () => [h(SiteFooter), h(BackToTop)]
     })
   }
 }

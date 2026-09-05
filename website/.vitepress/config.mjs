@@ -89,6 +89,7 @@ export default defineConfig({
         })) }
       ]
     },
+    sidebarMenuLabel: 'Pages',
     search: { provider: 'local' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/Fanorisky/CastrelEngine' }]
   }

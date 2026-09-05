@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, withBase } from 'vitepress'
 import { guide } from '../guide.mjs'
+import Icon from './Icon.vue'
 
 const query = ref('')
 const route = useRoute()
@@ -22,6 +23,7 @@ watch(() => route.path, async () => {
 
 <template>
   <div class="guide-filter" :class="{ filtering: query.trim() }">
+    <Icon name="search" />
     <input v-model="query" type="search" placeholder="Filter pages" aria-label="Filter pages" @keydown.esc="query = ''">
     <ul v-if="query.trim()">
       <li v-for="item in found" :key="item.link"><a :href="address(item.link)">{{ item.text }}<small>{{ item.group }}</small></a></li>
