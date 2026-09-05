@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
+  Adaptive quality accounts for short and long refresh intervals that average out over a full window.
+- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
+- The Collisions sample limits how many pixels it draws on dense screens. Sprites plays the full run
+  animation, and Render Passes uses a shader to display all four pictures without reading pixels back.
 - Masks show their object again on the web when `gfx.antialias()` is on.
 - The software renderer puts pictures at part pixels on the same pixel as OpenGL.
 - The knight of `examples/spritebake` holds its sword in front of the body.

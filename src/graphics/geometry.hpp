@@ -28,6 +28,8 @@ struct Geometry {
     std::vector<uint32_t> indices;
     std::vector<Influence> influences;
     std::vector<Shape> shapes{};
+    // A game can replace these buffers while playing, for example on every new decal.
+    bool fromBuilder = false;
     Sphere validate();
     // Fills in normals of zero from the faces around a vertex.
     void complete();

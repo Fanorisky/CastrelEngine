@@ -13,6 +13,13 @@ The first command prints the renderer and draw counts when the game closes. The 
 
 Test on the slowest device you want to support. A phone or browser can be many times slower than your computer.
 
+On the web, `gfx.sharp()` can make a small game draw at the full resolution of a dense screen.
+Doubling both dimensions quadruples the number of pixels. Try `gfx.sharp(2)` to limit the
+resolution while keeping smooth edges, as in [Collisions](/samples/collisions).
+To display a render target, use `target.image()` with `blit()`. Reading `target.pixels()`
+each frame makes the game wait for the GPU. [Render Passes](/samples/passes) shows how to
+recolor the picture in a shader.
+
 ## Fewer draws
 
 The renderer combines draws that follow each other and use the same image. Each switch to another image, blend mode or clip starts a new group.
@@ -48,7 +55,7 @@ The processor moves the vertices as well when a game asks for `bounds()`, `partB
 
 ## Sharpness that adapts
 
-Heavy shaders cost as much as the pixels they fill. Draw them into a smaller [render target](/guide/effects#render-to-a-texture) and let `quality.Adaptive` choose its size. It counts late frames, so a single slow one changes nothing, and it tries a sharper picture again after a while.
+Heavy shaders cost as much as the pixels they fill. Draw them into a smaller [render target](/guide/effects#render-to-a-texture) and let `quality.Adaptive` choose its size. It checks both the number of late frames and the time taken by the last 40 frames. A 60 FPS game can alternate short and long frames on a 90 Hz display and still keep its resolution. The controller tries a sharper picture again after a while.
 
 ```rook
 import game

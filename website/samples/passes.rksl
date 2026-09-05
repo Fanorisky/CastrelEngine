@@ -1,0 +1,13 @@
+// Display depth as white near the camera. The blue byte holds the low part of a material ID.
+shader PassColors {
+    uniform depth: Bool
+    const COLORS = [Vec3(255, 214, 165), Vec3(61, 111, 224), Vec3(138, 90, 60),
+                    Vec3(207, 216, 230), Vec3(217, 112, 58), Vec3(255, 201, 77), Vec3(91, 74, 138)]
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let pixel = input.pixel
+        if depth { return Vec4(Vec3(1 - pixel.r), pixel.a) }
+        let id = int(pixel.b * 255 + 0.5)
+        return Vec4(COLORS[(id + 6) % 7] / 255, pixel.a)
+    }
+}

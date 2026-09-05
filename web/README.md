@@ -87,7 +87,12 @@ A page of your own needs `<canvas id="canvas">` with a CSS size and `Module.canv
 
 `Module.setStatus` receives `Downloading... (RECEIVED/TOTAL)` in bytes while the runtime and the game arrive. A build writes the sizes into `index.html` as `castrelSizes`, since hosts that compress files hide them. Pass them on as `Module.castrelSizes = { wasm, data }`. Without them the text is `Downloading... 1.2 MB`.
 
-Frames follow the display and never exceed `targetFPS`. A hidden tab runs four frames a second.
+Frames follow the display, with `targetFPS` as the limit. A hidden tab runs four frames a second.
+The scheduler tolerates small clock differences such as 59.94 Hz on a nominal 60 Hz display.
+For example, a 60 FPS game on a 90 Hz display can wait one refresh for a frame and two for the next.
+When a whole number of fixed updates fits into each scheduled frame, the browser runtime counts
+the scheduled frames to decide how many updates to run. A missed frame still triggers catch-up.
+`game.debug.frameMillis()` and shaders use the actual elapsed time.
 
 ## Saves
 
@@ -103,3 +108,12 @@ python3 -m http.server 8080 --directory /tmp/castrel-web-build/dist
 ## Headless Browser Verification
 
 `verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot. `--compat` tests the build for older browsers and `--phone` an emulated phone screen.
+
+To check the number of updates per draw, build the probe with the SDK under test. Use Chromium
+with JSPI support so the test can check both web runtimes. It supplies display timestamps
+including a missed frame, a long pause and a sustained 59.94 Hz refresh rate.
+
+```sh
+rook build web/pacing --target web -o out/pacing
+node web/pacing.mjs out/pacing
+```

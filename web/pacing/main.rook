@@ -1,0 +1,19 @@
+import game
+import game.debug as debug
+import game.quality as quality
+
+class Probe extends App {
+    var steps: Int = 0
+    var sharp: quality.Adaptive = quality.Adaptive(0.5, 1)
+
+    override fn update(dt: Float) { this.steps += 1 }
+
+    override fn draw() {
+        clear(0)
+        this.sharp.update()
+        print("steps ${this.steps} ${debug.frameMillis()} ${this.sharp.value()}")
+        this.steps = 0
+    }
+}
+
+fn main() { run(Probe(), 64, 36, "Frame pacing", 1) }

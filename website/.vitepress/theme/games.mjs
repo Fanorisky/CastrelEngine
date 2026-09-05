@@ -245,7 +245,7 @@ export const sampleGroups = [
       passes: {
         title: 'Render passes', text: 'See the colors, directions, depth and materials of a model as pictures.',
         help: 'Runs by itself', keys: [],
-        modules: ['three.scene', 'three.effects']
+        modules: ['three.scene', 'three.effects', 'game.shader']
       },
       instances: {
         title: 'Instances', text: 'Share one mesh between 484 moving blocks.',

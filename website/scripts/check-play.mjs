@@ -13,7 +13,8 @@ assert.deepEqual(Object.keys(packs).sort(), [...ids].sort(), 'Every demo needs o
 
 const shown = JSON.parse(await readFile(path.join(media, 'samples.json'), 'utf8'))
 
-const sources = (await readdir(path.join(site, 'samples'))).filter(f => f.endsWith('.rook')).map(f => f.slice(0, -5))
+const files = await readdir(path.join(site, 'samples'))
+const sources = files.filter(f => f.endsWith('.rook')).map(f => f.slice(0, -5))
 assert.deepEqual(sources.sort(), Object.keys(samples).sort(), 'Every sample needs an entry in games.mjs')
 
 for (const id of ids) {
@@ -25,6 +26,10 @@ for (const id of Object.keys(samples)) {
   assert.equal(packs[id].source, hash, 'Run build-play.sh again: ' + id + '.rook has changed')
   const picture = createHash('sha256').update(await readFile(path.join(media, 'sample-' + id + '.webp'))).digest('hex')
   assert.deepEqual(shown[id], { source: hash, files: packs[id].files, picture }, 'Run covers.mjs ' + id + ': the picture shows an older version')
+  const shader = files.includes(id + '.rksl') && await readFile(path.join(site, 'samples', id + '.rksl'))
+  const shaderHash = shader ? createHash('sha256').update(shader).digest('hex') : undefined
+  assert.equal(packs[id].shader, shaderHash, 'Run build-play.sh again for the shader of ' + id)
+  if (shader) assert.ok(packs[id].assets.includes(id + '.rksl'))
 }
 for (const id of Object.keys(games)) {
   for (const type of ['.webp', '.mp4']) await access(path.join(media, id + type))

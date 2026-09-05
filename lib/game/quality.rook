@@ -35,6 +35,9 @@ class Adaptive {
         if this.frames < 40 { return }
         this.measured = this.frames * 1000 / max(this.spent, 1)
         this.share = this.late / float(this.frames)
+        // At 90 Hz a game capped at 60 fps alternates 11 and 22 ms. Give
+        // the window one frame of slack for the phase of the display.
+        let behind = this.spent > (this.frames + 1) * 1000 / this.fps
         this.frames = 0
         this.spent = 0
         this.late = 0
@@ -42,14 +45,14 @@ class Adaptive {
         this.wait -= 1
         // The first frames load and compile things.
         if this.rounds < 3 { return }
-        this.judge()
+        this.judge(behind)
     }
 
     // A single slow frame says nothing, so the part of late frames decides.
-    private fn judge() {
+    private fn judge(behind: Bool) {
         let step = (this.high - this.low) / 7
         let value = this.value()
-        if this.share > 0.12 {
+        if this.share > 0.12 && behind {
             this.good = 0
             if value > this.low {
                 this.now = max(value - step, this.low)

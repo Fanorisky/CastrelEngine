@@ -20,42 +20,68 @@
 #endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-// Resolves with the display timestamp of the next frame to draw. Displays faster
-// than the interval skip refreshes, and a hidden page only ticks a few times a second.
-EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval), {
+// Keep the display timestamp for frameMillis() and shaders. Also tell steps()
+// how many frame deadlines this refresh covers.
+EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval, int* ticks), {
     let pace = Module.castrelPace;
     if (!pace) {
-        pace = Module.castrelPace = {next : 0, interval : 0, resolve : null};
-        const finish = (time) => {
+        pace = Module.castrelPace = {next : null, interval : 0, resolve : null};
+        let last = performance.now();
+        const finish = (time, count) => {
             const resolve = pace.resolve;
+            if (!resolve) return;
             pace.resolve = null;
-            if (resolve) resolve(time);
+            pace.count = count;
+            last = time;
+            resolve(time);
         };
-        const idle = () => setTimeout(() => {
-            if (!pace.resolve) return;
-            if (document.hidden) finish(performance.now());
-            else requestAnimationFrame(refresh);
-        }, 250);
         const refresh = (time) => {
             if (!pace.resolve) return;
-            if (time < pace.next - 2) {
-                requestAnimationFrame(refresh);
-                return;
+            // A callback can predate startup or the last hidden-tab timer.
+            if (time < last) return pace.wait();
+            const period = pace.interval;
+            if (!period) return finish(time, 0);
+            // A 90 Hz display alternates short and long gaps at 60 fps. Use one
+            // clock for both the decision to draw and the number of updates.
+            if (pace.next === null) {
+                // After a visibility or rate change, measure the first gap as usual.
+                pace.next = time + period;
+                return finish(time, 0);
             }
-            pace.next = Math.max(pace.next, time - pace.interval) + pace.interval;
-            finish(time);
+            const tolerance = Math.min(2, period / 4);
+            const offset = time - pace.next;
+            if (offset < -tolerance) return pace.wait();
+            const count = 1 + Math.floor((offset + tolerance) / period);
+            pace.next += count * period;
+            // A 59.94 Hz clock drifts past a 60 Hz deadline by a whole frame
+            // every 17 seconds. Follow small offsets gradually so timestamp
+            // rounding does not shift the schedule by a full refresh.
+            if (Math.abs(offset) <= tolerance) pace.next += offset / 32;
+            finish(time, count);
         };
-        pace.wait = () => document.hidden ? idle() : requestAnimationFrame(refresh);
-        // A pending refresh never fires once the page is hidden.
+        pace.wait = () => {
+            if (document.hidden)
+                pace.timer = setTimeout(() => finish(performance.now(), 0), 250);
+            else
+                pace.frame = requestAnimationFrame(refresh);
+        };
+        // A hidden tab can keep its pending refresh until it becomes visible again.
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden && pace.resolve) idle();
+            pace.next = null;
+            if (!pace.resolve) return;
+            if (document.hidden) cancelAnimationFrame(pace.frame);
+            else clearTimeout(pace.timer);
+            pace.wait();
         });
     }
+    if (pace.interval !== interval) pace.next = null;
     pace.interval = interval;
-    return await new Promise((resolve) => {
+    const time = await new Promise((resolve) => {
         pace.resolve = resolve;
         pace.wait();
     });
+    HEAP32[ticks >> 2] = pace.count;
+    return time;
 });
 // Shrinks the area by the part of the canvas under a notch or rounded corners.
 EM_JS(void, castrelWebSafeArea, (SDL_Rect* area), {
@@ -936,6 +962,7 @@ struct Game final : Platform {
     double accumulator = 0;
 #ifdef __EMSCRIPTEN__
     Clock::time_point presented;
+    int webTicks = 0;
     // Display timestamps are steady, unlike the moment a frame happens to run.
     Clock::time_point now() const { return presented; }
 #else
@@ -1122,6 +1149,12 @@ struct Game final : Platform {
             return paused ? 0 : 1;
         }
         double due = std::chrono::duration<double>(now - previous).count() * fixedHz;
+#ifdef __EMSCRIPTEN__
+        // An integral number of fixed steps fits each scheduled frame. Preserve
+        // the elapsed-time accumulator for uncapped and fractional rates.
+        if (webTicks > 0 && targetFPS > 0 && fixedHz % targetFPS == 0 && now != previous)
+            due = double(webTicks) * (fixedHz / targetFPS);
+#endif
         // A display close to the simulation rate would otherwise drift between zero and two
         // steps per frame, which is visible as stutter.
         if (const double whole = std::round(due); whole > 0 && std::abs(due - whole) < 0.05 * whole)
@@ -1643,7 +1676,7 @@ struct Game final : Platform {
         if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software", baseWidth,
                                            baseHeight);
         castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles));
-        const double time = castrelWebWaitFrame(targetFPS > 0 ? 1000. / targetFPS : 0);
+        const double time = castrelWebWaitFrame(targetFPS > 0 ? 1000. / targetFPS : 0, &webTicks);
         presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double, std::milli>(time)));
 #else

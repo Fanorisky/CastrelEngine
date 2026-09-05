@@ -1,6 +1,5 @@
-import bytes
 import game
-import game.image as image
+import game.shader as shader
 import three
 import three.animation as animation
 import three.effects as effects
@@ -11,7 +10,7 @@ class Passes extends App {
     var node: scene.Node3D = scene.Node3D()
     var player: [animation.Player] = []
     var target: [effects.RenderTarget] = []
-    var pictures: [Int] = []
+    var colors: [shader.Shader] = []
 
     override fn init() {
         let file = Mesh3DModel()
@@ -27,23 +26,13 @@ class Passes extends App {
         this.world.camera.nearPlane = 4
         this.world.camera.farPlane = 6
         this.target = [effects.RenderTarget(76, 140)]
-        for i in 0..4 { this.pictures.push(image.create(76, 140, this.target[0].pixels())) }
+        this.colors = [shader.load("passes.rksl")]
+        this.colors[0].prepare()
     }
 
     override fn update(dt: Float) {
         this.node.rotation.y += dt * 0.7
         this.player[0].update(dt)
-    }
-
-    // Depth and material numbers become colors that people can tell apart.
-    fn paint(pixels: Bytes, pass: Int) {
-        let palette = [0xffd6a5, 0x3d6fe0, 0x8a5a3c, 0xcfd8e6, 0xd9703a, 0xffc94d, 0x5b4a8a]
-        for i in 0..pixels.length / 4 {
-            if bytes.get(pixels, i * 4 + 3) == 0 { continue }
-            var color = palette[(bytes.get(pixels, i * 4 + 2) + 6) % 7]
-            if pass == scene.DEPTH { color = (255 - bytes.get(pixels, i * 4)) * 0x010101 }
-            for part in 0..3 { bytes.set(pixels, i * 4 + part, color >> (16 - part * 8) & 255) }
-        }
     }
 
     override fn draw() {
@@ -55,10 +44,13 @@ class Passes extends App {
             target.clear(0, 0)
             this.world.drawPass(i + scene.ALBEDO)
             target.end()
-            let pixels = target.pixels()
-            if i + scene.ALBEDO >= scene.DEPTH { this.paint(pixels, i + scene.ALBEDO) }
-            image.replace(this.pictures[i], 76, 140, pixels)
-            blit(this.pictures[i], 0, 0, 76, 140, 4 + i * 159, 40, 2, false)
+            // Keep the picture on the GPU. Only depth and material IDs need a new palette.
+            if i + scene.ALBEDO >= scene.DEPTH {
+                this.colors[0].setBool("depth", i + scene.ALBEDO == scene.DEPTH)
+                this.colors[0].use()
+            }
+            blit(target.image(), 0, 0, 76, 140, 4 + i * 159, 40, 2, false)
+            shader.reset()
             text(names[i], 80 + i * 159 - names[i].length * 6, 334, 0xffffff, 2)
         }
     }

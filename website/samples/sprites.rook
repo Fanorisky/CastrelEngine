@@ -6,6 +6,7 @@ class Knight extends App {
     var keys: input.InputMap = input.InputMap()
     var hero: Sprite = Sprite(0, 24, 24)
     var speedY: Float = 0
+    var moving: Bool = false
 
     override fn init() {
         gfx.sharp()
@@ -18,11 +19,14 @@ class Knight extends App {
     override fn update(dt: Float) {
         let move = this.keys.axis("move")
         this.hero.x = clamp(this.hero.x + move * 110 * dt, 0, 296)
-        if move == 0 { this.hero.animate(0, 1, 0) }
-        else {
-            this.hero.animate(0, 4, 10)
-            this.hero.flipped = move < 0
+        // animate() starts the clip over. Switch only when starting or stopping.
+        let moving = move != 0
+        if moving != this.moving {
+            this.moving = moving
+            if moving { this.hero.animate(0, 4, 10) }
+            else { this.hero.animate(0, 1, 0) }
         }
+        if moving { this.hero.flipped = move < 0 }
         this.hero.update(dt)
 
         if this.keys.pressed("jump") && this.hero.y == 112 {

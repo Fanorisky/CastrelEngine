@@ -23,12 +23,13 @@ for file in js wasm; do
 done
 
 pack() {
-    local id=$1 title=$2 source=$3 assets=${4:-}
+    local id=$1 title=$2 source=$3
+    shift 3
     local dir="$work/packs/$id"
     rm -rf "$dir"
     mkdir -p "$dir/assets"
     "$ROOK_BIN" build "$source" -o "$dir/game.rbc"
-    if [[ -n "$assets" ]]; then cp -R $assets "$dir/assets/"; fi
+    if (( $# )); then cp -R "$@" "$dir/assets/"; fi
     printf '%s' "$title" > "$dir/title"
     node "$engine/web/pack.mjs" "$dir/game.rbc" "$dir/assets" "$out/$id.data"
 }
@@ -59,13 +60,16 @@ borrow() {
 }
 for source in "$site"/samples/*.rook; do
     id=$(basename "$source" .rook)
-    assets=
+    assets=()
     # Samples borrow the asset files of the example games.
     for name in $(grep -oE '"[A-Za-z0-9_-]+\.(png|wav|ttf|glb|hdr)"' "$source" | tr -d '"' | sort -u); do
-        assets+=" $(borrow "$name")"
-        if [[ "$name" == *.ttf ]]; then assets+=" $games/form/assets/DejaVu-LICENSE.txt"; fi
+        # Separate, so that a failure stops the script.
+        file=$(borrow "$name")
+        assets+=("$file")
+        if [[ "$name" == *.ttf ]]; then assets+=("$games/form/assets/DejaVu-LICENSE.txt"); fi
     done
-    pack "$id" "$id" "$source" "$assets"
+    if [[ -f "$site/samples/$id.rksl" ]]; then assets+=("$site/samples/$id.rksl"); fi
+    pack "$id" "$id" "$source" "${assets[@]}"
 done
 
 node "$site/scripts/pack-play.mjs" "$work" "$out"

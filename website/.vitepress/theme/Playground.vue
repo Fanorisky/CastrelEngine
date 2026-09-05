@@ -12,7 +12,7 @@ const shaderPrograms = {
   sea: { title: 'Rolling sea', help: 'Edit sea.rksl while it runs' }
 }
 const groups = [{ title: 'Shaders', samples: shaderPrograms }, ...sampleGroups]
-const sampleFiles = import.meta.glob('../../samples/*.rook', { query: '?raw', import: 'default' })
+const sampleFiles = import.meta.glob('../../samples/*.{rook,rksl}', { query: '?raw', import: 'default' })
 const programFiles = import.meta.glob('../../playground/programs/*/*', { query: '?raw', import: 'default' })
 const layoutKey = 'castrel-playground-layout'
 const starter = `import game
@@ -270,8 +270,11 @@ function show(next, details) {
 
 async function openExample(id) {
   const next = {}
-  if (id in samples) next['main.rook'] = await sampleFiles[`../../samples/${id}.rook`]()
-  else {
+  if (id in samples) {
+    next['main.rook'] = await sampleFiles[`../../samples/${id}.rook`]()
+    const shader = sampleFiles[`../../samples/${id}.rksl`]
+    if (shader) next[id + '.rksl'] = await shader()
+  } else {
     const folder = `../../playground/programs/${id}/`
     next['main.rook'] = ''
     for (const path of Object.keys(programFiles).sort()) {
