@@ -7,7 +7,7 @@ import {
 } from '@codemirror/language'
 import { lintGutter, lintKeymap, setDiagnostics } from '@codemirror/lint'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorSelection, EditorState } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState } from '@codemirror/state'
 import {
   drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip,
   keymap, lineNumbers, rectangularSelection
@@ -143,6 +143,8 @@ export function createEditor(parent, handlers) {
   const states = new Map()
   let name = ''
   const file = () => name
+  const wrapping = new Compartment()
+  let wraps = false
 
   async function format(view) {
     if (!name.endsWith('.rook')) return true
@@ -167,6 +169,7 @@ export function createEditor(parent, handlers) {
   }
 
   const extensions = kind => [
+    wrapping.of(wraps ? EditorView.lineWrapping : []),
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter(), codeFolding(), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), EditorState.tabSize.of(4), indentUnit.of('    '), indent, folding, indentOnInput(), bracketMatching(), closeBrackets(),
     autocompletion({ override: [completion(file)], maxRenderedOptions: 60, icons: false }), rectangularSelection(), highlightActiveLine(),
@@ -201,8 +204,13 @@ export function createEditor(parent, handlers) {
       name = next
       const kept = states.get(next)
       view.setState(kept && kept.doc.toString() === text ? kept : fresh(next, text))
+      this.wrap(wraps)
       const at = place(view.state, view.state.selection.main.head)
       handlers.moved(at.line + 1, at.character + 1)
+    },
+    wrap(on) {
+      wraps = on
+      view.dispatch({ effects: wrapping.reconfigure(on ? EditorView.lineWrapping : []) })
     },
     mark(problems) {
       const { doc } = view.state

@@ -83,7 +83,8 @@ async function editing() {
   await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    print("hello <b>")\n    while running() { clear(0); present() }\n}\n')
   await page.click('.pg-tabs button:has-text("waves.rksl")')
   page.once('dialog', dialog => dialog.accept())
-  await page.click('.pg-tabs button:has-text("Remove")')
+  await page.click('.pg-tabs [aria-label="Remove waves.rksl"]')
+  assert.equal(await page.locator('.pg-tabs [aria-label^="Remove"]').count(), 0, 'main.rook cannot be removed')
   await run(page)
   await frames(page, 5)
   assert.equal(await output(page), 'hello <b>')
@@ -208,22 +209,18 @@ async function library() {
   assert.equal(await code(page), '// old\n')
   const answers = ['Renamed']
   page.on('dialog', dialog => dialog.accept(answers.shift()))
-  await page.click('.pg-name')
   await page.click('[aria-label="Rename My program"]')
   await page.click('.pg-new')
   assert.match(await code(page), /class Game extends App/)
-  await page.click('.pg-name')
   await shoot(page, 'library')
   await page.fill('.pg-library input', 'sprit')
   await page.click('.pg-entry button:has-text("Sprites")')
   await frames(page, 3)
-  await page.click('.pg-name')
   assert.deepEqual(await page.locator('.pg-library [aria-label^="Rename"]').evaluateAll(all => all.map(one => one.previousElementSibling.innerText)), ['My program', 'Renamed'])
   await page.click('.pg-entry button:has-text("Renamed")')
   await page.reload()
   await page.waitForFunction(() => document.querySelector('.pg-code')?.view?.state.doc.length)
   assert.equal(await code(page), '// old\n')
-  await page.click('.pg-name')
   await page.click('[aria-label="Delete Renamed"]')
   assert.match(await code(page), /class Game extends App/)
 
@@ -249,16 +246,105 @@ async function onPhone() {
   await page.tap('.pg-run')
   await frames(page, 3)
   assert.ok(await page.locator('.pg-game .player-keys button').count() > 0, 'An edited example keeps its touch keys')
-  assert.ok(await page.locator('.pg-game').isVisible() && !await page.locator('.pg-editor').isVisible())
+  const marker = await game(page).evaluate(() => (globalThis.marker = Math.random()))
+  const [screen, editor] = await Promise.all(['.pg-game .player-screen', '.pg-code'].map(part => page.locator(part).boundingBox()))
+  assert.ok(screen.height > 150 && editor.height > 150 && screen.y + screen.height <= editor.y, 'The game and the code share the screen')
   await shoot(page, 'phone-game')
-  await page.tap('.pg-switch button:has-text("Output")')
+  await page.tap('[aria-label="Enlarge the game"]')
+  assert.ok((await page.locator('.pg-game').boundingBox()).height > 600)
+  await page.tap('[aria-label="Make the game smaller"]')
+
+  // Opens and closes the keyboard, which only shrinks the visual viewport.
+  const keyboard = size => page.evaluate(size => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - size })
+    visualViewport.dispatchEvent(new Event('resize'))
+  }, size)
+  await page.locator('.cm-content').tap()
+  await keyboard(300)
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.pg-game')).visibility === 'hidden')
+  assert.ok((await page.locator('.pg-code').boundingBox()).height > 200, 'The code has room above the keyboard')
+  await shoot(page, 'phone-keyboard')
+  await keyboard(0)
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.pg-game')).visibility === 'visible')
+
+  assert.ok(!await page.locator('.pg-output').isVisible())
+  await page.tap('.pg-panel [role=tab]:has-text("Output")')
   assert.ok(await page.locator('.pg-output').isVisible())
+  await shoot(page, 'phone-output')
+  await frames(page, await game(page).evaluate(() => globalThis.castrelFrame) + 3)
+  assert.equal(await game(page).evaluate(() => globalThis.marker), marker, 'The same game goes on')
+  assert.ok(await fits(), 'The page does not scroll while the game runs')
+  assert.equal(await page.locator('.cm-lineWrapping').count(), 1, 'Long lines wrap on a phone')
+
+  for (const leave of [() => page.tap('[aria-label="Close the list of programs"]'), () => page.touchscreen.tap(380, 400), () => page.keyboard.press('Escape')]) {
+    await page.tap('.pg-list')
+    await page.waitForSelector('.pg-library')
+    await leave()
+    await page.waitForSelector('.pg-library', { state: 'detached' })
+  }
+  assert.deepEqual(page.problems, [])
+  await page.context().close()
+}
+
+// The panels, the menus and what the page remembers.
+async function panels() {
+  const page = await open('', { permissions: ['clipboard-read', 'clipboard-write'] })
+  await page.click('[aria-label="Castrel pages"]')
+  const links = await page.locator('nav.pg-menu a').allInnerTexts()
+  assert.deepEqual(links.slice(0, 6).map(text => text.trim()), ['Samples', 'Playground', 'Showcase', 'Docs', 'API', 'Ecosystem'])
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.pg-menu').count(), 0)
+  await page.click('.pg-status button:has-text("Shortcuts")')
+  await page.click('.pg-shortcuts button')
+
+  await page.click('.pg-entry button:has-text("Sprites")')
+  await frames(page, 3)
+  assert.ok(await page.locator('.pg-library').isVisible(), 'The list stays after a choice')
+  await page.click('.pg-list')
+
+  await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    print("one")\n    print("two")\n    while running() { present() }\n}\n')
+  await run(page)
+  await page.waitForFunction(() => document.querySelector('.pg-output').innerText.includes('two'), null, { timeout: 30000 })
+  await page.fill('.pg-tools input', 'TW')
+  assert.equal(await output(page), 'two')
+  await page.click('[aria-label="Copy the output"]')
+  await page.waitForFunction(() => document.querySelector('.pg-bar p').innerText === 'Output copied')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'two')
+
+  assert.equal(await page.locator('.cm-lineWrapping').count(), 0)
+  await page.click('.pg-head [aria-label="Settings"]')
+  await page.check('.pg-menu input')
+  assert.equal(await page.locator('.cm-lineWrapping').count(), 1)
+  page.once('dialog', dialog => dialog.accept('glow.rksl'))
+  await page.click('[aria-label="Add a file"]')
+  assert.equal(await page.locator('.cm-lineWrapping').count(), 1, 'Another file wraps too')
+
+  await page.click('.pg-fold')
+  assert.ok(!await page.locator('.pg-output').isVisible())
+  await page.reload()
+  await page.waitForFunction(() => document.querySelector('.pg-code')?.view?.state.doc.length)
+  assert.equal(await page.locator('.pg-library').count(), 0, 'The folded list is remembered')
+  assert.equal(await page.locator('.cm-lineWrapping').count(), 1, 'Wrapped lines are remembered')
+  assert.ok(!await page.locator('.pg-output').isVisible(), 'The folded results are remembered')
+  await edit(page, 'import game\nfn main() { let x: Int = "no" }\n')
+  await run(page)
+  await page.waitForSelector('.pg-problems .bad')
+
+  await page.click('[aria-label="Castrel pages"]')
+  await page.click('nav.pg-menu a:has-text("Docs")')
+  await page.waitForSelector('.VPNavBarMenu')
+  await page.click('.VPNavBarMenu a:has-text("Playground")')
+  await page.waitForFunction(() => document.querySelector('.pg-code')?.view?.state.doc.length)
+  assert.equal(await page.locator('.VPNav').count(), 0)
+  assert.equal((await page.locator('.playground').boundingBox()).y, 0)
+  assert.deepEqual(page.problems, [])
   await page.context().close()
 }
 
 async function embedded() {
   const page = await open('?embed#sprites')
   assert.equal(await page.locator('.VPNav').isVisible(), false)
+  assert.equal(await page.locator('.pg-list, .pg-library, [aria-label="Castrel pages"]').count(), 0)
   await run(page)
   await frames(page, 3)
   await shoot(page, 'embed')
@@ -301,7 +387,7 @@ async function example(id, options, script) {
 
 const old = () => { delete WebAssembly.Suspending; delete WebAssembly.promising }
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
-const jobs = [editing, reload, editor, library, onPhone, embedded, () => lastLine(), () => lastLine(phone), () => example('swarm', {}, old), () => example('waves', {}, old),
+const jobs = [editing, reload, editor, library, panels, onPhone, embedded, () => lastLine(), () => lastLine(phone), () => example('swarm', {}, old), () => example('waves', {}, old),
   () => example('sprites', phone),
   ...['dissolve', 'swarm', 'sea', ...Object.keys(samples)].map(id => () => example(id))]
 const total = jobs.length

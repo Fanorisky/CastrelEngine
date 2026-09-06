@@ -32,7 +32,7 @@ async function open(address, options = {}) {
   page.on('pageerror', error => page.problems.push(error.message))
   page.on('console', message => { if (message.type() === 'error') page.problems.push(message.text()) })
   await page.goto(root + address)
-  await page.waitForSelector('html[data-ready], .VPNav')
+  await page.waitForSelector('html[data-ready], .VPNav, .pg-bar')
   await page.waitForTimeout(400)
   return page
 }
@@ -70,6 +70,21 @@ async function desktop() {
   await page.click('.back-to-top')
   await page.waitForFunction(() => scrollY === 0)
   await page.locator('.back-to-top').waitFor({ state: 'detached' })
+
+  // Leaves a page right after a scroll, while the outline still waits to answer it.
+  await page.evaluate(() => new Promise(done => {
+    const scroll = setInterval(() => dispatchEvent(new Event('scroll')), 10)
+    new MutationObserver((_, watch) => {
+      if (document.querySelector('.VPDocAsideOutline')) return
+      watch.disconnect()
+      clearInterval(scroll)
+      done()
+    }).observe(document, { childList: true, subtree: true })
+    setTimeout(() => document.querySelector('.VPNavBarMenu a[href*="ecosystem"]').click(), 50)
+  }))
+  await page.waitForTimeout(300)
+  await page.goBack()
+  await page.locator('.open-code').first().waitFor()
 
   const code = await page.locator('.open-code').first().evaluate(button => button.parentElement.querySelector('pre code').textContent)
   await page.click('.open-code >> nth=0')
@@ -146,10 +161,10 @@ async function menu() {
       await page.setViewportSize({ width, height: 860 })
       await page.waitForTimeout(80)
       const problem = await page.evaluate(() => {
-        const parts = [...document.querySelectorAll('.VPNavBarTitle .title, .VPNavBarSearch button, .VPNavBarMenu > *, .VPNavBarExtra, .VPNavBarAppearance, .VPNavBarSocialLinks')]
+        const parts = [...document.querySelectorAll('.pg-bar > *, .VPNavBarTitle .title, .VPNavBarSearch button, .VPNavBarMenu > *, .VPNavBarExtra, .VPNavBarAppearance, .VPNavBarSocialLinks')]
           .map(part => part.getBoundingClientRect()).filter(box => box.width).sort((a, b) => a.left - b.left)
         if (document.documentElement.scrollWidth > innerWidth) return 'the page scrolls sideways'
-        if (parts.length < 9) return 'only ' + parts.length + ' parts'
+        if (parts.length < (document.querySelector('.pg-bar') ? innerWidth > 800 ? 8 : 6 : 9)) return 'only ' + parts.length + ' parts'
         if (parts.at(-1).right > innerWidth) return 'cut off by ' + Math.round(parts.at(-1).right - innerWidth)
         if (parts.some((box, i) => i && box.left < parts[i - 1].right - 1)) return 'parts overlap'
       })

@@ -1,8 +1,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { withBase } from 'vitepress'
+import { useData, withBase } from 'vitepress'
+import { VPLink } from 'vitepress/theme'
 import { sampleGroups, samples } from './games.mjs'
 import Icon from './Icon.vue'
+import VersionLink from './VersionLink.vue'
 import { ask, assetNames, decode, encode, loadPrograms, pack, project, savePrograms, validName } from './playground.mjs'
 
 const shaderPrograms = {
@@ -35,6 +37,10 @@ class Game extends App {
 fn main() { run(Game(), 320, 180, "My game", 3) }
 `
 
+// Must match the narrow layout in style.css.
+const narrowQuery = '(max-width: 559px), (max-width: 800px) and (orientation: portrait)'
+
+const { theme } = useData()
 const files = ref({ 'main.rook': '' })
 const active = ref('main.rook')
 const title = ref('')
@@ -55,13 +61,18 @@ const assets = ref([])
 const cursor = ref([1, 1])
 const ready = ref(false)
 const working = ref(false)
-const pane = ref('code')
 const tab = ref('output')
-const library = ref(false)
-const menu = ref(false)
+const wide = ref(false)
+const narrow = ref(false)
+const drawer = ref(false)
+const results = ref(true)
+const big = ref(false)
+const typing = ref(false)
+const menu = ref('')
+const wanted = ref('')
 const embed = ref(false)
 const height = ref('')
-const layout = reactive({ editor: 54, game: 62 })
+const layout = reactive({ editor: 54, game: 62, library: true, results: true, wrap: null })
 const frame = ref(null)
 const host = ref(null)
 const root = ref(null)
@@ -95,6 +106,12 @@ const status = computed(() => {
   }
   if (working.value) return ready.value ? 'Checking' : 'Loading the compiler'
   return mistakes.value ? 'Not ready to run' : 'Ready'
+})
+const library = computed(() => !embed.value && (wide.value ? layout.library : drawer.value))
+const wrap = computed({ get: () => layout.wrap ?? narrow.value, set: on => { layout.wrap = on } })
+const lines = computed(() => {
+  const text = wanted.value.trim().toLowerCase()
+  return text ? output.value.filter(line => line.text.toLowerCase().includes(text)) : output.value
 })
 const symbols = ['{', '}', '(', ')', '[', ']', '"', '.', ',', '=', '+', '-', '*', '/', '<', '>', '!', '&', '|', '$']
 
@@ -177,13 +194,15 @@ function stop() {
   game = null
   state.value = 'idle'
   fresh.value = ''
+  big.value = false
 }
 
 async function start() {
   clearTimeout(timer)
   stop()
   const current = ++run.value
-  library.value = menu.value = false
+  drawer.value = false
+  menu.value = ''
   output.value = []
   failed = false
   state.value = 'compiling'
@@ -196,20 +215,20 @@ async function start() {
     if (!result.game) {
       problems.value = result.problems
       tab.value = 'problems'
-      if (pane.value !== 'code') pane.value = 'output'
+      results.value = true
       return stop()
     }
     const data = await pack(result.game, snapshot, own.value)
     if (current !== run.value) return
     game = { files: snapshot, data, code: codeOf(snapshot) }
     state.value = 'running'
-    pane.value = 'game'
     if (tab.value === 'problems') tab.value = 'output'
     check()
   } catch (error) {
     if (current !== run.value) return
     problems.value = [{ error: true, text: error.message }]
     tab.value = 'problems'
+    results.value = true
     stop()
   }
 }
@@ -243,6 +262,8 @@ function receive({ data, source: from, origin }) {
     if (!failed && !/^(Castrel (OpenGL|renderer)|\[castrel\] reloaded)/.test(data.text)) print(data.text, true)
   } else if (data.castrel === 'error') {
     tab.value = 'output'
+    wanted.value = ''
+    results.value = true
     print(data.text.replaceAll('/work/', '').replace('instruction limit exceeded',
       'one frame took too long, so the game was stopped. Look for a loop that never ends'), true)
   }
@@ -263,8 +284,7 @@ function show(next, details) {
   editor.reset()
   active.value = details.file || 'main.rook'
   editor.open(active.value, next[active.value])
-  library.value = false
-  pane.value = 'code'
+  drawer.value = false
   check()
 }
 
@@ -338,10 +358,9 @@ function addFile() {
   openFile(name)
   changed()
 }
-function removeFile() {
-  if (!confirm('Remove ' + active.value + '?')) return
-  const name = active.value
-  openFile('main.rook')
+function removeFile(name) {
+  if (!confirm('Remove ' + name + '?')) return
+  if (name === active.value) openFile('main.rook')
   delete files.value[name]
   editor.forget(name)
   changed()
@@ -360,7 +379,7 @@ async function addAssets(event) {
 }
 
 async function share() {
-  menu.value = false
+  menu.value = ''
   const hash = example.value ? example.value : 'code=' + await encode(files.value)
   history.replaceState(history.state, '', location.pathname + '#' + hash)
   try {
@@ -370,8 +389,16 @@ async function share() {
     notice.value = 'Copy the address of this page to share the code'
   }
 }
+async function copyOutput() {
+  try {
+    await navigator.clipboard.writeText(lines.value.map(line => line.text).join('\n'))
+    notice.value = 'Output copied'
+  } catch {
+    notice.value = 'This browser did not allow copying'
+  }
+}
 async function download() {
-  menu.value = false
+  menu.value = ''
   const { name, data } = await project(title.value, files.value, own.value)
   const link = document.createElement('a')
   link.href = URL.createObjectURL(data)
@@ -384,7 +411,8 @@ const whole = () => window.open(location.pathname + '#' + (example.value || loca
 
 async function jump(problem) {
   if (!(problem.file in files.value)) return
-  pane.value = 'code'
+  big.value = false
+  if (narrow.value) results.value = false
   if (problem.file !== active.value) openFile(problem.file)
   await nextTick()
   editor.select(problem.line, problem.column)
@@ -413,6 +441,7 @@ function resize(name, event) {
   }
 }
 watch(layout, value => { try { localStorage.setItem(layoutKey, JSON.stringify(value)) } catch {} })
+watch(wrap, on => editor?.wrap(on))
 watch(problems, value => editor?.mark(value))
 
 // The playground fills the window, or what the keyboard of a phone leaves of it.
@@ -422,11 +451,45 @@ function fit() {
   const room = (visualViewport?.height || innerHeight) - top
   height.value = Math.max(280, Math.round(room)) + 'px'
 }
+// A narrow screen with an open keyboard has no room for the game next to the code.
+function keyboard() {
+  const room = (visualViewport?.height || innerHeight) * (visualViewport?.scale || 1)
+  typing.value = narrow.value && innerHeight - room > 140 && document.activeElement !== frame.value
+}
+let wideMedia
+let narrowMedia
+function measure() {
+  if (wide.value !== wideMedia.matches) drawer.value = false
+  if (narrow.value !== narrowMedia.matches) results.value = !narrowMedia.matches && layout.results
+  wide.value = wideMedia.matches
+  narrow.value = narrowMedia.matches
+  fit()
+  keyboard()
+}
+function toggleLibrary() {
+  menu.value = ''
+  if (wide.value) layout.library = !layout.library
+  else drawer.value = !drawer.value
+}
+function toggleResults() {
+  results.value = !results.value
+  if (!narrow.value) layout.results = results.value
+}
+function openTab(name) {
+  tab.value = name
+  if (!results.value) toggleResults()
+}
+const toggleMenu = name => { menu.value = menu.value === name ? '' : name }
 function close(event) {
-  if (event.key === 'Escape') library.value = menu.value = false
+  if (event.key !== 'Escape') return
+  drawer.value = false
+  menu.value = ''
 }
 function outside(event) {
-  if (menu.value && !event.target.closest('.pg-more')) menu.value = false
+  if (menu.value && !event.target.closest('.pg-more')) menu.value = ''
+}
+function left() {
+  if (document.activeElement === frame.value) menu.value = ''
 }
 
 async function readHash() {
@@ -450,16 +513,20 @@ onMounted(async () => {
   document.documentElement.classList.add('pg-page')
   document.documentElement.classList.toggle('pg-embed', embed.value)
   try { Object.assign(layout, JSON.parse(localStorage.getItem(layoutKey))) } catch {}
+  results.value = layout.results
+  wideMedia = matchMedia('(min-width: 1200px)')
+  narrowMedia = matchMedia(narrowQuery)
   const saved = loadPrograms()
   programs.value = saved.programs
   program.value = saved.last
   addEventListener('message', receive)
   addEventListener('hashchange', readHash)
-  addEventListener('resize', fit)
+  addEventListener('resize', measure)
+  addEventListener('blur', left)
   addEventListener('keydown', close)
   addEventListener('pointerdown', outside)
-  visualViewport?.addEventListener('resize', fit)
-  fit()
+  visualViewport?.addEventListener('resize', measure)
+  measure()
   const { createEditor } = await import('./editor.mjs')
   if (!host.value) return
   editor = createEditor(host.value, {
@@ -468,6 +535,7 @@ onMounted(async () => {
     run: start,
     define: (file, line, column) => { if (file in files.value) jump({ file, line, column }) }
   })
+  editor.wrap(wrap.value)
   await readHash()
   assets.value = [...(await assetNames()).keys()].filter(name => !/\.(txt|rksl)$/i.test(name)).sort()
 })
@@ -475,48 +543,57 @@ onBeforeUnmount(() => {
   document.documentElement.classList.remove('pg-page', 'pg-embed')
   removeEventListener('message', receive)
   removeEventListener('hashchange', readHash)
-  removeEventListener('resize', fit)
+  removeEventListener('resize', measure)
+  removeEventListener('blur', left)
   removeEventListener('keydown', close)
   removeEventListener('pointerdown', outside)
-  visualViewport?.removeEventListener('resize', fit)
+  visualViewport?.removeEventListener('resize', measure)
   clearTimeout(timer)
   editor?.destroy()
 })
 </script>
 
 <template>
-  <main ref="root" class="castrel playground" :class="'show-' + pane" :style="{ height }">
+  <main ref="root" class="castrel playground" :class="{ running: state !== 'idle', typing, big, folded: !results }" :style="{ height }">
     <h1 class="visually-hidden">Playground</h1>
     <div class="pg-bar">
-      <button v-if="!embed" type="button" class="pg-name" :aria-expanded="library" @click="library = !library">
-        <Icon name="menu" />
-        <span>{{ title || 'Programs' }}</span>
-      </button>
-      <strong v-else class="pg-title">{{ title }}</strong>
+      <template v-if="!embed">
+        <VPLink class="pg-logo" href="/" aria-label="Castrel home"><img :src="withBase('/generated/castrel.svg')" width="30" height="30" alt=""><span>Playground</span></VPLink>
+        <button type="button" class="pg-list" aria-label="Programs" title="Programs and examples" :aria-expanded="library" @click="toggleLibrary"><Icon name="panel-left" /></button>
+      </template>
+      <button type="button" class="pg-run" title="Ctrl+Enter" :aria-label="state === 'idle' ? 'Run' : 'Restart'" @click="start"><Icon :name="state === 'idle' ? 'play' : 'rotate-ccw'" /><span>{{ state === 'idle' ? 'Run' : 'Restart' }}</span></button>
+      <button v-if="state !== 'idle'" type="button" class="pg-stop" aria-label="Stop" @click="run++; stop()"><Icon name="square" /><span>Stop</span></button>
+      <strong class="pg-title" :title="title">{{ title }}</strong>
       <p role="status">{{ notice }}</p>
       <button v-if="embed" type="button" @click="whole">Open in Playground</button>
-      <div v-else class="pg-more">
-        <button type="button" aria-label="More" :aria-expanded="menu" @click="menu = !menu">
-          <Icon name="ellipsis" />
-        </button>
-        <div v-if="menu" class="pg-menu">
-          <button type="button" @click="share"><Icon name="link" />Copy link</button>
-          <button type="button" @click="download"><Icon name="download" />Download as a project</button>
-          <button type="button" @click="menu = false; editor.format()"><Icon name="braces" />Format the code</button>
-          <button type="button" @click="menu = false; shortcuts.showModal()"><Icon name="keyboard" />Keyboard shortcuts</button>
+      <template v-else>
+        <button type="button" class="pg-share" @click="share"><Icon name="link" />Copy link</button>
+        <div class="pg-more">
+          <button type="button" aria-label="More" title="More" :aria-expanded="menu === 'more'" @click="toggleMenu('more')"><Icon name="ellipsis" /></button>
+          <div v-if="menu === 'more'" class="pg-menu">
+            <button type="button" class="pg-share-too" @click="share"><Icon name="link" />Copy link</button>
+            <button type="button" @click="download"><Icon name="download" />Download as a project</button>
+            <button type="button" @click="menu = ''; editor.format()"><Icon name="braces" />Format the code</button>
+          </div>
         </div>
-      </div>
-      <button v-if="!embed" type="button" class="pg-share" @click="share"><Icon name="link" />Copy link</button>
-      <button v-if="state !== 'idle'" type="button" class="pg-stop" @click="run++; stop()"><Icon name="square" />Stop</button>
-      <button type="button" class="pg-run" title="Ctrl+Enter" @click="start"><Icon :name="state === 'idle' ? 'play' : 'rotate-ccw'" />{{ state === 'idle' ? 'Run' : 'Restart' }}</button>
+        <div class="pg-more">
+          <button type="button" aria-label="Castrel pages" title="Castrel pages" :aria-expanded="menu === 'site'" @click="toggleMenu('site')"><Icon name="grip" /></button>
+          <nav v-if="menu === 'site'" class="pg-menu" aria-label="Castrel">
+            <VPLink v-for="page in theme.nav" :key="page.link" :href="page.link" :aria-current="page.link === '/playground' ? 'page' : null"><span v-html="page.text"></span></VPLink>
+            <hr>
+            <VPLink v-for="link in theme.socialLinks" :key="link.link" :href="link.link" no-icon><span><Icon name="arrow-up-right" />GitHub</span></VPLink>
+            <VersionLink />
+          </nav>
+        </div>
+      </template>
     </div>
-    <div class="pg-switch" role="tablist" aria-label="View">
-      <button v-for="[id, name] in [['code', 'Code'], ['game', 'Game'], ['output', 'Output']]" :key="id" type="button" role="tab" :aria-selected="pane === id" @click="pane = id">
-        {{ name }}<i v-if="id === 'output' && mistakes">{{ mistakes }}</i>
-      </button>
-    </div>
-    <div ref="panes" class="pg-panes" :style="{ '--editor': layout.editor + 'fr', '--rest': 100 - layout.editor + 'fr' }">
+    <div class="pg-work">
+      <div v-if="drawer && !wide" class="pg-shade" @click="drawer = false"></div>
       <aside v-if="library" class="pg-library" aria-label="Programs">
+        <div class="pg-library-head">
+          <strong>Programs</strong>
+          <button v-if="!wide" type="button" aria-label="Close the list of programs" @click="drawer = false"><Icon name="x" /></button>
+        </div>
         <button type="button" class="pg-new" @click="newProgram"><Icon name="plus" />New program</button>
         <h2 v-if="programs.length">Yours</h2>
         <div v-for="entry in programs" :key="entry.id" class="pg-entry" :class="{ on: entry.id === program }">
@@ -533,73 +610,91 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </aside>
-      <section class="pg-editor" aria-label="Code">
-        <div class="pg-tabs" role="tablist" aria-label="Files">
-          <button
-            v-for="(_, name) in files" :key="name" type="button" role="tab" :aria-selected="name === active"
-            :class="{ bad: problems.some(p => p.error && p.file === name) }" @click="openFile(name)"
-          >{{ name }}</button>
-          <button type="button" class="pg-small" aria-label="Add a file" title="Add a file" @click="addFile"><Icon name="plus" /></button>
-          <button v-if="active !== 'main.rook'" type="button" class="pg-small" @click="removeFile">Remove</button>
-        </div>
-        <div ref="host" class="pg-code"></div>
-        <div class="pg-symbols" aria-label="Symbols">
-          <button v-for="symbol in symbols" :key="symbol" type="button" @pointerdown.prevent @click="editor.insert(symbol)">{{ symbol }}</button>
-        </div>
-      </section>
-      <div class="pg-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the editor" :aria-valuenow="Math.round(layout.editor)" aria-valuemin="20" aria-valuemax="80" @pointerdown="resize('editor', $event)" @keydown="resize('editor', $event)" @dblclick="layout.editor = 54"></div>
-      <section ref="side" class="pg-side" :style="{ '--game': layout.game + 'fr', '--log': 100 - layout.game + 'fr' }">
-        <div class="pg-game">
-          <div class="player-screen" :style="{ '--ratio': ratio }">
-            <iframe
-              v-if="state === 'running'" ref="frame" :key="run" :src="withBase('/play/index.html') + '?live&reload'"
-              title="Your game" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"
-            ></iframe>
-            <button v-else type="button" class="pg-start" :disabled="state === 'compiling'" @click="start">
-              <Icon v-if="state !== 'compiling'" name="play" />{{ state === 'compiling' ? 'Compiling' : 'Run' }}
-            </button>
+      <div ref="panes" class="pg-panes" :style="{ '--editor': layout.editor + 'fr', '--rest': 100 - layout.editor + 'fr' }">
+        <section class="pg-editor" aria-label="Code">
+          <div class="pg-head">
+            <div class="pg-tabs" role="tablist" aria-label="Files">
+              <span v-for="(_, name) in files" :key="name" class="pg-tab" :class="{ on: name === active }" role="presentation">
+                <button type="button" role="tab" :aria-selected="name === active" :class="{ bad: problems.some(p => p.error && p.file === name) }" @click="openFile(name)">{{ name }}</button>
+                <button v-if="name !== 'main.rook'" type="button" class="pg-small" :aria-label="'Remove ' + name" :title="'Remove ' + name" @click="removeFile(name)"><Icon name="x" /></button>
+              </span>
+              <button type="button" class="pg-small" aria-label="Add a file" title="Add a file" @click="addFile"><Icon name="plus" /></button>
+            </div>
+            <div class="pg-more">
+              <button type="button" aria-label="Settings" title="Settings" :aria-expanded="menu === 'settings'" @click="toggleMenu('settings')"><Icon name="settings" /><span>Settings</span></button>
+              <div v-if="menu === 'settings'" class="pg-menu"><label><input v-model="wrap" type="checkbox">Wrap lines</label></div>
+            </div>
           </div>
-          <div v-if="state === 'running' && keys.length" class="player-keys">
-            <button
-              v-for="[code, label, name] in keys" :key="code" type="button" :aria-label="name"
-              @pointerdown.prevent="$event.currentTarget.setPointerCapture($event.pointerId); press(code, true)"
-              @pointerup="press(code, false)" @pointercancel="press(code, false)" @contextmenu.prevent
-            >{{ label }}</button>
+          <div ref="host" class="pg-code"></div>
+          <div class="pg-symbols" aria-label="Symbols">
+            <button v-for="symbol in symbols" :key="symbol" type="button" @pointerdown.prevent @click="editor.insert(symbol)">{{ symbol }}</button>
           </div>
-          <p v-if="item" class="pg-help">{{ item.help }}</p>
-        </div>
-        <div class="pg-split flat" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the game" :aria-valuenow="Math.round(layout.game)" aria-valuemin="20" aria-valuemax="80" @pointerdown="resize('game', $event)" @keydown="resize('game', $event)" @dblclick="layout.game = 62"></div>
-        <div class="pg-panel">
-          <div class="pg-tabs" role="tablist" aria-label="Results">
-            <button type="button" role="tab" :aria-selected="tab === 'output'" @click="tab = 'output'">Output</button>
-            <button type="button" role="tab" :aria-selected="tab === 'problems'" :class="{ bad: mistakes }" @click="tab = 'problems'">Problems<i v-if="problems.length">{{ problems.length }}</i></button>
-            <button type="button" role="tab" :aria-selected="tab === 'assets'" @click="tab = 'assets'">Assets</button>
+        </section>
+        <div class="pg-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the editor" :aria-valuenow="Math.round(layout.editor)" aria-valuemin="20" aria-valuemax="80" @pointerdown="resize('editor', $event)" @keydown="resize('editor', $event)" @dblclick="layout.editor = 54"></div>
+        <section ref="side" class="pg-side" :style="{ '--game': layout.game + 'fr', '--log': 100 - layout.game + 'fr' }">
+          <div class="pg-game">
+            <div class="player-screen" :style="{ '--ratio': ratio }">
+              <iframe
+                v-if="state === 'running'" ref="frame" :key="run" :src="withBase('/play/index.html') + '?live&reload'"
+                title="Your game" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"
+              ></iframe>
+              <button v-else type="button" class="pg-start" :disabled="state === 'compiling'" @click="start">
+                <Icon v-if="state !== 'compiling'" name="play" />{{ state === 'compiling' ? 'Compiling' : 'Run' }}
+              </button>
+            </div>
+            <div v-if="state === 'running' && keys.length" class="player-keys">
+              <button
+                v-for="[code, label, name] in keys" :key="code" type="button" :aria-label="name"
+                @pointerdown.prevent="$event.currentTarget.setPointerCapture($event.pointerId); press(code, true)"
+                @pointerup="press(code, false)" @pointercancel="press(code, false)" @contextmenu.prevent
+              >{{ label }}</button>
+            </div>
+            <div v-if="item || state === 'running'" class="pg-help">
+              <p>{{ item?.help }}</p>
+              <button v-if="state === 'running'" type="button" :aria-label="big ? 'Make the game smaller' : 'Enlarge the game'" :title="big ? 'Make the game smaller' : 'Enlarge the game'" @click="big = !big"><Icon :name="big ? 'minimize' : 'maximize'" /></button>
+            </div>
           </div>
-          <div v-show="tab === 'output'" ref="log" class="pg-output" tabindex="0" role="log" aria-label="Output">
-            <span v-for="(line, n) in output" :key="n" :class="{ bad: line.bad }">{{ line.text }}</span>
-            <p v-if="!output.length">Text from print() appears here.</p>
+          <div class="pg-split flat" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the game" :aria-valuenow="Math.round(layout.game)" aria-valuemin="20" aria-valuemax="80" @pointerdown="resize('game', $event)" @keydown="resize('game', $event)" @dblclick="layout.game = 62"></div>
+          <div class="pg-panel">
+            <div class="pg-head">
+              <div class="pg-tabs" role="tablist" aria-label="Results">
+                <button type="button" role="tab" :aria-selected="tab === 'output'" @click="openTab('output')">Output</button>
+                <button type="button" role="tab" :aria-selected="tab === 'problems'" :class="{ bad: mistakes }" @click="openTab('problems')">Problems<i v-if="problems.length">{{ problems.length }}</i></button>
+                <button type="button" role="tab" :aria-selected="tab === 'assets'" @click="openTab('assets')">Assets</button>
+              </div>
+              <button type="button" class="pg-fold" :aria-label="results ? 'Fold the results' : 'Show the results'" :title="results ? 'Fold the results' : 'Show the results'" :aria-expanded="results" @click="toggleResults"><Icon name="chevron-down" /></button>
+            </div>
+            <div v-if="tab === 'output' && results && output.length" class="pg-tools">
+              <label><Icon name="search" /><input v-model="wanted" type="search" placeholder="Find" aria-label="Find in the output"></label>
+              <button type="button" aria-label="Copy the output" @click="copyOutput"><Icon name="copy" />Copy</button>
+            </div>
+            <div v-show="results && tab === 'output'" ref="log" class="pg-output" tabindex="0" role="log" aria-label="Output">
+              <span v-for="(line, n) in lines" :key="n" :class="{ bad: line.bad }">{{ line.text }}</span>
+              <p v-if="!lines.length">{{ output.length ? 'No line has this text.' : 'Text from print() appears here.' }}</p>
+            </div>
+            <div v-show="results && tab === 'problems'" class="pg-problems" tabindex="0" aria-label="Problems">
+              <button v-for="(problem, n) in problems" :key="n" type="button" :class="problem.error ? 'bad' : 'odd'" @click="jump(problem)">
+                {{ (problem.file ? `${problem.file}:${problem.line}:${problem.column}: ` : '') + problem.text }}
+              </button>
+              <p v-if="!problems.length">No problems.</p>
+            </div>
+            <div v-show="results && tab === 'assets'" class="pg-assets" tabindex="0">
+              <p>Use these names in your code, such as <code>texture("ship.png")</code>.</p>
+              <label class="pg-file">Add your own files <input type="file" multiple @change="addAssets"></label>
+              <p v-if="own.size">Your files stay on this page and are gone after you close it.</p>
+              <ul>
+                <li v-for="name in own.keys()" :key="name"><code>{{ name }}</code> (yours)</li>
+                <li v-for="name in assets" :key="name"><code>{{ name }}</code></li>
+              </ul>
+            </div>
           </div>
-          <div v-show="tab === 'problems'" class="pg-problems" tabindex="0" aria-label="Problems">
-            <button v-for="(problem, n) in problems" :key="n" type="button" :class="problem.error ? 'bad' : 'odd'" @click="jump(problem)">
-              {{ (problem.file ? `${problem.file}:${problem.line}:${problem.column}: ` : '') + problem.text }}
-            </button>
-            <p v-if="!problems.length">No problems.</p>
-          </div>
-          <div v-show="tab === 'assets'" class="pg-assets" tabindex="0">
-            <p>Use these names in your code, such as <code>texture("ship.png")</code>.</p>
-            <label class="pg-file">Add your own files <input type="file" multiple @change="addAssets"></label>
-            <p v-if="own.size">Your files stay on this page and are gone after you close it.</p>
-            <ul>
-              <li v-for="name in own.keys()" :key="name"><code>{{ name }}</code> (yours)</li>
-              <li v-for="name in assets" :key="name"><code>{{ name }}</code></li>
-            </ul>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
     <div class="pg-status" role="status">
       <span class="pg-state" :class="[state, { bad: mistakes, odd: fresh === 'restart' }]">{{ status }}</span>
       <button v-if="fresh === 'restart' && state === 'running'" type="button" :title="reason" @click="start">Restart to use it: {{ reason }}</button>
+      <button type="button" class="pg-keys" @click="shortcuts.showModal()"><Icon name="keyboard" />Shortcuts</button>
       <span class="pg-place">Line {{ cursor[0] }}, column {{ cursor[1] }}</span>
     </div>
     <dialog ref="shortcuts" class="pg-shortcuts" @click="$event.target === shortcuts && shortcuts.close()">

@@ -22,7 +22,20 @@ function playable(token) {
 const icons = JSON.parse(readFileSync(path.resolve('.vitepress/generated/icons.json'), 'utf8'))
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 
+// The outline of the theme answers a scroll late, when its page can be gone.
+const outline = {
+  name: 'castrel-outline',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/theme-default\/composables\/outline\.js/.test(id)) return
+    const fixed = code.replace('if (!isAsideEnabled.value)', 'if (!isAsideEnabled.value || !marker.value)')
+    if (fixed === code) this.error('The outline of the theme has changed')
+    return { code: fixed, map: null }
+  }
+}
+
 export default defineConfig({
+  vite: { plugins: [outline] },
   title: 'Castrel Engine',
   description: 'A free, open source engine for 2D and 3D games written in Rook. Runs on Linux, Windows, Android and the web.',
   base,

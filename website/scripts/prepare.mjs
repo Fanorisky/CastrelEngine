@@ -6,7 +6,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const site = path.join(root, 'website')
 const pages = {
   'docs/game.md': 'engine-guide',
-  'docs/runner.md': 'runner',
   'docs/performance.md': 'performance',
   'SDK.md': 'sdk'
 }
@@ -39,8 +38,8 @@ const parts = [...['autocomplete', 'commands', 'language', 'lint', 'search', 'st
 
 // The icons that the site uses, as the inside of a 24 x 24 drawing.
 const icons = {}
-for (const name of `activity arrow-right arrow-up arrow-up-right book-open box boxes braces check chevron-right code copy download ellipsis file-text gamepad-2 house image
-  joystick keyboard layout-grid link map maximize menu package pencil play plus rocket rotate-ccw search server sliders-horizontal
+for (const name of `activity arrow-right arrow-up arrow-up-right book-open box boxes braces check chevron-down chevron-right code copy download ellipsis file-text gamepad-2 grip house image
+  joystick keyboard layout-grid link map maximize menu minimize package panel-left pencil play plus rocket rotate-ccw search server settings sliders-horizontal
   square sun tag trash-2 trophy x zap`.split(/\s+/)) {
   const svg = await readFile(path.join(modules, 'lucide-static/icons', name + '.svg'), 'utf8')
   icons[name] = svg.replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '').replace(/\s+/g, ' ').trim()
