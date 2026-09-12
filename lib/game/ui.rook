@@ -1,5 +1,6 @@
 namespace game.ui
 import game
+import game.display as display
 import game.events as events
 import game.graphics as gfx
 import game.input as input
@@ -8,12 +9,15 @@ import game.system as system
 import bytes
 import strings
 import game.text as fonts
+import game.touch as touch
 
 // A held key acts again after a pause, and then quickly.
 private const REPEAT_DELAY = 0.4
 private const REPEAT_EVERY = 0.05
 // How long a button is held until it sends its held signal, in seconds.
 private const HOLD_TIME = 0.5
+// How long a finger rests on something in a list until it can drag it.
+private const LIFT_TIME = 0.35
 
 private fn again(held: Float) -> Bool {
     // Half a step away from the edge, so that rounding cannot skip or double one.
@@ -54,6 +58,18 @@ class Theme {
     var hover: Int = 0x354662
     var focus: Int = 0xefbd74
     var radius: Float = 4
+    // -1 darkens the color of the control.
+    var press: Int = -1
+    // The chosen row of a list. -1 mixes the surface with the accent.
+    var selection: Int = -1
+    // A line around surfaces. -1 draws none.
+    var outline: Int = -1
+    // How dark the shadow of dialogs and popups is, up to 1.
+    var shadow: Float = 0
+    // Small controls react to a tap as if they had this size.
+    var touchSize: Float = 0
+    // How long dialogs and popups take to appear, in seconds.
+    var motion: Float = 0
     var typeface: [fonts.Font] = []
 
     fn useFont(font: fonts.Font) { this.typeface = [font] }
@@ -112,6 +128,11 @@ class Style {
     var foreground: Int = -1
     var radius: Float = -1
     var padding: Padding = Padding()
+    // The fill while it is hovered, held down, in focus or not enabled.
+    var hover: Int = -1
+    var press: Int = -1
+    var focus: Int = -1
+    var disabled: Int = -1
 }
 // Where a child lies in its cell, and where the children lie in a larger container.
 const INHERIT = -1
@@ -138,9 +159,23 @@ class Sizing {
     var alignX: Int = -1
     var alignY: Int = -1
 }
+// Fades in and rises a little. Ends with gfx.pop().
+private fn appear(stage: Float) {
+    let left = (1 - stage) * (1 - stage)
+    gfx.transform(0, left * 8, 0, 1, 1)
+    gfx.opacity(1 - left)
+}
 private fn limited(value: Float, least: Float, most: Float) -> Float {
     if most > 0 { return max(least, min(value, most)) }
     return max(least, value)
+}
+
+// Something that was dragged onto a control. The numbers are the ranks of both, such as rows of lists.
+class Drop {
+    var source: Control
+    var from: Int
+    var target: Control
+    var to: Int
 }
 
 class Control {
@@ -153,6 +188,14 @@ class Control {
     var focused: Bool = false
     var hovered: Bool = false
     var focusable: Bool = false
+    // Whether the pointer or a key holds it down.
+    var pushed: Bool = false
+    // Whether it is chosen, such as a row of a list.
+    var marked: Bool = false
+    // Its row in a list, or a number of your own.
+    var rank: Int = 0
+    // Whether the player can drag it onto controls that have onDrop().
+    var draggable: Bool = false
     var modal: Bool = false
     var clipChildren: Bool = false
     var style: Style = Style()
@@ -166,6 +209,12 @@ class Control {
     private var given: [Float] = []
     protected var children: [Control] = []
     private var parent: [Control] = []
+    // Whether it is dragged, or would receive what is dragged.
+    var carried: Bool = false
+    var targeted: Bool = false
+    private var drops: [fn(Drop)] = []
+    // The list or window that clips it.
+    private var clipView: [Control] = []
 
     fn place(x: Float, y: Float, width: Float, height: Float) {
         this.x = x
@@ -204,6 +253,7 @@ class Control {
     fn blur() {
         this.focused = false
         this.hovered = false
+        this.pushed = false
         for child in this.children { child.blur() }
     }
     fn clear() {
@@ -215,19 +265,25 @@ class Control {
     fn setAnchor(anchor: Anchor) { this.anchor = [anchor] }
     fn measure() {}
     fn arrange() {}
+    // Returns to its own size, unless the program changed it.
+    protected fn ownSize() {
+        if this.given.length == 0 { return }
+        if this.width == this.given[2] && this.height == this.given[3] {
+            this.width = this.given[0]
+            this.height = this.given[1]
+        }
+        this.given.clear()
+    }
     fn layout(theme: Theme) {
         this.theme = theme
-        if this.given.length > 0 {
-            if this.width == this.given[2] && this.height == this.given[3] {
-                this.width = this.given[0]
-                this.height = this.given[1]
-            }
-            this.given.clear()
-        }
+        this.ownSize()
         this.limitSize()
         let room = this.innerRoom()
+        var window = this.clipView
+        if this.clipChildren { window = [this] }
         for child in this.children {
             if !child.visible { continue }
+            child.clipView = window
             child.roomWidth = room.x
             child.roomHeight = room.y
             child.layout(theme)
@@ -311,6 +367,68 @@ class Control {
         for child in this.children { if child.pointerHeld() { return true } }
         return false
     }
+    // For controls that keep others outside of their children, or replace one.
+    protected fn attach(child: Control) {
+        assert(child.parent.length == 0, "the control already lies inside of another one")
+        child.parent.push(this)
+    }
+    protected fn detach(child: Control) { child.parent.clear(); child.blur() }
+    // Runs when something is dropped here.
+    fn onDrop(run: fn(Drop)) { this.drops.push(run) }
+    fn receiveDrop(drop: Drop) { for run in this.drops { run(drop) } }
+    // What a key picks up here, and what receives it.
+    fn dragSource() -> [Control] {
+        if this.draggable { return [this] }
+        return []
+    }
+    fn dropTarget() -> [Control] {
+        if this.drops.length > 0 { return [this] }
+        return []
+    }
+    // The innermost control under the pointer that can be dragged, or that receives a drop.
+    fn findUnder(receives: Bool) -> [Control] {
+        if !this.visible || !this.enabled { return [] }
+        var i = this.children.length
+        while i > 0 {
+            i -= 1
+            let found = this.children[i].findUnder(receives)
+            if found.length > 0 { return found }
+        }
+        if !this.hovered { return [] }
+        if receives { if this.drops.length > 0 { return [this] } }
+        else if this.draggable { return [this] }
+        return []
+    }
+    // Something here is dragged, so lists around it stay still.
+    fn stopScrolling() { if this.parent.length > 0 { this.parent[0].stopScrolling() } }
+    // Lists scroll while something is dragged to their edge.
+    fn edgeScroll() { for child in this.children { if child.visible { child.edgeScroll() } } }
+    // Whether a list under the pointer moves in this direction.
+    protected fn scrollsAlong(horizontal: Bool) -> Bool {
+        for child in this.children { if child.hovered && child.visible && child.scrollsAlong(horizontal) { return true } }
+        return false
+    }
+    protected fn insideScrollAlong(horizontal: Bool) -> Bool {
+        return this.parent.length > 0 && (this.parent[0].movesAlong(horizontal) || this.parent[0].insideScrollAlong(horizontal))
+    }
+    protected fn movesAlong(horizontal: Bool) -> Bool { return false }
+    // Whether every list and window around it shows this point.
+    fn showsPoint(x: Float, y: Float) -> Bool {
+        if this.clipChildren && !this.bounds().contains(x, y) { return false }
+        return this.parent.length == 0 || this.parent[0].showsPoint(x, y)
+    }
+    // Shows a control above all others, beside this one or below it, until the player taps elsewhere.
+    fn popUp(panel: Control, beside: Bool = false) { this.raisePopup(panel, this.bounds(), beside) }
+    protected fn raisePopup(panel: Control, around: Box, beside: Bool) {
+        if this.parent.length > 0 { this.parent[0].raisePopup(panel, around, beside) }
+    }
+    protected fn lowerPopup(panel: Control) { if this.parent.length > 0 { this.parent[0].lowerPopup(panel) } }
+    // Whether a popup uses Esc before a dialog does.
+    protected fn popupCovers() -> Bool { return this.parent.length > 0 && this.parent[0].popupCovers() }
+    // A popup was closed.
+    fn popupClosed() {}
+    // The focus arrived with a key or gamepad.
+    fn focusEntered() {}
     fn activate() {}
     fn adjust(step: Int) {}
     fn navigate(step: Int) -> Bool { return false }
@@ -322,19 +440,54 @@ class Control {
         for child in this.children { child.updateTree() }
     }
     fn draw() {}
+    // Runs every step on the controls of a root, even on hidden ones.
+    fn fadeStep() {}
     fn drawTree() {
         if !this.visible { return }
-        if !this.enabled { gfx.push(); gfx.opacity(0.45) }
+        let faded = !this.enabled || this.carried
+        if faded { gfx.push(); gfx.opacity(0.45) }
         this.draw()
-        if this.clipChildren { gfx.push(); gfx.clip(this.x, this.y, this.width, this.height) }
-        for child in this.children { child.drawTree() }
-        if this.clipChildren { gfx.pop() }
-        if !this.enabled { gfx.pop() }
+        if this.clipChildren {
+            gfx.push()
+            gfx.clip(this.x, this.y, this.width, this.height)
+            for child in this.children { if !child.farFrom(this) { child.drawTree() } }
+            gfx.pop()
+        } else if this.clipView.length > 0 {
+            for child in this.children { if !child.farFrom(this.clipView[0]) { child.drawTree() } }
+        } else { for child in this.children { child.drawTree() } }
+        if faded { gfx.pop() }
+    }
+    // Leaves out what is far outside. A control may draw a little outside of its place.
+    private fn farFrom(view: Control) -> Bool {
+        let far = this.x > view.x + view.width * 2 || this.y > view.y + view.height * 2 ||
+                  this.x + this.width < view.x - view.width || this.y + this.height < view.y - view.height
+        return far && this.staysInside()
+    }
+    // Whether it only draws at its own place. The engine cannot know this about a control of a game.
+    protected fn staysInside() -> Bool { return false }
+    protected fn childrenStay() -> Bool {
+        for child in this.children { if !child.staysInside() { return false } }
+        return true
     }
     protected fn background() -> Int {
-        if this.hovered && this.enabled { return this.theme.hover }
-        if this.style.fill >= 0 { return this.style.fill }
-        return this.theme.surface
+        if !this.enabled && this.style.disabled >= 0 { return this.style.disabled }
+        var color = this.theme.surface
+        if this.style.fill >= 0 { color = this.style.fill }
+        if this.marked {
+            color = this.theme.selection
+            if color < 0 { color = gfx.Color(this.theme.surface).mix(gfx.Color(this.theme.accent), 0.35).rgb }
+        }
+        if this.pushed && this.enabled {
+            if this.style.press >= 0 { return this.style.press }
+            if this.theme.press >= 0 { return this.theme.press }
+            return gfx.Color(color).mix(gfx.Color(0), 0.25).rgb
+        }
+        if this.hovered && this.enabled && !this.marked {
+            if this.style.hover >= 0 { return this.style.hover }
+            return this.theme.hover
+        }
+        if this.focused && this.style.focus >= 0 { return this.style.focus }
+        return color
     }
     protected fn foreground() -> Int {
         if this.style.foreground >= 0 { return this.style.foreground }
@@ -343,11 +496,21 @@ class Control {
     protected fn surface(fill: Int) {
         var radius = this.theme.radius
         if this.style.radius >= 0 { radius = this.style.radius }
-        if this.focused {
+        if this.focused || this.targeted {
             gfx.roundedRect(this.x - 1, this.y - 1, this.width + 2, this.height + 2, radius + 1,
                             gfx.Color(this.theme.focus))
         }
         gfx.roundedRect(this.x, this.y, this.width, this.height, radius, gfx.Color(fill))
+        if this.theme.outline >= 0 && !this.focused && !this.targeted {
+            gfx.outline(this.x, this.y, this.width, this.height, 1, gfx.Color(this.theme.outline), radius)
+        }
+    }
+    protected fn drawShadow() {
+        if this.theme.shadow <= 0 { return }
+        for i in 1..4 {
+            gfx.roundedRect(this.x - i, this.y - i + 2, this.width + i * 2, this.height + i * 2, this.theme.radius + i,
+                            gfx.Color(0, this.theme.shadow / 3))
+        }
     }
     protected fn caption(value: String, left: Float) {
         gfx.push()
@@ -359,6 +522,7 @@ class Control {
 }
 
 class Panel extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
     override fn draw() {
         var fill = this.theme.surface
@@ -371,6 +535,7 @@ class Panel extends Control {
 const FIT = -1
 
 class Label extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: String
     // Breaks lines at this width. 0 keeps one line, and FIT takes the room of its container.
     var wrap: Float = 0
@@ -400,6 +565,7 @@ class Label extends Control {
 }
 
 class Image extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var region: sprites.Region
     var tint: gfx.Color = gfx.Color()
     constructor(region: sprites.Region, x: Float, y: Float) {
@@ -410,6 +576,7 @@ class Image extends Control {
 }
 
 class Button extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var label: String
     var clicked: events.Signal<Int> = events.Signal<Int>()
     // Sent after half a second instead of clicked.
@@ -429,6 +596,7 @@ class Button extends Control {
 }
 
 class ProgressBar extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: Float = 0
     constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
     override fn draw() {
@@ -441,6 +609,7 @@ class ProgressBar extends Control {
 }
 
 class CheckBox extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var checked: Bool = false
     var label: String
     var changed: events.Signal<Bool> = events.Signal<Bool>()
@@ -468,6 +637,7 @@ class CheckBox extends Control {
 }
 
 class Slider extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var minimum: Float = 0
     var maximum: Float = 1
     var value: Float = 0
@@ -513,6 +683,7 @@ private class Edit {
 }
 
 class TextInput extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: String = ""
     var placeholder: String = ""
     var maxBytes: Int = 256
@@ -932,6 +1103,7 @@ class Tooltip extends Control {
 }
 
 class Container extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var spacing: Float = 0
     var columns: Int = 1
     var contentWidth: Float = 0
@@ -947,6 +1119,12 @@ class Container extends Control {
     var itemsY: Int = 0
     // START, CENTER, END or BETWEEN for the free room along the children.
     var spread: Int = 0
+    // Children lie below each other while the room is narrower than this. 0 never changes.
+    var stackBelow: Float = 0
+    var scrollX: Float = 0
+    // How far a list is pulled past its end.
+    protected var pulled: Vec2 = Vec2()
+    private var stacked: Bool = false
     private var widths: [Float] = []
     private var heights: [Float] = []
     // The number of children in each line.
@@ -962,6 +1140,10 @@ class Container extends Control {
         }
         return Vec2(max(0, width - p.left - p.right), max(0, height - p.top - p.bottom))
     }
+    protected fn lanes() -> Int {
+        if this.stacked { return 1 }
+        return int(max(1, this.columns))
+    }
     private fn shown() -> [Control] {
         let result: [Control] = []
         for child in this.children { if child.visible { result.push(child) } }
@@ -970,12 +1152,16 @@ class Container extends Control {
     override fn measure() {
         let p = this.style.padding
         let items = this.shown()
+        if this.stackBelow > 0 {
+            let room = this.innerRoom().x
+            this.stacked = room > 0 && room < this.stackBelow
+        }
         this.widths.clear()
         this.heights.clear()
         this.counts.clear()
         this.contentWidth = 0
         this.contentHeight = p.top + p.bottom
-        if this.wraps {
+        if this.wraps && !this.stacked {
             let room = this.innerRoom().x
             var line = 0.0
             for child in items {
@@ -993,7 +1179,7 @@ class Container extends Control {
             }
             this.contentWidth += p.left + p.right
         } else {
-            let cols = int(max(1, this.columns))
+            let cols = this.lanes()
             for index in 0..items.length {
                 let child = items[index]
                 let row = index / cols
@@ -1011,6 +1197,7 @@ class Container extends Control {
         for h in this.heights { this.contentHeight += h }
         if this.autoSize { this.width = this.contentWidth; this.height = this.contentHeight }
         this.limitSize()
+        this.scrollX = clamp(this.scrollX, 0, max(0, this.contentWidth - this.width))
         this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
     }
     // Gives free room to the sizes that grow. Returns the start and the extra space between.
@@ -1033,7 +1220,8 @@ class Container extends Control {
         let p = this.style.padding
         let room = Vec2(this.width - p.left - p.right, this.height - p.top - p.bottom)
         let items = this.shown()
-        let single = !this.wraps && this.columns <= 1
+        let wraps = this.wraps && !this.stacked
+        let single = !wraps && this.lanes() <= 1
         let heights: [Float] = []
         for h in this.heights { heights.push(h) }
         var down = Vec2()
@@ -1042,33 +1230,36 @@ class Container extends Control {
             for child in items { shares.push(max(0, child.sizing.grow)) }
             if shares.length == heights.length { down = this.share(heights, shares, room.y) }
         } else if heights.length == 1 { heights[0] = max(heights[0], room.y) }
-        var y = this.y + p.top - this.scrollY + down.x
+        var y = this.y + p.top - this.scrollY - this.pulled.y + down.x
         var index = 0
         for line in 0..heights.length {
             let count = int(min(this.counts[line], items.length - index))
             let widths: [Float] = []
             var across = Vec2()
-            if this.wraps { for i in 0..count { widths.push(items[index + i].width) } }
+            if wraps { for i in 0..count { widths.push(items[index + i].width) } }
             else { for w in this.widths { widths.push(w) } }
             if single { if widths.length > 0 { widths[0] = max(widths[0], room.x) } }
             else {
                 let shares: [Float] = []
                 for w in widths { shares.push(0) }
-                if this.wraps { for i in 0..count { shares[i] = max(0, items[index + i].sizing.grow) } }
+                if wraps { for i in 0..count { shares[i] = max(0, items[index + i].sizing.grow) } }
                 else {
                     for i in 0..items.length {
-                        let col = i % int(max(1, this.columns))
+                        let col = i % this.lanes()
                         shares[col] = max(shares[col], items[i].sizing.grow)
                     }
                 }
                 across = this.share(widths, shares, room.x)
             }
-            var x = this.x + p.left + across.x
+            var x = this.x + p.left - this.scrollX - this.pulled.x + across.x
             for i in 0..count {
                 let child = items[index + i]
                 var ax = this.itemsX
                 var ay = this.itemsY
-                if child.sizing.grow > 0 { if single { ay = STRETCH } else { ax = STRETCH } }
+                if child.sizing.grow > 0 {
+                    if this.stacked || !single { ax = STRETCH }
+                    if single { ay = STRETCH }
+                }
                 child.fit(x, y, widths[i], heights[line], ax, ay)
                 x += widths[i] + this.spacing + across.y
             }
@@ -1114,60 +1305,376 @@ private const DRAG_SLACK = 6
 class ScrollView extends Container {
     var wheelStep: Float = 22
     var scrollbar: Bool = true
-    private var held: Bool = false
+    // The children lie in a row and scroll sideways.
+    var horizontal: Bool = false
+    // The list can be pulled past its end and springs back.
+    var bounce: Bool = false
+    // Comes to rest at multiples of this distance, such as the width of a page. 0 stops anywhere.
+    var snap: Float = 0
+    private var grip: Bool = false
+    private var thumb: Bool = false
     private var dragging: Bool = false
+    private var crossed: Bool = false
     private var last: Float = 0
+    private var side: Float = 0
     // A list keeps gliding after a swipe.
     private var speed: Float = 0
+    private var goal: Float = -1
     constructor(x: Float, y: Float, width: Float, height: Float) {
         this.place(x, y, width, height)
         this.autoSize = false
         this.clipChildren = true
     }
-    override fn scrolls() -> Bool { return this.contentHeight > this.height }
+    protected override fn lanes() -> Int {
+        if this.horizontal { return 2147483647 }
+        return super.lanes()
+    }
+    protected fn limit() -> Float {
+        if this.horizontal { return max(0, this.contentWidth - this.width) }
+        return max(0, this.contentHeight - this.height)
+    }
+    private fn position() -> Float {
+        if this.horizontal { return this.scrollX }
+        return this.scrollY
+    }
+    private fn moveTo(value: Float) {
+        let next = clamp(value, 0, this.limit())
+        if this.horizontal { this.scrollX = next } else { this.scrollY = next }
+    }
+    private fn pull(value: Float) {
+        this.pulled = Vec2()
+        if this.horizontal { this.pulled.x = value } else { this.pulled.y = value }
+    }
+    private fn extent() -> Float {
+        if this.horizontal { return this.width }
+        return this.height
+    }
+    override fn scrolls() -> Bool { return this.limit() > 0 }
+    protected override fn movesAlong(horizontal: Bool) -> Bool { return this.horizontal == horizontal && this.scrolls() }
+    protected override fn scrollsAlong(horizontal: Bool) -> Bool {
+        return this.movesAlong(horizontal) || super.scrollsAlong(horizontal)
+    }
+    protected override fn staysInside() -> Bool { return true }
+    private fn thumbLength() -> Float {
+        let size = this.extent()
+        return max(8, size * size / (this.limit() + size))
+    }
     override fn drawTree() {
         super.drawTree()
         if !this.visible || !this.scrollbar || !this.scrolls() { return }
-        let length = max(8, this.height * this.height / this.contentHeight)
-        let top = (this.height - length) * this.scrollY / (this.contentHeight - this.height)
-        gfx.roundedRect(this.x + this.width - 3, this.y + top, 2, length, 1,
-                        gfx.Color(this.theme.muted, 0.7))
+        let length = this.thumbLength()
+        let top = (this.extent() - length) * this.position() / this.limit()
+        let color = gfx.Color(this.theme.muted, 0.7)
+        if this.horizontal { gfx.roundedRect(this.x + top, this.y + this.height - 3, length, 2, 1, color) }
+        else { gfx.roundedRect(this.x + this.width - 3, this.y + top, 2, length, 1, color) }
+    }
+    protected fn halt() { this.speed = 0; this.goal = -1 }
+    override fn stopScrolling() {
+        this.grip = false
+        this.dragging = false
+        this.halt()
+        super.stopScrolling()
     }
     override fn update() {
-        let pointer = mouseY()
+        var pointer: Float = mouseY()
+        var side: Float = mouseX()
+        if this.horizontal { pointer = mouseX(); side = mouseY() }
         if pressed("mouse1") {
             this.speed = 0
-            this.held = this.hovered && this.scrolls() && !this.pointerHeld()
+            this.goal = -1
+            let inner = super.scrollsAlong(this.horizontal)
+            this.thumb = this.hovered && this.scrollbar && this.scrolls() && !inner && touch.count() == 0 && this.onBar()
+            this.grip = !this.thumb && this.hovered && this.scrolls() && !this.pointerHeld() && !inner
+            this.crossed = super.scrollsAlong(!this.horizontal) || this.insideScrollAlong(!this.horizontal)
             this.dragging = false
             this.last = pointer
+            this.side = side
         }
-        if this.held && !down("mouse1") { this.held = false }
-        if this.held {
-            if abs(pointer - this.last) > DRAG_SLACK { this.dragging = true }
-            if this.dragging {
-                let step = this.last - pointer
-                this.scrollY += step
-                this.speed = this.speed * 0.4 + step * 0.6
-                this.last = pointer
+        if !down("mouse1") {
+            if this.grip && this.dragging && this.snap > 0 { this.settle() }
+            this.grip = false
+            this.thumb = false
+        }
+        if this.thumb {
+            this.moveTo(this.position() + (pointer - this.last) * this.limit() / max(1, this.extent() - this.thumbLength()))
+            this.last = pointer
+        } else if this.grip { this.drag(pointer, side) }
+        else { this.glide() }
+        if this.hovered && !super.scrollsAlong(this.horizontal) {
+            var wheel: Float = mouseWheelY()
+            if this.horizontal {
+                wheel = -mouseWheelX()
+                if wheel == 0 && !this.insideScrollAlong(false) { wheel = mouseWheelY() }
             }
-        } else {
-            this.scrollY += this.speed
-            this.speed *= 0.94
-            if abs(this.speed) < 0.1 { this.speed = 0 }
+            if wheel != 0 {
+                this.goal = -1
+                this.moveTo(this.position() - wheel * this.wheelStep)
+                if this.snap > 0 { this.goal = this.stop(this.position(), -wheel) }
+            }
         }
-        if this.hovered { this.scrollY -= mouseWheelY() * this.wheelStep }
-        this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
+        this.moveTo(this.position())
+    }
+    private fn onBar() -> Bool {
+        if this.horizontal { return mouseY() >= this.y + this.height - 6 }
+        return mouseX() >= this.x + this.width - 6
+    }
+    private fn drag(pointer: Float, side: Float) {
+        if !this.dragging {
+            let along = abs(pointer - this.last)
+            let across = abs(side - this.side)
+            if this.crossed && across > DRAG_SLACK && across > along { this.grip = false; return }
+            if along <= DRAG_SLACK { return }
+            this.dragging = true
+        }
+        let step = this.last - pointer
+        this.last = pointer
+        this.speed = this.speed * 0.4 + step * 0.6
+        let over = this.pulled.x + this.pulled.y
+        if this.bounce {
+            let next = this.position() + over + step * match over == 0 { true => 1.0, false => 0.5 }
+            this.moveTo(next)
+            let most = this.extent() * 0.3
+            this.pull(clamp(next - this.position(), -most, most))
+        } else { this.moveTo(this.position() + step) }
+    }
+    // The nearest stop, or the next one in the direction of the wheel.
+    private fn stop(value: Float, direction: Float) -> Float {
+        var step = floor(value / this.snap + 0.5)
+        if direction > 0 { step = ceil(value / this.snap - 0.001) }
+        if direction < 0 { step = floor(value / this.snap + 0.001) }
+        return clamp(step * this.snap, 0, this.limit())
+    }
+    private fn settle() {
+        // A swipe turns one page, however fast it is.
+        let most = max(this.snap, this.extent()) * 0.6
+        this.goal = this.stop(this.position() + clamp(this.speed * 8, -most, most), 0)
+        this.speed = 0
+    }
+    private fn glide() {
+        if this.goal >= 0 {
+            let left = this.goal - this.position()
+            this.moveTo(this.position() + left * 0.2)
+            if abs(left) < 0.5 { this.moveTo(this.goal); this.goal = -1 }
+        }
+        let before = this.position() + this.speed
+        this.moveTo(before)
+        this.speed *= 0.94
+        if abs(this.speed) < 0.1 { this.speed = 0 }
+        let over = this.pulled.x + this.pulled.y
+        if this.bounce && this.position() != before {
+            this.pull(over + (before - this.position()) * 0.5)
+            this.speed = 0
+        } else if over != 0 {
+            if abs(over) < 0.5 { this.pull(0) } else { this.pull(over * 0.8) }
+        }
+    }
+    override fn edgeScroll() {
+        if this.hovered && this.scrolls() {
+            var place = mouseY() - this.y
+            if this.horizontal { place = mouseX() - this.x }
+            let edge = min(24, this.extent() / 4)
+            if place < edge { this.moveTo(this.position() - (edge - place) * 0.25) }
+            if place > this.extent() - edge { this.moveTo(this.position() + (place - this.extent() + edge) * 0.25) }
+        }
+        super.edgeScroll()
     }
     override fn reveal(child: Control) {
         if child.y < this.y { this.scrollY -= this.y - child.y }
         else if child.y + child.height > this.y + this.height {
             this.scrollY += child.y + child.height - this.y - this.height
         }
+        if this.horizontal {
+            if child.x < this.x { this.scrollX -= this.x - child.x }
+            else if child.x + child.width > this.x + this.width {
+                this.scrollX += child.x + child.width - this.x - this.width
+            }
+        }
         super.reveal(child)
     }
 }
 
+// A list that only has controls for the rows on the screen, so it can be as long as it likes.
+// make() creates the control of a row, and show() fills it with an item.
+class List<T: Control> extends ScrollView {
+    var rowHeight: Float
+    // How many items there are.
+    var count: Int = 0
+    // As many columns as fit with this width. 0 uses columns.
+    var columnWidth: Float = 0
+    var selected: Int = -1
+    // The item that keys and gamepads act on.
+    var current: Int = 0
+    var chosen: events.Signal<Int> = events.Signal<Int>()
+    // Sent after a long press instead of chosen.
+    var held: events.Signal<Int> = events.Signal<Int>()
+    private var make: fn() -> T
+    private var show: fn(T, Int)
+    private var rows: [T] = []
+    private var shownItems: [Int] = []
+    constructor(x: Float, y: Float, width: Float, height: Float, rowHeight: Float, make: fn() -> T,
+                show: fn(T, Int)) {
+        super(x, y, width, height)
+        assert(rowHeight > 0, "a list needs a height for its rows")
+        this.rowHeight = rowHeight
+        this.make = make
+        this.show = show
+        this.focusable = true
+    }
+    // Shows the items again after their content changed.
+    fn refresh() { for i in 0..this.shownItems.length { this.shownItems[i] = -1 } }
+    // The control of an item, if it is on the screen.
+    fn controlOf(index: Int) -> [T] {
+        for i in 0..this.shownItems.length {
+            if this.shownItems[i] == index && this.children[i].visible { return [this.rows[i]] }
+        }
+        return []
+    }
+    protected fn across() -> Int {
+        if this.columnWidth <= 0 { return int(max(1, this.columns)) }
+        let p = this.style.padding
+        return int(max(1, floor((this.width - p.left - p.right + this.spacing) / (this.columnWidth + this.spacing))))
+    }
+    private fn size() {
+        let p = this.style.padding
+        let across = this.across()
+        let lines = (this.count + across - 1) / across
+        this.contentWidth = this.width
+        this.contentHeight = p.top + p.bottom + max(0, lines * (this.rowHeight + this.spacing) - this.spacing)
+        this.scrollY = clamp(this.scrollY, 0, this.limit())
+    }
+    override fn layout(theme: Theme) {
+        this.theme = theme
+        this.ownSize()
+        this.limitSize()
+        this.measure()
+    }
+    override fn measure() {
+        assert(!this.horizontal, "a List scrolls up and down")
+        this.size()
+    }
+    private fn slot() -> T {
+        let control = this.make()
+        control.focusable = false
+        return control
+    }
+    override fn arrange() {
+        this.size()
+        let p = this.style.padding
+        let across = this.across()
+        let pitch = this.rowHeight + this.spacing
+        let first = int(max(0, floor((this.scrollY - p.top) / pitch))) * across
+        let seen = int(max(0, ceil(this.height / pitch)) + 1) * across
+        let last = int(min(this.count, first + seen))
+        let before = this.children.length
+        while this.children.length < last - first {
+            let row = this.slot()
+            this.rows.push(row)
+            this.add(row)
+            this.shownItems.push(-1)
+        }
+        if this.children.length > before { this.refresh() }
+        for child in this.children { child.visible = false }
+        this.current = int(clamp(this.current, 0, max(0, this.count - 1)))
+        let width = (this.width - p.left - p.right - (across - 1) * this.spacing) / across
+        for index in first..last {
+            let place = index % this.children.length
+            if this.shownItems[place] != index {
+                // What is dragged stays as it is.
+                if this.children[place].carried {
+                    let other = this.slot()
+                    this.detach(this.children[place])
+                    this.attach(other)
+                    this.children[place] = other
+                    this.rows[place] = other
+                }
+                let row = this.rows[place]
+                row.rank = index
+                this.show(row, index)
+                this.shownItems[place] = index
+            }
+            let child = this.children[place]
+            child.visible = true
+            child.marked = index == this.selected
+            child.focused = this.focused && index == this.current
+            child.pushed = this.pushed && (child.hovered || child.focused && !down("mouse1"))
+            child.roomWidth = width
+            child.roomHeight = this.rowHeight
+            child.layout(this.theme)
+            child.fit(this.x + p.left + (index % across) * (width + this.spacing),
+                      this.y + p.top - this.scrollY - this.pulled.y + (index / across) * pitch,
+                      width, this.rowHeight, STRETCH, STRETCH)
+        }
+    }
+    // Scrolls as little as it takes to show an item.
+    fn scrollTo(index: Int) {
+        this.halt()
+        this.size()
+        let p = this.style.padding
+        let top = p.top + index / this.across() * (this.rowHeight + this.spacing)
+        let least = top + this.rowHeight + p.bottom - this.height
+        this.scrollY = clamp(clamp(this.scrollY, min(least, top - p.top), top - p.top), 0, this.limit())
+    }
+    protected fn choose(index: Int) {
+        this.current = index
+        this.selected = index
+        this.chosen.emit(index)
+    }
+    protected fn pointed() -> Int {
+        for i in 0..this.children.length {
+            if this.children[i].visible && this.children[i].hovered { return this.children[i].rank }
+        }
+        return -1
+    }
+    override fn focusEntered() { this.scrollTo(this.current) }
+    override fn activate() { if this.count > 0 { this.choose(this.current) } }
+    override fn pointerClick(x: Float, y: Float) {
+        for child in this.children {
+            if child.hit(x, y) { this.choose(child.rank); return }
+        }
+    }
+    override fn holds() -> Bool { return this.held.count() > 0 }
+    override fn hold() {
+        if down("mouse1") {
+            let index = this.pointed()
+            if index < 0 { return }
+            this.current = index
+        }
+        if this.count > 0 { this.held.emit(this.current) }
+    }
+    override fn navigate(step: Int) -> Bool {
+        let across = this.across()
+        let next = this.current + step * across
+        if next < 0 || this.count == 0 { return false }
+        if next >= this.count {
+            if this.current / across == (this.count - 1) / across { return false }
+            this.current = this.count - 1
+        } else { this.current = next }
+        this.scrollTo(this.current)
+        return true
+    }
+    override fn adjust(step: Int) {
+        if this.across() > 1 {
+            this.current = int(clamp(this.current + step, 0, max(0, this.count - 1)))
+            this.scrollTo(this.current)
+            return
+        }
+        for child in this.controlOf(this.current) { child.adjust(step) }
+    }
+    override fn dragSource() -> [Control] {
+        for child in this.controlOf(this.current) { return child.dragSource() }
+        return []
+    }
+    override fn dropTarget() -> [Control] {
+        for child in this.controlOf(this.current) {
+            let found = child.dropTarget()
+            if found.length > 0 { return found }
+        }
+        return super.dropTarget()
+    }
+}
+
 class Choice extends Control {
+    protected override fn staysInside() -> Bool { return this.childrenStay() }
     var items: [String]
     var selected: Int = 0
     var changed: events.Signal<Int> = events.Signal<Int>()
@@ -1210,9 +1717,11 @@ class Tabs extends Choice {
     }
 }
 
-// Expansion participates in layout, so the choices push following controls down.
+// The choices push the controls below down, or lie above them if it is floating.
 class Dropdown extends Choice {
     var open: Bool = false
+    var floating: Bool = false
+    private var popup: [Popup] = []
     var rowHeight: Float
     constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
         super(items)
@@ -1221,14 +1730,29 @@ class Dropdown extends Choice {
     }
     override fn measure() {
         this.height = this.rowHeight
-        if this.open { this.height *= this.items.length + 1 }
+        if this.open && !this.floating { this.height *= this.items.length + 1 }
     }
-    override fn activate() { this.open = !this.open }
+    override fn activate() {
+        this.open = !this.open
+        if !this.floating || !this.open { return }
+        let options = Options(this.items, this.rowHeight)
+        options.current = this.selected
+        options.marks = this.selected
+        let panel = Popup(options, this.width)
+        let choice = this
+        options.chosen.connect(fn(index: Int) { choice.lowerPopup(panel); choice.select(index) })
+        this.popup = [panel]
+        this.popUp(panel)
+    }
     override fn update() {
+        if this.floating {
+            if this.open && !this.popup[0].raised() { this.open = false; this.popup.clear() }
+            return
+        }
         if this.open && pressed("escape") { input.claim("escape") }
         if !this.focused || pressed("escape") || padPressed("b") { this.open = false }
     }
-    override fn cancels() -> Bool { return this.open && this.focused }
+    override fn cancels() -> Bool { return this.open && this.focused && !this.floating }
     override fn pointerClick(x: Float, y: Float) {
         let row = int((y - this.y) / this.rowHeight)
         if row == 0 { this.activate() }
@@ -1246,7 +1770,7 @@ class Dropdown extends Choice {
         let x = this.x + this.width - 12
         let y = this.y + this.rowHeight * 0.5
         gfx.polygon([Vec2(x - 4, y - 2), Vec2(x + 4, y - 2), Vec2(x, y + 3)], gfx.Color(this.theme.accent))
-        if this.open {
+        if this.open && !this.floating {
             for i in 0..this.items.length {
                 var color = this.foreground()
                 if i == this.selected { color = this.theme.accent }
@@ -1254,6 +1778,100 @@ class Dropdown extends Choice {
             }
         }
     }
+}
+
+// The choices inside a popup. It is one control, and up and down move in it.
+class Options extends Control {
+    var items: [String]
+    var rowHeight: Float
+    var current: Int = 0
+    // The choice that is in use, drawn with the accent. -1 for none.
+    var marks: Int = -1
+    var chosen: events.Signal<Int> = events.Signal<Int>()
+    private var pointerX: Int = -1
+    private var pointerY: Int = -1
+    constructor(items: [String], rowHeight: Float) {
+        this.items = items
+        this.rowHeight = rowHeight
+        this.focusable = true
+    }
+    protected fn usable(index: Int) -> Bool { return true }
+    protected fn extra() -> Float { return 0 }
+    override fn measure() {
+        this.width = 0
+        for item in this.items { this.width = max(this.width, this.theme.measure(item)) }
+        this.width += 16 + this.extra()
+        this.height = this.rowHeight * this.items.length
+    }
+    private fn rowAt(y: Float) -> Int {
+        return int(clamp(floor((y - this.y) / this.rowHeight), 0, this.items.length - 1))
+    }
+    override fn update() {
+        // A pointer that rests does not take the choice from the keys.
+        if this.hovered && (mouseX() != this.pointerX || mouseY() != this.pointerY) { this.current = this.rowAt(mouseY()) }
+        this.pointerX = mouseX()
+        this.pointerY = mouseY()
+    }
+    override fn activate() { if this.usable(this.current) { this.chosen.emit(this.current) } }
+    override fn pointerClick(x: Float, y: Float) { this.current = this.rowAt(y); this.activate() }
+    override fn focusEntered() { this.show() }
+    // Scrolls the popup to the current row.
+    private fn show() {
+        let row = Control()
+        row.place(this.x, this.y + this.current * this.rowHeight, this.width, this.rowHeight)
+        this.reveal(row)
+    }
+    override fn navigate(step: Int) -> Bool {
+        let length = this.items.length
+        for i in 0..length {
+            this.current = (this.current + step + length) % length
+            if this.usable(this.current) { break }
+        }
+        this.show()
+        return true
+    }
+    protected fn drawRow(index: Int, y: Float) {
+        var color = this.foreground()
+        if index == this.marks { color = this.theme.accent }
+        if !this.usable(index) { color = this.theme.muted }
+        this.theme.write(this.items[index], this.x + 8, y + (this.rowHeight - this.theme.lineHeight()) * 0.5, color)
+    }
+    override fn draw() {
+        for i in 0..this.items.length {
+            let y = this.y + i * this.rowHeight
+            if i == this.current && this.usable(i) {
+                gfx.roundedRect(this.x, y, this.width, this.rowHeight, this.theme.radius, gfx.Color(this.theme.hover))
+            }
+            this.drawRow(i, y)
+        }
+    }
+}
+
+// Choices above everything else. Show it with control.popUp() or root.open().
+class Popup extends ScrollView {
+    private var options: Options
+    private var least: Float
+    private var open: Bool = false
+    constructor(options: Options, leastWidth: Float = 0) {
+        super(0, 0, 0, 0)
+        this.options = options
+        this.least = leastWidth
+        this.filled = true
+        this.itemsX = STRETCH
+        this.style.padding = Padding(3, 3, 3, 3)
+        this.add(options)
+    }
+    fn raised() -> Bool { return this.open }
+    override fn focusEntered() { this.open = true }
+    override fn popupClosed() { this.open = false }
+    override fn layout(theme: Theme) {
+        this.options.theme = theme
+        this.options.measure()
+        this.width = max(this.least, this.options.width + 6)
+        this.height = min(this.options.height + 6, this.roomHeight)
+        super.layout(theme)
+    }
+    override fn draw() { this.drawShadow(); super.draw() }
 }
 
 class Menu extends Column {
@@ -1275,6 +1893,24 @@ class Dialog extends Panel {
         this.modal = true
         this.visible = false
     }
+    private var stage: Float = 0
+    override fn fadeStep() {
+        if this.theme.motion <= 0 { this.stage = 0; return }
+        let step = delta() / this.theme.motion
+        if this.visible { this.stage = min(1, this.stage + step) }
+        else { this.stage = max(0, this.stage - step) }
+    }
+    override fn draw() { this.drawShadow(); super.draw() }
+    override fn drawTree() {
+        if this.theme.motion <= 0 { super.drawTree(); return }
+        if this.stage <= 0 { return }
+        let shown = this.visible
+        this.visible = true
+        appear(this.stage)
+        super.drawTree()
+        gfx.pop()
+        this.visible = shown
+    }
     fn show() { this.visible = true }
     fn close(accepted: Bool) {
         if !this.visible { return }
@@ -1283,6 +1919,7 @@ class Dialog extends Panel {
         this.closed.emit(accepted)
     }
     override fn update() {
+        if this.popupCovers() { return }
         input.holdBack()
         let back = pressed("back")
         if pressed("escape") { input.claim("escape") }
@@ -1300,8 +1937,20 @@ class FocusManager {
     private var waiting: [Control] = []
     private var pressX: Float = 0
     private var pressY: Float = 0
+    // Where the control takes the press, which is inside of it even if the finger missed a little.
+    private var aimX: Float = 0
+    private var aimY: Float = 0
     // A button with a long press that a key or gamepad holds.
     private var keyed: [Control] = []
+    private var pushing: [Control] = []
+    private var pushedByKey: Bool = false
+    // What the pointer may start to drag, what is dragged, and what would receive it.
+    private var grip: [Control] = []
+    private var cargo: [Control] = []
+    private var cargoRank: Int = 0
+    private var byKey: Bool = false
+    private var home: Vec2 = Vec2()
+    private var target: [Control] = []
     private var stick: String = ""
     private var stickTime: Float = 0
     fn focused() -> Bool { return this.current.length > 0 }
@@ -1320,19 +1969,46 @@ class FocusManager {
         control.focused = true
         control.reveal(control)
     }
+    // The control in focus, or nothing.
+    fn holder() -> [Control] {
+        if this.focused() { return [this.current[0]] }
+        return []
+    }
+    private fn push(control: Control, byKey: Bool) {
+        for old in this.pushing { old.pushed = false }
+        this.pushing = [control]
+        this.pushedByKey = byKey
+        control.pushed = true
+    }
+    private fn updatePushed() {
+        if this.pushing.length == 0 { return }
+        let control = this.pushing[0]
+        if !(this.pushedByKey && this.confirmDown() || !this.pushedByKey && down("mouse1")) || this.cargo.length > 0 {
+            control.pushed = false
+            this.pushing.clear()
+            return
+        }
+        control.pushed = this.pushedByKey || control.hovered || !this.slipped()
+    }
+    private fn slipped() -> Bool {
+        return abs(mouseX() - this.pressX) > DRAG_SLACK || abs(mouseY() - this.pressY) > DRAG_SLACK
+    }
     private fn click(target: Control) {
         this.focus(target)
-        target.pointerClick(this.pressX, this.pressY)
+        target.pointerClick(this.aimX, this.aimY)
     }
     private fn finishTap() {
         let target = this.waiting[0]
-        if abs(mouseX() - this.pressX) > DRAG_SLACK || abs(mouseY() - this.pressY) > DRAG_SLACK {
+        if this.slipped() {
             this.waiting.clear()
+            for control in this.pushing { control.pushed = false }
+            this.pushing.clear()
             return
         }
         if down("mouse1") {
             if target.holds() && input.heldFor("mouse1") >= HOLD_TIME {
                 this.waiting.clear()
+                this.grip.clear()
                 if this.inOrder(target) { this.focus(target); target.hold() }
             }
             return
@@ -1344,6 +2020,11 @@ class FocusManager {
         for control in this.order { if control == target { return true } }
         return false
     }
+    private fn confirmDown() -> Bool {
+        var held = down("enter") || down("space")
+        for i in 0..gamepadCount() { held = held || gamepadDown(i, "a") }
+        return held
+    }
     private fn confirmHeld() -> Float {
         var longest = max(input.heldFor("enter"), input.heldFor("space"))
         for i in 0..gamepadCount() { longest = max(longest, input.gamepadHeldFor(i, "a")) }
@@ -1352,19 +2033,100 @@ class FocusManager {
     private fn confirm(control: Control) {
         if pressed("enter") || pressed("space") || padPressed("a") {
             this.keyed.clear()
+            if !control.acceptsText() { this.push(control, true) }
             if control.holds() { this.keyed.push(control) }
             else { control.activate() }
             return
         }
         if this.keyed.length == 0 { return }
         if this.keyed[0] != control { this.keyed.clear(); return }
-        var held = down("enter") || down("space")
-        for i in 0..gamepadCount() { held = held || gamepadDown(i, "a") }
+        let held = this.confirmDown()
         if held && this.confirmHeld() < HOLD_TIME { return }
         this.keyed.clear()
         if held { control.hold() }
         else { control.activate() }
     }
+
+    // What is dragged now, or nothing.
+    fn dragged() -> [Control] { return this.cargo }
+    private fn lift(control: Control, byKey: Bool) {
+        this.waiting.clear()
+        this.grip.clear()
+        this.cargo = [control]
+        this.cargoRank = control.rank
+        this.byKey = byKey
+        this.home = Vec2(control.x, control.y)
+        control.pushed = false
+        control.carried = true
+        control.stopScrolling()
+    }
+    private fn aim(target: [Control]) {
+        for old in this.target { old.targeted = false }
+        this.target = target
+        for now in target { now.targeted = true }
+    }
+    // Ends a drag. The control that it lies on receives it if it is done.
+    fn drop(done: Bool) {
+        if this.cargo.length == 0 { return }
+        let source = this.cargo[0]
+        let target = this.target
+        source.carried = false
+        this.cargo = []
+        this.aim([])
+        if done { for to in target { to.receiveDrop(Drop(source, this.cargoRank, to, to.rank)) } }
+    }
+    // Returns whether the drag keeps the input for itself.
+    private fn carry(root: Control) -> Bool {
+        if this.byKey {
+            var found: [Control] = []
+            if this.focused() { found = this.current[0].dropTarget() }
+            if found.length > 0 && found[0] == this.cargo[0] { found = [] }
+            this.aim(found)
+            if pressed("escape") || padPressed("b") || this.liftPressed() { this.drop(false); return true }
+            if pressed("enter") || pressed("space") || padPressed("a") { this.drop(true); return true }
+            return false
+        }
+        root.edgeScroll()
+        let found = root.findUnder(true)
+        if found.length > 0 && found[0] == this.cargo[0] { this.aim([]) } else { this.aim(found) }
+        if pressed("escape") { this.drop(false) }
+        else if !down("mouse1") { this.drop(true) }
+        return true
+    }
+    private fn liftPressed() -> Bool { return pressed("x") || padPressed("x") }
+    private fn updateGrip() {
+        if this.grip.length == 0 { return }
+        if !down("mouse1") { this.grip.clear(); return }
+        let control = this.grip[0]
+        // A finger that moves at once scrolls the list instead.
+        if touch.count() > 0 && control.insideScroll() {
+            if this.slipped() { this.grip.clear() }
+            else if input.heldFor("mouse1") >= LIFT_TIME { this.lift(control, false) }
+        } else if this.slipped() { this.lift(control, false) }
+    }
+    fn drawDragged() {
+        if this.cargo.length == 0 { return }
+        let source = this.cargo[0]
+        var x = this.home.x + mouseX() - this.pressX - source.x
+        var y = this.home.y + mouseY() - this.pressY - source.y
+        if this.byKey {
+            if !this.focused() { return }
+            var place = this.current[0]
+            for control in this.current[0].dropTarget() { place = control }
+            x = place.x + 6 - source.x
+            y = place.y - 6 - source.y
+        }
+        source.carried = false
+        let shown = source.visible
+        source.visible = true
+        gfx.transform(x, y, 0, 1, 1)
+        gfx.opacity(0.85)
+        source.drawTree()
+        gfx.pop()
+        source.visible = shown
+        source.carried = true
+    }
+
     // The direction in which a left stick newly points, or points again while it is held.
     private fn stickStep() -> String {
         var x = 0.0
@@ -1401,29 +2163,59 @@ class FocusManager {
         var index = this.index()
         if index < 0 && step < 0 { index = 0 }
         let length = this.order.length
-        this.focus(this.order[(index + step + length) % length])
+        let next = this.order[(index + step + length) % length]
+        this.focus(next)
+        next.focusEntered()
+    }
+    // The control under the pointer, or the nearest one that a finger just missed.
+    private fn pick(size: Float) -> [Control] {
+        this.aimX = this.pressX
+        this.aimY = this.pressY
+        var i = this.order.length
+        while i > 0 {
+            i -= 1
+            if this.order[i].hovered { return [this.order[i]] }
+        }
+        if size <= 0 { return [] }
+        var best = 1000000000.0
+        var found: [Control] = []
+        for control in this.order {
+            let x = clamp(this.pressX, control.x, control.x + max(0, control.width - 0.01))
+            let y = clamp(this.pressY, control.y, control.y + max(0, control.height - 0.01))
+            let dx = abs(this.pressX - x)
+            let dy = abs(this.pressY - y)
+            if dx > max(0, size - control.width) / 2 || dy > max(0, size - control.height) / 2 { continue }
+            if dx * dx + dy * dy >= best || !control.showsPoint(this.pressX, this.pressY) { continue }
+            best = dx * dx + dy * dy
+            found = [control]
+            this.aimX = x
+            this.aimY = y
+        }
+        return found
     }
     fn update(root: Control) {
         this.order.clear()
         root.focusOrder(this.order, true)
         if this.index() < 0 { this.clear() }
+        this.updatePushed()
+        if this.cargo.length > 0 && this.carry(root) { return }
         if pressed("mouse1") {
+            this.drop(false)
             this.clear()
             this.waiting.clear()
             this.pressX = mouseX()
             this.pressY = mouseY()
-            var i = this.order.length
-            while i > 0 {
-                i -= 1
-                let target = this.order[i]
-                if target.hovered {
-                    if target.holds() || target.insideScroll() && !target.holdsPointer() { this.waiting.push(target) }
-                    else { this.click(target) }
-                    return
-                }
+            this.grip = root.findUnder(false)
+            for target in this.pick(root.theme.touchSize) {
+                this.push(target, false)
+                if target.holds() || this.grip.length > 0 || target.insideScroll() && !target.holdsPointer() {
+                    this.waiting.push(target)
+                } else { this.click(target) }
             }
             return
         }
+        this.updateGrip()
+        if this.cargo.length > 0 && !this.byKey { return }
         if this.waiting.length > 0 { this.finishTap(); return }
         if !this.navigation && !this.acceptsText() { return }
         let stick = this.stickStep()
@@ -1440,15 +2232,128 @@ class FocusManager {
         let control = this.current[0]
         if typed("left") || padTyped("dpad_left") || stick == "left" { control.adjust(-1) }
         if typed("right") || padTyped("dpad_right") || stick == "right" { control.adjust(1) }
+        if this.cargo.length > 0 { return }
+        if this.liftPressed() && !control.acceptsText() {
+            for source in control.dragSource() { this.lift(source, true); return }
+        }
         this.confirm(control)
     }
+}
+
+// A popup, where it belongs, and the control that had the focus before.
+private class Layer {
+    var panel: Control
+    var around: Box
+    var beside: Bool
+    var before: [Control]
+    var stage: Float = 0
 }
 
 class Root extends Control {
     var focus: FocusManager = FocusManager()
     private var typing: Bool = false
     private var typingRevision: Int = 0
-    fn reflow() { this.layout(this.theme); this.positionChildren() }
+    private var layers: [Layer] = []
+    // Esc or a tap closed a popup in this step, so nothing else uses them.
+    private var used: Bool = false
+    // 0 keeps its own place, 1 fills the canvas and 2 its safe part.
+    private var filling: Int = 0
+
+    // Keeps the size of the canvas, without the parts below notches and system bars.
+    fn fill(safe: Bool = true) {
+        this.filling = 1
+        if safe { this.filling = 2 }
+    }
+    fn reflow() {
+        if this.filling == 1 { this.place(0, 0, canvasWidth(), canvasHeight()) }
+        if this.filling == 2 {
+            let area = display.safeArea()
+            this.place(area.x, area.y, area.w, area.h)
+        }
+        this.layout(this.theme)
+        this.positionChildren()
+        for layer in this.layers { this.settle(layer) }
+    }
+    private fn settle(layer: Layer) {
+        let panel = layer.panel
+        let around = layer.around
+        panel.roomWidth = this.width
+        panel.roomHeight = this.height
+        panel.layout(this.theme)
+        let right = this.x + this.width
+        let bottom = this.y + this.height
+        panel.x = around.x
+        panel.y = around.y + around.h
+        if layer.beside {
+            panel.x = around.x + around.w
+            panel.y = around.y
+            if panel.x + panel.width > right { panel.x = around.x - panel.width }
+        } else if panel.y + panel.height > bottom && around.y - panel.height >= this.y {
+            panel.y = around.y - panel.height
+        }
+        panel.x = max(this.x, min(panel.x, right - panel.width))
+        panel.y = max(this.y, min(panel.y, bottom - panel.height))
+        panel.positionChildren()
+    }
+
+    // Shows a control above all others at a place, until the player taps elsewhere.
+    fn open(panel: Control, x: Float, y: Float) { this.raisePopup(panel, Box(x, y, 0, 0), false) }
+    fn close(panel: Control) { this.lowerPopup(panel) }
+    fn popups() -> Int { return this.layers.length }
+    protected override fn raisePopup(panel: Control, around: Box, beside: Bool) {
+        this.lowerPopup(panel)
+        this.attach(panel)
+        let layer = Layer(panel, around, beside, this.focus.holder())
+        this.layers.push(layer)
+        this.settle(layer)
+        let order: [Control] = []
+        panel.focusOrder(order, false)
+        if order.length > 0 { this.focus.focus(order[0]) } else { this.focus.clear() }
+        panel.focusEntered()
+    }
+    // Closes a popup and those that it opened.
+    protected override fn lowerPopup(panel: Control) {
+        for i in 0..this.layers.length {
+            if this.layers[i].panel != panel { continue }
+            let before = this.layers[i].before
+            while this.layers.length > i {
+                let last = this.layers.pop().panel
+                this.detach(last)
+                last.popupClosed()
+            }
+            this.focus.clear()
+            for control in before { this.focus.focus(control) }
+            return
+        }
+    }
+    protected override fn popupCovers() -> Bool { return this.layers.length > 0 || this.used }
+    override fn focusOrder(items: [Control], pointer: Bool) {
+        if this.layers.length == 0 { super.focusOrder(items, pointer); return }
+        for child in this.children { child.blur() }
+        for layer in this.layers { layer.panel.focusOrder(items, pointer) }
+    }
+    override fn findUnder(receives: Bool) -> [Control] {
+        var i = this.layers.length
+        while i > 0 {
+            i -= 1
+            let found = this.layers[i].panel.findUnder(receives)
+            if found.length > 0 { return found }
+        }
+        return super.findUnder(receives)
+    }
+    // Whether Esc or a tap beside the popups closed one.
+    private fn closesPopup() -> Bool {
+        if this.layers.length == 0 { return false }
+        input.holdBack()
+        if pressed("escape") { input.claim("escape") }
+        if this.focus.dragged().length > 0 { return false }
+        let top = this.layers[this.layers.length - 1].panel
+        if pressed("escape") || pressed("back") || padPressed("b") { this.lowerPopup(top); return true }
+        if !pressed("mouse1") && !pressed("mouse2") { return false }
+        for layer in this.layers { if layer.panel.hit(mouseX(), mouseY()) { return false } }
+        this.lowerPopup(this.layers[0].panel)
+        return true
+    }
     // Only stop text input that this root started. On desktop it is already
     // active, and the game may still read typed text without a focused field.
     private fn updateTextInput() {
@@ -1469,7 +2374,18 @@ class Root extends Control {
     private fn updateControls() {
         if !this.visible || !this.enabled { this.focus.clear(); return }
         this.reflow()
-        this.focus.update(this)
+        this.used = this.closesPopup()
+        if this.focus.dragged().length > 0 && (pressed("escape") || padPressed("b")) {
+            input.claim("escape")
+            this.used = true
+        }
+        if !this.used || this.focus.dragged().length > 0 { this.focus.update(this) }
+        for child in this.children { child.fadeStep() }
+        for i in 0..this.layers.length {
+            if i >= this.layers.length { break }
+            this.layers[i].stage += delta()
+            this.layers[i].panel.updateTree()
+        }
         var start = -1
         for i in 0..this.children.length {
             let control = this.children[i]
@@ -1486,8 +2402,22 @@ class Root extends Control {
         this.reflow()
         for control in this.children { if !control.modal { control.drawTree() } }
         for control in this.children { if control.modal { control.drawTree() } }
+        for layer in this.layers {
+            var stage = 1.0
+            if this.theme.motion > 0 { stage = min(1, layer.stage / this.theme.motion) }
+            if stage < 1 { appear(stage) }
+            layer.panel.drawTree()
+            if stage < 1 { gfx.pop() }
+        }
+        this.focus.drawDragged()
     }
-    override fn clear() { this.focus.clear(); this.updateTextInput(); super.clear() }
+    override fn clear() {
+        this.focus.drop(false)
+        if this.layers.length > 0 { this.lowerPopup(this.layers[0].panel) }
+        this.focus.clear()
+        this.updateTextInput()
+        super.clear()
+    }
     // Drop focus and close the on-screen keyboard when a scene stops using this root.
     fn dispose() { this.focus.clear(); this.updateTextInput() }
 }

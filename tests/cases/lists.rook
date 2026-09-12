@@ -1,0 +1,193 @@
+import game
+import game.ui as ui
+
+class Log {
+    var text: String = ""
+    fn add(value: String) { this.text += value + " " }
+    fn take() -> String { let now = this.text; this.text = ""; return now }
+}
+fn button(name: String) -> ui.Button { return ui.Button(name, 0, 0, 40, 20) }
+fn check(tick: Int, now: Bool, name: String) { assert(now, "tick ${tick}: ${name}") }
+
+class Scene {
+    var root: ui.Root = ui.Root()
+    var log: Log = Log()
+    fn step(tick: Int) {}
+}
+
+class Long extends Scene {
+    var list: ui.List<ui.Button>
+    constructor() {
+        let log = this.log
+        this.list = ui.List(0, 0, 100, 60, 20, fn() -> ui.Button { log.add("new"); return button("") },
+                            fn(row: ui.Button, index: Int) { row.label = "Item ${index}" })
+        this.list.count = 10000
+        this.list.chosen.connect(fn(index: Int) { log.add("chose ${index}") })
+        this.root.fill()
+        this.root.add(this.list)
+    }
+    override fn step(tick: Int) {
+        let list = this.list
+        if tick == 0 {
+            check(tick, this.root.width == 200 && this.root.height == 200, "fills the canvas")
+            check(tick, list.length() == 4 && this.log.take() == "new new new new ", "only rows on the screen")
+        }
+        if tick == 1 { this.root.reflow(); check(tick, list.controlOf(1)[0].pushed, "looks held down") }
+        if tick == 2 { check(tick, this.log.take() == "chose 1 " && list.selected == 1, "tap") }
+        if tick == 5 { check(tick, list.current == 2, "key") }
+        if tick == 6 { check(tick, this.log.take() == "chose 2 ", "enter") }
+        if tick == 7 { list.scrollTo(9999) }
+        if tick == 8 {
+            check(tick, list.controlOf(9999)[0].label == "Item 9999" && list.length() == 4, "last row")
+            check(tick, list.controlOf(2).length == 0, "first rows left")
+            list.count = 3
+        }
+        if tick == 9 {
+            check(tick, list.scrollY == 0 && list.controlOf(2)[0].label == "Item 2", "shorter")
+            list.columnWidth = 24
+            list.count = 9
+        }
+        if tick == 11 {
+            check(tick, list.controlOf(5)[0].x == 25 && list.controlOf(5)[0].width == 25, "columns that fit")
+            check(tick, list.current == 6, "a row down")
+        }
+        if tick == 13 { check(tick, list.current == 7, "a column right") }
+        if tick == 15 { check(tick, list.current == 8, "the short last row") }
+    }
+}
+
+fn bag(root: ui.Root, log: Log, x: Float, count: Int) -> ui.List<ui.Button> {
+    let list = ui.List(x, 0, 60, 60, 20, fn() -> ui.Button {
+        let slot = button("")
+        slot.draggable = true
+        slot.onDrop(fn(drop: ui.Drop) { log.add("${drop.from}>${drop.to}") })
+        return slot
+    }, fn(slot: ui.Button, index: Int) { slot.label = "${index}" })
+    list.count = count
+    list.chosen.connect(fn(index: Int) { log.add("chose ${index}") })
+    root.add(list)
+    return list
+}
+
+// Two lists of items. Whatever is dropped on a row reports both rows.
+class Bags extends Scene {
+    var bag: ui.List<ui.Button>
+    constructor() {
+        this.bag = bag(this.root, this.log, 0, 20)
+        bag(this.root, this.log, 100, 3)
+        this.root.fill()
+    }
+    override fn step(tick: Int) {
+        let drag = this.root.focus.dragged()
+        if tick == 1 { check(tick, drag.length == 0, "press") }
+        if tick == 3 {
+            check(tick, drag.length == 1 && drag[0].carried && this.bag.scrollY == 0, "drag with a mouse")
+            this.root.focusOrder([], true)
+            check(tick, this.root.findUnder(true)[0].targeted, "target")
+        }
+        if tick == 4 { check(tick, this.log.take() == "1>2 " && drag.length == 0, "drop") }
+        if tick == 7 { check(tick, this.log.take() == "chose 0 ", "a tap still chooses") }
+        // x lifts row 0, down moves to row 1, enter drops it there.
+        if tick == 12 { check(tick, this.log.take() == "0>1 ", "keys") }
+        if tick == 16 { check(tick, this.log.take() == "" && this.root.focus.dragged().length == 0, "esc cancels") }
+        // A finger that moves at once scrolls.
+        if tick == 22 { check(tick, this.bag.scrollY > 0 && this.root.focus.dragged().length == 0, "finger scrolls") }
+        if tick == 24 { this.bag.scrollTo(0) }
+        if tick == 60 { check(tick, drag.length == 1, "finger lifts") }
+        if tick == 64 { check(tick, this.log.take() == "1>0 " , "finger drops") }
+    }
+}
+
+class Choices extends Scene {
+    var pick: ui.Dropdown = ui.Dropdown(["one", "two", "three"], 10, 10, 80, 20)
+    var dialog: ui.Dialog = ui.Dialog(0, 0, 100, 100)
+    constructor() {
+        this.root.fill()
+        let log = this.log
+        this.pick.floating = true
+        this.pick.changed.connect(fn(index: Int) { log.add("${index}") })
+        this.dialog.add(this.pick)
+        this.dialog.closed.connect(fn(done: Bool) { log.add("closed") })
+        let below = button("below")
+        below.place(10, 60, 80, 20)
+        below.clicked.connect(fn(unused: Int) { log.add("below") })
+        this.dialog.add(below)
+        this.root.add(this.dialog)
+        this.dialog.show()
+    }
+    override fn step(tick: Int) {
+        if tick == 1 { check(tick, this.root.popups() == 1 && this.pick.height == 20, "opens above") }
+        if tick == 5 { check(tick, this.root.popups() == 0 && this.log.take() == "1 " && this.pick.focused, "choice") }
+        if tick == 9 { check(tick, this.root.popups() == 1, "opens with a key") }
+        if tick == 11 { check(tick, this.root.popups() == 0 && this.dialog.visible, "esc closes only the popup") }
+        if tick == 15 { check(tick, this.root.popups() == 1, "opens again") }
+        if tick == 17 { check(tick, this.root.popups() == 0 && this.log.take() == "", "a tap outside presses nothing") }
+        if tick == 21 { check(tick, this.log.take() == "closed ", "esc closes the dialog") }
+    }
+}
+
+class Pages extends Scene {
+    var list: ui.ScrollView = ui.ScrollView(0, 0, 100, 100)
+    var pages: ui.ScrollView = ui.ScrollView(0, 0, 100, 50)
+    constructor() {
+        this.root.fill()
+        this.pages.horizontal = true
+        this.pages.snap = 100
+        for i in 0..3 { let page = ui.Panel(0, 0, 100, 50); this.pages.add(page) }
+        this.list.add(this.pages)
+        this.list.add(ui.Panel(0, 0, 100, 200))
+        this.list.bounce = true
+        this.root.add(this.list)
+    }
+    override fn step(tick: Int) {
+        if tick == 5 { check(tick, this.pages.scrollX == 60 && this.list.scrollY == 0, "sideways ${this.pages.scrollX}") }
+        if tick == 40 { check(tick, this.pages.scrollX == 100, "stops at a page ${this.pages.scrollX}") }
+        if tick == 45 { check(tick, this.list.scrollY == 30 && this.pages.scrollX == 100, "down ${this.list.scrollY}") }
+        if tick == 46 { this.list.stopScrolling(); this.list.scrollY = 0 }
+        if tick == 54 { check(tick, this.list.scrollY == 0 && this.pages.y > 5, "pulled ${this.pages.y}") }
+        if tick == 90 { check(tick, this.pages.y == 0, "springs back ${this.pages.y}") }
+    }
+}
+
+class Small extends Scene {
+    var line: ui.Row = ui.Row(0, 0, 4)
+    constructor() {
+        this.root.place(0, 0, 200, 200)
+        this.root.theme.touchSize = 40
+        let log = this.log
+        let dot = ui.Button("", 100, 100, 10, 10)
+        dot.clicked.connect(fn(unused: Int) { log.add("dot") })
+        this.root.add(dot)
+        this.line.stackBelow = 150
+        for i in 0..2 {
+            let item = button("${i}")
+            item.sizing.grow = 1
+            this.line.add(item)
+        }
+        this.line.sizing.partWidth = 1
+        this.root.add(this.line)
+    }
+    override fn step(tick: Int) {
+        if tick == 1 { check(tick, this.log.take() == "dot ", "a near miss") }
+        if tick == 4 { check(tick, this.log.take() == "", "a far miss") }
+        let second = this.line.childAt(1)
+        if tick == 5 { check(tick, second.x == 102 && second.width == 98, "side by side"); this.root.width = 100 }
+        if tick == 6 { check(tick, second.x == 0 && second.y == 24 && second.width == 100, "stacked") }
+    }
+}
+
+fn main() {
+    window(200, 200, "Lists", 1)
+    let scenes: [Scene] = [Long(), Bags(), Choices(), Pages(), Small()]
+    let lengths = [20, 70, 30, 100, 10]
+    for i in 0..scenes.length {
+        for tick in 0..lengths[i] {
+            scenes[i].root.update()
+            scenes[i].step(tick)
+            clear(0)
+            scenes[i].root.draw()
+            present()
+        }
+    }
+    print("ok")
+}
