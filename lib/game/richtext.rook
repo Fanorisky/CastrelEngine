@@ -292,6 +292,18 @@ class RichText {
             }
         }
     }
+    // The names of the links in the order of the text.
+    fn links() -> [String] {
+        this.layout()
+        let result: [String] = []
+        for piece in this.pieces {
+            let link = piece.look.link
+            var known = link == ""
+            for other in result { known = known || other == link }
+            if !known { result.push(link) }
+        }
+        return result
+    }
     // The name of the link at a point, or "". The text is where draw() put it last.
     fn linkAt(x: Float, y: Float) -> String {
         this.layout()

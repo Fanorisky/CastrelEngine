@@ -112,6 +112,11 @@ fn main() {
         case = repo / "tests/cases" / name
         assert run(rook, "run", case.with_suffix(".rook"), "--headless",
                    "--input", case.with_suffix(".input")).stdout == "ok\n"
+    case = repo / "tests/cases/parts"
+    run(rook, "build", case.with_suffix(".rook"), "--native", "-o", "parts-app")
+    for cmd in ((rook, "run", case.with_suffix(".rook")), ("./parts-app",)):
+        assert run(*cmd, "--headless", "--assets", repo / "examples/shared",
+                   "--input", case.with_suffix(".input")).stdout == "ok\n"
     case = repo / "tests/cases/leaving"
     left = run(rook, "run", case.with_suffix(".rook"), "--headless", "--frames", 200, "--assets", repo / "tests/cases",
                "--input", case.with_suffix(".input")).stdout.splitlines()

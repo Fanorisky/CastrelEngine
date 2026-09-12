@@ -1,0 +1,615 @@
+namespace game.ui.widgets
+import game
+import game.events as events
+import game.graphics as gfx
+import game.richtext as richtext
+import game.ui as ui
+import strings
+
+// Calm colors with outlines, shadows and short transitions.
+fn darkTheme(accent: Int = 0x6ea8fe) -> ui.Theme {
+    let theme = ui.Theme()
+    theme.surface = 0x20252f
+    theme.field = 0x161a21
+    theme.foreground = 0xe8ecf4
+    theme.muted = 0x8b95a7
+    theme.accent = accent
+    theme.hover = 0x2c3341
+    theme.focus = 0xf2b84b
+    theme.outline = 0x353d4c
+    theme.radius = 6
+    theme.shadow = 0.45
+    theme.motion = 0.14
+    return theme
+}
+fn lightTheme(accent: Int = 0x2f6fde) -> ui.Theme {
+    let theme = ui.Theme()
+    theme.surface = 0xffffff
+    theme.field = 0xeef1f6
+    theme.foreground = 0x1c2330
+    theme.muted = 0x667085
+    theme.accent = accent
+    theme.hover = 0xe3e9f3
+    theme.focus = 0xd97a06
+    theme.outline = 0xcdd4e0
+    theme.radius = 6
+    theme.shadow = 0.2
+    theme.motion = 0.14
+    return theme
+}
+
+private class Pane extends ui.Control {
+    constructor(child: ui.Control) {
+        this.clipChildren = true
+        child.sizing.partWidth = 1
+        child.sizing.partHeight = 1
+        this.add(child)
+    }
+    override fn arrange() {
+        for child in this.children { child.fit(this.x, this.y, this.width, this.height, ui.STRETCH, ui.STRETCH) }
+    }
+    protected override fn staysInside() -> Bool { return true }
+}
+private class Divider extends ui.Control {
+    var vertical: Bool = false
+    var moved: events.Signal<Float> = events.Signal<Float>()
+    private var dragging: Bool = false
+    private var last: Float = 0
+    constructor() { this.focusable = true }
+    private fn pointer() -> Float {
+        if this.vertical { return mouseY() }
+        return mouseX()
+    }
+    override fn holdsPointer() -> Bool { return true }
+    override fn pointerClick(x: Float, y: Float) { this.dragging = true; this.last = this.pointer() }
+    override fn adjust(step: Int) { this.moved.emit(step * 8) }
+    override fn update() {
+        if !down("mouse1") { this.dragging = false }
+        if !this.dragging { return }
+        this.moved.emit(this.pointer() - this.last)
+        this.last = this.pointer()
+    }
+    override fn draw() {
+        var color = this.theme.hover
+        if this.hovered || this.dragging { color = this.theme.accent }
+        if this.focused { color = this.theme.focus }
+        if this.vertical { rect(this.x, this.y + this.height / 2 - 1, this.width, 2, color) }
+        else { rect(this.x + this.width / 2 - 1, this.y, 2, this.height, color) }
+    }
+}
+// Two controls with a line between them that the player can move with the pointer or left and right.
+class Split extends ui.Control {
+    // The share of the first one.
+    var position: Float = 0.5
+    // The first one lies above the second.
+    var vertical: Bool = false
+    // The smallest size of each side.
+    var least: Float = 40
+    var moved: events.Signal<Float> = events.Signal<Float>()
+    private var first: Pane
+    private var second: Pane
+    private var line: Divider = Divider()
+    constructor(first: ui.Control, second: ui.Control, x: Float, y: Float, width: Float, height: Float) {
+        super()
+        this.first = Pane(first)
+        this.second = Pane(second)
+        this.place(x, y, width, height)
+        this.add(this.first)
+        this.add(this.second)
+        this.add(this.line)
+        let split = this
+        this.line.moved.connect(fn(by: Float) { split.move(by) })
+    }
+    private fn room() -> Float {
+        if this.vertical { return max(1, this.height - 8) }
+        return max(1, this.width - 8)
+    }
+    private fn move(by: Float) {
+        let edge = min(0.5, this.least / this.room())
+        this.position = clamp(this.position + by / this.room(), edge, 1 - edge)
+        this.moved.emit(this.position)
+    }
+    private fn divide() {
+        this.line.vertical = this.vertical
+        let edge = min(0.5, this.least / this.room())
+        let size = floor(this.room() * clamp(this.position, edge, 1 - edge) + 0.5)
+        if this.vertical {
+            this.first.place(this.x, this.y, this.width, size)
+            this.line.place(this.x, this.y + size, this.width, 8)
+            this.second.place(this.x, this.y + size + 8, this.width, this.room() - size)
+        } else {
+            this.first.place(this.x, this.y, size, this.height)
+            this.line.place(this.x + size, this.y, 8, this.height)
+            this.second.place(this.x + size + 8, this.y, this.room() - size, this.height)
+        }
+    }
+    override fn layout(theme: ui.Theme) { this.divide(); super.layout(theme) }
+    override fn arrange() { this.divide() }
+    protected override fn staysInside() -> Bool { return true }
+}
+
+class MenuItem {
+    var label: String
+    var run: fn()
+    // A note at the right side, such as a key.
+    var hint: String = ""
+    var enabled: Bool = true
+    var inside: [ContextMenu] = []
+}
+private class MenuRows extends ui.Options {
+    private var entries: [MenuItem]
+    private var opened: Int = -1
+    private var child: [ui.Popup] = []
+    private var top: [ui.Popup] = []
+    private var own: [ui.Popup] = []
+    constructor(entries: [MenuItem], rowHeight: Float) {
+        super([], rowHeight)
+        this.entries = entries
+        for entry in entries { this.items.push(entry.label) }
+        let rows = this
+        this.chosen.connect(fn(index: Int) { rows.use(index) })
+    }
+    fn belongs(own: ui.Popup, top: [ui.Popup]) {
+        this.own = [own]
+        this.top = top
+        if top.length == 0 { this.top = [own] }
+    }
+    protected override fn usable(index: Int) -> Bool { return this.entries[index].enabled && this.items[index] != "" }
+    protected override fn extra() -> Float {
+        var most = 0.0
+        for entry in this.entries {
+            if entry.hint != "" { most = max(most, this.theme.measure(entry.hint) + 16) }
+            if entry.inside.length > 0 { most = max(most, 14) }
+        }
+        return most
+    }
+    private fn use(index: Int) {
+        let entry = this.entries[index]
+        if entry.inside.length > 0 { this.expand(index); return }
+        this.lowerPopup(this.top[0])
+        entry.run()
+    }
+    private fn expand(index: Int) {
+        if this.opened == index { return }
+        this.shut()
+        this.opened = index
+        let panel = this.entries[index].inside[0].build(this.rowHeight, this.top)
+        this.child = [panel]
+        this.raisePopup(panel, Box(this.x, this.y + index * this.rowHeight, this.width, 0), true)
+    }
+    private fn shut() {
+        for panel in this.child { if panel.raised() { this.lowerPopup(panel) } }
+        this.child.clear()
+        this.opened = -1
+    }
+    override fn adjust(step: Int) {
+        if step > 0 && this.entries[this.current].inside.length > 0 && this.usable(this.current) { this.expand(this.current) }
+        if step < 0 && this.own[0] != this.top[0] { this.lowerPopup(this.own[0]) }
+    }
+    override fn update() {
+        let before = this.current
+        super.update()
+        if this.child.length > 0 && !this.child[0].raised() { this.child.clear(); this.opened = -1 }
+        if this.hovered && this.current != before {
+            if this.entries[this.current].inside.length > 0 && this.usable(this.current) { this.expand(this.current) }
+            else if this.opened >= 0 { this.shut() }
+        }
+    }
+    protected override fn drawRow(index: Int, y: Float) {
+        let middle = y + this.rowHeight * 0.5
+        if this.items[index] == "" { rect(this.x + 4, middle, this.width - 8, 1, this.theme.muted); return }
+        super.drawRow(index, y)
+        let entry = this.entries[index]
+        if entry.hint != "" {
+            this.theme.write(entry.hint, this.x + this.width - 8 - this.theme.measure(entry.hint),
+                             middle - this.theme.lineHeight() * 0.5, this.theme.muted)
+        }
+        if entry.inside.length > 0 {
+            let x = this.x + this.width - 10
+            gfx.polygon([Vec2(x - 2, middle - 4), Vec2(x + 3, middle), Vec2(x - 2, middle + 4)], gfx.Color(this.theme.muted))
+        }
+    }
+}
+// A menu that opens beside the pointer.
+class ContextMenu {
+    var rowHeight: Float = 20
+    var items: [MenuItem] = []
+    // The control that it was opened for.
+    var target: [ui.Control] = []
+    fn add(label: String, run: fn(), hint: String = "") -> MenuItem {
+        assert(label != "", "a menu item needs a label")
+        let item = MenuItem(label, run, hint)
+        this.items.push(item)
+        return item
+    }
+    fn separator() { this.items.push(MenuItem("", fn() {})) }
+    // Items inside of an item.
+    fn submenu(label: String) -> ContextMenu {
+        let menu = ContextMenu(this.rowHeight)
+        this.add(label, fn() {}).inside = [menu]
+        return menu
+    }
+    // Opens after a right click or a long press on this control.
+    fn attach(control: ui.Control) {
+        let menu = this
+        control.onMenu(fn(source: ui.Control, x: Float, y: Float) { menu.show(source, x, y) })
+    }
+    fn show(control: ui.Control, x: Float, y: Float) {
+        if this.items.length == 0 { return }
+        this.target = [control]
+        control.raisePopup(this.build(this.rowHeight, []), Box(x, y, 0, 0), false)
+    }
+    fn build(rowHeight: Float, top: [ui.Popup]) -> ui.Popup {
+        let rows = MenuRows(this.items, rowHeight)
+        let panel = ui.Popup(rows)
+        rows.belongs(panel, top)
+        return panel
+    }
+}
+
+private class StepButton extends ui.Button {
+    var run: fn() = fn() {}
+    private var time: Float = 0
+    constructor(label: String) {
+        super(label, 0, 0, 0, 0)
+        let button = this
+        this.clicked.connect(fn(unused: Int) { button.run() })
+    }
+    override fn update() {
+        if !this.pushed { this.time = 0; return }
+        this.time += delta()
+        if this.time > 0.45 { this.time -= 0.05; this.run() }
+    }
+}
+// A number with buttons for one step more or less, which repeat while they are held.
+class NumberInput extends ui.Control {
+    var value: Float = 0
+    var minimum: Float = 0
+    var maximum: Float = 100
+    var step: Float = 1
+    var decimals: Int = 0
+    var changed: events.Signal<Float> = events.Signal<Float>()
+    var field: ui.TextInput = ui.TextInput(0, 0, 0, 0)
+    private var less: StepButton = StepButton("-")
+    private var more: StepButton = StepButton("+")
+    private var shown: String = ""
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        super()
+        let input = this
+        this.less.run = fn() { input.change(input.value - input.step) }
+        this.more.run = fn() { input.change(input.value + input.step) }
+        this.place(x, y, width, height)
+        this.add(this.less)
+        this.add(this.field)
+        this.add(this.more)
+        this.field.changed.connect(fn(text: String) {
+            match strings.parseFloat(strings.trim(text)) { Some(number) => input.accept(number), None => {} }
+        })
+        this.field.submitted.connect(fn(text: String) { input.shown = "" })
+    }
+    private fn accept(next: Float) {
+        let number = clamp(next, this.minimum, this.maximum)
+        if number == this.value { return }
+        this.value = number
+        this.changed.emit(number)
+    }
+    private fn change(next: Float) { this.accept(next); this.shown = "" }
+    override fn update() {
+        // The text stays as it is while someone writes it.
+        let text = strings.fixed(this.value, this.decimals)
+        if this.shown != text && (!this.field.focused || this.shown == "") || !this.field.focused && this.field.value != text {
+            this.field.value = text
+            this.shown = text
+        }
+    }
+    override fn arrange() {
+        let side = min(this.height, this.width / 3)
+        this.less.place(this.x, this.y, side, this.height)
+        this.field.place(this.x + side + 2, this.y, max(0, this.width - side * 2 - 4), this.height)
+        this.more.place(this.x + this.width - side, this.y, side, this.height)
+    }
+    protected override fn staysInside() -> Bool { return true }
+}
+
+class Switch extends ui.CheckBox {
+    private var knob: Float = -1
+    constructor(label: String, x: Float, y: Float) { super(label, x, y) }
+    override fn measure() {
+        this.height = max(16, this.theme.lineHeight())
+        this.width = this.height * 1.8 + 7 + this.theme.measure(this.label)
+    }
+    override fn update() {
+        var goal = 0.0
+        if this.checked { goal = 1 }
+        if this.knob < 0 || this.theme.motion <= 0 { this.knob = goal }
+        let step = delta() / max(0.001, this.theme.motion)
+        this.knob = clamp(goal, this.knob - step, this.knob + step)
+    }
+    override fn draw() {
+        let h = this.height
+        let on = gfx.Color(this.theme.accent)
+        let off = gfx.Color(this.theme.field).mix(gfx.Color(this.theme.muted), 0.35)
+        if this.focused {
+            gfx.roundedRect(this.x - 1, this.y - 1, h * 1.8 + 2, h + 2, h / 2 + 1, gfx.Color(this.theme.focus))
+        }
+        gfx.roundedRect(this.x, this.y, h * 1.8, h, h / 2, off.mix(on, max(0, this.knob)))
+        gfx.disk(this.x + h / 2 + h * 0.8 * max(0, this.knob), this.y + h / 2, h / 2 - 3, gfx.Color(0xffffff))
+        this.caption(this.label, h * 1.8 + 7)
+    }
+}
+// One choice out of several, below each other.
+class Radio extends ui.Choice {
+    var rowHeight: Float
+    constructor(items: [String], x: Float, y: Float, rowHeight: Float = 20) {
+        super(items)
+        this.rowHeight = rowHeight
+        this.x = x
+        this.y = y
+    }
+    override fn measure() {
+        this.width = 0
+        for item in this.items { this.width = max(this.width, this.theme.measure(item)) }
+        this.width += 24
+        this.height = this.rowHeight * this.items.length
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        this.select(int(clamp((y - this.y) / this.rowHeight, 0, this.items.length - 1)))
+    }
+    override fn navigate(step: Int) -> Bool {
+        let next = this.selected + step
+        if next < 0 || next >= this.items.length { return false }
+        this.select(next)
+        return true
+    }
+    override fn draw() {
+        for i in 0..this.items.length {
+            let y = this.y + (i + 0.5) * this.rowHeight
+            let on = i == this.selected
+            var line = this.theme.muted
+            if on { line = this.theme.accent }
+            if on && this.focused { line = this.theme.focus }
+            gfx.disk(this.x + 8, y, 7, gfx.Color(line))
+            gfx.disk(this.x + 8, y, 5.5, gfx.Color(this.theme.field))
+            if on { gfx.disk(this.x + 8, y, 3.5, gfx.Color(this.theme.accent)) }
+            this.theme.write(this.items[i], this.x + 22, y - this.theme.lineHeight() * 0.5, this.foreground())
+        }
+    }
+}
+
+private fn turned(hue: Float) -> Float { return hue - floor(hue / 6) * 6 }
+// Hue from 0 to 6, and saturation and brightness from 0 to 1.
+fn colorOf(hue: Float, saturation: Float, brightness: Float) -> Int {
+    let channel = fn(shift: Float) -> Int {
+        let k = turned(hue + shift)
+        return int(floor(255 * brightness * (1 - saturation * clamp(min(k, 4 - k), 0, 1)) + 0.5))
+    }
+    return channel(5) * 65536 + channel(3) * 256 + channel(1)
+}
+private class ColorField extends ui.Control {
+    var picker: [ColorPicker] = []
+    // Whether it chooses the hue.
+    var strip: Bool
+    private var dragging: Bool = false
+    constructor(strip: Bool) { this.strip = strip; this.focusable = true }
+    override fn holdsPointer() -> Bool { return true }
+    override fn pointerClick(x: Float, y: Float) {
+        this.dragging = true
+        let across = clamp((x - this.x) / this.width, 0, 1)
+        if this.strip { this.picker[0].setHue(across * 6) }
+        else { this.picker[0].setShade(across, 1 - clamp((y - this.y) / this.height, 0, 1)) }
+    }
+    override fn update() {
+        if !down("mouse1") { this.dragging = false }
+        if this.dragging { this.pointerClick(mouseX(), mouseY()) }
+    }
+    override fn adjust(step: Int) {
+        let picker = this.picker[0]
+        if this.strip { picker.setHue(clamp(picker.hue + step * 0.1, 0, 6)) }
+        else { picker.setShade(clamp(picker.saturation + step * 0.04, 0, 1), picker.brightness) }
+    }
+    override fn navigate(step: Int) -> Bool {
+        let picker = this.picker[0]
+        if this.strip || picker.brightness <= 0 && step > 0 || picker.brightness >= 1 && step < 0 { return false }
+        picker.setShade(picker.saturation, clamp(picker.brightness - step * 0.04, 0, 1))
+        return true
+    }
+    override fn draw() {
+        let picker = this.picker[0]
+        if this.focused { gfx.rectangle(this.x - 1, this.y - 1, this.width + 2, this.height + 2, gfx.Color(this.theme.focus)) }
+        let area = gfx.Path().rectangle(this.x, this.y, this.width, this.height)
+        if this.strip {
+            let colors = gfx.linear(this.x, 0, this.x + this.width, 0)
+            for i in 0..7 { colors.add(i / 6.0, gfx.Color(colorOf(i, 1, 1))) }
+            area.fillWith(colors)
+            let x = this.x + this.width * picker.hue / 6
+            gfx.outline(x - 2, this.y - 1, 4, this.height + 2, 1, gfx.Color(0xffffff))
+            return
+        }
+        area.fillWith(gfx.linear(this.x, 0, this.x + this.width, 0).add(0, gfx.Color(0xffffff)).add(1, gfx.Color(colorOf(picker.hue, 1, 1))))
+        area.fillWith(gfx.linear(0, this.y, 0, this.y + this.height).add(0, gfx.Color(0, 0)).add(1, gfx.Color(0)))
+        let x = this.x + this.width * picker.saturation
+        let y = this.y + this.height * (1 - picker.brightness)
+        gfx.ring(x, y, 5, 2, gfx.Color(0))
+        gfx.ring(x, y, 4, 1.5, gfx.Color(0xffffff))
+    }
+}
+class ColorPicker extends ui.Control {
+    var value: Int = 0xffffff
+    var hue: Float = 0
+    var saturation: Float = 0
+    var brightness: Float = 1
+    var changed: events.Signal<Int> = events.Signal<Int>()
+    private var area: ColorField = ColorField(false)
+    private var strip: ColorField = ColorField(true)
+    private var field: ui.TextInput = ui.TextInput(0, 0, 0, 0)
+    private var read: Int = 0xffffff
+    constructor(value: Int, x: Float, y: Float, width: Float, height: Float) {
+        super()
+        this.place(x, y, width, height)
+        this.value = value
+        this.read = -1
+        for part in [this.area, this.strip] { part.picker = [this]; this.add(part) }
+        this.add(this.field)
+        this.field.maxBytes = 7
+        let picker = this
+        this.field.changed.connect(fn(text: String) {
+            var code = strings.trim(text)
+            if !strings.startsWith(code, "#") { code = "#" + code }
+            if code.length != 7 { return }
+            for letter in strings.chars(substring(code, 1, 6)) { if !strings.contains("0123456789abcdefABCDEF", letter) { return } }
+            picker.value = gfx.hex(code).rgb
+            picker.split()
+            picker.changed.emit(picker.value)
+        })
+    }
+    // Finds hue, saturation and brightness after the program or the player wrote a color.
+    private fn split() {
+        if this.read == this.value { return }
+        this.read = this.value
+        let color = gfx.Color(this.value)
+        let r = color.red() / 255.0
+        let g = color.green() / 255.0
+        let b = color.blue() / 255.0
+        let most = max(r, max(g, b))
+        let range = most - min(r, min(g, b))
+        this.brightness = most
+        this.saturation = 0
+        if range <= 0 { return }
+        this.saturation = range / most
+        if most == r { this.hue = turned((g - b) / range + 6) }
+        else if most == g { this.hue = (b - r) / range + 2 }
+        else { this.hue = (r - g) / range + 4 }
+    }
+    private fn join() {
+        let next = colorOf(this.hue, this.saturation, this.brightness)
+        if next == this.value { return }
+        this.value = next
+        this.read = next
+        this.changed.emit(next)
+    }
+    fn setHue(hue: Float) { this.hue = hue; this.join() }
+    fn setShade(saturation: Float, brightness: Float) {
+        this.saturation = saturation
+        this.brightness = brightness
+        this.join()
+    }
+    fn code() -> String {
+        var result = "#"
+        for shift in [20, 16, 12, 8, 4, 0] { result += substring("0123456789abcdef", this.value >> shift & 15, 1) }
+        return result
+    }
+    override fn update() {
+        this.split()
+        if !this.field.focused { this.field.value = this.code() }
+    }
+    override fn arrange() {
+        this.split()
+        let line = max(20, this.theme.lineHeight() + 10)
+        let top = max(10, this.height - line - 24)
+        this.area.place(this.x, this.y, this.width, top)
+        this.strip.place(this.x, this.y + top + 6, this.width, 12)
+        this.field.place(this.x + line + 6, this.y + this.height - line, this.width - line - 6, line)
+    }
+    override fn draw() {
+        let line = this.field.height
+        gfx.roundedRect(this.x, this.y + this.height - line, line, line, this.theme.radius, gfx.Color(this.value))
+    }
+    protected override fn staysInside() -> Bool { return true }
+}
+
+private class Toast {
+    var text: String
+    var left: Float
+    var age: Float = 0
+}
+// Short messages at the bottom that go away by themselves. Add it to the root.
+class Toasts extends ui.Control {
+    private var items: [Toast] = []
+    constructor() {
+        this.sizing.partWidth = 1
+        this.sizing.partHeight = 1
+        this.setAnchor(ui.Anchor(0, 0))
+    }
+    fn show(text: String, seconds: Float = 2.5) {
+        this.items.push(Toast(text, seconds))
+        if this.items.length > 4 { this.items.remove(0) }
+    }
+    fn count() -> Int { return this.items.length }
+    override fn drawnLast() -> Bool { return true }
+    override fn hit(px: Float, py: Float) -> Bool { return false }
+    override fn fadeStep() {
+        var i = 0
+        while i < this.items.length {
+            let item = this.items[i]
+            item.age += delta()
+            item.left -= delta()
+            if item.left <= 0 { this.items.remove(i) } else { i += 1 }
+        }
+    }
+    override fn draw() {
+        var bottom = this.y + this.height - 12
+        var i = this.items.length
+        while i > 0 {
+            i -= 1
+            let item = this.items[i]
+            let most = min(320, this.width - 24)
+            let width = min(this.theme.measure(item.text), most - 20)
+            let height = this.theme.wrappedHeight(item.text, width + 1) + 14
+            let x = this.x + (this.width - width - 20) / 2
+            bottom -= height
+            var stage = 1.0
+            if this.theme.motion > 0 { stage = clamp(min(item.age, item.left) / this.theme.motion, 0, 1) }
+            gfx.push()
+            gfx.opacity(stage)
+            gfx.roundedRect(x, bottom, width + 20, height, this.theme.radius, gfx.Color(this.theme.hover))
+            if this.theme.outline >= 0 {
+                gfx.outline(x, bottom, width + 20, height, 1, gfx.Color(this.theme.outline), this.theme.radius)
+            }
+            this.theme.writeWrapped(item.text, x + 10, bottom + 7, width + 1, this.foreground())
+            gfx.pop()
+            bottom -= 6
+        }
+    }
+}
+
+// A paragraph of game.richtext with colors, icons and links. Left and right choose a link.
+class RichLabel extends ui.Control {
+    var text: richtext.RichText
+    // Breaks lines at this width. 0 keeps one line, and ui.FIT takes the room of its container.
+    var wrap: Float = 0
+    var linked: events.Signal<String> = events.Signal<String>()
+    private var current: Int = 0
+    constructor(text: richtext.RichText, x: Float, y: Float) { this.text = text; this.x = x; this.y = y }
+    override fn measure() {
+        if this.text.color.rgb != this.foreground() || this.text.linkColor.rgb != this.theme.accent {
+            this.text.color = gfx.Color(this.foreground())
+            this.text.linkColor = gfx.Color(this.theme.accent)
+            this.text.refresh()
+        }
+        this.text.width = this.wrap
+        if this.wrap == ui.FIT { this.text.width = max(1, this.roomWidth) }
+        this.width = this.text.usedWidth()
+        this.height = this.text.height()
+        this.focusable = this.text.links().length > 0
+    }
+    override fn adjust(step: Int) {
+        let count = this.text.links().length
+        if count > 0 { this.current = (this.current + step + count) % count }
+    }
+    override fn activate() {
+        let links = this.text.links()
+        if this.current < links.length { this.linked.emit(links[this.current]) }
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        let link = this.text.linkAt(x, y)
+        if link != "" { this.linked.emit(link) }
+    }
+    override fn draw() {
+        var link = ""
+        if this.hovered { link = this.text.linkAt(mouseX(), mouseY()) }
+        let links = this.text.links()
+        if this.focused && link == "" && this.current < links.length { link = links[this.current] }
+        this.text.draw(this.x, this.y, -1, 1, link)
+    }
+    protected override fn staysInside() -> Bool { return true }
+}

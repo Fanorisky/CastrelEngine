@@ -1,0 +1,85 @@
+0
+1 mouse=9,10 mouse1
+2 mouse=9,10
+4 mouse=60,50 mouse1
+5 mouse=60,50
+6 right
+7
+8 right
+9
+10 left
+11
+12 left
+13
+14 left
+15
+16 left
+17
+20
+21 mouse=170,10 mouse1
+22 mouse=170,10
+24 mouse=50,30 mouse1
+25 mouse=50,30
+27 mouse=170,10 mouse1
+28 mouse=170,10
+30 mouse=140,10 mouse1
+31 mouse=120,10 mouse1
+32 mouse=120,10
+33 left
+34 shift right
+35
+40
+41 mouse=104,50 mouse1
+43 mouse=134,50 mouse1
+44 mouse=134,50
+46 right
+47
+48 mouse=140,50 mouse1
+49 mouse=199,50 mouse1
+50 mouse=199,50
+52
+53 mouse=50,50 mouse2
+54
+55 enter
+56 mouse=20,20 mouse2
+57 mouse=20,20
+58 down
+59
+60 right
+61
+62 down
+63
+64 enter
+65
+67 mouse=20,20 mouse2
+68 mouse=30,90
+70 escape
+71
+72 escape
+73
+76 touch0=130,10 mouse=130,10 mouse1
+108 mouse=130,10
+109
+112
+113 mouse=90,10 mouse1
+114 mouse=90,10
+116 mouse=90,10 mouse1
+172 mouse=90,10
+175 mouse=50,10 mouse1
+176 mouse=50,10 text=99
+177 mouse=50,10
+178 enter
+179
+181 mouse=130,50 mouse1
+182 mouse=130,50
+183 mouse=130,90 mouse1
+184 mouse=130,90
+185 mouse=50,100 mouse1
+186 mouse=50,100
+192
+193 mouse=8,106 mouse1
+194 mouse=190,190
+195 right
+196
+197 enter
+198

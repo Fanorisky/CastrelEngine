@@ -1,0 +1,322 @@
+namespace game.ui.data
+import game
+import game.events as events
+import game.graphics as gfx
+import game.ui as ui
+import collections
+import strings
+
+// An entry of a Tree. Its data is for the program.
+class TreeNode {
+    var label: String
+    var data: String = ""
+    var open: Bool = false
+    var children: [TreeNode] = []
+    fn add(label: String, data: String = "") -> TreeNode {
+        let child = TreeNode(label, data)
+        this.children.push(child)
+        return child
+    }
+}
+private class Entry {
+    var node: TreeNode
+    var depth: Int
+    // The row of the node around it, or -1.
+    var parent: Int
+}
+
+private const INDENT = 12
+
+class TreeRow extends ui.Button {
+    var entry: [Entry] = []
+    constructor() { super("", 0, 0, 0, 0) }
+    // Where the label starts.
+    fn inset() -> Float { return 18 + this.entry[0].depth * INDENT }
+    override fn draw() {
+        if this.hovered || this.marked || this.focused || this.pushed || this.targeted { this.surface(this.background()) }
+        let node = this.entry[0].node
+        let x = this.x + this.inset() - 9
+        let y = this.y + this.height * 0.5
+        let color = gfx.Color(this.theme.muted)
+        if node.children.length > 0 {
+            if node.open { gfx.polygon([Vec2(x - 4, y - 2), Vec2(x + 4, y - 2), Vec2(x, y + 3)], color) }
+            else { gfx.polygon([Vec2(x - 2, y - 4), Vec2(x + 3, y), Vec2(x - 2, y + 4)], color) }
+        }
+        this.caption(node.label, this.inset())
+    }
+}
+
+// Entries inside of entries. Left and right close and open them.
+class Tree extends ui.List<TreeRow> {
+    var nodes: [TreeNode] = []
+    var picked: events.Signal<TreeNode> = events.Signal<TreeNode>()
+    var toggled: events.Signal<TreeNode> = events.Signal<TreeNode>()
+    private var entries: [Entry] = []
+    private var pick: [TreeNode] = []
+    private var stale: Bool = true
+    constructor(x: Float, y: Float, width: Float, height: Float, rowHeight: Float) {
+        super(x, y, width, height, rowHeight, fn() -> TreeRow { return TreeRow() }, fn(row: TreeRow, index: Int) {})
+    }
+    protected override fn showItem(row: TreeRow, index: Int) { row.entry = [this.entries[index]] }
+    fn root(label: String, data: String = "") -> TreeNode {
+        let node = TreeNode(label, data)
+        this.nodes.push(node)
+        this.stale = true
+        return node
+    }
+    // Reads the nodes again. Call it after a change to them.
+    override fn refresh() { this.stale = true; super.refresh() }
+    private fn walk(nodes: [TreeNode], depth: Int, parent: Int) {
+        for node in nodes {
+            let row = this.entries.length
+            this.entries.push(Entry(node, depth, parent))
+            if node.open { this.walk(node.children, depth + 1, row) }
+        }
+    }
+    private fn read() {
+        if !this.stale { return }
+        this.stale = false
+        this.entries.clear()
+        this.walk(this.nodes, 0, -1)
+        this.count = this.entries.length
+        this.selected = -1
+        for i in 0..this.entries.length {
+            if this.pick.length > 0 && this.entries[i].node == this.pick[0] { this.selected = i }
+        }
+        super.refresh()
+    }
+    override fn measure() { this.read(); super.measure() }
+    fn nodeAt(row: Int) -> TreeNode { this.read(); return this.entries[row].node }
+    fn toggle(node: TreeNode) {
+        if node.children.length == 0 { return }
+        node.open = !node.open
+        this.stale = true
+        this.read()
+        this.toggled.emit(node)
+    }
+    fn select(node: TreeNode) { this.pick = [node]; this.refresh(); this.read() }
+    protected override fn choose(index: Int) {
+        this.pick = [this.nodeAt(index)]
+        super.choose(index)
+        this.picked.emit(this.pick[0])
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        for row in this.rowUnder(x, y) {
+            let node = row.entry[0].node
+            this.current = row.rank
+            if node.children.length > 0 && x < row.x + row.inset() { this.toggle(node) } else { this.choose(row.rank) }
+        }
+    }
+    override fn adjust(step: Int) {
+        if this.count == 0 { return }
+        let entry = this.entries[this.current]
+        let inside = entry.node.children.length > 0
+        if step > 0 {
+            if inside && !entry.node.open { this.toggle(entry.node) }
+            else if inside { this.current += 1 }
+        } else if inside && entry.node.open { this.toggle(entry.node) }
+        else if entry.parent >= 0 { this.current = entry.parent }
+        this.scrollTo(this.current)
+    }
+}
+
+class TableColumn {
+    var title: String
+    var width: Float
+    // The share of the free room.
+    var grow: Float = 0
+    // Numbers are easier to compare at the right side.
+    var right: Bool = false
+}
+
+private const GAP = 6
+
+class TableRow extends ui.Button {
+    var cells: [String] = []
+    var columns: [TableColumn] = []
+    constructor() { super("", 0, 0, 0, 0) }
+    override fn draw() {
+        if this.hovered || this.marked || this.focused || this.pushed || this.targeted { this.surface(this.background()) }
+        cells(this, this.theme, this.cells, this.columns, this.foreground())
+    }
+}
+private fn cells(place: ui.Control, theme: ui.Theme, values: [String], columns: [TableColumn], color: Int) {
+    var x = place.x
+    let y = place.y + (place.height - theme.lineHeight()) * 0.5
+    for i in 0..columns.length {
+        let width = columns[i].width
+        var left = x + GAP
+        if columns[i].right { left = max(left, x + width - GAP - theme.measure(values[i])) }
+        gfx.push()
+        gfx.clip(x, place.y, max(0, width - 2), place.height)
+        theme.write(values[i], left, y, color)
+        gfx.pop()
+        x += width
+    }
+}
+
+// The titles of a table. A tap sorts, and the lines between them can be dragged.
+class TableHeader extends ui.Control {
+    var columns: [TableColumn]
+    var current: Int = 0
+    var sorted: Int = -1
+    var ascending: Bool = true
+    var chosen: events.Signal<Int> = events.Signal<Int>()
+    private var moved: Int = -1
+    private var last: Float = 0
+    constructor(columns: [TableColumn]) { this.columns = columns; this.focusable = true }
+    override fn holdsPointer() -> Bool { return true }
+    private fn borderAt(x: Float) -> Int {
+        var edge = this.x
+        for i in 0..this.columns.length {
+            edge += this.columns[i].width
+            if abs(x - edge) <= 5 { return i }
+        }
+        return -1
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        this.moved = this.borderAt(x)
+        this.last = x
+        if this.moved >= 0 { return }
+        var edge = this.x
+        for i in 0..this.columns.length {
+            if x >= edge && x < edge + this.columns[i].width { this.current = i; this.chosen.emit(i); return }
+            edge += this.columns[i].width
+        }
+    }
+    private fn resize(index: Int, by: Float) {
+        let column = this.columns[index]
+        column.width = max(16, column.width + by)
+        column.grow = 0
+    }
+    override fn update() {
+        if !down("mouse1") { this.moved = -1 }
+        if this.moved < 0 { return }
+        this.resize(this.moved, mouseX() - this.last)
+        this.last = mouseX()
+    }
+    override fn activate() { this.chosen.emit(this.current) }
+    // Shift changes the width of the column instead.
+    override fn adjust(step: Int) {
+        if down("shift") || down("left shift") || down("right shift") { this.resize(this.current, step * 8) }
+        else { this.current = int(clamp(this.current + step, 0, this.columns.length - 1)) }
+    }
+    override fn draw() {
+        rect(this.x, this.y, this.width, this.height, this.theme.field)
+        var titles: [String] = []
+        for column in this.columns { titles.push(column.title) }
+        cells(this, this.theme, titles, this.columns, this.theme.muted)
+        var x = this.x
+        for i in 0..this.columns.length {
+            let width = this.columns[i].width
+            if this.focused && i == this.current { rect(x, this.y + this.height - 2, width - 1, 2, this.theme.focus) }
+            if i == this.sorted {
+                var left = x + GAP + this.theme.measure(titles[i]) + 8
+                if this.columns[i].right { left = x + width - GAP - this.theme.measure(titles[i]) - 8 }
+                let y = this.y + this.height * 0.5
+                var tip = 2
+                if this.ascending { tip = -2 }
+                gfx.polygon([Vec2(left - 3, y - tip), Vec2(left + 3, y - tip), Vec2(left, y + tip)], gfx.Color(this.theme.accent))
+            }
+            x += width
+            rect(x - 1, this.y + 3, 1, this.height - 6, this.theme.hover)
+        }
+    }
+}
+
+// Rows of cells. cell(row, column) gives the text, and rows keep their numbers when they are sorted.
+class Table extends ui.Control {
+    var columns: [TableColumn]
+    var count: Int = 0
+    var rowHeight: Float
+    var header: TableHeader
+    var list: ui.List<TableRow>
+    // Sent with the number of the row in the data.
+    var chosen: events.Signal<Int> = events.Signal<Int>()
+    private var cell: fn(Int, Int) -> String
+    private var order: [Int]
+    private var stale: Bool = true
+    constructor(x: Float, y: Float, width: Float, height: Float, rowHeight: Float, columns: [TableColumn],
+                cell: fn(Int, Int) -> String) {
+        super()
+        this.columns = columns
+        this.rowHeight = rowHeight
+        this.cell = cell
+        let order: [Int] = []
+        this.order = order
+        this.header = TableHeader(columns)
+        this.list = ui.List(0, 0, 0, 0, rowHeight, fn() -> TableRow { return TableRow() }, fn(row: TableRow, index: Int) {
+            row.columns = columns
+            row.cells = []
+            for i in 0..columns.length { row.cells.push(cell(order[index], i)) }
+        })
+        this.place(x, y, width, height)
+        this.add(this.header)
+        this.add(this.list)
+        let table = this
+        this.header.chosen.connect(fn(index: Int) {
+            table.sort(index, table.header.sorted != index || !table.header.ascending)
+        })
+        this.list.chosen.connect(fn(index: Int) { table.chosen.emit(table.order[index]) })
+    }
+    // Reads the cells again after they changed.
+    fn refresh() { this.stale = true }
+    // -1 returns to the order of the data.
+    fn sort(column: Int, ascending: Bool = true) {
+        this.header.sorted = column
+        this.header.ascending = ascending
+        this.refresh()
+    }
+    // The row of the data at a place in the list.
+    fn rowAt(index: Int) -> Int { this.read(); return this.order[index] }
+    fn select(row: Int) {
+        this.read()
+        this.list.selected = collections.indexOf(this.order, row)
+        if this.list.selected >= 0 { this.list.current = this.list.selected }
+    }
+    private fn read() {
+        if !this.stale && this.order.length == this.count { return }
+        this.stale = false
+        var chosen = -1
+        if this.list.selected >= 0 && this.list.selected < this.order.length { chosen = this.order[this.list.selected] }
+        this.order.clear()
+        for i in 0..this.count { this.order.push(i) }
+        let column = this.header.sorted
+        if column >= 0 {
+            let texts: [String] = []
+            let numbers: [Float] = []
+            for i in 0..this.count {
+                let text = this.cell(i, column)
+                texts.push(text)
+                match strings.parseFloat(strings.trim(text)) { Some(number) => numbers.push(number), None => {} }
+            }
+            let up = this.header.ascending
+            if numbers.length == texts.length {
+                collections.sort(this.order, fn(a: Int, b: Int) -> Bool {
+                    if numbers[a] == numbers[b] { return a < b }
+                    return (numbers[a] < numbers[b]) == up
+                })
+            } else {
+                collections.sort(this.order, fn(a: Int, b: Int) -> Bool {
+                    let by = strings.compare(texts[a], texts[b])
+                    if by == 0 { return a < b }
+                    return (by < 0) == up
+                })
+            }
+        }
+        this.list.count = this.count
+        this.list.selected = -1
+        if chosen >= 0 && chosen < this.count { this.list.selected = collections.indexOf(this.order, chosen) }
+        this.list.refresh()
+    }
+    override fn measure() { this.read() }
+    override fn arrange() {
+        var free = this.width
+        var shares = 0.0
+        for column in this.columns { if column.grow > 0 { shares += column.grow } else { free -= column.width } }
+        for column in this.columns { if column.grow > 0 { column.width = max(24, free * column.grow / shares) } }
+        this.header.place(this.x, this.y, this.width, this.rowHeight)
+        this.list.place(this.x, this.y + this.rowHeight, this.width, max(0, this.height - this.rowHeight))
+    }
+    protected override fn staysInside() -> Bool { return true }
+}

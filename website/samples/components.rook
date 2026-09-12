@@ -1,0 +1,110 @@
+// Controls for tools, forms and big lists, in two themes.
+import game
+import game.richtext as richtext
+import game.text as fonts
+import game.ui as ui
+
+class Components extends App {
+    var planets: [String] = ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+    var moons: [Int] = [0, 0, 1, 2, 97, 274, 28, 16]
+    var days: [Int] = [88, 225, 365, 687, 4333, 10759, 30687, 60190]
+    var root: ui.Root = ui.Root()
+    var toasts: ui.Toasts = ui.Toasts()
+    var font: [fonts.Font] = []
+    var dark: Bool = true
+
+    fn apply() {
+        this.root.theme = match this.dark { true => ui.darkTheme(), false => ui.lightTheme() }
+        this.root.theme.useFont(this.font[0])
+        this.root.theme.touchSize = 36
+    }
+    fn say(text: String) { this.toasts.show(text) }
+
+    fn catalog() -> ui.Control {
+        let app = this
+        let tree = ui.Tree(0, 0, 200, 300, 24)
+        let inner = tree.root("Inner planets")
+        let outer = tree.root("Outer planets")
+        for i in 0..app.planets.length {
+            let planet = match i < 4 { true => inner, false => outer }.add(app.planets[i])
+            for moon in 0..app.moons[i] { planet.add("Moon ${moon + 1}") }
+        }
+        inner.open = true
+        tree.picked.connect(fn(node: ui.TreeNode) { app.say("Picked ${node.label}") })
+        return tree
+    }
+    fn table() -> ui.Control {
+        let app = this
+        let columns = [ui.TableColumn("Planet", 90, 1), ui.TableColumn("Moons", 70, 0, true),
+                       ui.TableColumn("Days in a year", 130, 0, true)]
+        let table = ui.Table(0, 0, 300, 200, 24, columns, fn(row: Int, column: Int) -> String {
+            if column == 0 { return app.planets[row] }
+            if column == 1 { return "${app.moons[row]}" }
+            return "${app.days[row]}"
+        })
+        table.count = app.planets.length
+        table.chosen.connect(fn(row: Int) { app.say("${app.planets[row]} has ${app.moons[row]} moons") })
+        let menu = ui.ContextMenu(26)
+        menu.add("Sort by name", fn() { table.sort(0) }, "A-Z")
+        menu.add("Sort by moons", fn() { table.sort(1, false) }, "9-0")
+        menu.separator()
+        let more = menu.submenu("Year")
+        more.add("Shortest first", fn() { table.sort(2) })
+        more.add("Longest first", fn() { table.sort(2, false) })
+        menu.attach(table)
+        return table
+    }
+    fn form() -> ui.Control {
+        let app = this
+        let form = ui.Row(0, 0, 16)
+        form.wraps = true
+        form.sizing.grow = 1
+        form.style.padding = ui.Padding(8, 8, 8, 8)
+        let left = ui.Column(0, 0, 10)
+        let light = ui.Switch("Light theme", 0, 0)
+        light.changed.connect(fn(on: Bool) { app.dark = !on; app.apply() })
+        left.add(light)
+        let amount = ui.NumberInput(0, 0, 130, 26)
+        amount.value = 12
+        left.add(amount)
+        let pick = ui.Dropdown(app.planets, 0, 0, 130, 26)
+        pick.floating = true
+        left.add(pick)
+        left.add(ui.Radio(["Calm", "Lively", "Wild"], 0, 0, 22))
+        form.add(left)
+        let picker = ui.ColorPicker(0x6ea8fe, 0, 0, 180, 150)
+        picker.changed.connect(fn(color: Int) { app.root.theme.accent = color })
+        form.add(picker)
+        let text = richtext.RichText(this.font[0], "Right click the table, or <@press>hold it</>.")
+        let label = ui.RichLabel(text, 0, 0)
+        label.linked.connect(fn(link: String) { app.say("A link called ${link}") })
+        form.add(label)
+        let scroll = ui.ScrollView(0, 0, 100, 100)
+        form.sizing.partWidth = 1
+        scroll.add(form)
+        return scroll
+    }
+
+    override fn init() {
+        this.font = [fonts.load("DejaVuSans.ttf", 13)]
+        this.apply()
+        this.root.fill()
+        let right = ui.Split(this.table(), this.form(), 0, 0, 0, 0)
+        right.vertical = true
+        let all = ui.Split(this.catalog(), right, 0, 0, 0, 0)
+        all.position = 0.3
+        all.vertical = canvasWidth() < canvasHeight()
+        all.sizing.partWidth = 1
+        all.sizing.partHeight = 1
+        all.setAnchor(ui.Anchor(0, 0))
+        this.root.add(all)
+        this.root.add(this.toasts)
+    }
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() {
+        clear(this.root.theme.field)
+        this.root.draw()
+    }
+}
+
+fn main() { run(Components(), 640, 420, "Components", 1) }

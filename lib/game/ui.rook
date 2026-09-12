@@ -1,4 +1,6 @@
 namespace game.ui
+public import game.ui.data
+public import game.ui.widgets
 import game
 import game.display as display
 import game.events as events
@@ -213,6 +215,7 @@ class Control {
     var carried: Bool = false
     var targeted: Bool = false
     private var drops: [fn(Drop)] = []
+    private var menus: [fn(Control, Float, Float)] = []
     // The list or window that clips it.
     private var clipView: [Control] = []
 
@@ -376,6 +379,27 @@ class Control {
     // Runs when something is dropped here.
     fn onDrop(run: fn(Drop)) { this.drops.push(run) }
     fn receiveDrop(drop: Drop) { for run in this.drops { run(drop) } }
+    // Runs after a right click or a long press here, with the control and the place for a menu.
+    // Shift+F10 and the Y button of a gamepad do the same for the control in focus.
+    fn onMenu(run: fn(Control, Float, Float)) { this.menus.push(run) }
+    fn openMenu(x: Float, y: Float) { for run in this.menus { run(this, x, y) } }
+    fn hasMenu() -> Bool { return this.menus.length > 0 }
+    // The control whose menu a key opens here, and the one under the pointer.
+    fn menuSource() -> [Control] {
+        if this.hasMenu() { return [this] }
+        return []
+    }
+    fn menuUnder() -> [Control] {
+        if !this.visible || !this.enabled { return [] }
+        var i = this.children.length
+        while i > 0 {
+            i -= 1
+            let found = this.children[i].menuUnder()
+            if found.length > 0 { return found }
+        }
+        if this.hovered && this.hasMenu() { return [this] }
+        return []
+    }
     // What a key picks up here, and what receives it.
     fn dragSource() -> [Control] {
         if this.draggable { return [this] }
@@ -419,10 +443,12 @@ class Control {
     }
     // Shows a control above all others, beside this one or below it, until the player taps elsewhere.
     fn popUp(panel: Control, beside: Bool = false) { this.raisePopup(panel, this.bounds(), beside) }
-    protected fn raisePopup(panel: Control, around: Box, beside: Bool) {
+    fn raisePopup(panel: Control, around: Box, beside: Bool) {
         if this.parent.length > 0 { this.parent[0].raisePopup(panel, around, beside) }
     }
-    protected fn lowerPopup(panel: Control) { if this.parent.length > 0 { this.parent[0].lowerPopup(panel) } }
+    fn lowerPopup(panel: Control) { if this.parent.length > 0 { this.parent[0].lowerPopup(panel) } }
+    // Whether it is drawn above dialogs.
+    fn drawnLast() -> Bool { return false }
     // Whether a popup uses Esc before a dialog does.
     protected fn popupCovers() -> Bool { return this.parent.length > 0 && this.parent[0].popupCovers() }
     // A popup was closed.
@@ -1552,6 +1578,7 @@ class List<T: Control> extends ScrollView {
         assert(!this.horizontal, "a List scrolls up and down")
         this.size()
     }
+    protected fn showItem(row: T, index: Int) { this.show(row, index) }
     private fn slot() -> T {
         let control = this.make()
         control.focusable = false
@@ -1589,7 +1616,7 @@ class List<T: Control> extends ScrollView {
                 }
                 let row = this.rows[place]
                 row.rank = index
-                this.show(row, index)
+                this.showItem(row, index)
                 this.shownItems[place] = index
             }
             let child = this.children[place]
@@ -1619,7 +1646,11 @@ class List<T: Control> extends ScrollView {
         this.selected = index
         this.chosen.emit(index)
     }
-    protected fn pointed() -> Int {
+    protected fn rowUnder(x: Float, y: Float) -> [T] {
+        for row in this.rows { if row.hit(x, y) { return [row] } }
+        return []
+    }
+    private fn pointed() -> Int {
         for i in 0..this.children.length {
             if this.children[i].visible && this.children[i].hovered { return this.children[i].rank }
         }
@@ -1628,9 +1659,7 @@ class List<T: Control> extends ScrollView {
     override fn focusEntered() { this.scrollTo(this.current) }
     override fn activate() { if this.count > 0 { this.choose(this.current) } }
     override fn pointerClick(x: Float, y: Float) {
-        for child in this.children {
-            if child.hit(x, y) { this.choose(child.rank); return }
-        }
+        for row in this.rowUnder(x, y) { this.choose(row.rank) }
     }
     override fn holds() -> Bool { return this.held.count() > 0 }
     override fn hold() {
@@ -1663,6 +1692,10 @@ class List<T: Control> extends ScrollView {
     override fn dragSource() -> [Control] {
         for child in this.controlOf(this.current) { return child.dragSource() }
         return []
+    }
+    override fn menuSource() -> [Control] {
+        for child in this.controlOf(this.current) { if child.hasMenu() { return [child] } }
+        return super.menuSource()
     }
     override fn dropTarget() -> [Control] {
         for child in this.controlOf(this.current) {
@@ -1951,6 +1984,8 @@ class FocusManager {
     private var byKey: Bool = false
     private var home: Vec2 = Vec2()
     private var target: [Control] = []
+    // What opens its menu after a long press of a finger.
+    private var asking: [Control] = []
     private var stick: String = ""
     private var stickTime: Float = 0
     fn focused() -> Bool { return this.current.length > 0 }
@@ -2104,6 +2139,36 @@ class FocusManager {
             else if input.heldFor("mouse1") >= LIFT_TIME { this.lift(control, false) }
         } else if this.slipped() { this.lift(control, false) }
     }
+    // Returns whether a menu was opened.
+    private fn updateMenu(root: Control) -> Bool {
+        if pressed("mouse2") {
+            for control in root.menuUnder() { this.ask(control, mouseX(), mouseY()); return true }
+        }
+        if this.asking.length > 0 {
+            if !down("mouse1") || this.slipped() || this.cargo.length > 0 { this.asking.clear() }
+            else if input.heldFor("mouse1") >= HOLD_TIME {
+                this.ask(this.asking[0], this.pressX, this.pressY)
+                return true
+            }
+        }
+        if !this.focused() || this.cargo.length > 0 { return false }
+        let shift = down("shift") || down("left shift") || down("right shift")
+        if !(shift && pressed("f10")) && !padPressed("y") { return false }
+        for control in this.current[0].menuSource() {
+            this.ask(control, control.x + control.width / 2, control.y + control.height / 2)
+            return true
+        }
+        return false
+    }
+    private fn ask(control: Control, x: Float, y: Float) {
+        for old in this.pushing { old.pushed = false }
+        this.pushing.clear()
+        this.asking.clear()
+        this.waiting.clear()
+        this.grip.clear()
+        control.stopScrolling()
+        control.openMenu(x, y)
+    }
     fn drawDragged() {
         if this.cargo.length == 0 { return }
         let source = this.cargo[0]
@@ -2206,15 +2271,18 @@ class FocusManager {
             this.pressX = mouseX()
             this.pressY = mouseY()
             this.grip = root.findUnder(false)
+            this.asking.clear()
+            if touch.count() > 0 { this.asking = root.menuUnder() }
             for target in this.pick(root.theme.touchSize) {
                 this.push(target, false)
-                if target.holds() || this.grip.length > 0 || target.insideScroll() && !target.holdsPointer() {
+                if target.holds() || this.grip.length > 0 || this.asking.length > 0 || target.insideScroll() && !target.holdsPointer() {
                     this.waiting.push(target)
                 } else { this.click(target) }
             }
             return
         }
         this.updateGrip()
+        if this.updateMenu(root) { return }
         if this.cargo.length > 0 && !this.byKey { return }
         if this.waiting.length > 0 { this.finishTap(); return }
         if !this.navigation && !this.acceptsText() { return }
@@ -2300,7 +2368,7 @@ class Root extends Control {
     fn open(panel: Control, x: Float, y: Float) { this.raisePopup(panel, Box(x, y, 0, 0), false) }
     fn close(panel: Control) { this.lowerPopup(panel) }
     fn popups() -> Int { return this.layers.length }
-    protected override fn raisePopup(panel: Control, around: Box, beside: Bool) {
+    override fn raisePopup(panel: Control, around: Box, beside: Bool) {
         this.lowerPopup(panel)
         this.attach(panel)
         let layer = Layer(panel, around, beside, this.focus.holder())
@@ -2312,7 +2380,7 @@ class Root extends Control {
         panel.focusEntered()
     }
     // Closes a popup and those that it opened.
-    protected override fn lowerPopup(panel: Control) {
+    override fn lowerPopup(panel: Control) {
         for i in 0..this.layers.length {
             if this.layers[i].panel != panel { continue }
             let before = this.layers[i].before
@@ -2400,8 +2468,9 @@ class Root extends Control {
     override fn draw() {
         if !this.visible { return }
         this.reflow()
-        for control in this.children { if !control.modal { control.drawTree() } }
+        for control in this.children { if !control.modal && !control.drawnLast() { control.drawTree() } }
         for control in this.children { if control.modal { control.drawTree() } }
+        for control in this.children { if control.drawnLast() { control.drawTree() } }
         for layer in this.layers {
             var stage = 1.0
             if this.theme.motion > 0 { stage = min(1, layer.stage / this.theme.motion) }

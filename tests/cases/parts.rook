@@ -1,0 +1,198 @@
+import game
+import game.richtext as richtext
+import game.text as fonts
+import game.ui as ui
+
+class Log {
+    var text: String = ""
+    fn add(value: String) { this.text += value + " " }
+    fn take() -> String { let now = this.text; this.text = ""; return now }
+}
+fn check(tick: Int, now: Bool, name: String) { assert(now, "tick ${tick}: ${name}") }
+
+class Scene {
+    var root: ui.Root = ui.Root()
+    var log: Log = Log()
+    fn step(tick: Int) {}
+}
+
+class Trees extends Scene {
+    var tree: ui.Tree = ui.Tree(0, 0, 100, 100, 20)
+    constructor() {
+        let log = this.log
+        for name in ["a", "b"] {
+            let node = this.tree.root(name)
+            for i in 0..2 { node.add("${name}${i}").add("${name}${i}x") }
+        }
+        this.tree.picked.connect(fn(node: ui.TreeNode) { log.add(node.label) })
+        this.root.add(this.tree)
+    }
+    override fn step(tick: Int) {
+        let tree = this.tree
+        if tick == 0 { check(tick, tree.count == 2, "closed") }
+        if tick == 2 { check(tick, tree.count == 4 && this.log.take() == "", "the arrow opens") }
+        if tick == 5 { check(tick, tree.nodeAt(tree.selected).label == "a1" && this.log.take() == "a1 ", "picks") }
+        if tick == 7 { check(tick, tree.count == 5 && tree.nodeAt(3).label == "a1x", "right opens") }
+        if tick == 9 { check(tick, tree.nodeAt(tree.current).label == "a1x", "right enters") }
+        if tick == 11 { check(tick, tree.nodeAt(tree.current).label == "a1", "left leaves") }
+        if tick == 13 { check(tick, tree.count == 4, "left closes") }
+        if tick == 15 { check(tick, tree.current == 0, "left goes up") }
+        if tick == 17 { check(tick, tree.count == 2 && tree.selected == -1, "hides the choice") }
+        if tick == 18 { tree.toggle(tree.nodes[0]); check(tick, tree.nodeAt(tree.selected).label == "a1", "keeps the choice") }
+    }
+}
+
+class Tables extends Scene {
+    var table: ui.Table
+    constructor() {
+        super()
+        let names = ["pear", "fig", "apple"]
+        let counts = [10, 9, 100]
+        let log = this.log
+        let columns = [ui.TableColumn("Name", 60, 1), ui.TableColumn("Count", 60, 0, true)]
+        this.table = ui.Table(0, 0, 200, 100, 20, columns, fn(row: Int, column: Int) -> String {
+            if column == 0 { return names[row] }
+            return "${counts[row]}"
+        })
+        this.table.count = 3
+        this.table.chosen.connect(fn(row: Int) { log.add(names[row]) })
+        this.root.add(this.table)
+    }
+    fn order() -> String { return "${this.table.rowAt(0)}${this.table.rowAt(1)}${this.table.rowAt(2)}" }
+    override fn step(tick: Int) {
+        let table = this.table
+        if tick == 0 { check(tick, this.order() == "012" && table.columns[0].width == 140, "order of the data") }
+        if tick == 1 { check(tick, this.order() == "102", "numbers ${this.order()}") }
+        if tick == 5 { check(tick, this.log.take() == "fig ", "the row in the data") }
+        if tick == 8 { check(tick, this.order() == "201" && table.list.selected == 2, "downwards keeps the choice") }
+        if tick == 12 { check(tick, table.columns[0].width == 120, "dragged border ${table.columns[0].width}") }
+        if tick == 14 { check(tick, table.columns[0].width == 128, "border with keys ${table.columns[0].width}") }
+        if tick == 15 { table.sort(0); check(tick, this.order() == "210", "text") }
+        if tick == 16 { table.count = 2; check(tick, table.rowAt(0) == 1 && table.rowAt(1) == 0, "fewer rows") }
+    }
+}
+
+class Halves extends Scene {
+    var split: ui.Split
+    constructor() {
+        super()
+        this.split = ui.Split(ui.Panel(0, 0, 10, 10), ui.Panel(0, 0, 10, 10), 0, 0, 208, 100)
+        this.root.add(this.split)
+    }
+    override fn step(tick: Int) {
+        let first = this.split.childAt(0).childAt(0)
+        if tick == 0 { check(tick, first.width == 100 && first.height == 100, "halves") }
+        if tick == 4 { check(tick, first.width == 130, "dragged ${first.width}") }
+        if tick == 7 { check(tick, first.width == 138, "keys ${first.width}") }
+        if tick == 10 { check(tick, first.width == 160, "keeps the smallest size ${first.width}") }
+    }
+}
+
+class Menus extends Scene {
+    constructor() {
+        let log = this.log
+        let panel = ui.Panel(0, 0, 100, 100)
+        let menu = ui.ContextMenu(20)
+        menu.add("Cut", fn() { log.add("cut") }, "X")
+        menu.separator()
+        menu.add("Off", fn() { log.add("off") }).enabled = false
+        let more = menu.submenu("More")
+        more.add("One", fn() { log.add("one") })
+        more.add("Two", fn() { log.add("two") })
+        menu.attach(panel)
+        this.root.place(0, 0, 200, 200)
+        this.root.add(panel)
+        let button = ui.Button("b", 120, 0, 40, 20)
+        button.clicked.connect(fn(unused: Int) { log.add("clicked") })
+        menu.attach(button)
+        this.root.add(button)
+    }
+    override fn step(tick: Int) {
+        if tick == 1 { check(tick, this.root.popups() == 1, "right click") }
+        if tick == 3 { check(tick, this.root.popups() == 0 && this.log.take() == "cut ", "enter") }
+        if tick == 9 { check(tick, this.root.popups() == 2, "down passes over lines and opens a submenu") }
+        if tick == 13 { check(tick, this.root.popups() == 0 && this.log.take() == "two ", "submenu") }
+        if tick == 17 { check(tick, this.root.popups() == 2, "hover opens a submenu") }
+        if tick == 19 { check(tick, this.root.popups() == 1, "esc closes one") }
+        if tick == 21 { check(tick, this.root.popups() == 0, "esc closes all") }
+        if tick == 55 { check(tick, this.root.popups() == 1, "long press") }
+        if tick == 57 { check(tick, this.root.popups() == 1 && this.log.take() == "", "the release does nothing") }
+        if tick == 58 { this.root.clear() }
+    }
+}
+
+class Fields extends Scene {
+    var number: ui.NumberInput = ui.NumberInput(0, 0, 100, 20)
+    var picker: ui.ColorPicker = ui.ColorPicker(0xff0000, 0, 100, 100, 100)
+    var radio: ui.Radio = ui.Radio(["x", "y", "z"], 120, 0, 20)
+    var toggle: ui.Switch = ui.Switch("on", 120, 80)
+    constructor() {
+        let log = this.log
+        this.number.maximum = 20
+        this.number.changed.connect(fn(value: Float) { log.add("${value}") })
+        let all: [ui.Control] = [this.number, this.picker, this.radio, this.toggle]
+        for control in all { this.root.add(control) }
+    }
+    override fn step(tick: Int) {
+        if tick == 2 { check(tick, this.number.value == 1 && this.log.take() == "1 ", "one step") }
+        if tick == 60 { check(tick, this.number.value > 5 && this.number.value < 20, "repeats ${this.number.value}") }
+        if tick == 61 { this.number.value = 4; this.log.take() }
+        if tick == 62 { check(tick, this.number.field.value == "4", "shows the value") }
+        if tick == 66 { check(tick, this.number.value == 20 && this.log.take() == "20 ", "typed and limited") }
+        if tick == 68 { check(tick, this.number.field.value == "20", "shows the limit ${this.number.field.value}") }
+        if tick == 70 { check(tick, this.radio.selected == 2, "radio") }
+        if tick == 72 { check(tick, this.toggle.checked, "switch") }
+        if tick == 74 {
+            check(tick, this.picker.brightness == 1 && this.picker.saturation == 0.5 && this.picker.value == 0xff8080,
+                  "shade ${this.picker.code()}")
+            this.picker.value = 0x336699
+        }
+        if tick == 75 {
+            check(tick, abs(this.picker.hue - 3.5) < 0.001 && this.picker.code() == "#336699", "hue ${this.picker.hue}")
+        }
+    }
+}
+
+class Notes extends Scene {
+    var toasts: ui.Toasts = ui.Toasts()
+    var dialog: ui.Dialog = ui.Dialog(20, 20, 100, 50)
+    var words: ui.RichLabel
+    constructor() {
+        super()
+        let log = this.log
+        let text = richtext.RichText(fonts.load("DejaVuSans.ttf", 12), "<@a>first</> and <@b>second</>")
+        this.words = ui.RichLabel(text, 0, 100)
+        this.words.linked.connect(fn(link: String) { log.add(link) })
+        this.root.theme = ui.lightTheme()
+        this.root.place(0, 0, 200, 200)
+        this.root.add(this.words)
+        this.root.add(this.toasts)
+        this.root.add(this.dialog)
+        this.toasts.show("hello", 0.2)
+        this.toasts.show("a longer message that needs a second line", 1)
+    }
+    override fn step(tick: Int) {
+        if tick == 1 { check(tick, this.log.take() == "a ", "link under the pointer") }
+        if tick == 5 { check(tick, this.log.take() == "b ", "link with keys") }
+        if tick == 6 { check(tick, this.toasts.count() == 2, "messages"); this.dialog.show() }
+        if tick == 20 { check(tick, this.toasts.count() == 1, "one message went") }
+        if tick == 22 { this.dialog.close(true); check(tick, !this.dialog.visible, "closed at once") }
+        if tick == 70 { check(tick, this.toasts.count() == 0, "all messages went") }
+    }
+}
+
+fn main() {
+    window(200, 200, "Parts", 1)
+    let scenes: [Scene] = [Trees(), Tables(), Halves(), Menus(), Fields(), Notes()]
+    let lengths = [20, 20, 12, 60, 80, 75]
+    for i in 0..scenes.length {
+        for tick in 0..lengths[i] {
+            scenes[i].root.update()
+            scenes[i].step(tick)
+            clear(0)
+            scenes[i].root.draw()
+            present()
+        }
+    }
+    print("ok")
+}
