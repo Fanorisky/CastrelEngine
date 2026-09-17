@@ -1,0 +1,365 @@
+// A bag with 500 slots: drag items, wear them, sort them and open menus.
+import game
+import game.display as display
+import game.graphics as gfx
+import game.sprites as sprites
+import game.text as fonts
+import game.ui as ui
+import collections
+import strings
+import time
+
+class Item {
+    var name: String
+    // 0 to 3: weapon, shield, helmet and boots. 4 can be used, and 5 is treasure.
+    var kind: Int
+    var rarity: Int
+    var about: String
+}
+class Stack {
+    var item: Int = -1
+    var count: Int = 0
+}
+
+class Slot extends ui.Button {
+    var game: Inventory
+    var stack: Stack = Stack()
+    var worn: Bool = false
+    constructor(game: Inventory) {
+        super("", 0, 0, 44, 44)
+        this.game = game
+        this.onDrop(fn(drop: ui.Drop) { game.move(drop.from, drop.to) })
+        game.menu.attach(this)
+    }
+    override fn draw() {
+        if this.worn { this.stack = this.game.at(this.rank) }
+        let empty = this.stack.item < 0
+        this.draggable = !empty
+        this.surface(match empty { true => this.theme.field, false => this.background() })
+        if empty {
+            if this.worn { this.game.icon([0, 5, 6, 7][this.rank - 1000], this.bounds(), 0.15) }
+            return
+        }
+        let item = this.game.items[this.stack.item]
+        if item.rarity > 0 {
+            gfx.outline(this.x + 1, this.y + 1, this.width - 2, this.height - 2, 1.5,
+                        gfx.Color(this.game.rarities[item.rarity], 0.8), this.theme.radius)
+        }
+        this.game.icon(this.stack.item, this.bounds(), 1)
+        if this.stack.count > 1 {
+            let text = "${this.stack.count}"
+            let x = this.x + this.width - this.theme.measure(text) - 4
+            let y = this.y + this.height - this.theme.lineHeight() - 3
+            this.theme.write(text, x + 1, y + 1, 0x000000)
+            this.theme.write(text, x, y, 0xffffff)
+        }
+    }
+}
+// The large picture beside the description.
+class Picture extends ui.Control {
+    var game: Inventory
+    constructor(game: Inventory) { this.game = game; this.place(0, 0, 72, 72) }
+    override fn draw() {
+        let stack = this.game.at(this.game.chosen)
+        this.surface(this.theme.field)
+        if stack.item >= 0 { this.game.icon(stack.item, this.bounds(), 1) }
+    }
+}
+
+class Inventory extends App {
+    var root: ui.Root = ui.Root()
+    var toasts: ui.Toasts = ui.Toasts()
+    var menu: ui.ContextMenu = ui.ContextMenu(30)
+    var settings: ui.Dialog = ui.Dialog(0, 0, 250, 190)
+    var bag: [ui.List<Slot>] = []
+    var title: ui.Label = ui.Label("", 0, 0)
+    var name: ui.Label = ui.Label("", 0, 0)
+    var about: ui.Label = ui.Label("", 0, 0)
+    var use: ui.Button = ui.Button("Use", 0, 0, 74, 32)
+    var font: [fonts.Font] = []
+    var sheet: Int = 0
+    var gold: Int = 1250
+    // Slots 0 to 499 are the bag, and 1000 to 1003 are worn.
+    var stacks: [Stack] = []
+    var worn: [Stack] = [Stack(0, 1), Stack(), Stack(6, 1), Stack()]
+    var chosen: Int = 0
+    var speed: Bool = false
+    var spent: Int = 0
+    var frames: Int = 0
+    var since: Int = 0
+    var shown: String = ""
+    var rarities: [Int] = [0x8b95a7, 0x5fd38d, 0x5aa2ff, 0xc08bff]
+    var items: [Item] = [
+        Item("Iron sword", 0, 0, "Plain, sharp and easy to repair."),
+        Item("Ember blade", 0, 3, "Stays warm, even in the snow."),
+        Item("Hunting bow", 0, 1, "Hits well up to forty steps."),
+        Item("Woodcutter's axe", 0, 0, "Good for trees and for stubborn doors."),
+        Item("Tide staff", 0, 2, "Hums when water is near."),
+        Item("Star shield", 1, 2, "Turns away arrows and bad dreams."),
+        Item("Crested helmet", 2, 1, "The crest is for the enemy to admire."),
+        Item("Road boots", 3, 0, "They know the way home."),
+        Item("Health potion", 4, 0, "Heals 50 points. Tastes of cherries."),
+        Item("Mana potion", 4, 0, "Restores 30 points of magic."),
+        Item("Stamina potion", 4, 1, "Run for a minute without a break."),
+        Item("Luck potion", 4, 2, "Better loot, for as long as you believe in it."),
+        Item("Apple", 4, 0, "Crisp. Heals 5 points."),
+        Item("Bread", 4, 0, "Still warm. Heals 10 points."),
+        Item("River fish", 4, 0, "Cook it first."),
+        Item("Roast", 4, 1, "Enough for two, or for one after a long day."),
+        Item("Ruby", 5, 2, "Sells for 400 gold."),
+        Item("Sapphire", 5, 2, "Sells for 420 gold."),
+        Item("Emerald", 5, 2, "Sells for 380 gold."),
+        Item("Gold ore", 5, 0, "A smith will take it."),
+        Item("Emerald ring", 5, 3, "Someone is looking for it."),
+        Item("Old key", 5, 1, "It fits a door that you have not found."),
+        Item("Book of stars", 5, 3, "The last page is missing."),
+        Item("Scroll", 5, 1, "A map, or a recipe. Hard to tell.")]
+
+    fn at(slot: Int) -> Stack {
+        if slot >= 1000 { return this.worn[slot - 1000] }
+        return this.stacks[slot]
+    }
+    fn icon(item: Int, place: Box, alpha: Float) {
+        let size = min(place.w, place.h) - 6
+        sprites.Region(this.sheet, item % 8 * 96, item / 8 * 96, 96, 96)
+            .stretch(place.x + (place.w - size) / 2, place.y + (place.h - size) / 2, size, size, gfx.Color(0xffffff, alpha))
+    }
+    fn put(slot: Int, stack: Stack) {
+        if slot >= 1000 { this.worn[slot - 1000] = stack } else { this.stacks[slot] = stack }
+    }
+    fn move(from: Int, to: Int) {
+        let a = this.at(from)
+        let b = this.at(to)
+        if to >= 1000 && this.items[a.item].kind != to - 1000 || from >= 1000 && b.item >= 0 && this.items[b.item].kind != from - 1000 {
+            this.toasts.show("${this.items[a.item].name} does not go there")
+            return
+        }
+        if a.item == b.item && this.items[a.item].kind > 3 {
+            this.put(to, Stack(a.item, a.count + b.count))
+            this.put(from, Stack())
+        } else { this.put(to, a); this.put(from, b) }
+        this.choose(to)
+    }
+    fn choose(slot: Int) {
+        this.chosen = slot
+        let bag = this.bag[0]
+        bag.selected = match slot < 1000 { true => slot, false => -1 }
+        bag.refresh()
+        let stack = this.at(slot)
+        this.use.enabled = stack.item >= 0
+        this.use.label = "Use"
+        if stack.item < 0 {
+            this.name.value = "Empty slot"
+            this.about.value = "Drag something here."
+            return
+        }
+        let item = this.items[stack.item]
+        this.name.value = item.name
+        this.name.style.foreground = this.rarities[item.rarity]
+        this.about.value = item.about
+        if item.kind < 4 { this.use.label = match slot >= 1000 { true => "Take off", false => "Wear" } }
+        if item.kind == 5 { this.use.label = "Sell" }
+    }
+    fn free() -> Int {
+        for i in 0..this.stacks.length { if this.stacks[i].item < 0 { return i } }
+        return -1
+    }
+    fn act() {
+        let stack = this.at(this.chosen)
+        if stack.item < 0 { return }
+        let item = this.items[stack.item]
+        if item.kind < 4 {
+            if this.chosen < 1000 { this.move(this.chosen, 1000 + item.kind) }
+            else if this.free() >= 0 { this.move(this.chosen, this.free()) }
+            return
+        }
+        if item.kind == 5 { this.gold += 100 * (item.rarity + 1); this.toasts.show("Sold: ${item.name}") }
+        else { this.toasts.show("${item.name}: ${item.about}") }
+        this.take(1)
+    }
+    fn take(count: Int) {
+        let stack = this.at(this.chosen)
+        stack.count -= count
+        if stack.count <= 0 { this.put(this.chosen, Stack()) }
+        this.choose(this.chosen)
+    }
+    fn sort(by: Int) {
+        let items = this.items
+        collections.sort(this.stacks, fn(a: Stack, b: Stack) -> Bool {
+            if a.item < 0 || b.item < 0 { return a.item >= 0 && b.item < 0 }
+            if by == 1 && items[a.item].rarity != items[b.item].rarity { return items[a.item].rarity > items[b.item].rarity }
+            if by == 2 && a.count != b.count { return a.count > b.count }
+            return a.item < b.item
+        })
+        this.choose(0)
+        this.bag[0].scrollTo(0)
+    }
+    fn look(light: Bool) {
+        this.root.theme = match light { true => ui.lightTheme(), false => ui.darkTheme() }
+        this.root.theme.useFont(this.font[0])
+        this.root.theme.touchSize = 40
+    }
+
+    fn header() -> ui.Control {
+        let app = this
+        let line = ui.Row(0, 0, 8)
+        line.itemsY = ui.CENTER
+        this.title.sizing.grow = 1
+        line.add(this.title)
+        let order = ui.Dropdown(["By kind", "By rarity", "By number"], 0, 0, 104, 30)
+        order.floating = true
+        order.changed.connect(fn(index: Int) { app.sort(index) })
+        line.add(order)
+        let options = ui.Button("Options", 0, 0, 74, 30)
+        options.clicked.connect(fn(unused: Int) { app.settings.show() })
+        line.add(options)
+        return line
+    }
+    fn details() -> ui.Control {
+        let app = this
+        let card = ui.Column(0, 0, 8)
+        card.filled = true
+        card.style.padding = ui.Padding(10, 10, 10, 10)
+        card.sizing.minWidth = 220
+        card.itemsX = ui.STRETCH
+        let top = ui.Row(0, 0, 10)
+        top.add(Picture(this))
+        let words = ui.Column(0, 0, 6)
+        words.sizing.minWidth = 116
+        words.sizing.maxWidth = 200
+        words.add(this.name)
+        this.about.wrap = ui.FIT
+        words.add(this.about)
+        top.add(words)
+        card.add(top)
+        let buttons = ui.Row(0, 0, 8)
+        this.use.clicked.connect(fn(unused: Int) { app.act() })
+        this.use.sizing.grow = 1
+        buttons.add(this.use)
+        let drop = ui.Button("Drop", 0, 0, 74, 32)
+        drop.clicked.connect(fn(unused: Int) { app.take(1) })
+        drop.sizing.grow = 1
+        buttons.add(drop)
+        card.add(buttons)
+        return card
+    }
+    fn equipment() -> ui.Control {
+        let app = this
+        let line = ui.Row(0, 0, 6)
+        for i in 0..4 {
+            let slot = Slot(this)
+            slot.rank = 1000 + i
+            slot.worn = true
+            slot.clicked.connect(fn(unused: Int) { app.choose(1000 + i) })
+            line.add(slot)
+        }
+        return line
+    }
+    fn options() {
+        let app = this
+        this.settings.setAnchor(ui.Anchor(0.5, 0.5))
+        let column = ui.Column(0, 0, 14)
+        column.setAnchor(ui.Anchor(0.5, 0.5))
+        let light = ui.Switch("Light theme", 0, 0)
+        light.changed.connect(fn(on: Bool) { app.look(on) })
+        column.add(light)
+        let speed = ui.Switch("Show the speed", 0, 0)
+        speed.changed.connect(fn(on: Bool) { app.speed = on })
+        column.add(speed)
+        let bounce = ui.Switch("Bouncy list", 0, 0)
+        bounce.checked = true
+        bounce.changed.connect(fn(on: Bool) { app.bag[0].bounce = on })
+        column.add(bounce)
+        let done = ui.Button("Done", 0, 0, 210, 34)
+        done.clicked.connect(fn(unused: Int) { app.settings.close(true) })
+        column.add(done)
+        this.settings.add(column)
+    }
+
+    override fn init() {
+        gfx.scaleMode("expand")
+        this.sheet = texture("items.png")
+        this.font = [fonts.load("DejaVuSans.ttf", 13)]
+        this.look(false)
+        let app = this
+        for i in 0..500 {
+            var stack = Stack()
+            if i < 320 {
+                let item = (i * 7 + i / 24) % 24
+                stack = Stack(item, match this.items[item].kind > 3 { true => 1 + i * 13 % 9, false => 1 })
+            }
+            this.stacks.push(stack)
+        }
+        this.menu.add("Use", fn() { app.choose(app.menu.target[0].rank); app.act() }, "Enter")
+        this.menu.add("Drop one", fn() { app.choose(app.menu.target[0].rank); app.take(1) })
+        this.menu.add("Drop all", fn() { app.choose(app.menu.target[0].rank); app.take(9999) })
+        this.menu.separator()
+        let sort = this.menu.submenu("Sort the bag")
+        sort.add("By kind", fn() { app.sort(0) })
+        sort.add("By rarity", fn() { app.sort(1) })
+        sort.add("By number", fn() { app.sort(2) })
+
+        let list = ui.List(0, 0, 200, 100, 48, fn() -> Slot { return Slot(app) },
+                           fn(slot: Slot, index: Int) { slot.stack = app.stacks[index] })
+        list.count = this.stacks.length
+        list.columnWidth = 46
+        list.spacing = 5
+        list.bounce = true
+        list.sizing.grow = 1
+        list.chosen.connect(fn(index: Int) { app.choose(index) })
+        this.bag = [list]
+
+        let side = ui.Column(0, 0, 8)
+        side.itemsX = ui.STRETCH
+        side.add(this.equipment())
+        side.add(this.details())
+        let body = ui.Row(0, 0, 10)
+        body.stackBelow = 480
+        body.sizing.grow = 1
+        body.itemsY = ui.STRETCH
+        body.itemsX = ui.STRETCH
+        body.add(list)
+        body.add(side)
+        let page = ui.Column(0, 0, 10)
+        page.style.padding = ui.Padding(10, 10, 10, 10)
+        page.sizing.partWidth = 1
+        page.sizing.partHeight = 1
+        page.itemsX = ui.STRETCH
+        page.setAnchor(ui.Anchor(0, 0))
+        page.add(this.header())
+        page.add(body)
+        this.root.fill()
+        this.root.add(page)
+        this.options()
+        this.root.add(this.settings)
+        this.root.add(this.toasts)
+        this.choose(1)
+    }
+    override fn update(dt: Float) {
+        let start = time.monotonicMillis()
+        this.title.value = "Bag  ${this.gold} gold"
+        this.root.update()
+        this.spent += time.monotonicMillis() - start
+    }
+    override fn draw() {
+        let start = time.monotonicMillis()
+        clear(this.root.theme.field)
+        this.root.draw()
+        this.spent += time.monotonicMillis() - start
+        this.frames += 1
+        let now = time.monotonicMillis()
+        if now - this.since >= 1000 {
+            this.shown = "${this.frames * 1000 / (now - this.since)} fps, interface ${strings.fixed(1.0 * this.spent / this.frames, 1)} ms"
+            this.frames = 0
+            this.spent = 0
+            this.since = now
+        }
+        if this.speed { text(this.shown, this.root.x + 12, this.root.y + 2, this.root.theme.accent, 1) }
+    }
+}
+
+fn main() {
+    let config = GameConfig(360, 360, "Inventory", 2)
+    config.sharpness = 4
+    runWithConfig(Inventory(), config)
+}
