@@ -16,6 +16,16 @@ This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `
 | `TextInput` | `TextInput(x, y, w, h)` | `value`, `changed`, `submitted` |
 | `Tabs` | `Tabs(names, x, y, w, h)` | `selected`, `value()`, `changed` |
 | `Dropdown` | `Dropdown(names, x, y, w, h)` | `selected`, `value()`, `changed` |
+| `Radio` | `Radio(names, x, y)` | `selected`, `value()`, `changed` |
+| `Switch` | `Switch(text, x, y)` | `checked`, `changed` |
+| `NumberInput` | `NumberInput(x, y, w, h)` | `value`, `changed`, with `minimum`, `maximum`, `step` and `decimals` |
+| `ColorPicker` | `ColorPicker(color, x, y, w, h)` | `value`, `changed`, and `code()` such as `#6ea8fe` |
+| `List` | `List(x, y, w, h, rowHeight, make, show)` | [Rows that are used again](#long-lists), `chosen` |
+| `Tree` | `Tree(x, y, w, h, rowHeight)` | Entries that open, `picked` |
+| `Table` | `Table(x, y, w, h, rowHeight, columns, cell)` | Columns that sort, `chosen` |
+| `Split` | `Split(first, second, x, y, w, h)` | Two parts with an edge that moves, `position` |
+| `RichLabel` | `RichLabel(text, x, y)` | [Text with colors, pictures and links](/guide/text), `linked` |
+| `Toasts` | `Toasts()` | Short notes, with `show(text)` |
 | `Image` | `Image(region, x, y)` | A [region](/guide/sprites#named-regions) with a `tint` |
 | `Panel` | `Panel(x, y, w, h)` | A background for other controls |
 | `Dialog` | `Dialog(x, y, w, h)` | A panel that blocks the rest |
@@ -133,6 +143,165 @@ fn main() { run(Exit(), 320, 180, "Exit", 3) }
 ```
 
 **Esc**, gamepad B and Back on Android close a dialog with `false`. The game quits on **Esc** only while no dialog is open. Children of a dialog or panel use positions on the canvas, not inside the panel.
+
+## Long lists
+
+A `List` only has controls for the rows on the screen, so ten thousand items cost about as much as a hundred. `make` creates the control of a row, and `show` fills it for an item. Both run again and again, so keep your data outside of the controls.
+
+<LiveSample id="components" />
+
+```rook
+import game
+import game.ui as ui
+
+class Bag extends App {
+    var root: ui.Root = ui.Root()
+
+    override fn init() {
+        this.root.place(0, 0, 320, 180)
+        let list = ui.List(60, 10, 200, 160, 24, fn() -> ui.Button { return ui.Button("", 0, 0, 0, 0) },
+                           fn(row: ui.Button, index: Int) { row.label = "Item ${index + 1}" })
+        list.count = 10000
+        list.spacing = 2
+        list.chosen.connect(fn(index: Int) { list.selected = index })
+        this.root.add(list)
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(Bag(), 320, 180, "Bag", 3) }
+```
+
+| Member | Use |
+| --- | --- |
+| `count` | The number of items |
+| `columns`, `columnWidth` | A grid. With a width, the list shows as many columns as fit |
+| `selected`, `current` | The marked item, and the one with the focus |
+| `chosen`, `held` | An item was clicked, or held down for a moment |
+| `refresh()` | Shows all rows again after the data changed |
+| `scrollTo(index)` | Brings an item into view |
+
+`Tree` and `Table` are lists too. A tree shows `TreeNode` entries, and a table asks for the text of each cell. Clicking a title sorts by it, and dragging the edge between two titles changes the width.
+
+```rook
+import game
+import game.ui as ui
+
+class World extends App {
+    var root: ui.Root = ui.Root()
+    var names: [String] = ["Ada", "Bram", "Cleo"]
+    var points: [Int] = [420, 95, 310]
+
+    override fn init() {
+        this.root.place(0, 0, 320, 180)
+        let tree = ui.Tree(0, 0, 0, 0, 20)
+        let world = tree.root("World")
+        world.open = true
+        world.add("Harbour")
+        world.add("Forest")
+        tree.picked.connect(fn(node: ui.TreeNode) { print(node.label) })
+
+        let game = this
+        let columns = [ui.TableColumn("Name", 60, 1), ui.TableColumn("Points", 70, 0, true)]
+        let table = ui.Table(0, 0, 0, 0, 20, columns, fn(row: Int, column: Int) -> String {
+            return match column { 0 => game.names[row], _ => "${game.points[row]}" }
+        })
+        table.count = 3
+        table.sort(1, false)
+
+        let split = ui.Split(tree, table, 10, 10, 300, 160)
+        split.position = 0.35
+        this.root.add(split)
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(World(), 320, 180, "World", 3) }
+```
+
+`chosen` of a table gives the row of your data, whatever the order on the screen is. Call `refresh()` after the data changed.
+
+## Drag and drop
+
+Set `draggable` on what can be picked up, and `onDrop` on what takes it. A mouse drags at once. In a list, a finger has to rest on the item for a moment, so that swiping still scrolls. **X** or gamepad X picks up the item with the focus, the arrows move it, **Enter** drops it and **Esc** puts it back.
+
+<LiveSample id="inventory" />
+
+```rook
+import game
+import game.ui as ui
+
+class Swap extends App {
+    var root: ui.Root = ui.Root()
+    var items: [String] = ["Sword", "Bow", "", "Potion", "", ""]
+
+    override fn init() {
+        this.root.place(0, 0, 320, 180)
+        let game = this
+        let list = ui.List(50, 40, 220, 100, 48, fn() -> ui.Button {
+            let slot = ui.Button("", 0, 0, 0, 0)
+            slot.draggable = true
+            slot.onDrop(fn(drop: ui.Drop) {
+                let old = game.items[drop.to]
+                game.items[drop.to] = game.items[drop.from]
+                game.items[drop.from] = old
+            })
+            return slot
+        }, fn(slot: ui.Button, index: Int) { slot.label = game.items[index] })
+        list.columns = 3
+        list.spacing = 4
+        list.count = this.items.length
+        this.root.add(list)
+        this.list = [list]
+    }
+    var list: [ui.List<ui.Button>] = []
+
+    override fn update(dt: Float) { this.list[0].refresh(); this.root.update() }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(Swap(), 320, 180, "Swap", 3) }
+```
+
+`Drop` has the `source` and the `target`, and their items as `from` and `to`. For controls outside of a list, `from` and `to` are the `rank` that you gave them.
+
+## Menus
+
+A `ContextMenu` opens at the pointer, or at the control for keys and gamepads. It closes with a click elsewhere, **Esc** or Back.
+
+```rook
+import game
+import game.ui as ui
+
+class Garden extends App {
+    var root: ui.Root = ui.Root()
+    var toasts: ui.Toasts = ui.Toasts()
+
+    override fn init() {
+        this.root.place(0, 0, 320, 180)
+        let plant = ui.Button("Right click me", 90, 70, 140, 30)
+        let menu = ui.ContextMenu()
+        menu.add("Water", fn() { this.toasts.show("It grows") }, "W")
+        menu.separator()
+        let seeds = menu.submenu("Plant")
+        for name in ["Rose", "Fern"] { seeds.add(name, fn() { this.toasts.show(name) }) }
+        menu.attach(plant)
+        this.root.add(plant)
+        this.root.add(this.toasts)
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(Garden(), 320, 180, "Garden", 3) }
+```
+
+`root.open(panel, x, y)` shows any control above all others in the same way, and `root.close(panel)` removes it. A `Dropdown` with `floating = true` opens there too, instead of pushing the controls below it away.
 
 ## Your own control
 

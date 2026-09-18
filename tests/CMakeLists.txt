@@ -116,7 +116,7 @@ if(UNIX)
     set_tests_properties(platforms PROPERTIES TIMEOUT 120
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endif()
-foreach(suite template game graphics display input_api audio asset_watch tables generated packs convert panel)
+foreach(suite template game graphics display input_api audio asset_watch page_watch tables generated packs convert panel)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300

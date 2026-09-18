@@ -36,6 +36,8 @@ const summaries = {
   'game.touch': 'Simultaneous touch positions and edges.',
   'game.touchpad': 'On-screen buttons and analog sticks.',
   'game.ui': 'User interface controls, layout and focus.',
+  'game.ui.data': 'Trees and tables, also available as game.ui.',
+  'game.ui.widgets': 'More controls and themes, also available as game.ui.',
   'three.animation': 'Poses and animations of glTF models.',
   'three.camera': 'Perspective and orthographic cameras and camera controllers.',
   'three.debug': '3D debugging and visual guides.',

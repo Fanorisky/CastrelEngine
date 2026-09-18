@@ -198,6 +198,8 @@ class TextFile {
         return this.id
     }
     fn read() -> String { return castrelTextRead(this.source()) }
+    // The file as it is now, even before the game noticed a change.
+    fn latest() -> String { return castrelAssetText(this.path) }
     // Counts up when the file changes.
     fn revision() -> Int { return castrelTextVersion(this.source()) }
 }

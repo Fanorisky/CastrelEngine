@@ -1,0 +1,121 @@
+import bag as bag
+import core
+import game
+import game.ui as ui
+import generator as generator
+import lib as panels
+import markup as markup
+import schema as schema
+import settings as settings
+import style as style
+
+@generate panels.styles("settings.style")
+
+class Log { var text: String = "" }
+
+fn problem(text: String, custom: String = "") -> String {
+    return match markup.read(text) {
+        Err(problem) => problem
+        Ok(root) => match schema.check(root, custom) { Err(problem) => problem, Ok(_) => "fine" }
+    }
+}
+fn expect(text: String, wanted: String) {
+    let found = problem(text)
+    assert(found == wanted, "${text}: ${found}")
+}
+
+test "finds mistakes with their place" {
+    expect("<row>\n  <buton/>\n</row>", "2:3: unknown element <buton>")
+    expect("<slider mim=\"2\"/>", "1:9: <slider> has no mim")
+    expect("<row>\n<slider id=\"a\"\n  value=\"half\"/></row>", "3:3: value has to be a number, not half")
+    expect("<row><label id=\"a\"/><label id=\"a\"/></row>", "1:28: two elements have the ID a")
+    expect("<row><label id=\"a-b\"/><label id=\"aB\"/></row>", "1:30: the IDs a-b and aB give the same name")
+    expect("<label id=\"1a\"/>", "1:8: an ID needs letters and digits, and starts with a letter")
+    expect("<row>\n <label>a</row>", "2:10: </row> found, but <label> of line 2 is open")
+    expect("<row>\n <label>a</label>", "1:1: <row> is not closed")
+    expect("<row fill=\"red\"/>", "1:6: red is not a value for fill")
+    expect("<row fill=\"#12345g\"/>", "1:6: #12345g is not a value for fill")
+    expect("<button spacing=\"2\"/>", "1:9: <button> has no spacing")
+    expect("<row padding=\"1 2 3\"/>", "1:6: 1 2 3 is not a value for padding")
+    expect("<row visible=\"yes\"/>", "1:6: visible has to be true or false, not yes")
+    expect("<row a=\"1\" a=\"2\"/>", "1:12: a appears twice in <row>")
+    expect("<row a=1/>", "1:6: put the value of a in quotes")
+    expect("<row>\n  words\n</row>", "2:3: <row> shows no text, put it into a <label>")
+    expect("<tabs/>", "1:1: <tabs> needs an <item>")
+    expect("<tabs><item>A</item><label/></tabs>", "1:21: <tabs> only has <item>")
+    expect("<item/>", "1:1: an <item> belongs into <tabs>, <dropdown>, <radio> or <table>")
+    expect("<list><label/></list>", "1:1: <list> needs an id")
+    expect("<list id=\"a\"/>", "1:1: <list> needs one element, which is made for each row")
+    expect("<split><label/></split>", "1:1: <split> needs two elements")
+    expect("<slider min=\"2\" max=\"1\"/>", "1:1: min must be below max")
+    expect("<image/>", "1:1: <image> needs src")
+    expect("<row/><row/>", "expected one element around all others")
+    assert(problem("<row><stars count=\"3\" id=\"a\"/></row>", "hearts, stars") == "fine", "a tag of the program")
+    expect("<list id=\"a\"><list id=\"b\"><row/></list></list>", "1:14: a <list> cannot be inside of another")
+    expect("<row><label id=\"a\"/><list id=\"b\"><label id=\"a\"/></list></row>", "fine")
+}
+
+fn sheet(text: String) -> String {
+    return match style.read(text) { Err(problem) => problem, Ok(rules) => "${rules.length}" }
+}
+test "finds mistakes in style sheets" {
+    let cases: [(String, String)] = [
+        (".a {\n  width 3\n}", "2:3: expected name: value, got width 3"),
+        (".a { width: 3", "1:4: a block is not closed"),
+        (".a, .b c { }", "1:5: a rule is for one type, .class or #id, not .b c"),
+        ("a:over { }", "1:1: a state is :hover, :press, :focus or :disabled, not a:over"),
+        ("} ", "1:1: } closes nothing"),
+        (".a { }\n words", "2:2: text outside of a block"),
+        ("/* one\n two */ { }", "2:9: a block needs a name"),
+        ("button:hover, .a { fill: #ffffff }", "2")
+    ]
+    for item in cases { assert(sheet(item.0) == item.1, "${item.0}: ${sheet(item.0)}") }
+    assert(settingsStyle == "settings.style", "the path")
+}
+
+test "gives each ID its type" {
+    window(480, 270, "Panels", 1)
+    let root = ui.Root()
+    root.place(0, 0, 480, 270)
+    let page = settings.load([settingsStyle])
+    let log = Log()
+    settings.onMusic(page, fn(value: Float) { log.text += "${value + 1} " })
+    settings.onShake(page, fn(value: Bool) { if !value { log.text += "calm " } })
+    settings.onName(page, fn(value: String) { log.text += value })
+    settings.onClose(page, fn() { log.text += "close " })
+    root.add(page)
+    root.reflow()
+    assert(settings.musicSlider(page).maximum == 1 && settings.nameInput(page).placeholder == "Your name", "typed controls")
+    settings.shakeCheckbox(page).activate()
+    settings.closeButton(page).activate()
+    settings.musicSlider(page).changed.emit(0.5)
+    assert(log.text == "calm close 1.5 ", log.text)
+}
+
+test "makes rows from one element" {
+    window(480, 270, "Panels", 1)
+    let root = ui.Root()
+    root.place(0, 0, 480, 270)
+    let page = bag.load()
+    let log = Log()
+    bag.onItemsRow(page, fn(row: panels.Row, index: Int) { bag.itemsNameLabel(row).value = "Item ${index}" })
+    bag.onItemsDropOne(page, fn(index: Int) { log.text += "drop ${index} " })
+    bag.onItems(page, fn(index: Int) { log.text += "chose ${index} " })
+    bag.onScoresCell(page, fn(row: Int, column: Int) -> String { return "${row}/${column}" })
+    bag.onPlaces(page, fn(node: ui.TreeNode) { log.text += node.label })
+    bag.itemsList(page).count = 1000
+    bag.scoresTable(page).count = 50
+    root.add(page)
+    root.reflow()
+    let list = bag.itemsList(page)
+    list.scrollTo(500)
+    root.reflow()
+    list.chosen.emit(500)
+    for row in list.controlOf(500) {
+        assert(bag.itemsNameLabel(row).value == "Item 500", bag.itemsNameLabel(row).value)
+        bag.itemsDropOneButton(row).activate()
+    }
+    assert(log.text == "chose 500 drop 500 ", log.text)
+    assert(bag.lightsSwitch(page).checked && bag.amountNumber(page).value == 3 && bag.sizeRadio(page).selected == 1, "values")
+    assert(page.value("size") == "1", "the old way works too")
+}

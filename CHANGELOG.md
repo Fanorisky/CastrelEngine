@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,
+  split views, context menus, switches, radio buttons, number fields, a color picker, short notes and labels with
+  colors and links. `ui.darkTheme()` and `ui.lightTheme()` are ready to use.
+- Controls can be dragged and dropped with a mouse, finger, keyboard or gamepad. They show when they are pressed,
+  and `theme.touchSize` lets taps close to a small control count.
+- Lists scroll sideways, bounce and snap to pages. `root.fill()` keeps an interface clear of notches, `stackBelow`
+  turns rows into columns, and menus and dropdowns can float above everything else.
+- Built-in controls outside of the visible part of a list are not drawn.
+- `examples/panels` 1.1 checks interface files while compiling, with the line and column of a mistake, and gives
+  every ID a typed name. It knows the new controls and styles for `:hover`, `:press`, `:focus` and `:disabled`.
 - Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
   Adaptive quality accounts for short and long refresh intervals that average out over a full window.
 - Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.

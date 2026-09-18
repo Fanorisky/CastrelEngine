@@ -264,6 +264,7 @@ class Inventory extends App {
         light.changed.connect(fn(on: Bool) { app.look(on) })
         column.add(light)
         let speed = ui.Switch("Show the speed", 0, 0)
+        speed.checked = this.speed
         speed.changed.connect(fn(on: Bool) { app.speed = on })
         column.add(speed)
         let bounce = ui.Switch("Bouncy list", 0, 0)

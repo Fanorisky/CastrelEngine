@@ -32,7 +32,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.android` | Java and Kotlin code of an Android game |
 | `game.motion` | How the player tilts and shakes a phone |
 | `game.touchpad` | On-screen buttons and analog sticks for touch screens |
-| `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |
+| `game.ui` | Themed controls, layouts, lists, trees, tables, drag and drop, menus, dialogs, and text editing |
 | `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
 | `three.camera` | Perspective, orthographic, orbit, and free cameras |
 | `three.debug` | Renderer features, per-frame counters, and 2D and 3D debug drawing |

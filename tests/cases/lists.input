@@ -69,3 +69,8 @@
 222 mouse=92,104
 224 mouse=60,104 mouse1
 225 mouse=60,104
+230 touch0=20,10 mouse=20,10 mouse1
+260 mouse=20,10
+265 touch0=20,10 mouse=20,10 mouse1
+292 touch0=20,40 mouse=20,40 mouse1
+296 mouse=20,40

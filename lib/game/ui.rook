@@ -2125,7 +2125,13 @@ class FocusManager {
         let found = root.findUnder(true)
         if found.length > 0 && found[0] == this.cargo[0] { this.aim([]) } else { this.aim(found) }
         if pressed("escape") { this.drop(false) }
-        else if !down("mouse1") { this.drop(true) }
+        else if !down("mouse1") {
+            this.drop(true)
+            // A finger that only pressed for long wants the menu.
+            if !this.slipped() && input.lastDevice() == "touch" {
+                for control in root.menuUnder() { this.ask(control, this.pressX, this.pressY) }
+            }
+        }
         return true
     }
     private fn liftPressed() -> Bool { return pressed("x") || padPressed("x") }

@@ -52,6 +52,8 @@ One control at a time has the focus, shown by an outline. Keyboard and gamepad i
 | **Enter**, **Space**, gamepad A | Activate the control |
 | **Left**, **Right**, direction pad, left stick | Change a slider, tab or list |
 | Click or tap | Focus and activate |
+| Right click, long press, **Shift+F10**, gamepad Y | Open the [menu](/guide/ui-controls#menus) of a control |
+| Drag, **X** or gamepad X | Pick up a control that [can be dragged](/guide/ui-controls#drag-and-drop) |
 
 Gamepad players need a starting point, so focus the first button when a menu opens, as above with `root.focus.focus(start)`.
 
@@ -68,4 +70,5 @@ To hide part of an interface, set `visible` to `false` on a control. Its childre
 ## Next
 
 - [Controls](/guide/ui-controls) lists every control with its settings.
+- [Interfaces from files](/guide/ui-files) describes pages in a file that the compiler checks.
 - [Layout and themes](/guide/ui-layout) explains rows, columns, anchors, colors and fonts.

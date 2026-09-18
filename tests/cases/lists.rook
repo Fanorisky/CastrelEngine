@@ -176,10 +176,31 @@ class Small extends Scene {
     }
 }
 
+// Holding still asks for the menu, and moving afterwards carries.
+class Held extends Scene {
+    constructor() {
+        this.root.place(0, 0, 200, 200)
+        let log = this.log
+        let list = ui.ScrollView(0, 0, 100, 60)
+        for i in 0..6 {
+            let slot = button("${i}")
+            slot.draggable = true
+            slot.onMenu(fn(on: ui.Control, x: Float, y: Float) { log.add("menu ${i}") })
+            list.add(slot)
+        }
+        this.root.add(list)
+    }
+    override fn step(tick: Int) {
+        if tick == 28 { check(tick, this.root.focus.dragged().length == 1, "lifted") }
+        if tick == 32 { check(tick, this.log.take() == "menu 0 " && this.root.focus.dragged().length == 0, "menu") }
+        if tick == 68 { check(tick, this.log.take() == "", "carried, no menu") }
+    }
+}
+
 fn main() {
     window(200, 200, "Lists", 1)
-    let scenes: [Scene] = [Long(), Bags(), Choices(), Pages(), Small()]
-    let lengths = [20, 70, 30, 100, 10]
+    let scenes: [Scene] = [Long(), Bags(), Choices(), Pages(), Small(), Held()]
+    let lengths = [20, 70, 30, 100, 10, 70]
     for i in 0..scenes.length {
         for tick in 0..lengths[i] {
             scenes[i].root.update()

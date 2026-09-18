@@ -69,6 +69,14 @@ fn main() { run(Title(), 320, 180, "Title", 3) }
 
 A `ScrollView` moves with the mouse wheel, follows the focus, and glides when a finger or the mouse drags it. Buttons inside of a list that scrolls react when the finger lifts, so a swipe never presses one. A thin bar at the right shows the position. Set `scrollbar` to `false` to hide it.
 
+| Field of `ScrollView` | Effect |
+| --- | --- |
+| `horizontal` | The children lie in a row and scroll sideways. Inside of a list, the first move decides which of the two scrolls |
+| `bounce` | The list can be pulled past its end and springs back |
+| `snap` | Comes to rest at multiples of this distance, such as the width of a page |
+
+Built-in controls outside of the visible part are not drawn. For thousands of rows, use a [`List`](/guide/ui-controls#long-lists).
+
 ## Sizes that adapt
 
 The same page can fit a phone and a wide monitor. Every control has a `sizing` with limits and a share of the room, and containers can align, stretch and wrap what they hold.
@@ -126,6 +134,7 @@ fn main() { run(Options(), 320, 180, "Options", 3) }
 | --- | --- |
 | `itemsX`, `itemsY` | `ui.START`, `CENTER`, `END` or `STRETCH` for all children |
 | `spread` | Where the line goes when there is room left. `ui.BETWEEN` shares it between the children |
+| `stackBelow` | A row becomes a column when it is narrower than this |
 | `wraps` | Continues on the next line when a row is full |
 | `filled` | Draws a background in the color `style.fill` |
 
@@ -169,7 +178,7 @@ fn main() {
 }
 ```
 
-To keep anchored controls clear of the notch of a phone, set the root's `x`, `y`, `width` and `height` from [`display.safeArea()`](/guide/window#keep-clear-of-the-notch).
+`root.fill()` does both lines at once, and keeps the interface [clear of the notch](/guide/window#keep-clear-of-the-notch) of a phone. `root.fill(false)` uses the whole canvas.
 
 ## Colors and fonts
 
@@ -214,5 +223,23 @@ fn main() { run(Styled(), 640, 360, "Theme", 2) }
 | `accent` | Checks, slider fill and the selected tab |
 | `focus` | The focus outline |
 | `radius` | Roundness of corners |
+| `press`, `selection` | A pressed control, and the chosen row of a list |
+| `outline` | A line around surfaces, where -1 draws none |
+| `shadow` | How dark the shadow of dialogs and menus is, up to 1 |
+| `touchSize` | The smallest size for a finger. Taps close to a smaller control still count for it |
+| `motion` | The seconds that dialogs and menus take to appear, where 0 shows them at once |
+
+`ui.darkTheme()` and `ui.lightTheme()` are ready to use, and take an accent color. `style.hover`, `press`, `focus` and `disabled` change the background of a single control in that state.
+
+```rook
+import game
+import game.ui as ui
+
+fn main() {
+    let root = ui.Root()
+    root.theme = ui.lightTheme(0xc2410c)
+    root.theme.touchSize = 40
+}
+```
 
 Without a font, controls use the built-in capitals.

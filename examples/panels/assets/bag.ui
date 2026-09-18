@@ -1,0 +1,20 @@
+<column id="all" width="100%" height="100%" anchor="0 0" padding="8" spacing="6" items-x="stretch">
+    <row spacing="6">
+        <switch id="lights" value="true">Lights</switch>
+        <number id="amount" min="1" max="20" value="3"/>
+        <radio id="size" value="1"><item>Small</item><item>Large</item></radio>
+    </row>
+    <list id="items" row-height="24" height="96" grow="1">
+        <row spacing="6" items-y="center" padding="0 4">
+            <label id="name" grow="1"/>
+            <button id="drop-one">Drop</button>
+        </row>
+    </list>
+    <split id="halves" height="90" position="0.4">
+        <tree id="places" height="90"/>
+        <table id="scores" height="90">
+            <item grow="1">Name</item>
+            <item width="60" right="true">Points</item>
+        </table>
+    </split>
+</column>

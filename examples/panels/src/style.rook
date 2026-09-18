@@ -9,6 +9,8 @@ class Rule {
     var weight: Int
     var names: [String]
     var values: [String]
+    // Where each property stands, as line and column.
+    var places: [(Int, Int)] = []
 
     fn fits(element: markup.Element) -> Bool {
         if this.kind == "#" { return element.get("id") == this.name }
@@ -20,68 +22,119 @@ class Rule {
     }
 }
 
-// Reads rules such as `.card, button { width: 50%; padding: 4 8 }`.
+// Reads rules such as `.card, button:hover { width: 50%; padding: 4 8 }`.
 fn parse(text: String) -> core.Result<[Rule], String> {
+    return match read(text) { Ok(rules) => Ok(rules), Err(problem) => Err(markup.shorter(problem)) }
+}
+
+// Text with the place where it starts.
+private class Part {
+    var text: String = ""
+    var line: Int = 1
+    var column: Int = 1
+    fn put(letter: String, line: Int, column: Int) {
+        if this.text == "" {
+            if letter == " " || letter == "\n" || letter == "\t" || letter == "\r" { return }
+            this.line = line
+            this.column = column
+        }
+        this.text += letter
+    }
+    fn at() -> String { return "${this.line}:${this.column}: " }
+}
+
+// The same, with problems such as "3:7: message".
+fn read(text: String) -> core.Result<[Rule], String> {
     let rules: [Rule] = []
-    var rest = ""
-    var line = 1
-    var selectors = ""
-    var opened = 0
     let letters = strings.chars(text)
+    var part = Part()
+    var heads: [Part] = []
+    var names: [String] = []
+    var values: [String] = []
+    var places: [(Int, Int)] = []
+    var opened = 0
+    var openedAt = ""
+    var line = 1
+    var column = 0
     var i = 0
     while i < letters.length {
         let letter = letters[i]
-        if letter == "\n" { line += 1 }
-        if letter == "/" && i + 1 < letters.length && letters[i + 1] == "*" {
-            i += 2
-            while i + 1 < letters.length && !(letters[i] == "*" && letters[i + 1] == "/") {
-                if letters[i] == "\n" { line += 1 }
+        i += 1
+        column += 1
+        let here = "${line}:${column}: "
+        if letter == "/" && i < letters.length && letters[i] == "*" {
+            i += 1
+            column += 1
+            while i < letters.length && !(letters[i - 1] == "*" && letters[i] == "/") {
+                column += 1
+                if letters[i] == "\n" { line += 1; column = 0 }
                 i += 1
             }
-            i += 2
+            i += 1
+            column += 1
             continue
         }
-        i += 1
-        if letter == "{" {
-            if opened > 0 { return Err("line ${line}: the block of line ${opened} is not closed") }
-            selectors = rest
-            rest = ""
-            opened = line
-        } else if letter == "}" {
-            if opened == 0 { return Err("line ${line}: } closes nothing") }
-            let names: [String] = []
-            let values: [String] = []
-            for entry in strings.split(rest, ";") {
-                if strings.trim(entry) == "" { continue }
-                let parts = strings.split(entry, ":")
-                if parts.length != 2 { return Err("line ${line}: expected name: value, got ${strings.trim(entry)}") }
-                names.push(strings.trim(parts[0]))
-                values.push(strings.trim(parts[1]))
+        if opened == 0 && (letter == "," || letter == "{") {
+            if part.text == "" { return Err(here + "a block needs a name") }
+            heads.push(part)
+            part = Part()
+            if letter == "{" { opened = line; openedAt = here }
+        } else if letter == "{" { return Err(here + "the block of line ${opened} is not closed") }
+        else if letter == "}" && opened == 0 { return Err(here + "} closes nothing") }
+        else if letter == ";" && opened > 0 || letter == "}" {
+            let entry = strings.trim(part.text)
+            if entry != "" {
+                let sides = strings.split(entry, ":")
+                if sides.length != 2 { return Err(part.at() + "expected name: value, got ${entry}") }
+                names.push(strings.trim(sides[0]))
+                values.push(strings.trim(sides[1]))
+                places.push((part.line, part.column))
             }
-            for item in strings.split(selectors, ",") {
-                var name = strings.trim(item)
-                if name == "" { return Err("line ${opened}: a block needs a name") }
-                var kind = substring(name, 0, 1)
-                var weight = 0
-                if kind == "#" { weight = 2 } else if kind == "." { weight = 1 } else { kind = "" }
-                if kind != "" { name = substring(name, 1, name.length - 1) }
-                if strings.contains(name, " ") || strings.contains(name, ".") || strings.contains(name, ":") {
-                    return Err("line ${opened}: a rule is for one type, .class or #id, not ${strings.trim(item)}")
+            part = Part()
+            if letter == "}" {
+                for head in heads {
+                    match rule(strings.trim(head.text), names, values, places) {
+                        Ok(rule) => rules.push(rule)
+                        Err(problem) => { return Err(head.at() + problem) }
+                    }
                 }
-                rules.push(Rule(kind, name, weight, names, values))
+                heads = []
+                names = []
+                values = []
+                places = []
+                opened = 0
             }
-            rest = ""
-            opened = 0
-        } else { rest += letter }
+        } else { part.put(letter, line, column) }
+        if letter == "\n" { line += 1; column = 0 }
     }
-    if opened > 0 { return Err("line ${opened}: a block is not closed") }
-    if strings.trim(rest) != "" { return Err("line ${line}: text outside of a block") }
+    if opened > 0 { return Err(openedAt + "a block is not closed") }
+    if heads.length > 0 || part.text != "" { return Err(part.at() + "text outside of a block") }
     return Ok(rules)
+}
+private fn rule(head: String, names: [String], values: [String], places: [(Int, Int)]) -> core.Result<Rule, String> {
+    let parts = strings.split(head, ":")
+    var name = parts[0]
+    var state = ""
+    if parts.length == 2 { state = parts[1] }
+    if parts.length > 2 || parts.length == 2 && !strings.contains(" hover press focus disabled ", " ${state} ") {
+        return Err("a state is :hover, :press, :focus or :disabled, not ${head}")
+    }
+    var kind = substring(name, 0, 1)
+    var weight = 0
+    if kind == "#" { weight = 2 } else if kind == "." { weight = 1 } else { kind = "" }
+    if kind != "" { name = substring(name, 1, name.length - 1) }
+    if name == "" || strings.contains(name, " ") || strings.contains(name, ".") {
+        return Err("a rule is for one type, .class or #id, not ${head}")
+    }
+    let full: [String] = []
+    for item in names { full.push(match state == "" { true => item, false => "${item}:${state}" }) }
+    return Ok(Rule(kind, name, weight, full, values, places))
 }
 
 // All properties of an element, the strongest last. Its own attributes count most.
 fn apply(rules: [Rule], element: markup.Element) -> markup.Element {
     let result = markup.Element(element.tag, element.line)
+    result.column = element.column
     for weight in 0..3 {
         for rule in rules {
             if rule.weight == weight && rule.fits(element) {

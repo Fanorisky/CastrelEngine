@@ -207,6 +207,16 @@ export const sampleGroups = [
         help: 'Drag the handle on the right', keys: [],
         modules: ['game.ui', 'game.text']
       },
+      components: {
+        title: 'Components', text: 'A tree, a table, menus and form controls in a dark and a light theme.',
+        help: 'Right click the table, drag the edge between the parts', keys: [],
+        modules: ['game.ui', 'game.richtext']
+      },
+      inventory: {
+        title: 'Inventory', text: 'Drag 500 slots around in a bag that adapts to phones and desktops.',
+        help: 'Drag the items, or right click one', keys: [],
+        modules: ['game.ui', 'game.sprites']
+      },
       dialog: {
         title: 'Dialog', text: 'Open a modal question from a list that scrolls.',
         help: 'Click an item, or use Tab and Enter', keys: [],

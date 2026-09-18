@@ -1,0 +1,102 @@
+// Writes the names that a program uses for the controls of a file.
+import core
+import markup as markup
+import meta
+import schema as schema
+import strings
+import style as style
+
+private class Writer {
+    var code: String = ""
+    // Every control with its type, to notice a file that no longer fits.
+    var shape: String = ""
+
+    private fn add(name: String, more: String, call: String) {
+        this.code += "macro fn ${name}(page${more}) => ${call}\n"
+    }
+    fn element(e: markup.Element, list: String) {
+        let id = e.get("id")
+        if id != "" { this.control(e, id, list) }
+        for child in e.children {
+            if e.tag == "list" { this.element(child, id) } else { this.element(child, list) }
+        }
+    }
+    private fn control(e: markup.Element, id: String, list: String) {
+        let key = meta.quote(id)
+        let full = schema.fullName(list, id)
+        let place = match list { "" => "whole(page)", _ => "page" }
+        let find = match e.tag {
+            "button" => "buttonAt"
+            "label" => "labelAt"
+            "slider" => "sliderAt"
+            "progress" => "progressAt"
+            "checkbox" => "checkBoxAt"
+            "switch" => "checkBoxAt"
+            "input" => "inputAt"
+            "area" => "inputAt"
+            "tabs" => "choiceAt"
+            "dropdown" => "choiceAt"
+            "radio" => "choiceAt"
+            "number" => "numberAt"
+            "color" => "colorAt"
+            "list" => "listAt"
+            "tree" => "treeAt"
+            "table" => "tableAt"
+            _ => match schema.isBox(e.tag) { true => "boxAt", false => "controlAt" }
+        }
+        this.shape += "${list}.${id}:${find} "
+        let kind = match schema.isBox(e.tag) && e.tag != "list" { true => "Box", false => schema.capital(schema.member(e.tag)) }
+        // The kind behind the name keeps it apart from everything the engine has.
+        this.add(full + kind, "", "${find}(${place}, ${key})")
+        let on = "on" + schema.capital(full)
+        if list != "" {
+            // The rows come and go, so the page keeps what their buttons do.
+            if e.tag == "button" { this.add(on, ", run", "onRowClick(whole(page), ${meta.quote(list + "." + id)}, run)") }
+            return
+        }
+        if e.tag == "button" { this.add(on, ", run", "onPress(whole(page), ${key}, run)") }
+        if e.tag == "slider" || e.tag == "number" { this.add(on, ", run", "onNumber(whole(page), ${key}, run)") }
+        if e.tag == "checkbox" || e.tag == "switch" { this.add(on, ", run", "onFlag(whole(page), ${key}, run)") }
+        if e.tag == "input" || e.tag == "area" { this.add(on, ", run", "onText(whole(page), ${key}, run)") }
+        if strings.contains(" tabs dropdown radio list table ", " ${e.tag} ") {
+            this.add(on, ", run", "onIndex(whole(page), ${key}, run)")
+        }
+        if e.tag == "color" { this.add(on, ", run", "onColor(whole(page), ${key}, run)") }
+        if e.tag == "tree" { this.add(on, ", run", "onNode(whole(page), ${key}, run)") }
+        if e.tag == "list" { this.add(on + "Row", ", run", "showRows(whole(page), ${key}, run)") }
+        if e.tag == "table" { this.add(on + "Cell", ", run", "fillCells(whole(page), ${key}, run)") }
+    }
+}
+
+fn shapeOf(root: markup.Element) -> String {
+    let writer = Writer()
+    writer.element(root, "")
+    return writer.shape
+}
+fn writePage(file: meta.File, custom: String) -> core.Result<String, String> {
+    let root = markup.read(file.text)?
+    schema.check(root, custom)?
+    let writer = Writer()
+    writer.element(root, "")
+    return Ok("class Page extends View {\n" +
+        "constructor(styles: [String]) { super(assets.textFile(${meta.quote(file.name)}), sheets(styles)) }\n" +
+        "protected override fn shape() -> String { return ${meta.quote(writer.shape)} }\n}\n" +
+        "fn load(styles: [String] = []) -> Page { return Page(styles) }\n" +
+        "fn whole(page: Page) -> View { return page }\n" + writer.code)
+}
+fn writeStyles(file: meta.File) -> core.Result<String, String> {
+    for rule in style.read(file.text)? {
+        for i in 0..rule.names.length {
+            let place = "${rule.places[i].0}:${rule.places[i].1}: "
+            if !schema.styles(rule.names[i]) { return Err(place + "unknown property ${rule.names[i]}") }
+            // A rule for a type is checked for it, and any other as if it were for a box.
+            var tag = "column"
+            if rule.kind == "" && rule.name != "*" { tag = rule.name }
+            let problem = schema.problemOf(tag, rule.names[i], rule.values[i])
+            if problem != "" { return Err(place + problem) }
+        }
+    }
+    let name = schema.member(strings.replace(strings.replace(file.name, "/", "-"), ".", "-"))
+    if name == "" { return Err("the file needs a name of letters and digits") }
+    return Ok("const ${name} = ${meta.quote(file.name)}\n")
+}

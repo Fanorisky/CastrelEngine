@@ -45,6 +45,11 @@ def template():
     shutil.copytree(repo / "examples/panels", "panels")
     os.chdir("panels")
     assert "3 passed, 0 failed" in run(rook, "test", "tests/panels.rook").stdout
+    assert "4 passed, 0 failed" in run(rook, "test", "tests/typed.rook").stdout
+    page = Path("assets/settings.ui")
+    page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
+    message = run(rook, "test", "tests/typed.rook", code=1).stderr
+    assert "settings.ui:6:28: error: <slider> has no valeu" in message, message
     os.chdir("..")
     path = source("""
 test "first" { window(8, 8, "first", 1); present(); assert(frame() == 1, "tick") }
@@ -521,6 +526,72 @@ class Watching extends Bestiary {
             creatures[0]["habitat"] = "forest"
             creatures[0]["health"] = 23
             write()
+            assert game.wait(60) == 0
+        finally:
+            game.kill()
+    assert "done true" in Path("log").read_text(), Path("log").read_text()
+
+
+def page_watch():
+    Path("game/assets").mkdir(parents=True)
+    shutil.copytree(repo / "examples/panels/src", "game/src")
+    os.rename("game/src/lib.rook", "game/src/panels.rook")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui")\n')
+    first = '<column>\n  <slider id="music" value="0.7"/>\n</column>\n'
+    code = """import fs
+import game
+import game.ui as ui
+import menu as menu
+class Menu extends App {
+    var page: menu.Page = menu.load()
+    var root: ui.Root = ui.Root()
+    var steps: Int = 0
+    override fn init() {
+        this.root.add(this.page)
+        menu.musicSlider(this.page).value = 0.25
+    }
+    override fn update(dt: Float) {
+        this.steps += 1
+        this.root.place(0, 0, 200, 100)
+        this.root.update()
+        SHOW
+    }
+}
+fn main() { run(Menu(), 200, 100, "Menu", 1) }
+"""
+
+    def put(path, text):
+        Path("next").write_text(text)
+        os.replace("next", path)
+
+    def until(ready):
+        limit = time.monotonic() + 60
+        while not ready():
+            assert game.poll() is None and time.monotonic() < limit, Path("log").read_text()
+            time.sleep(0.02)
+
+    def shown(text):
+        until(lambda: Path("seen").exists() and Path("seen").read_text() == text)
+
+    put("game/assets/menu.ui", first)
+    put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", "${menu.musicSlider(this.page).value}")'))
+    with open("log", "w") as log:
+        game = subprocess.Popen([rook, "run", "game", "--offline", "--watch", "--headless", "--frames", "1000000000"],
+                                stdout=log, stderr=log)
+        try:
+            shown("0.25")
+            # A new ID works without a restart, and the page keeps its values.
+            second = first.replace("</column>", '  <checkbox id="shake" value="true">Shake</checkbox>\n</column>')
+            put("game/assets/menu.ui", second)
+            put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", '
+                '"${menu.musicSlider(this.page).value} ${menu.shakeCheckbox(this.page).checked}")'))
+            shown("0.25 true")
+            put("game/assets/menu.ui", second.replace("checkbox", "checkbx"))
+            until(lambda: "menu.ui:3:3: error: unknown element <checkbx>" in Path("log").read_text())
+            put("game/assets/menu.ui", second)
+            put("game/src/main.rook", code.replace("SHOW", 'if menu.shakeCheckbox(this.page).checked '
+                '{ print("done ${this.steps > 100}"); quit() }'))
             assert game.wait(60) == 0
         finally:
             game.kill()

@@ -1,0 +1,220 @@
+// What a file may contain. The generator and the loader both ask here.
+import core
+import markup as markup
+import strings
+
+private const EVERYWHERE = " id class width height min-width max-width min-height max-height grow align-x align-y padding anchor fill color radius visible enabled draggable "
+private const BOXES = " spacing items-x items-y spread wraps stack-below "
+
+private fn within(list: String, name: String) -> Bool { return strings.contains(list, " ${name} ") }
+
+// The attributes of a tag beside the common ones, or "?" for an unknown tag.
+private fn own(tag: String) -> String {
+    return match tag {
+        "column" => BOXES
+        "row" => BOXES
+        "panel" => BOXES
+        "grid" => BOXES + " columns "
+        "scroll" => BOXES + " horizontal bounce snap "
+        "space" => " "
+        "label" => " value wrap "
+        "button" => " value "
+        "progress" => " value "
+        "checkbox" => " value "
+        "switch" => " value "
+        "slider" => " min max step value "
+        "number" => " min max step value decimals "
+        "color" => " value "
+        "input" => " value placeholder "
+        "area" => " value placeholder "
+        "tabs" => " value "
+        "radio" => " value row-height "
+        "dropdown" => " value floating "
+        "image" => " src part "
+        "list" => " spacing columns column-width row-height bounce "
+        "tree" => " row-height "
+        "table" => " row-height "
+        "split" => " position vertical least "
+        _ => "?"
+    }
+}
+fn isBox(tag: String) -> Bool { return within(" column row grid panel scroll list ", tag) }
+// Attributes that decide what is made, not how it looks.
+fn isContent(name: String) -> Bool {
+    return within(" id class value placeholder min max step columns src part wrap horizontal bounce snap decimals " +
+                  "row-height column-width floating position vertical least draggable right ", name)
+}
+
+private fn isNumber(value: String) -> Bool { return match strings.parseFloat(value) { Some(_) => true, None => false } }
+private fn numbers(value: String) -> Int {
+    var count = 0
+    for part in strings.split(value, " ") {
+        if part == "" { continue }
+        if !isNumber(part) { return -1 }
+        count += 1
+    }
+    return count
+}
+fn isColor(value: String) -> Bool {
+    if value.length != 7 || !strings.startsWith(value, "#") { return false }
+    for letter in strings.chars(substring(value, 1, 6)) {
+        if !strings.contains("0123456789abcdefABCDEF", letter) { return false }
+    }
+    return true
+}
+
+// Why a property cannot have this value, or "". Both sides check these.
+fn problemOf(tag: String, name: String, value: String) -> String {
+    let wrong = "${value} is not a value for ${name}"
+    let parts = strings.split(name, ":")
+    if parts.length == 2 {
+        if parts[0] != "fill" { return "only fill can depend on :${parts[1]}" }
+        if !isColor(value) { return "${value} is not a value for fill" }
+        return ""
+    }
+    if isContent(name) { return "" }
+    if within(BOXES, name) && !isBox(tag) { return "<${tag}> has no ${name}" }
+    var fine = true
+    if name == "width" || name == "height" { fine = isNumber(strings.replace(value, "%", "")) }
+    else if within(" min-width max-width min-height max-height grow radius spacing stack-below ", name) { fine = isNumber(value) }
+    else if name == "fill" || name == "color" { fine = isColor(value) }
+    else if within(" align-x align-y items-x items-y ", name) { fine = within(" start center end stretch ", value) }
+    else if name == "spread" { fine = within(" start center end between ", value) }
+    else if name == "padding" { let count = numbers(value); fine = count == 1 || count == 2 || count == 4 }
+    else if name == "anchor" { let count = numbers(value); fine = count == 2 || count == 4 }
+    else if !within(" wraps visible enabled ", name) { return "unknown property ${name}" }
+    if !fine { return wrong }
+    return ""
+}
+
+private fn typeOf(tag: String, name: String) -> String {
+    if name == "value" {
+        if within(" checkbox switch ", tag) { return "true or false" }
+        if tag == "color" { return "a color such as #243047" }
+        if within(" slider number progress tabs radio dropdown ", tag) { return "a number" }
+        return ""
+    }
+    if within(" wrap wraps visible enabled horizontal bounce floating vertical draggable right ", name) { return "true or false" }
+    if within(" min max step columns snap decimals row-height column-width position least ", name) { return "a number" }
+    return ""
+}
+
+private class Checker {
+    var custom: String
+    var problem: String = ""
+    // The names in the program and the IDs they come from.
+    var names: [String] = []
+    var ids: [String] = []
+
+    fn fail(place: (Int, Int), message: String) {
+        if this.problem == "" { this.problem = "${place.0}:${place.1}: ${message}" }
+    }
+    fn attribute(e: markup.Element, index: Int) {
+        let name = e.names[index]
+        let value = e.values[index]
+        let place = e.places[index]
+        let custom = within(this.custom, e.tag)
+        if !custom && !within(EVERYWHERE, name) && !within(own(e.tag), name) {
+            this.fail(place, "<${e.tag}> has no ${name}")
+            return
+        }
+        let type = typeOf(e.tag, name)
+        let fine = match type {
+            "true or false" => value == "true" || value == "false"
+            "a number" => isNumber(value)
+            "" => true
+            _ => isColor(value)
+        }
+        if !fine { this.fail(place, "${name} has to be ${type}, not ${value}"); return }
+        if name == "part" && numbers(value) != 4 { this.fail(place, "part needs x, y, width and height"); return }
+        let problem = problemOf(e.tag, name, value)
+        if problem != "" && !custom { this.fail(place, problem) }
+    }
+    fn element(e: markup.Element, scope: String) {
+        let at = (e.line, e.column)
+        if e.tag == "list" && scope != "" { this.fail(at, "a <list> cannot be inside of another") }
+        if own(e.tag) == "?" && !within(this.custom, e.tag) {
+            this.fail(at, match e.tag == "item" {
+                true => "an <item> belongs into <tabs>, <dropdown>, <radio> or <table>"
+                false => "unknown element <${e.tag}>"
+            })
+            return
+        }
+        for i in 0..e.names.length {
+            this.attribute(e, i)
+            if e.names[i] != "id" { continue }
+            let id = e.values[i]
+            let place = e.places[i]
+            if member(id) == "" { this.fail(e.places[i], "an ID needs letters and digits, and starts with a letter") }
+            let name = fullName(scope, id)
+            for i in 0..this.names.length {
+                if this.names[i] != name { continue }
+                if this.ids[i] == id { this.fail(place, "two elements have the ID ${id}") }
+                else { this.fail(place, "the IDs ${this.ids[i]} and ${id} give the same name") }
+            }
+            this.names.push(name)
+            this.ids.push(id)
+        }
+        if e.text != "" && !within(" label button checkbox switch input area ", e.tag) && !within(this.custom, e.tag) {
+            this.fail(e.textAt, "<${e.tag}> shows no text, put it into a <label>")
+        }
+        if e.tag == "image" && e.get("src") == "" { this.fail(at, "<image> needs src") }
+        if e.tag == "slider" && number(e, "max", 1) <= number(e, "min", 0) { this.fail(at, "min must be below max") }
+        if e.tag == "split" && e.children.length != 2 { this.fail(at, "<split> needs two elements") }
+        if e.tag == "list" && e.children.length != 1 { this.fail(at, "<list> needs one element, which is made for each row") }
+        if (e.tag == "list" || e.tag == "table" || e.tag == "tree") && e.get("id") == "" { this.fail(at, "<${e.tag}> needs an id") }
+        let choice = within(" tabs dropdown radio table ", e.tag)
+        if choice && e.children.length == 0 { this.fail(at, "<${e.tag}> needs an <item>") }
+        var inner = scope
+        if e.tag == "list" { inner = e.get("id") }
+        for child in e.children {
+            if choice {
+                if child.tag != "item" { this.fail((child.line, child.column), "<${e.tag}> only has <item>") }
+                if child.children.length > 0 { this.fail((child.line, child.column), "<item> only has text") }
+                for i in 0..child.names.length {
+                    if e.tag != "table" || !within(" width grow right ", child.names[i]) {
+                        this.fail(child.places[i], "<item> has no ${child.names[i]}")
+                    }
+                }
+            } else { this.element(child, inner) }
+        }
+    }
+}
+fn number(e: markup.Element, name: String, fallback: Float) -> Float {
+    if !e.has(name) { return fallback }
+    return match strings.parseFloat(e.get(name)) { Some(result) => result, None => 0 }
+}
+
+// The name of an ID in the program: "sound-volume" becomes "soundVolume". Empty if it has none.
+fn member(id: String) -> String {
+    var result = ""
+    var raise = false
+    for letter in strings.chars(id) {
+        if letter == "-" || letter == "_" { raise = result != ""; continue }
+        let point = strings.codePoints(letter)[0]
+        let digit = point >= 48 && point <= 57
+        if !digit && !(point >= 65 && point <= 90) && !(point >= 97 && point <= 122) { return "" }
+        if digit && result == "" { return "" }
+        if raise { result += strings.upper(letter) } else { result += letter }
+        raise = false
+    }
+    return result
+}
+fn capital(name: String) -> String { return strings.upper(substring(name, 0, 1)) + substring(name, 1, name.length - 1) }
+// The name of a control, with that of the list around it.
+fn fullName(list: String, id: String) -> String {
+    if list == "" { return member(id) }
+    return member(list) + capital(member(id))
+}
+// Checks a whole file. custom holds the tags that the program adds, separated by commas.
+fn check(root: markup.Element, custom: String) -> core.Result<Bool, String> {
+    let checker = Checker(" " + strings.join(strings.split(strings.replace(custom, " ", ""), ","), " ") + " ")
+    checker.element(root, "")
+    if checker.problem != "" { return Err(checker.problem) }
+    return Ok(true)
+}
+// Whether a property may stand in a style sheet.
+fn styles(name: String) -> Bool {
+    let base = strings.split(name, ":")[0]
+    return !within(" id class ", base) && (within(EVERYWHERE, base) || within(BOXES, base) || isContent(base))
+}
