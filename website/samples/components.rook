@@ -1,5 +1,6 @@
 // Controls for tools, forms and big lists, in two themes.
 import game
+import game.graphics as gfx
 import game.richtext as richtext
 import game.text as fonts
 import game.ui as ui
@@ -88,6 +89,7 @@ class Components extends App {
     override fn init() {
         this.font = [fonts.load("DejaVuSans.ttf", 13)]
         this.apply()
+        gfx.scaleMode("expand")
         this.root.fill()
         let right = ui.Split(this.table(), this.form(), 0, 0, 0, 0)
         right.vertical = true
