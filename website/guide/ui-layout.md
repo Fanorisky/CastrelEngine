@@ -229,15 +229,16 @@ fn main() { run(Styled(), 640, 360, "Theme", 2) }
 | `touchSize` | The smallest size for a finger. Taps close to a smaller control still count for it |
 | `motion` | The seconds that dialogs and menus take to appear, where 0 shows them at once |
 
-`ui.darkTheme()` and `ui.lightTheme()` are ready to use, and take an accent color. `style.hover`, `press`, `focus` and `disabled` change the background of a single control in that state.
+`widgets.darkTheme()` and `widgets.lightTheme()` are ready to use, and take an accent color. `style.hover`, `press`, `focus` and `disabled` change the background of a single control in that state.
 
 ```rook
 import game
 import game.ui as ui
+import game.ui.widgets as widgets
 
 fn main() {
     let root = ui.Root()
-    root.theme = ui.lightTheme(0xc2410c)
+    root.theme = widgets.lightTheme(0xc2410c)
     root.theme.touchSize = 40
 }
 ```

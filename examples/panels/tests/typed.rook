@@ -2,6 +2,7 @@ import bag as bag
 import core
 import game
 import game.ui as ui
+import game.ui.data as data
 import generator as generator
 import lib as panels
 import markup as markup
@@ -102,7 +103,7 @@ test "makes rows from one element" {
     bag.onItemsDropOne(page, fn(index: Int) { log.text += "drop ${index} " })
     bag.onItems(page, fn(index: Int) { log.text += "chose ${index} " })
     bag.onScoresCell(page, fn(row: Int, column: Int) -> String { return "${row}/${column}" })
-    bag.onPlaces(page, fn(node: ui.TreeNode) { log.text += node.label })
+    bag.onPlaces(page, fn(node: data.TreeNode) { log.text += node.label })
     bag.itemsList(page).count = 1000
     bag.scoresTable(page).count = 50
     root.add(page)

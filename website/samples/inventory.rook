@@ -5,6 +5,7 @@ import game.graphics as gfx
 import game.sprites as sprites
 import game.text as fonts
 import game.ui as ui
+import game.ui.widgets as widgets
 import collections
 import strings
 import time
@@ -68,8 +69,8 @@ class Picture extends ui.Control {
 
 class Inventory extends App {
     var root: ui.Root = ui.Root()
-    var toasts: ui.Toasts = ui.Toasts()
-    var menu: ui.ContextMenu = ui.ContextMenu(30)
+    var toasts: widgets.Toasts = widgets.Toasts()
+    var menu: widgets.ContextMenu = widgets.ContextMenu(30)
     var settings: ui.Dialog = ui.Dialog(0, 0, 250, 190)
     var bag: [ui.List<Slot>] = []
     var title: ui.Label = ui.Label("", 0, 0)
@@ -195,7 +196,7 @@ class Inventory extends App {
         this.bag[0].scrollTo(0)
     }
     fn look(light: Bool) {
-        this.root.theme = match light { true => ui.lightTheme(), false => ui.darkTheme() }
+        this.root.theme = match light { true => widgets.lightTheme(), false => widgets.darkTheme() }
         this.root.theme.useFont(this.font[0])
         this.root.theme.touchSize = 40
     }
@@ -260,14 +261,14 @@ class Inventory extends App {
         this.settings.setAnchor(ui.Anchor(0.5, 0.5))
         let column = ui.Column(0, 0, 14)
         column.setAnchor(ui.Anchor(0.5, 0.5))
-        let light = ui.Switch("Light theme", 0, 0)
+        let light = widgets.Switch("Light theme", 0, 0)
         light.changed.connect(fn(on: Bool) { app.look(on) })
         column.add(light)
-        let speed = ui.Switch("Show the speed", 0, 0)
+        let speed = widgets.Switch("Show the speed", 0, 0)
         speed.checked = this.speed
         speed.changed.connect(fn(on: Bool) { app.speed = on })
         column.add(speed)
-        let bounce = ui.Switch("Bouncy list", 0, 0)
+        let bounce = widgets.Switch("Bouncy list", 0, 0)
         bounce.checked = true
         bounce.changed.connect(fn(on: Bool) { app.bag[0].bounce = on })
         column.add(bounce)

@@ -4,18 +4,20 @@ import game.graphics as gfx
 import game.richtext as richtext
 import game.text as fonts
 import game.ui as ui
+import game.ui.data as data
+import game.ui.widgets as widgets
 
 class Components extends App {
     var planets: [String] = ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
     var moons: [Int] = [0, 0, 1, 2, 97, 274, 28, 16]
     var days: [Int] = [88, 225, 365, 687, 4333, 10759, 30687, 60190]
     var root: ui.Root = ui.Root()
-    var toasts: ui.Toasts = ui.Toasts()
+    var toasts: widgets.Toasts = widgets.Toasts()
     var font: [fonts.Font] = []
     var dark: Bool = true
 
     fn apply() {
-        this.root.theme = match this.dark { true => ui.darkTheme(), false => ui.lightTheme() }
+        this.root.theme = match this.dark { true => widgets.darkTheme(), false => widgets.lightTheme() }
         this.root.theme.useFont(this.font[0])
         this.root.theme.touchSize = 36
     }
@@ -23,7 +25,7 @@ class Components extends App {
 
     fn catalog() -> ui.Control {
         let app = this
-        let tree = ui.Tree(0, 0, 200, 300, 24)
+        let tree = data.Tree(0, 0, 200, 300, 24)
         let inner = tree.root("Inner planets")
         let outer = tree.root("Outer planets")
         for i in 0..app.planets.length {
@@ -31,21 +33,21 @@ class Components extends App {
             for moon in 0..app.moons[i] { planet.add("Moon ${moon + 1}") }
         }
         inner.open = true
-        tree.picked.connect(fn(node: ui.TreeNode) { app.say("Picked ${node.label}") })
+        tree.picked.connect(fn(node: data.TreeNode) { app.say("Picked ${node.label}") })
         return tree
     }
     fn table() -> ui.Control {
         let app = this
-        let columns = [ui.TableColumn("Planet", 90, 1), ui.TableColumn("Moons", 70, 0, true),
-                       ui.TableColumn("Days in a year", 130, 0, true)]
-        let table = ui.Table(0, 0, 300, 200, 24, columns, fn(row: Int, column: Int) -> String {
+        let columns = [data.TableColumn("Planet", 90, 1), data.TableColumn("Moons", 70, 0, true),
+                       data.TableColumn("Days in a year", 130, 0, true)]
+        let table = data.Table(0, 0, 300, 200, 24, columns, fn(row: Int, column: Int) -> String {
             if column == 0 { return app.planets[row] }
             if column == 1 { return "${app.moons[row]}" }
             return "${app.days[row]}"
         })
         table.count = app.planets.length
         table.chosen.connect(fn(row: Int) { app.say("${app.planets[row]} has ${app.moons[row]} moons") })
-        let menu = ui.ContextMenu(26)
+        let menu = widgets.ContextMenu(26)
         menu.add("Sort by name", fn() { table.sort(0) }, "A-Z")
         menu.add("Sort by moons", fn() { table.sort(1, false) }, "9-0")
         menu.separator()
@@ -62,22 +64,22 @@ class Components extends App {
         form.sizing.grow = 1
         form.style.padding = ui.Padding(8, 8, 8, 8)
         let left = ui.Column(0, 0, 10)
-        let light = ui.Switch("Light theme", 0, 0)
+        let light = widgets.Switch("Light theme", 0, 0)
         light.changed.connect(fn(on: Bool) { app.dark = !on; app.apply() })
         left.add(light)
-        let amount = ui.NumberInput(0, 0, 130, 26)
+        let amount = widgets.NumberInput(0, 0, 130, 26)
         amount.value = 12
         left.add(amount)
         let pick = ui.Dropdown(app.planets, 0, 0, 130, 26)
         pick.floating = true
         left.add(pick)
-        left.add(ui.Radio(["Calm", "Lively", "Wild"], 0, 0, 22))
+        left.add(widgets.Radio(["Calm", "Lively", "Wild"], 0, 0, 22))
         form.add(left)
-        let picker = ui.ColorPicker(0x6ea8fe, 0, 0, 180, 150)
+        let picker = widgets.ColorPicker(0x6ea8fe, 0, 0, 180, 150)
         picker.changed.connect(fn(color: Int) { app.root.theme.accent = color })
         form.add(picker)
         let text = richtext.RichText(this.font[0], "Right click the table, or <@press>hold it</>.")
-        let label = ui.RichLabel(text, 0, 0)
+        let label = widgets.RichLabel(text, 0, 0)
         label.linked.connect(fn(link: String) { app.say("A link called ${link}") })
         form.add(label)
         let scroll = ui.ScrollView(0, 0, 100, 100)
@@ -91,9 +93,9 @@ class Components extends App {
         this.apply()
         gfx.scaleMode("expand")
         this.root.fill()
-        let right = ui.Split(this.table(), this.form(), 0, 0, 0, 0)
+        let right = widgets.Split(this.table(), this.form(), 0, 0, 0, 0)
         right.vertical = true
-        let all = ui.Split(this.catalog(), right, 0, 0, 0, 0)
+        let all = widgets.Split(this.catalog(), right, 0, 0, 0, 0)
         all.position = 0.3
         all.vertical = canvasWidth() < canvasHeight()
         all.sizing.partWidth = 1

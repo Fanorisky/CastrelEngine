@@ -4,7 +4,8 @@
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,
   split views, context menus, switches, radio buttons, number fields, a color picker, short notes and labels with
-  colors and links. `ui.darkTheme()` and `ui.lightTheme()` are ready to use.
+  colors and links. The larger ones are in `game.ui.data` and `game.ui.widgets`, next to
+  `darkTheme()` and `lightTheme()`.
 - Controls can be dragged and dropped with a mouse, finger, keyboard or gamepad. They show when they are pressed,
   and `theme.touchSize` lets taps close to a small control count.
 - Lists scroll sideways, bounce and snap to pages. `root.fill()` keeps an interface clear of notches, `stackBelow`

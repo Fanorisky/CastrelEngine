@@ -116,7 +116,7 @@ bag.onItems(page, fn(index: Int) { print("chose ${index}") })
 bag.onItemsDrop(page, fn(index: Int) { print("drop ${index}") })
 ```
 
-`<tree id="files">` gives `filesTree(page)` for its `nodes`, and `onFiles` with the chosen `ui.TreeNode`. A `<table id="scores">` has an `<item>` for each column, with `width`, `grow` and `right`. `onScoresCell(page, fn(row: Int, column: Int) -> String)` fills it.
+`<tree id="files">` gives `filesTree(page)` for its `nodes`, and `onFiles` with the chosen `data.TreeNode`. A `<table id="scores">` has an `<item>` for each column, with `width`, `grow` and `right`. `onScoresCell(page, fn(row: Int, column: Int) -> String)` fills it.
 
 ## Without generated names
 

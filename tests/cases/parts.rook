@@ -2,6 +2,8 @@ import game
 import game.richtext as richtext
 import game.text as fonts
 import game.ui as ui
+import game.ui.data as data
+import game.ui.widgets as widgets
 
 class Log {
     var text: String = ""
@@ -17,14 +19,14 @@ class Scene {
 }
 
 class Trees extends Scene {
-    var tree: ui.Tree = ui.Tree(0, 0, 100, 100, 20)
+    var tree: data.Tree = data.Tree(0, 0, 100, 100, 20)
     constructor() {
         let log = this.log
         for name in ["a", "b"] {
             let node = this.tree.root(name)
             for i in 0..2 { node.add("${name}${i}").add("${name}${i}x") }
         }
-        this.tree.picked.connect(fn(node: ui.TreeNode) { log.add(node.label) })
+        this.tree.picked.connect(fn(node: data.TreeNode) { log.add(node.label) })
         this.root.add(this.tree)
     }
     override fn step(tick: Int) {
@@ -43,14 +45,14 @@ class Trees extends Scene {
 }
 
 class Tables extends Scene {
-    var table: ui.Table
+    var table: data.Table
     constructor() {
         super()
         let names = ["pear", "fig", "apple"]
         let counts = [10, 9, 100]
         let log = this.log
-        let columns = [ui.TableColumn("Name", 60, 1), ui.TableColumn("Count", 60, 0, true)]
-        this.table = ui.Table(0, 0, 200, 100, 20, columns, fn(row: Int, column: Int) -> String {
+        let columns = [data.TableColumn("Name", 60, 1), data.TableColumn("Count", 60, 0, true)]
+        this.table = data.Table(0, 0, 200, 100, 20, columns, fn(row: Int, column: Int) -> String {
             if column == 0 { return names[row] }
             return "${counts[row]}"
         })
@@ -73,10 +75,10 @@ class Tables extends Scene {
 }
 
 class Halves extends Scene {
-    var split: ui.Split
+    var split: widgets.Split
     constructor() {
         super()
-        this.split = ui.Split(ui.Panel(0, 0, 10, 10), ui.Panel(0, 0, 10, 10), 0, 0, 208, 100)
+        this.split = widgets.Split(ui.Panel(0, 0, 10, 10), ui.Panel(0, 0, 10, 10), 0, 0, 208, 100)
         this.root.add(this.split)
     }
     override fn step(tick: Int) {
@@ -92,7 +94,7 @@ class Menus extends Scene {
     constructor() {
         let log = this.log
         let panel = ui.Panel(0, 0, 100, 100)
-        let menu = ui.ContextMenu(20)
+        let menu = widgets.ContextMenu(20)
         menu.add("Cut", fn() { log.add("cut") }, "X")
         menu.separator()
         menu.add("Off", fn() { log.add("off") }).enabled = false
@@ -122,10 +124,10 @@ class Menus extends Scene {
 }
 
 class Fields extends Scene {
-    var number: ui.NumberInput = ui.NumberInput(0, 0, 100, 20)
-    var picker: ui.ColorPicker = ui.ColorPicker(0xff0000, 0, 100, 100, 100)
-    var radio: ui.Radio = ui.Radio(["x", "y", "z"], 120, 0, 20)
-    var toggle: ui.Switch = ui.Switch("on", 120, 80)
+    var number: widgets.NumberInput = widgets.NumberInput(0, 0, 100, 20)
+    var picker: widgets.ColorPicker = widgets.ColorPicker(0xff0000, 0, 100, 100, 100)
+    var radio: widgets.Radio = widgets.Radio(["x", "y", "z"], 120, 0, 20)
+    var toggle: widgets.Switch = widgets.Switch("on", 120, 80)
     constructor() {
         let log = this.log
         this.number.maximum = 20
@@ -154,16 +156,16 @@ class Fields extends Scene {
 }
 
 class Notes extends Scene {
-    var toasts: ui.Toasts = ui.Toasts()
+    var toasts: widgets.Toasts = widgets.Toasts()
     var dialog: ui.Dialog = ui.Dialog(20, 20, 100, 50)
-    var words: ui.RichLabel
+    var words: widgets.RichLabel
     constructor() {
         super()
         let log = this.log
         let text = richtext.RichText(fonts.load("DejaVuSans.ttf", 12), "<@a>first</> and <@b>second</>")
-        this.words = ui.RichLabel(text, 0, 100)
+        this.words = widgets.RichLabel(text, 0, 100)
         this.words.linked.connect(fn(link: String) { log.add(link) })
-        this.root.theme = ui.lightTheme()
+        this.root.theme = widgets.lightTheme()
         this.root.place(0, 0, 200, 200)
         this.root.add(this.words)
         this.root.add(this.toasts)

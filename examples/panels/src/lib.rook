@@ -8,6 +8,8 @@ import game.events as events
 import game.graphics as gfx
 import game.sprites as sprites
 import game.ui as ui
+import game.ui.data as data
+import game.ui.widgets as widgets
 import generator as generator
 import markup as markup
 import meta
@@ -33,7 +35,7 @@ private class Cells {
 }
 private class Picker {
     var id: String
-    var run: fn(ui.TreeNode)
+    var run: fn(data.TreeNode)
 }
 // A control with an ID, as text for its value and with its signals.
 private class Entry {
@@ -56,12 +58,12 @@ private class Shelf {
     var boxes: [Kept<ui.CheckBox>] = []
     var inputs: [Kept<ui.TextInput>] = []
     var choices: [Kept<ui.Choice>] = []
-    var numbers: [Kept<ui.NumberInput>] = []
-    var colors: [Kept<ui.ColorPicker>] = []
+    var numbers: [Kept<widgets.NumberInput>] = []
+    var colors: [Kept<widgets.ColorPicker>] = []
     var containers: [Kept<ui.Container>] = []
     var lists: [Kept<ui.List<Row>>] = []
-    var trees: [Kept<ui.Tree>] = []
-    var tables: [Kept<ui.Table>] = []
+    var trees: [Kept<data.Tree>] = []
+    var tables: [Kept<data.Table>] = []
 }
 private fn kept<T>(items: [Kept<T>], id: String) -> [T] {
     for item in items { if item.id == id { return [item.control] } }
@@ -98,12 +100,12 @@ fn progressAt(page: Block, id: String) -> ui.ProgressBar { return one(page.kept(
 fn checkBoxAt(page: Block, id: String) -> ui.CheckBox { return one(page.kept().boxes, id) }
 fn inputAt(page: Block, id: String) -> ui.TextInput { return one(page.kept().inputs, id) }
 fn choiceAt(page: Block, id: String) -> ui.Choice { return one(page.kept().choices, id) }
-fn numberAt(page: Block, id: String) -> ui.NumberInput { return one(page.kept().numbers, id) }
-fn colorAt(page: Block, id: String) -> ui.ColorPicker { return one(page.kept().colors, id) }
+fn numberAt(page: Block, id: String) -> widgets.NumberInput { return one(page.kept().numbers, id) }
+fn colorAt(page: Block, id: String) -> widgets.ColorPicker { return one(page.kept().colors, id) }
 fn boxAt(page: Block, id: String) -> ui.Container { return one(page.kept().containers, id) }
 fn listAt(page: Block, id: String) -> ui.List<Row> { return one(page.kept().lists, id) }
-fn treeAt(page: Block, id: String) -> ui.Tree { return one(page.kept().trees, id) }
-fn tableAt(page: Block, id: String) -> ui.Table { return one(page.kept().tables, id) }
+fn treeAt(page: Block, id: String) -> data.Tree { return one(page.kept().trees, id) }
+fn tableAt(page: Block, id: String) -> data.Table { return one(page.kept().tables, id) }
 fn controlAt(page: Block, id: String) -> ui.Control {
     for entry in page.kept().entries { if entry.id == id { return entry.control } }
     assert(false, "no control has the ID ${id}")
@@ -116,7 +118,7 @@ fn onFlag(page: View, id: String, run: fn(Bool)) { page.onChange(id, fn(value: S
 fn onText(page: View, id: String, run: fn(String)) { page.onChange(id, run) }
 fn onIndex(page: View, id: String, run: fn(Int)) { page.onChange(id, fn(value: String) { run(int(parsed(value))) }) }
 fn onColor(page: View, id: String, run: fn(Int)) { page.onChange(id, fn(value: String) { run(tone(value)) }) }
-fn onNode(page: View, id: String, run: fn(ui.TreeNode)) { page.onPick(id, run) }
+fn onNode(page: View, id: String, run: fn(data.TreeNode)) { page.onPick(id, run) }
 fn showRows(page: View, id: String, run: fn(Row, Int)) { page.showRows(id, run) }
 fn fillCells(page: View, id: String, run: fn(Int, Int) -> String) { page.fillCells(id, run) }
 
@@ -185,7 +187,7 @@ class View extends Block {
         for table in kept(this.shelf.tables, id) { table.refresh() }
     }
     /// Runs with the entry that the player chose in a `<tree>`.
-    fn onPick(id: String, run: fn(ui.TreeNode)) { this.pickers.push(Picker(id, run)) }
+    fn onPick(id: String, run: fn(data.TreeNode)) { this.pickers.push(Picker(id, run)) }
 
     // The controls that a generated page has names for.
     protected fn shape() -> String { return "" }
@@ -320,7 +322,7 @@ class View extends Block {
         let first = this.make(e.children[0], rules, into)?
         let second = this.make(e.children[1], rules, into)?
         this.box = []
-        let split = ui.Split(first, second, 0, 0, sized(length(e.get("width")), 200), sized(length(e.get("height")), 100))
+        let split = widgets.Split(first, second, 0, 0, sized(length(e.get("width")), 200), sized(length(e.get("height")), 100))
         split.vertical = e.get("vertical") == "true"
         split.position = number(e, "position", 0.5)
         split.least = number(e, "least", 40)
@@ -445,7 +447,7 @@ class View extends Block {
         }
         if e.tag == "checkbox" || e.tag == "switch" {
             var box = ui.CheckBox(e.text, 0, 0)
-            if e.tag == "switch" { box = ui.Switch(e.text, 0, 0) }
+            if e.tag == "switch" { box = widgets.Switch(e.text, 0, 0) }
             shelf.boxes.push(Kept<ui.CheckBox>(id, box))
             box.checked = e.get("value") == "true"
             box.changed.connect(fn(value: Bool) { view.changed(id, "${value}") })
@@ -488,8 +490,8 @@ class View extends Block {
             return Ok(choice)
         }
         if e.tag == "number" {
-            let field = ui.NumberInput(0, 0, sized(width, 110), sized(height, 22))
-            shelf.numbers.push(Kept<ui.NumberInput>(id, field))
+            let field = widgets.NumberInput(0, 0, sized(width, 110), sized(height, 22))
+            shelf.numbers.push(Kept<widgets.NumberInput>(id, field))
             field.minimum = number(e, "min", 0)
             field.maximum = number(e, "max", 100)
             field.step = number(e, "step", 1)
@@ -501,33 +503,33 @@ class View extends Block {
             return Ok(field)
         }
         if e.tag == "color" {
-            let picker = ui.ColorPicker(tone(e.get("value", "#ffffff")), 0, 0, sized(width, 160), sized(height, 130))
-            shelf.colors.push(Kept<ui.ColorPicker>(id, picker))
+            let picker = widgets.ColorPicker(tone(e.get("value", "#ffffff")), 0, 0, sized(width, 160), sized(height, 130))
+            shelf.colors.push(Kept<widgets.ColorPicker>(id, picker))
             picker.changed.connect(fn(value: Int) { view.changed(id, picker.code()) })
             keep(shelf, id, picker, fn() -> String { return picker.code() }, fn(value: String) { picker.value = tone(value) })
             return Ok(picker)
         }
         if e.tag == "tree" {
-            let tree = ui.Tree(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)))
-            shelf.trees.push(Kept<ui.Tree>(id, tree))
-            tree.picked.connect(fn(node: ui.TreeNode) { for item in view.pickers { if item.id == id { item.run(node) } } })
+            let tree = data.Tree(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)))
+            shelf.trees.push(Kept<data.Tree>(id, tree))
+            tree.picked.connect(fn(node: data.TreeNode) { for item in view.pickers { if item.id == id { item.run(node) } } })
             keep(shelf, id, tree, fn() -> String { return "" }, fn(value: String) {})
             return Ok(tree)
         }
         if e.tag == "table" {
-            let columns: [ui.TableColumn] = []
+            let columns: [data.TableColumn] = []
             for child in e.children {
                 if child.tag != "item" { continue }
-                columns.push(ui.TableColumn(child.text, number(child, "width", 80), number(child, "grow", 0),
+                columns.push(data.TableColumn(child.text, number(child, "width", 80), number(child, "grow", 0),
                                             child.get("right") == "true"))
             }
             if columns.length == 0 { return Err("<table> needs an <item>") }
-            let table = ui.Table(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)), columns,
+            let table = data.Table(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)), columns,
                                  fn(row: Int, column: Int) -> String {
                 for item in view.cells { if item.id == id { return item.run(row, column) } }
                 return ""
             })
-            shelf.tables.push(Kept<ui.Table>(id, table))
+            shelf.tables.push(Kept<data.Table>(id, table))
             table.chosen.connect(fn(row: Int) { view.changed(id, "${row}") })
             keep(shelf, id, table, fn() -> String { return "" }, fn(value: String) {})
             return Ok(table)
@@ -569,7 +571,7 @@ private class TextButton extends ui.Button {
 
 private fn made(e: markup.Element, items: [String], width: Float, height: Float) -> ui.Choice {
     if e.tag == "tabs" { return ui.Tabs(items, 0, 0, width, height) }
-    if e.tag == "radio" { return ui.Radio(items, 0, 0, max(1, number(e, "row-height", 20))) }
+    if e.tag == "radio" { return widgets.Radio(items, 0, 0, max(1, number(e, "row-height", 20))) }
     let box = ui.Dropdown(items, 0, 0, width, height)
     box.floating = e.get("floating") == "true"
     return box

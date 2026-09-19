@@ -16,11 +16,11 @@ This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `
 | `TextInput` | `TextInput(x, y, w, h)` | `value`, `changed`, `submitted` |
 | `Tabs` | `Tabs(names, x, y, w, h)` | `selected`, `value()`, `changed` |
 | `Dropdown` | `Dropdown(names, x, y, w, h)` | `selected`, `value()`, `changed` |
+| `List` | `List(x, y, w, h, rowHeight, make, show)` | [Rows that are used again](#long-lists), `chosen` |
 | `Radio` | `Radio(names, x, y)` | `selected`, `value()`, `changed` |
 | `Switch` | `Switch(text, x, y)` | `checked`, `changed` |
 | `NumberInput` | `NumberInput(x, y, w, h)` | `value`, `changed`, with `minimum`, `maximum`, `step` and `decimals` |
 | `ColorPicker` | `ColorPicker(color, x, y, w, h)` | `value`, `changed`, and `code()` such as `#6ea8fe` |
-| `List` | `List(x, y, w, h, rowHeight, make, show)` | [Rows that are used again](#long-lists), `chosen` |
 | `Tree` | `Tree(x, y, w, h, rowHeight)` | Entries that open, `picked` |
 | `Table` | `Table(x, y, w, h, rowHeight, columns, cell)` | Columns that sort, `chosen` |
 | `Split` | `Split(first, second, x, y, w, h)` | Two parts with an edge that moves, `position` |
@@ -30,6 +30,8 @@ This page shows each control of `game.ui`. All of them have `x`, `y`, `width`, `
 | `Panel` | `Panel(x, y, w, h)` | A background for other controls |
 | `Dialog` | `Dialog(x, y, w, h)` | A panel that blocks the rest |
 | `Tooltip` | `Tooltip(target, text)` | A hint for another control |
+
+`Tree` and `Table` are in `game.ui.data`. `Radio`, `Switch`, `NumberInput`, `ColorPicker`, `Split`, `RichLabel`, `Toasts`, `ContextMenu` and the ready themes are in `game.ui.widgets`. Import them where you need them, so that other programs stay small.
 
 ## Settings screen
 
@@ -188,6 +190,8 @@ fn main() { run(Bag(), 320, 180, "Bag", 3) }
 ```rook
 import game
 import game.ui as ui
+import game.ui.data as data
+import game.ui.widgets as widgets
 
 class World extends App {
     var root: ui.Root = ui.Root()
@@ -196,22 +200,22 @@ class World extends App {
 
     override fn init() {
         this.root.place(0, 0, 320, 180)
-        let tree = ui.Tree(0, 0, 0, 0, 20)
+        let tree = data.Tree(0, 0, 0, 0, 20)
         let world = tree.root("World")
         world.open = true
         world.add("Harbour")
         world.add("Forest")
-        tree.picked.connect(fn(node: ui.TreeNode) { print(node.label) })
+        tree.picked.connect(fn(node: data.TreeNode) { print(node.label) })
 
         let game = this
-        let columns = [ui.TableColumn("Name", 60, 1), ui.TableColumn("Points", 70, 0, true)]
-        let table = ui.Table(0, 0, 0, 0, 20, columns, fn(row: Int, column: Int) -> String {
+        let columns = [data.TableColumn("Name", 60, 1), data.TableColumn("Points", 70, 0, true)]
+        let table = data.Table(0, 0, 0, 0, 20, columns, fn(row: Int, column: Int) -> String {
             return match column { 0 => game.names[row], _ => "${game.points[row]}" }
         })
         table.count = 3
         table.sort(1, false)
 
-        let split = ui.Split(tree, table, 10, 10, 300, 160)
+        let split = widgets.Split(tree, table, 10, 10, 300, 160)
         split.position = 0.35
         this.root.add(split)
     }
@@ -276,15 +280,16 @@ A `ContextMenu` opens at the pointer, or at the control for keys and gamepads. I
 ```rook
 import game
 import game.ui as ui
+import game.ui.widgets as widgets
 
 class Garden extends App {
     var root: ui.Root = ui.Root()
-    var toasts: ui.Toasts = ui.Toasts()
+    var toasts: widgets.Toasts = widgets.Toasts()
 
     override fn init() {
         this.root.place(0, 0, 320, 180)
         let plant = ui.Button("Right click me", 90, 70, 140, 30)
-        let menu = ui.ContextMenu()
+        let menu = widgets.ContextMenu()
         menu.add("Water", fn() { this.toasts.show("It grows") }, "W")
         menu.separator()
         let seeds = menu.submenu("Plant")

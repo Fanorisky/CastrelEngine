@@ -1,6 +1,4 @@
 namespace game.ui
-public import game.ui.data
-public import game.ui.widgets
 import game
 import game.display as display
 import game.events as events
