@@ -1,0 +1,81 @@
+import game
+import game.ui as ui
+import lib as panels
+import look as look
+import selector as selectors
+import style as style
+import core
+
+class Place {
+    var sheet: String
+    var page: look.Page = look.Page(ui.Control())
+    var node: look.Node = look.Node(ui.Control(), ui.Control(), look.Page(ui.Control()))
+    var control: ui.Button = ui.Button("Play", 0, 0, 40, 20)
+    fn start() {
+        this.page = look.Page(this.control)
+        core.expect(this.page.sheet.read(this.sheet))
+        this.node = look.Node(this.control, this.control, this.page)
+        this.node.tag = "button"
+        this.page.nodes.push(this.node)
+        this.page.measure()
+        this.page.restyle()
+    }
+    fn at(name: String) -> String { return "${floor(this.node.shown(name).at(0) * 100 + 0.5) / 100}" }
+}
+fn made(sheet: String) -> Place { let place = Place(sheet); place.start(); return place }
+fn same(found: String, wanted: String) { assert(found == wanted, "${found}, not ${wanted}") }
+
+test "follows the states of a control" {
+    let place = made("button { opacity: 0.5; &:hover { opacity: 1; &:focus { opacity: 0.2 } } &:disabled { opacity: 0 } }")
+    same(place.at("opacity"), "0.5")
+    place.control.hovered = true
+    place.page.update()
+    same(place.at("opacity"), "1")
+    place.control.focused = true
+    place.page.update()
+    same(place.at("opacity"), "0.2")
+    place.control.enabled = false
+    place.page.update()
+    same(place.at("opacity"), "0")
+}
+test "moves between values" {
+    let place = made("button { opacity: 0; scale: 1; transition: opacity 100ms linear; &.on { opacity: 1; scale: 2 } }")
+    place.node.setClass("on", true)
+    place.node.prepare(true)
+    same(place.at("opacity"), "0")
+    same(place.at("scale"), "2")
+    place.page.advance(0.05)
+    same(place.at("opacity"), "0.5")
+    // Turning around starts from here.
+    place.node.setClass("on", false)
+    place.node.prepare(true)
+    same(place.at("opacity"), "0.5")
+    place.page.advance(0.05)
+    same(place.at("opacity"), "0.25")
+    place.page.advance(0.2)
+    same(place.at("opacity"), "0")
+    place.page.calm = true
+    place.node.setClass("on", true)
+    place.node.prepare(true)
+    same(place.at("opacity"), "1")
+}
+test "plays animations" {
+    let place = made("button { opacity: 1 } .pop { animation: pop 200ms linear 2 } @keyframes pop { from { opacity: 0 } 50% { opacity: 0.8 } to { opacity: 1 } }")
+    assert(place.node.animate("pop") && !place.node.animate("pip"), "names")
+    place.page.advance(0.05)
+    same(place.at("opacity"), "0.4")
+    place.node.setClass("pop", true)
+    place.node.prepare(true)
+    place.page.advance(0.25)
+    place.page.advance(1)
+    same(place.at("opacity"), "1")
+}
+test "follows the size of the canvas and variables" {
+    window(480, 270, "Live", 1)
+    let place = made("\$gap: 3; button { radius: \$gap } @media (max-width: 500) and (orientation: landscape) { button { opacity: 0.5 } } @media (min-width: 900) { button { opacity: 0.1 } }")
+    same(place.at("opacity"), "0.5")
+    same(place.at("radius"), "3")
+    place.page.sheet.setVariable("gap", "8")
+    place.page.restyle()
+    same(place.at("radius"), "8")
+}

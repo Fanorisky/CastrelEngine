@@ -1,0 +1,145 @@
+namespace game.ui.skin
+import game
+import game.filters as filters
+import game.graphics as gfx
+import game.sprites as sprites
+import game.text as fonts
+import game.ui as ui
+
+/// Pictures, gradients, borders, shadows, movement and fonts for any control: `button.skin = [look]`.
+class Look extends ui.Skin {
+    var opacity: Float = 1
+    /// Moves, scales and turns the control when it is drawn. Its place in the layout stays the same.
+    var offset: Vec2 = Vec2()
+    var scale: Vec2 = Vec2(1, 1)
+    /// In radians, like everywhere in the engine.
+    var rotation: Float = 0
+    /// The point that stays in place, as parts of the size.
+    var pivot: Vec2 = Vec2(0.5, 0.5)
+    var filters: [filters.Filter] = []
+
+    /// Draws the area also behind controls that have none, such as labels.
+    var behind: Bool = false
+    /// How solid the fill is.
+    var solid: Float = 1
+    /// The colors of a gradient instead of the fill, from the top down or in the direction of `angle`.
+    var gradient: [gfx.Color] = []
+    var angle: Float = 1.5707963267948966
+    /// Lines at the top, right, bottom and left.
+    var border: [Float] = []
+    var borderColor: gfx.Color = gfx.Color(0)
+    var shadow: Vec2 = Vec2()
+    var shadowBlur: Float = 0
+    var shadowColor: gfx.Color = gfx.Color(0, 0)
+    /// A picture whose edges keep their size.
+    var picture: [sprites.NineSlice] = []
+    /// The color of the ring in focus. -1 is the one of the theme, and -2 draws none.
+    var ring: Int = -1
+
+    /// Replace a part of the theme, also for the controls inside. -1 keeps it.
+    var font: [fonts.Font] = []
+    var foreground: Int = -1
+    var accent: Int = -1
+    var field: Int = -1
+    private var own: ui.Theme = ui.Theme()
+    private var opened: Int = 0
+
+    override fn themed(theme: ui.Theme) -> ui.Theme {
+        if this.font.length == 0 && this.foreground < 0 && this.accent < 0 && this.field < 0 { return theme }
+        let t = this.own
+        t.surface = theme.surface
+        t.field = theme.field
+        t.foreground = theme.foreground
+        t.muted = theme.muted
+        t.accent = theme.accent
+        t.hover = theme.hover
+        t.focus = theme.focus
+        t.radius = theme.radius
+        t.press = theme.press
+        t.selection = theme.selection
+        t.outline = theme.outline
+        t.shadow = theme.shadow
+        t.touchSize = theme.touchSize
+        t.motion = theme.motion
+        t.typeface = theme.typeface
+        if this.font.length > 0 { t.typeface = this.font }
+        if this.foreground >= 0 { t.foreground = this.foreground }
+        if this.accent >= 0 { t.accent = this.accent }
+        if this.field >= 0 { t.field = this.field }
+        return t
+    }
+    override fn begin(control: ui.Control) {
+        this.opened = 0
+        if this.offset.x != 0 || this.offset.y != 0 || this.scale.x != 1 || this.scale.y != 1 || this.rotation != 0 {
+            let x = control.x + control.width * this.pivot.x
+            let y = control.y + control.height * this.pivot.y
+            gfx.transform(x + this.offset.x, y + this.offset.y, this.rotation, this.scale.x, this.scale.y)
+            gfx.transform(-x, -y, 0, 1, 1)
+            this.opened = 2
+        }
+        if this.opacity < 1 { gfx.push(); gfx.opacity(max(0, this.opacity)); this.opened += 1 }
+        if this.filters.length > 0 { filters.begin(this.filters); this.opened += 1 }
+        if this.behind {
+            var fill = control.style.fill
+            if fill < 0 { fill = control.theme.surface }
+            this.area(control, fill, max(0, control.style.radius))
+        }
+    }
+    override fn end(control: ui.Control) {
+        for i in 0..this.opened { gfx.pop() }
+        this.opened = 0
+    }
+    override fn surface(control: ui.Control, fill: Int, radius: Float) -> Bool {
+        this.area(control, fill, radius)
+        return true
+    }
+    private fn area(c: ui.Control, fill: Int, radius: Float) {
+        if this.shadowColor.alpha > 0 { this.castShadow(c, radius) }
+        let marked = c.focused || c.targeted
+        if marked && this.ring != -2 {
+            var color = this.ring
+            if color < 0 { color = c.theme.focus }
+            gfx.roundedRect(c.x - 1, c.y - 1, c.width + 2, c.height + 2, radius + 1, gfx.Color(color))
+        }
+        if this.picture.length > 0 {
+            let p = this.picture[0]
+            if c.width >= p.left + p.right && c.height >= p.top + p.bottom { p.draw(c.x, c.y, c.width, c.height) }
+            else { p.region.stretch(c.x, c.y, c.width, c.height, p.tint) }
+        } else if this.gradient.length > 1 {
+            let x = cos(this.angle) * c.width / 2
+            let y = sin(this.angle) * c.height / 2
+            let mx = c.x + c.width / 2
+            let my = c.y + c.height / 2
+            let paint = gfx.linear(mx - x, my - y, mx + x, my + y)
+            for i in 0..this.gradient.length { paint.add(float(i) / (this.gradient.length - 1), this.gradient[i]) }
+            gfx.Path().rectangle(c.x, c.y, c.width, c.height, radius).fillWith(paint, this.solid)
+        } else if this.solid > 0 {
+            gfx.roundedRect(c.x, c.y, c.width, c.height, radius, gfx.Color(fill, this.solid))
+        }
+        if this.border.length == 4 { this.lines(c, radius) }
+        else if c.theme.outline >= 0 && !marked && !this.behind {
+            gfx.outline(c.x, c.y, c.width, c.height, 1, gfx.Color(c.theme.outline), radius)
+        }
+    }
+    private fn lines(c: ui.Control, radius: Float) {
+        let b = this.border
+        if b[0] == b[1] && b[1] == b[2] && b[2] == b[3] {
+            if b[0] > 0 { gfx.outline(c.x, c.y, c.width, c.height, b[0], this.borderColor, radius) }
+            return
+        }
+        let inner = max(0, c.height - b[0] - b[2])
+        if b[0] > 0 { gfx.rectangle(c.x, c.y, c.width, b[0], this.borderColor) }
+        if b[2] > 0 { gfx.rectangle(c.x, c.y + c.height - b[2], c.width, b[2], this.borderColor) }
+        if b[3] > 0 { gfx.rectangle(c.x, c.y + b[0], b[3], inner, this.borderColor) }
+        if b[1] > 0 { gfx.rectangle(c.x + c.width - b[1], c.y + b[0], b[1], inner, this.borderColor) }
+    }
+    private fn castShadow(c: ui.Control, radius: Float) {
+        let steps = int(clamp(this.shadowBlur, 1, 8))
+        for i in 0..steps {
+            let grow = this.shadowBlur * (i + 1 - steps * 0.5) / steps
+            gfx.roundedRect(c.x + this.shadow.x - grow, c.y + this.shadow.y - grow, max(0, c.width + grow * 2),
+                            max(0, c.height + grow * 2), max(0, radius + grow),
+                            gfx.Color(this.shadowColor.rgb, this.shadowColor.alpha / steps))
+        }
+    }
+}

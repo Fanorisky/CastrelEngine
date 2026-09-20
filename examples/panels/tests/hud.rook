@@ -1,0 +1,3 @@
+import lib as panels
+
+@generate panels.page("hud.ui", "hud.style", "cards.ui")

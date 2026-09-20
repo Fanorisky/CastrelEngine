@@ -34,7 +34,7 @@ test "finds mistakes with their place" {
     expect("<label id=\"1a\"/>", "1:8: an ID needs letters and digits, and starts with a letter")
     expect("<row>\n <label>a</row>", "2:10: </row> found, but <label> of line 2 is open")
     expect("<row>\n <label>a</label>", "1:1: <row> is not closed")
-    expect("<row fill=\"red\"/>", "1:6: red is not a value for fill")
+    expect("<row fill=\"redd\"/>", "1:6: redd is not a value for fill")
     expect("<row fill=\"#12345g\"/>", "1:6: #12345g is not a value for fill")
     expect("<button spacing=\"2\"/>", "1:9: <button> has no spacing")
     expect("<row padding=\"1 2 3\"/>", "1:6: 1 2 3 is not a value for padding")
@@ -63,8 +63,9 @@ test "finds mistakes in style sheets" {
     let cases: [(String, String)] = [
         (".a {\n  width 3\n}", "2:3: expected name: value, got width 3"),
         (".a { width: 3", "1:4: a block is not closed"),
-        (".a, .b c { }", "1:5: a rule is for one type, .class or #id, not .b c"),
-        ("a:over { }", "1:1: a state is :hover, :press, :focus or :disabled, not a:over"),
+        (".a, .b c { }", "0"),
+        (".a, .b > { }", "1:5: .b > is not a selector"),
+        ("a:over { }", "1:1: unknown state :over, there are :hover, :press, :focus, :disabled, :checked, :first-child, :last-child, :odd, :even and :not()"),
         ("} ", "1:1: } closes nothing"),
         (".a { }\n words", "2:2: text outside of a block"),
         ("/* one\n two */ { }", "2:9: a block needs a name"),

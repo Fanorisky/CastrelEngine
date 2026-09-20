@@ -2,6 +2,7 @@
 import core
 import markup as markup
 import meta
+import motion as motions
 import schema as schema
 import strings
 import style as style
@@ -16,9 +17,12 @@ private class Writer {
     }
     fn element(e: markup.Element, list: String) {
         let id = e.get("id")
-        if id != "" { this.control(e, id, list) }
+        // The controls of rows only have names in a <list> with an ID.
+        if id != "" && list != "?" { this.control(e, id, list) }
         for child in e.children {
-            if e.tag == "list" { this.element(child, id) } else { this.element(child, list) }
+            if e.tag == "list" && id != "" { this.element(child, id) }
+            else if e.tag == "list" || e.code("each").length > 0 { this.element(child, "?") }
+            else { this.element(child, list) }
         }
     }
     private fn control(e: markup.Element, id: String, list: String) {
@@ -45,6 +49,10 @@ private class Writer {
             _ => match schema.isBox(e.tag) { true => "boxAt", false => "controlAt" }
         }
         this.shape += "${list}.${id}:${find} "
+        if list == "" {
+            this.add(full + "Class", ", name, on", "setClass(whole(page), ${key}, name, on)")
+            this.add(full + "Play", ", name", "playOn(whole(page), ${key}, name)")
+        }
         let kind = match schema.isBox(e.tag) && e.tag != "list" { true => "Box", false => schema.capital(schema.member(e.tag)) }
         // The kind behind the name keeps it apart from everything the engine has.
         this.add(full + kind, "", "${find}(${place}, ${key})")
@@ -68,34 +76,197 @@ private class Writer {
     }
 }
 
+// Writes the function that shows the data of the program.
+private class Binder {
+    var code: String = ""
+    var shape: String = ""
+    private var loops: Int = 0
+    // What to write once the values of a template end.
+    private var later: [[(markup.Element, String)]] = []
+
+    private fn put(text: String) { this.code += text + "\n" }
+    private fn copy(e: markup.Element, piece: markup.Piece) -> String {
+        return meta.copied(piece.text, piece.line, piece.column, strings.replace(e.file, ":", ""))
+    }
+    private fn text(e: markup.Element, code: markup.Code) -> String {
+        var result = "\"\""
+        for piece in code.pieces {
+            if piece.code { result += " + str(" + this.copy(e, piece) + ")" } else { result += " + " + meta.quote(piece.text) }
+        }
+        return result
+    }
+    fn element(e: markup.Element, scope: String) {
+        if e.outside && this.later.length > 0 { this.later[this.later.length - 1].push((e, scope)); return }
+        this.inside(e, scope)
+    }
+    private fn inside(e: markup.Element, scope: String) {
+        if e.givens.length > 0 {
+            this.put("if true {")
+            this.later.push([])
+            for given in e.givens {
+                var value = given.value.text
+                if !given.value.code && given.type == "String" { value = meta.quote(value) }
+                let place = strings.replace(given.file, ":", "")
+                this.put("let ${given.name}: ${given.type} = " + meta.copied(value, given.value.line, given.value.column, place))
+                this.shape += "${given.name} "
+            }
+        }
+        this.body(e, scope)
+        if e.givens.length > 0 {
+            this.put("}")
+            for item in this.later.pop() { this.element(item.0, item.1) }
+        }
+    }
+    private fn body(e: markup.Element, scope: String) {
+        let cases = e.code("if")
+        for code in cases {
+            this.put("if ${scope}.shown(${code.slot}, " + this.copy(e, code.pieces[0]) + ") {")
+            this.shape += "if${code.slot} "
+        }
+        for code in e.codes {
+            if code.name == "if" || code.name == "each" { continue }
+            let kind = schema.kindOf(e.tag, code.name)
+            this.shape += "${kind}${code.slot} "
+            if kind == "text" { this.put("${scope}.text(${code.slot}, " + this.text(e, code) + ")") }
+            else if kind == "both" { this.both(e, code, scope) }
+            else if kind == "run" { this.put("${scope}.run(${code.slot}, fn() {" + this.copy(e, code.pieces[0]) + "})") }
+            else { this.put("${scope}.${kind}(${code.slot}, " + this.copy(e, code.pieces[0]) + ")") }
+        }
+        let each = e.code("each")
+        if each.length == 0 { for child in e.children { this.element(child, scope) } }
+        for code in each {
+            this.loops += 1
+            let items = "items${this.loops}__"
+            let row = "row${this.loops}__"
+            let piece = code.pieces[0]
+            let names = schema.eachOf(piece.text)
+            let start = piece.text.length - names.2.length
+            this.put("let ${items} = " + this.copy(e, markup.Piece(names.2, true, piece.line, piece.column + start)))
+            this.put("${scope}.rows(${code.slot}, ${items}.length, fn(${row}: Scope) {")
+            this.put("let ${names.0} = ${items}[${row}.rank]")
+            if names.1 != "" { this.put("let ${names.1} = ${row}.rank") }
+            this.shape += "each${code.slot}( "
+            for child in e.children { this.element(child, row) }
+            this.shape += ") "
+            this.put("})")
+        }
+        for code in cases { this.put("}") }
+    }
+    // Shows a variable and writes back what the player enters.
+    private fn both(e: markup.Element, code: markup.Code, scope: String) {
+        let piece = code.pieces[0]
+        var kind = "Number"
+        var type = "Float"
+        if strings.contains(" checkbox switch ", " ${e.tag} ") { kind = "Flag"; type = "Bool" }
+        if e.tag == "input" || e.tag == "area" { kind = "Text"; type = "String" }
+        if strings.contains(" tabs radio dropdown color ", " ${e.tag} ") { kind = "Whole"; type = "Int" }
+        var value = "value__"
+        // Such a control only has whole numbers, so the variable may be one.
+        let step = schema.number(e, "step", match e.tag { "number" => 1, _ => 0.05 })
+        if kind == "Number" && e.tag != "split" && step == floor(step) && schema.number(e, "decimals", 0) == 0 { value = "int(value__)" }
+        this.put("${scope}.both${kind}(${code.slot}, " + this.copy(e, piece) + ", fn(value__: ${type}) {" +
+                 this.copy(e, markup.Piece(piece.text + " = " + value, true, piece.line, piece.column)) + "})")
+    }
+}
+
 fn shapeOf(root: markup.Element) -> String {
     let writer = Writer()
     writer.element(root, "")
-    return writer.shape
+    return writer.shape + slotsOf(root)
 }
-fn writePage(file: meta.File, custom: String) -> core.Result<String, String> {
-    let root = markup.read(file.text)?
-    schema.check(root, custom)?
+// The kinds of all places with code, as one word.
+fn slotsOf(root: markup.Element) -> String {
+    let binder = Binder()
+    binder.element(root, "scope__")
+    if binder.shape == "" { return "" }
+    return "@" + strings.replace(binder.shape, " ", ",")
+}
+// The names that the code of a page uses, from its attribute data="game, player".
+private fn dataOf(root: markup.Element) -> core.Result<[String], String> {
+    let result: [String] = []
+    for name in strings.split(root.get("data", "game"), ",") {
+        let own = strings.trim(name)
+        if !markup.isWord(own) { return Err(root.at() + "data has to be a name such as game") }
+        result.push(own)
+    }
+    return Ok(result)
+}
+private fn named(found: core.Result<Bool, String>, file: String) -> core.Result<Bool, String> {
+    return match found { Ok(_) => Ok(true), Err(problem) => Err(file + ":" + problem) }
+}
+fn writePage(files: [meta.File]) -> core.Result<String, String> {
+    let names: [String] = []
+    let texts: [String] = []
+    let sheets: [String] = []
+    let sheet = style.Sheet()
+    for file in files {
+        if file.name == "" { continue }
+        if strings.endsWith(file.name, ".style") { sheet.file = file.name + ":"; named(sheet.read(file.text), file.name)?; sheets.push(meta.quote(file.name)) }
+        else { names.push(file.name); texts.push(file.text) }
+        if names.length == 0 { return Err("1:1: the first file is the page, and its name ends with .ui") }
+    }
+    checkSheet(sheet)?
+    let root = markup.assemble(names, texts)?
+    var styled: [[String]] = []
+    if sheets.length > 0 { styled = [sheet.classes()] }
+    schema.check(root, root.get("tags"), styled)?
     let writer = Writer()
     writer.element(root, "")
-    return Ok("class Page extends View {\n" +
-        "constructor(styles: [String]) { super(assets.textFile(${meta.quote(file.name)}), sheets(styles)) }\n" +
-        "protected override fn shape() -> String { return ${meta.quote(writer.shape)} }\n}\n" +
-        "fn load(styles: [String] = []) -> Page { return Page(styles) }\n" +
-        "fn whole(page: Page) -> View { return page }\n" + writer.code)
+    let binder = Binder()
+    binder.element(root, "scope__")
+    let data = dataOf(root)?
+    var more = ""
+    for name in names { if name != names[0] { if more != "" { more += ", " } more += "assets.textFile(${meta.quote(name)})" } }
+    var code = "class Page extends View {\n" +
+        "constructor(styles: [String]) { super(assets.textFile(${meta.quote(names[0])}), sheets(styles)); this.pieces = [${more}] }\n" +
+        "protected override fn shape() -> String { return ${meta.quote(writer.shape + slotsOf(root))} }\n}\n" +
+        "fn load(styles: [String] = [${strings.join(sheets, ", ")}]) -> Page { return Page(styles) }\n" +
+        "fn whole(page: Page) -> View { return page }\n" + writer.code
+    if binder.code != "" { code += "macro fn bind(page, ${strings.join(data, ", ")}) => whole(page).bindTo(fn(scope__: Scope) {\n" + binder.code + "})\n" }
+    let known: [String] = []
+    for name in sheet.classes() { code += constant("class", name, known) }
+    for name in sheet.variableNames() { code += constant("style", name, known) }
+    for frames in sheet.frames { code += constant("motion", frames.name, known) }
+    return Ok(code)
 }
-fn writeStyles(file: meta.File) -> core.Result<String, String> {
-    for rule in style.read(file.text)? {
-        for i in 0..rule.names.length {
-            let place = "${rule.places[i].0}:${rule.places[i].1}: "
-            if !schema.styles(rule.names[i]) { return Err(place + "unknown property ${rule.names[i]}") }
-            // A rule for a type is checked for it, and any other as if it were for a box.
-            var tag = "column"
-            if rule.kind == "" && rule.name != "*" { tag = rule.name }
-            let problem = schema.problemOf(tag, rule.names[i], rule.values[i])
-            if problem != "" { return Err(place + problem) }
+private fn constant(kind: String, name: String, known: [String]) -> String {
+    let own = kind + schema.capital(schema.member(name))
+    for item in known { if item == own { return "" } }
+    known.push(own)
+    if own == kind { return "" }
+    return "macro fn ${own}() => ${meta.quote(name)}\n"
+}
+// Why the rules of a sheet cannot work, with the variables, mixins and animations of all sheets.
+fn checkSheet(sheet: style.Sheet) -> core.Result<Bool, String> {
+    for rule in sheet.rules {
+        var tag = "column"
+        let last = rule.selector.last()
+        if last.tag != "" && last.tag != "*" { tag = last.tag }
+        for entry in rule.entries { checkEntry(entry, tag, sheet)? }
+    }
+    for frames in sheet.frames { for step in frames.steps { for entry in step.entries { checkEntry(entry, "column", sheet)? } } }
+    return Ok(true)
+}
+private fn checkEntry(entry: style.Entry, tag: String, all: style.Sheet) -> core.Result<Bool, String> {
+    if !schema.styles(entry.name) { return Err(entry.at() + "unknown property ${entry.name}") }
+    let text = match all.evaluate(entry.value) { Ok(value) => value, Err(_) => "" }
+    if text == "" { return match all.evaluate(entry.value) { Ok(_) => Ok(true), Err(problem) => Err(entry.at() + problem) } }
+    let problem = schema.problemOf(tag, entry.name, text)
+    if problem != "" { return Err(entry.at() + problem) }
+    if entry.name == "transition" || entry.name == "animation" {
+        for timing in match motions.timings(text, entry.name == "animation") { Ok(list) => list, Err(_) => [] } {
+            if entry.name == "animation" && all.animation(timing.name).length == 0 { return Err(entry.at() + "no @keyframes has the name ${timing.name}") }
+            if entry.name == "transition" && timing.name != "all" && (!schema.styles(timing.name) || schema.isContent(timing.name)) {
+                return Err(entry.at() + "unknown property ${timing.name}")
+            }
         }
     }
+    return Ok(true)
+}
+fn writeStyles(file: meta.File) -> core.Result<String, String> {
+    let sheet = style.Sheet()
+    sheet.read(file.text)?
+    checkSheet(sheet)?
     let name = schema.member(strings.replace(strings.replace(file.name, "/", "-"), ".", "-"))
     if name == "" { return Err("the file needs a name of letters and digits") }
     return Ok("const ${name} = ${meta.quote(file.name)}\n")

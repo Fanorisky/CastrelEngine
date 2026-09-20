@@ -1,0 +1,6 @@
+<template name="stat" title="String" amount="Int = 3">
+    <column class="stat">
+        <label id="title">{title}: {amount * 2}</label>
+        <slot/>
+    </column>
+</template>

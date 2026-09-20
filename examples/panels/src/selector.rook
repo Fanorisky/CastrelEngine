@@ -1,0 +1,163 @@
+// Which elements a rule is for, such as `.card > button.main:hover:not(:first-child)`.
+import core
+import strings
+import value as values
+
+const HOVER = 1
+const PRESS = 2
+const FOCUS = 4
+const DISABLED = 8
+const CHECKED = 16
+const FIRST = 32
+const LAST = 64
+const ODD = 128
+const EVEN = 256
+// States that change while the game runs.
+const LIVE = 31
+
+fn stateOf(name: String) -> Int {
+    return match name {
+        "hover" => HOVER
+        "press" => PRESS
+        "active" => PRESS
+        "focus" => FOCUS
+        "disabled" => DISABLED
+        "checked" => CHECKED
+        "first-child" => FIRST
+        "last-child" => LAST
+        "odd" => ODD
+        "even" => EVEN
+        _ => 0
+    }
+}
+
+// Something that rules apply to.
+class Subject {
+    var tag: String = ""
+    var id: String = ""
+    var classes: [String] = []
+    var state: Int = 0
+    var above: [Subject] = []
+
+    fn hasClass(name: String) -> Bool {
+        for item in this.classes { if item == name { return true } }
+        return false
+    }
+}
+
+// One element, such as `button.main:hover`.
+class Part {
+    var tag: String = ""
+    var id: String = ""
+    var classes: [String] = []
+    var state: Int = 0
+    var nots: [Part] = []
+    // Whether the element of the part before is directly around it.
+    var direct: Bool = false
+
+    fn weight() -> Int {
+        var result = this.classes.length * 100
+        for bit in 0..9 { if this.state / (1 << bit) % 2 == 1 { result += 100 } }
+        if this.id != "" { result += 10000 }
+        if this.tag != "" && this.tag != "*" { result += 1 }
+        for part in this.nots { result += part.weight() }
+        return result
+    }
+    // Without `states`, a state that can still come counts as given.
+    fn fits(e: Subject, states: Bool) -> Bool {
+        if this.tag != "" && this.tag != "*" && this.tag != e.tag { return false }
+        if this.id != "" && this.id != e.id { return false }
+        for name in this.classes { if !e.hasClass(name) { return false } }
+        var wanted = this.state
+        if !states { wanted = wanted & ~LIVE }
+        if (e.state & wanted) != wanted { return false }
+        for part in this.nots {
+            if !states && part.depends() { continue }
+            if part.fits(e, true) { return false }
+        }
+        return true
+    }
+    fn depends() -> Bool {
+        if (this.state & LIVE) != 0 { return true }
+        for part in this.nots { if part.depends() { return true } }
+        return false
+    }
+}
+
+class Selector {
+    var parts: [Part]
+    fn weight() -> Int {
+        var result = 0
+        for part in this.parts { result += part.weight() }
+        return result
+    }
+    fn last() -> Part { return this.parts[this.parts.length - 1] }
+    fn fits(e: Subject, states: Bool = true) -> Bool { return this.from(this.parts.length - 1, e, states) }
+    private fn from(index: Int, e: Subject, states: Bool) -> Bool {
+        if !this.parts[index].fits(e, states) { return false }
+        if index == 0 { return true }
+        var above = e.above
+        while above.length > 0 {
+            if this.from(index - 1, above[0], states) { return true }
+            if this.parts[index].direct { return false }
+            above = above[0].above
+        }
+        return false
+    }
+}
+
+private fn part(text: String) -> core.Result<Part, String> {
+    let result = Part()
+    let letters = strings.chars(text)
+    var i = 0
+    while i < letters.length {
+        var kind = letters[i]
+        if kind == "." || kind == "#" || kind == ":" { i += 1 } else { kind = "" }
+        if kind == "" && letters[i] == "*" { result.tag = "*"; i += 1; continue }
+        var name = ""
+        while i < letters.length && values.inName(letters[i]) { name += letters[i]; i += 1 }
+        if name == "" { return Err("${text} is not a selector") }
+        if kind == "." { result.classes.push(name) }
+        else if kind == "#" { result.id = name }
+        else if kind == "" {
+            if result.tag != "" || result.id != "" || result.classes.length > 0 { return Err("${text} is not a selector") }
+            result.tag = name
+        } else if name == "not" && i < letters.length && letters[i] == "(" {
+            var inner = ""
+            var depth = 0
+            while i < letters.length {
+                if letters[i] == "(" { depth += 1 }
+                if letters[i] == ")" { depth -= 1 }
+                inner += letters[i]
+                i += 1
+                if depth == 0 { break }
+            }
+            for item in strings.split(substring(inner, 1, int(max(0, inner.length - 2))), ",") { result.nots.push(part(strings.trim(item))?) }
+        } else {
+            let state = stateOf(name)
+            if state == 0 {
+                return Err("unknown state :${name}, there are :hover, :press, :focus, :disabled, :checked, :first-child, " +
+                           ":last-child, :odd, :even and :not()")
+            }
+            result.state = result.state | state
+        }
+    }
+    return Ok(result)
+}
+fn parse(text: String) -> core.Result<Selector, String> {
+    let parts: [Part] = []
+    var direct = false
+    for word in values.split(strings.replace(text, ">", " > ")) {
+        if word == ">" {
+            if direct || parts.length == 0 { return Err("${text} needs an element on both sides of >") }
+            direct = true
+            continue
+        }
+        let made = part(word)?
+        made.direct = direct
+        direct = false
+        parts.push(made)
+    }
+    if direct || parts.length == 0 { return Err("${text} is not a selector") }
+    return Ok(Selector(parts))
+}

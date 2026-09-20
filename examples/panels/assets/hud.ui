@@ -1,0 +1,16 @@
+<column class="hud" data="game, log">
+    <label id="health" class:danger="game.health < 20">Health {game.health} of {game.most}</label>
+    <progress id="bar" value="{game.health / float(game.most)}"/>
+    <slider id="music" bind="game.music"/>
+    <number id="count" min="0" max="9" bind="game.count"/>
+    <input id="name" bind="game.name"/>
+    <checkbox id="shake" bind="game.shake">Shake {game.count}</checkbox>
+    <button id="heal" enabled="{game.health < game.most}" on-click="game.heal(5)">Heal</button>
+    <label id="dead" if="game.health <= 0">Dead</label>
+    <row id="tags" each="tag, i in game.tags"><button class="tag" on-click="log.text += &quot;${i + 1} ${tag} &quot;">{tag}</button></row>
+    <stat id="gold" title="Gold" amount="{game.gold}"><label id="more">{game.gold} coins</label></stat>
+    <stat id="gems" title="Gems"/>
+    <list id="bag" each="item in game.bag" row-height="20" height="60" on-change="log.text += &quot;bag &quot;">
+        <row><label class:rare="item.count > 5">{item.name} x{item.count}</label><button on-click="item.count += 1">+</button></row>
+    </list>
+</column>

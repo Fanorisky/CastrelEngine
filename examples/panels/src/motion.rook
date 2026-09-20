@@ -1,0 +1,103 @@
+// Curves, and what `transition` and `animation` mean.
+import core
+import game
+import strings
+import value as values
+
+class Curve {
+    var name: String = "ease"
+    var points: [Float] = []
+
+    fn at(t: Float) -> Float {
+        if t <= 0 { return 0 }
+        if t >= 1 { return 1 }
+        if this.name == "steps" { return floor(t * this.points[0]) / this.points[0] }
+        if this.points.length == 4 { return bezier(this.points, t) }
+        return match this.name {
+            "linear" => t
+            "ease-in" => t * t * t
+            "ease-out" => 1 - (1 - t) * (1 - t) * (1 - t)
+            "ease-in-out" => t * t * (3 - 2 * t)
+            "back" => 1 + 2.70158 * (t - 1) * (t - 1) * (t - 1) + 1.70158 * (t - 1) * (t - 1)
+            "elastic" => 1 - cos(t * 14) * (1 - t) * (1 - t) * (1 - t)
+            "bounce" => bounce(t)
+            _ => bezier([0.25, 0.1, 0.25, 1], t)
+        }
+    }
+}
+private fn bounce(t: Float) -> Float {
+    var x = t
+    if x < 0.3636 { return 7.5625 * x * x }
+    if x < 0.7273 { x -= 0.5455; return 7.5625 * x * x + 0.75 }
+    if x < 0.9091 { x -= 0.8182; return 7.5625 * x * x + 0.9375 }
+    x -= 0.9545
+    return 7.5625 * x * x + 0.984375
+}
+private fn bezier(p: [Float], x: Float) -> Float {
+    var low = 0.0
+    var high = 1.0
+    for i in 0..20 {
+        let t = (low + high) / 2
+        if along(p[0], p[2], t) < x { low = t } else { high = t }
+    }
+    return along(p[1], p[3], (low + high) / 2)
+}
+private fn along(a: Float, b: Float, t: Float) -> Float {
+    let s = 1 - t
+    return 3 * s * s * t * a + 3 * s * t * t * b + t * t * t
+}
+private fn curveOf(word: String) -> [Curve] {
+    if strings.contains(" linear ease ease-in ease-out ease-in-out back elastic bounce ", " ${word} ") { return [Curve(word)] }
+    let call = values.called(word)
+    let numbers: [Float] = []
+    for item in call.1 {
+        let found = values.read(item)
+        if found.shape != "n" { return [] }
+        numbers.push(found.at(0))
+    }
+    if call.0 == "cubic-bezier" && numbers.length == 4 && numbers[0] >= 0 && numbers[0] <= 1 && numbers[2] >= 0 && numbers[2] <= 1 {
+        return [Curve("cubic-bezier", numbers)]
+    }
+    if call.0 == "steps" && numbers.length == 1 && numbers[0] >= 1 { return [Curve("steps", numbers)] }
+    return []
+}
+
+// One part of `transition: fill 0.2s ease-out, scale 0.1s` or `animation: pulse 1s infinite`.
+class Timing {
+    var name: String = ""
+    var duration: Float = 0
+    var delay: Float = 0
+    var curve: Curve = Curve()
+    // 0 repeats without an end.
+    var count: Float = 1
+    var alternate: Bool = false
+    var reverse: Bool = false
+    var stays: Bool = false
+}
+fn timings(text: String, animation: Bool) -> core.Result<[Timing], String> {
+    let result: [Timing] = []
+    for part in values.split(text, true) {
+        let timing = Timing()
+        var times = 0
+        for word in values.split(part) {
+            let value = values.read(word)
+            if value.shape == "t" && times < 2 {
+                if times == 0 { timing.duration = value.at(0) } else { timing.delay = value.at(0) }
+                times += 1
+                continue
+            }
+            let curve = curveOf(word)
+            if curve.length > 0 { timing.curve = curve[0]; continue }
+            if animation && value.shape == "n" && value.at(0) > 0 { timing.count = value.at(0); continue }
+            if animation && word == "infinite" { timing.count = 0; continue }
+            if animation && word == "alternate" { timing.alternate = true; continue }
+            if animation && word == "reverse" { timing.reverse = true; continue }
+            if animation && word == "forwards" { timing.stays = true; continue }
+            if timing.name != "" || !values.isName(word) { return Err("${word} does not fit into ${part}") }
+            timing.name = word
+        }
+        if timing.name == "" || times == 0 || timing.duration < 0 { return Err("${part} needs a name and a time such as 0.2s") }
+        result.push(timing)
+    }
+    return Ok(result)
+}

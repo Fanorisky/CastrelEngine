@@ -1,0 +1,710 @@
+// The elements of a page while it runs: which rules hold, and the changes that are under way.
+import core
+import game
+import game.audio as audio
+import game.filters as filters
+import game.graphics as gfx
+import game.input as input
+import game.sprites as sprites
+import game.text as fonts
+import game.touch as touch
+import game.ui as ui
+import game.ui.skin as skin
+import markup as markup
+import motion as motions
+import schema as schema
+import selector as selectors
+import strings
+import style as style
+import value as values
+
+class Property {
+    var name: String
+    var text: String
+    // Whether it holds only in a state such as :hover.
+    var live: Bool
+    var goal: values.Value
+    // What is on the screen.
+    var now: values.Value
+    // Whether this pass over the rules found it.
+    var found: Bool = true
+}
+private class Change {
+    var property: String
+    var from: values.Value
+    var to: values.Value
+    var timing: motions.Timing
+    var time: Float
+}
+private class Play {
+    var timing: motions.Timing
+    var frames: style.Frames
+    // Started by the program and not by a rule.
+    var once: Bool
+    var time: Float = 0
+    var names: [String] = []
+    var values: [values.Value] = []
+}
+
+class Node extends selectors.Subject {
+    var control: ui.Control
+    // The control that the player touches, such as the row around it.
+    var source: ui.Control
+    var box: [ui.Container] = []
+    var checks: [ui.CheckBox] = []
+    var children: [Node] = []
+    var page: Page
+    // The attributes that say how it looks.
+    var names: [String] = []
+    var texts: [String] = []
+    private var properties: [Property] = []
+    private var rules: [style.Rule] = []
+    private var changes: [Change] = []
+    private var plays: [Play] = []
+    private var transition: String = ""
+    private var transitions: [motions.Timing] = []
+    private var animation: String = ""
+    private var look: [skin.Look] = []
+    // 1 if a live state matters for it, and 2 if also for the elements inside.
+    var watch: Int = 0
+    private var started: Bool = false
+    private var typeface: String = ""
+    private var present: Bool = true
+
+    constructor(control: ui.Control, source: ui.Control, page: Page) {
+        super()
+        this.control = control
+        this.source = source
+        this.page = page
+    }
+
+    fn attribute(name: String, text: String) {
+        for i in 0..this.names.length { if this.names[i] == name { this.texts[i] = text; return } }
+        this.names.push(name)
+        this.texts.push(text)
+    }
+    fn setClass(name: String, on: Bool) -> Bool {
+        for i in 0..this.classes.length {
+            if this.classes[i] != name { continue }
+            if on { return false }
+            this.classes.remove(i)
+            return true
+        }
+        if on { this.classes.push(name) }
+        return on
+    }
+    // The bits of the states that change.
+    fn live() -> Int {
+        let c = this.source
+        var result = 0
+        if !this.control.enabled { result = selectors.DISABLED }
+        else {
+            if c.hovered { result = selectors.HOVER }
+            if c.pushed { result += selectors.PRESS }
+            if c.focused { result += selectors.FOCUS }
+        }
+        if c.marked { result += selectors.CHECKED }
+        else { for box in this.checks { if box.checked { result += selectors.CHECKED } } }
+        return result
+    }
+    // Looks for the rules that can hold, after a class or the page changed.
+    fn prepare(deep: Bool) {
+        let sheet = this.page.sheet
+        this.rules.clear()
+        this.watch = 0
+        for rule in sheet.rules {
+            if !rule.active() { continue }
+            if rule.selector.fits(this, false) {
+                this.rules.push(rule)
+                if this.watch == 0 && rule.selector.last().depends() { this.watch = 1 }
+            }
+            let parts = rule.selector.parts
+            for i in 0..parts.length - 1 { if this.watch < 2 && parts[i].depends() && parts[i].fits(this, false) { this.watch = 2 } }
+        }
+        this.state = (this.state & ~selectors.LIVE) | this.live()
+        this.refresh()
+        if deep { for child in this.children { child.prepare(true) } }
+    }
+    fn place(bits: Int) {
+        let next = (this.state & selectors.LIVE) | bits
+        if next == this.state { return }
+        this.state = next
+        this.prepare(true)
+    }
+    // Returns whether a live state changed.
+    fn react() -> Bool {
+        let now = (this.state & ~selectors.LIVE) | this.live()
+        if now == this.state { return false }
+        let entered = (now & selectors.HOVER) > (this.state & selectors.HOVER)
+        this.state = now
+        this.refresh()
+        if entered { this.hear("hover-sound") }
+        if this.watch == 2 { for child in this.children { child.refreshAll() } }
+        return true
+    }
+    private fn refreshAll() { this.refresh(); for child in this.children { child.refreshAll() } }
+
+    // Whether its `if` holds.
+    fn setPresent(on: Bool) {
+        this.present = on
+        this.control.visible = on && this.currentOf("visible").text != "false"
+    }
+    // After an attribute changed.
+    fn again() { this.refresh() }
+
+    // Computes the properties again and starts what follows from the difference.
+    private fn refresh() {
+        for item in this.properties { item.found = false }
+        let sheet = this.page.sheet
+        var important = false
+        let fitting: [style.Rule] = []
+        for rule in this.rules {
+            if !rule.selector.fits(this) { continue }
+            fitting.push(rule)
+            let live = rule.selector.last().depends()
+            for entry in rule.entries {
+                if entry.important { important = true } else { this.want(entry.name, sheet.textOf(entry), live) }
+            }
+        }
+        for i in 0..this.names.length { this.want(this.names[i], this.texts[i], false) }
+        if important {
+            for rule in fitting {
+                let live = rule.selector.last().depends()
+                for entry in rule.entries { if entry.important { this.want(entry.name, sheet.textOf(entry), live) } }
+            }
+        }
+        this.motion()
+        var i = 0
+        while i < this.properties.length {
+            let item = this.properties[i]
+            if !item.found { this.want(item.name, "none", false) }
+            if item.text != item.goal.text { this.turn(item) }
+            if item.text == "none" && item.goal.text == "none" && !this.changing(item.name) { this.properties.remove(i); continue }
+            i += 1
+        }
+        this.started = true
+    }
+    private fn want(name: String, text: String, live: Bool) {
+        if schema.isContent(name) { return }
+        for item in this.properties {
+            if item.name != name { continue }
+            if item.live != live && name == "fill" { item.goal.text = "" }
+            item.text = text
+            item.live = live
+            item.found = true
+            return
+        }
+        if text == "none" { return }
+        if this.watch == 0 && (name == "hover-sound" || name == "cursor") { this.watch = 1 }
+        if name == "cursor" { this.page.pointed(this) }
+        let none = this.usual(name)
+        this.properties.push(Property(name, text, live, none, none))
+    }
+    private fn textFor(name: String) -> String {
+        for item in this.properties { if item.name == name && item.found { return item.text } }
+        return ""
+    }
+    private fn motion() {
+        let transition = this.textFor("transition")
+        if transition != this.transition {
+            this.transition = transition
+            this.transitions = match motions.timings(transition, false) { Ok(list) => list, Err(_) => [] }
+        }
+        let animation = this.textFor("animation")
+        if animation == this.animation { return }
+        this.animation = animation
+        for play in this.plays { if !play.once { this.settle(play) } }
+        var i = this.plays.length
+        while i > 0 { i -= 1; if !this.plays[i].once { this.plays.remove(i) } }
+        match motions.timings(animation, true) {
+            Ok(list) => { for timing in list { for frames in this.page.sheet.animation(timing.name) { this.plays.push(Play(timing, frames, false)) } } }
+            Err(_) => {}
+        }
+        if this.plays.length > 0 { this.page.move(this) }
+    }
+    // Moves a property to its new value, at once or step by step.
+    private fn turn(item: Property) {
+        var goal = this.usual(item.name)
+        if item.text != "none" { goal = normal(item.name, values.read(item.text)) }
+        goal.text = item.text
+        item.goal = goal
+        var i = this.changes.length
+        while i > 0 { i -= 1; if this.changes[i].property == item.name { this.changes.remove(i) } }
+        if this.started && !this.page.calm && goal.numbers.length > 0 && goal.shape == item.now.shape {
+            for timing in this.transitions {
+                if timing.name != item.name && timing.name != "all" || timing.duration + timing.delay <= 0 { continue }
+                this.changes.push(Change(item.name, item.now, goal, timing, 0))
+                this.page.move(this)
+                return
+            }
+        }
+        item.now = goal
+        this.set(item.name, goal, item.live)
+    }
+    private fn changing(name: String) -> Bool {
+        for item in this.changes { if item.property == name { return true } }
+        return false
+    }
+    // Starts an animation of the sheet once.
+    fn animate(name: String) -> Bool {
+        for frames in this.page.sheet.animation(name) {
+            let timing = motions.Timing()
+            timing.duration = 0.4
+            for own in this.page.timingOf(name) { timing.duration = own.duration; timing.curve = own.curve; timing.count = max(1, own.count) }
+            var i = this.plays.length
+            while i > 0 { i -= 1; if this.plays[i].once && this.plays[i].frames.name == name { this.plays.remove(i) } }
+            this.plays.push(Play(timing, frames, true))
+            this.page.move(this)
+            return true
+        }
+        return false
+    }
+    // Returns whether something still moves.
+    fn advance(dt: Float) -> Bool {
+        var i = 0
+        while i < this.changes.length {
+            let change = this.changes[i]
+            change.time += dt
+            let t = change.time - change.timing.delay
+            var amount = 1.0
+            if this.page.calm { amount = 1 } else if change.timing.duration > 0 { amount = clamp(t / change.timing.duration, 0, 1) }
+            let done = amount >= 1
+            for item in this.properties {
+                if item.name != change.property { continue }
+                if done { item.now = item.goal } else { item.now = values.blend(change.from, change.to, change.timing.curve.at(amount)) }
+                this.set(item.name, item.now, item.live || !done)
+            }
+            if done { this.changes.remove(i) } else { i += 1 }
+        }
+        i = 0
+        while i < this.plays.length {
+            let play = this.plays[i]
+            play.time += dt
+            if this.step(play) { i += 1 } else { this.plays.remove(i) }
+        }
+        return this.changes.length > 0 || this.plays.length > 0
+    }
+    // Shows an animation at its time. Returns false when it is over.
+    private fn step(play: Play) -> Bool {
+        let timing = play.timing
+        let time = play.time - timing.delay
+        if time < 0 { return true }
+        var round = 0.0
+        if timing.duration > 0 { round = time / timing.duration }
+        let over = timing.count > 0 && (round >= timing.count || timing.duration <= 0) || this.page.calm
+        if over {
+            if !timing.stays { this.settle(play); return false }
+            round = max(0, timing.count - 0.0001)
+        }
+        var amount = round - floor(round)
+        let back = timing.alternate && int(floor(round)) % 2 == 1
+        if back != timing.reverse { amount = 1 - amount }
+        if over && amount > 0.999 { amount = 1 }
+        for name in namesIn(play.frames) { this.frame(play, name, amount) }
+        return !over
+    }
+    private fn frame(play: Play, name: String, amount: Float) {
+        let base = this.currentOf(name)
+        var from = base
+        var to = base
+        var start = 0.0
+        var end = 1.0
+        var next = false
+        for step in play.frames.steps {
+            for entry in step.entries {
+                if entry.name != name { continue }
+                let value = normal(name, values.read(this.page.sheet.textOf(entry)))
+                if step.place <= amount { from = value; start = step.place }
+                else if !next { to = value; end = step.place; next = true }
+            }
+        }
+        if amount < 1 && from.shape == to.shape && to.numbers.length > 0 {
+            from = values.blend(from, to, play.timing.curve.at(clamp((amount - start) / max(0.0001, end - start), 0, 1)))
+        }
+        this.set(name, from, true)
+        for i in 0..play.names.length { if play.names[i] == name { play.values[i] = from; return } }
+        play.names.push(name)
+        play.values.push(from)
+    }
+    private fn settle(play: Play) {
+        for name in namesIn(play.frames) {
+            var live = false
+            for item in this.properties { if item.name == name { live = item.live } }
+            this.set(name, this.currentOf(name), live)
+        }
+    }
+    /// What the control shows now, also in the middle of a transition.
+    fn shown(name: String) -> values.Value {
+        var i = this.plays.length
+        while i > 0 {
+            i -= 1
+            let play = this.plays[i]
+            for k in 0..play.names.length { if play.names[k] == name { return play.values[k] } }
+        }
+        return this.currentOf(name)
+    }
+    private fn currentOf(name: String) -> values.Value {
+        for item in this.properties { if item.name == name { return item.now } }
+        return this.usual(name)
+    }
+
+    // What a property has when no rule gives one. A text of "none" clears it.
+    private fn usual(name: String) -> values.Value {
+        let theme = this.page.theme()
+        let zero = [0.0, 0.0, 0.0, 0.0]
+        return match name {
+            "opacity" => values.Value("n", [1.0], "none")
+            "scale" => values.Value("n n", [1.0, 1.0], "none")
+            "offset" => values.Value("n n", [0.0, 0.0], "none")
+            "pivot" => values.Value("n n", [0.5, 0.5], "none")
+            "rotation" => values.Value("d", [0.0], "none")
+            "fill" => values.Value("c", tone(theme.surface), "none")
+            "color" => values.Value("c", tone(theme.foreground), "none")
+            "accent" => values.Value("c", tone(theme.accent), "none")
+            "field" => values.Value("c", tone(theme.field), "none")
+            "border-color" => values.Value("c", [0.0, 0.0, 0.0, 0.0], "none")
+            "shadow" => values.Value("n n n c", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "none")
+            "radius" => values.Value("n", [theme.radius], "none")
+            "spacing" => values.Value("n", [0.0], "none")
+            "grow" => values.Value("n", [0.0], "none")
+            "letter-spacing" => values.Value("n", [0.0], "none")
+            "padding" => values.Value("n n n n", zero, "none")
+            "margin" => values.Value("n n n n", zero, "none")
+            "border-width" => values.Value("n n n n", zero, "none")
+            _ => values.Value("", [], "none")
+        }
+    }
+
+    private fn skinned() -> skin.Look {
+        if this.look.length == 0 {
+            let made = skin.Look()
+            // Labels and pictures draw no area of their own.
+            made.behind = this.box.length == 0 && strings.contains(" label image space ", " ${this.tag} ")
+            if made.behind || this.box.length > 0 && this.tag != "panel" { made.solid = 0 }
+            this.look.push(made)
+            this.control.skin.push(made)
+        }
+        return this.look[0]
+    }
+    private fn area() -> skin.Look {
+        for part in this.box { part.filled = true }
+        return this.skinned()
+    }
+
+    private fn set(name: String, v: values.Value, live: Bool) {
+        let c = this.control
+        let s = c.sizing
+        let look = c.style
+        let none = v.text == "none"
+        let words = values.split(v.text)
+        match name {
+            "width" => size(s, this.box.length > 0 || this.started, true, v, none)
+            "height" => size(s, this.box.length > 0 || this.started, false, v, none)
+            "min-width" => { s.minWidth = v.at(0) }
+            "max-width" => { s.maxWidth = v.at(0) }
+            "min-height" => { s.minHeight = v.at(0) }
+            "max-height" => { s.maxHeight = v.at(0) }
+            "grow" => { s.grow = v.at(0) }
+            "radius" => { if none { look.radius = -1 } else { look.radius = max(0, v.at(0)) } }
+            "color" => { this.colored(v, none) }
+            "fill" => { this.painted(v, none, live) }
+            "align-x" => { s.alignX = alignment(v.text) }
+            "align-y" => { s.alignY = alignment(v.text) }
+            "text-align" => { look.align = max2(alignment(v.text), -1) }
+            "visible" => { c.visible = this.present && v.text != "false" }
+            "enabled" => { c.enabled = v.text != "false" }
+            "anchor" => {
+                if none { c.anchor.clear() }
+                else { c.setAnchor(ui.Anchor(v.at(0), v.at(1), v.at(2), v.at(3))) }
+            }
+            "padding" => { let p = v.sides(); look.padding = padded(p, none) }
+            "margin" => { let p = v.sides(); if none { s.margin = [] } else { s.margin = [padded(p, none)] } }
+            "opacity" => { this.skinned().opacity = v.at(0, 1) }
+            "offset" => { this.skinned().offset = Vec2(v.at(0), v.at(1)) }
+            "scale" => { this.skinned().scale = Vec2(v.at(0, 1), v.at(1, v.at(0, 1))) }
+            "rotation" => { this.skinned().rotation = v.at(0) * 0.017453292519943295 }
+            "pivot" => { this.skinned().pivot = Vec2(v.at(0), v.at(1)) }
+            "filter" => { this.skinned().filters = filtersOf(v.text) }
+            "gradient" => {
+                let own = this.area()
+                own.gradient = []
+                own.angle = 1.5707963267948966
+                for i in 0..v.numbers.length / 4 { own.gradient.push(v.color(i * 4)) }
+                if strings.endsWith(v.shape, "d") { own.angle = v.at(v.numbers.length - 1) * 0.017453292519943295 }
+                this.solidity()
+            }
+            "border" => {
+                let own = this.area()
+                own.border = match none { true => [], false => [v.at(0), v.at(0), v.at(0), v.at(0)] }
+                if !none { own.borderColor = v.color(1) }
+            }
+            "border-width" => { this.area().border = match none { true => [], false => v.sides() } }
+            "border-color" => { this.area().borderColor = v.color() }
+            "shadow" => {
+                let own = this.area()
+                own.shadow = Vec2(v.at(0), v.at(1))
+                own.shadowBlur = max(0, v.at(2))
+                own.shadowColor = v.color(3)
+            }
+            "image" => { this.area().picture = pictured(words, v, none) }
+            "ring" => { this.skinned().ring = match none { true => -2, false => v.rgb() } }
+            "accent" => { this.skinned().accent = match none { true => -1, false => v.rgb() } }
+            "field" => { this.skinned().field = match none { true => -1, false => v.rgb() } }
+            "font" => { this.typeset() }
+            "text-shadow" => { this.typeset() }
+            "text-outline" => { this.typeset() }
+            "letter-spacing" => { this.typeset() }
+            _ => {}
+        }
+        for part in this.box {
+            match name {
+                "spacing" => { part.spacing = v.at(0) }
+                "items-x" => { part.itemsX = max2(alignment(v.text), 0) }
+                "items-y" => { part.itemsY = max2(alignment(v.text), 0) }
+                "spread" => { part.spread = max2(alignment(v.text), 0) }
+                "wraps" => { part.wraps = v.text == "true" }
+                "stack-below" => { part.stackBelow = v.at(0) }
+                _ => {}
+            }
+        }
+    }
+    private fn colored(v: values.Value, none: Bool) {
+        var color = -1
+        if !none { color = v.rgb() }
+        this.control.style.foreground = color
+        // The elements inside have it too, unless they have their own.
+        if this.box.length > 0 { this.skinned().foreground = color }
+    }
+    // A color of a state replaces what the theme would show in it.
+    private fn painted(v: values.Value, none: Bool, live: Bool) {
+        let look = this.control.style
+        var color = -1
+        if !none { color = v.rgb() }
+        look.fill = color
+        var own = -1
+        if live { own = color }
+        look.hover = own
+        look.press = own
+        look.focus = own
+        look.disabled = own
+        for part in this.box { part.filled = !none || this.look.length > 0 || this.tag == "panel" }
+        if this.look.length > 0 || !none && (v.alpha() < 1 || this.box.length == 0 && strings.contains(" label image space ", " ${this.tag} ")) {
+            this.skinned()
+            this.solidity()
+        }
+    }
+    private fn solidity() {
+        let own = this.skinned()
+        let fill = this.currentOf("fill")
+        if own.gradient.length > 0 { own.solid = 1; return }
+        if fill.text != "none" { own.solid = fill.alpha(); return }
+        own.solid = match own.behind || this.box.length > 0 && this.tag != "panel" { true => 0.0, false => 1.0 }
+    }
+    // The nearest font around it, with its own shadow and outline.
+    private fn typeset() {
+        var own = ""
+        for name in ["font", "text-shadow", "text-outline", "letter-spacing"] { own += this.currentOf(name).text + ";" }
+        if own == this.typeface { return }
+        this.typeface = own
+        if own == "none;none;none;none;" { this.skinned().font = []; return }
+        let given = this.currentOf("font")
+        var found: [fonts.Font] = []
+        if given.numbers.length == 1 { found = [fontOf(given)] }
+        else { found = this.around() }
+        for base in found {
+            let font = fonts.Font(base.handle, base.pixels)
+            font.scalable = base.scalable
+            font.spacing = this.currentOf("letter-spacing").at(0, base.spacing)
+            let shade = this.currentOf("text-shadow")
+            if shade.numbers.length == 6 { font.shadow = Vec2(shade.at(0), shade.at(1)); font.shadowColor = shade.color(2) }
+            let line = this.currentOf("text-outline")
+            if line.numbers.length == 5 { font.outline = line.at(0); font.outlineColor = line.color(1) }
+            this.skinned().font = [font]
+        }
+    }
+    private fn around() -> [fonts.Font] {
+        var above = this.above
+        while above.length > 0 {
+            for node in this.page.nodeOf(above[0]) { if node.look.length > 0 && node.look[0].font.length > 0 { return node.look[0].font } }
+            above = above[0].above
+        }
+        return this.page.theme().typeface
+    }
+
+    // What the pointer does here.
+    fn cursor() -> String { return this.currentOf("cursor").text }
+    fn hear(name: String) {
+        let file = this.currentOf(name).text
+        if file != "none" && file != "" { audio.load(values.unquoted(file)).play() }
+    }
+}
+
+private fn max2(a: Int, b: Int) -> Int { if a > b { return a } return b }
+private fn tone(rgb: Int) -> [Float] { return [rgb / 65536 % 256, rgb / 256 % 256, rgb % 256, 1.0] }
+private fn normal(name: String, v: values.Value) -> values.Value {
+    if name == "padding" || name == "margin" || name == "border-width" { return values.Value("n n n n", v.sides(), v.text) }
+    if name == "scale" && v.numbers.length == 1 { return values.Value("n n", [v.at(0), v.at(0)], v.text) }
+    if name == "rotation" { return values.Value("d", v.numbers, v.text) }
+    return v
+}
+private fn namesIn(frames: style.Frames) -> [String] {
+    let result: [String] = []
+    for step in frames.steps {
+        for entry in step.entries {
+            var known = false
+            for name in result { known = known || name == entry.name }
+            if !known { result.push(entry.name) }
+        }
+    }
+    return result
+}
+private fn padded(p: [Float], none: Bool) -> ui.Padding {
+    if none { return ui.Padding() }
+    return ui.Padding(p[3], p[0], p[1], p[2])
+}
+private fn alignment(value: String) -> Int {
+    return match value {
+        "start" => ui.START
+        "center" => ui.CENTER
+        "end" => ui.END
+        "stretch" => ui.STRETCH
+        "between" => ui.BETWEEN
+        _ => -1
+    }
+}
+private fn size(s: ui.Sizing, fixed: Bool, across: Bool, v: values.Value, none: Bool) {
+    let amount = v.at(0)
+    if v.shape == "%" || none {
+        if across { s.partWidth = amount / 100 } else { s.partHeight = amount / 100 }
+        if !none { return }
+    }
+    // The control was made with this size.
+    if !fixed { return }
+    if across { s.minWidth = amount; s.maxWidth = amount } else { s.minHeight = amount; s.maxHeight = amount }
+}
+private fn pictured(words: [String], v: values.Value, none: Bool) -> [sprites.NineSlice] {
+    if none || words.length == 0 { return [] }
+    let region = sprites.full(texture(values.unquoted(words[0])))
+    if v.numbers.length == 0 { return [sprites.NineSlice(region, 0, 0, 0, 0)] }
+    let b = v.sides()
+    return [sprites.NineSlice(region, int(b[3]), int(b[0]), int(b[1]), int(b[2]))]
+}
+private fn fontOf(v: values.Value) -> fonts.Font { return fonts.load(values.unquoted(values.split(v.text)[0]), int(v.at(0))) }
+private fn filtersOf(text: String) -> [filters.Filter] {
+    let result: [filters.Filter] = []
+    if text == "none" { return result }
+    for part in values.split(text) {
+        let v = values.read(part)
+        match values.called(part).0 {
+            "blur" => { result.push(filters.blur(v.at(0))) }
+            "glow" => { result.push(filters.glow(v.at(0), v.color(1), v.at(5, 1.5))) }
+            "shadow" => { result.push(filters.shadow(v.at(0), v.at(1), v.at(2), v.color(3))) }
+            "outline" => { result.push(filters.outline(v.at(0), v.color(1))) }
+            "brightness" => { result.push(filters.brightness(v.at(0))) }
+            "contrast" => { result.push(filters.contrast(v.at(0))) }
+            "saturation" => { result.push(filters.saturation(v.at(0))) }
+            "invert" => { result.push(filters.invert()) }
+            "tint" => { result.push(filters.tint(v.color(), v.at(4, 1))) }
+            "hue" => { result.push(filters.hue(v.at(0) * 0.017453292519943295)) }
+            _ => {}
+        }
+    }
+    return result
+}
+
+// What the elements of one page share.
+class Page {
+    var root: ui.Control
+    var sheet: style.Sheet = style.Sheet()
+    var nodes: [Node] = []
+    /// Without transitions and animations, for players who do not like movement.
+    var calm: Bool = false
+    private var moving: [Node] = []
+    private var cursors: [Node] = []
+    private var room: String = ""
+    private var pointer: String = ""
+
+    fn theme() -> ui.Theme { return this.root.theme }
+    fn move(node: Node) {
+        for item in this.moving { if item == node { return } }
+        this.moving.push(node)
+    }
+    fn nodeOf(subject: selectors.Subject) -> [Node] {
+        for node in this.nodes { if node == subject { return [node] } }
+        return []
+    }
+    fn timingOf(name: String) -> [motions.Timing] {
+        for rule in this.sheet.rules {
+            for entry in rule.entries {
+                if entry.name != "animation" { continue }
+                match motions.timings(this.sheet.textOf(entry), true) {
+                    Ok(list) => { for item in list { if item.name == name { return [item] } } }
+                    Err(_) => {}
+                }
+            }
+        }
+        return []
+    }
+    // Whether each @media holds now.
+    fn measure() -> Bool {
+        if this.sheet.media.length == 0 { return false }
+        let now = "${canvasWidth()} ${canvasHeight()} ${touch.available()} ${this.calm}"
+        if now == this.room { return false }
+        this.room = now
+        var changed = false
+        for media in this.sheet.media {
+            var holds = false
+            for group in media.groups {
+                var all = true
+                for item in group { all = all && this.holds(item.0, item.1) }
+                holds = holds || all
+            }
+            changed = changed || holds != media.holds
+            media.holds = holds
+        }
+        if changed { this.sheet.revision += 1 }
+        return changed
+    }
+    private fn holds(name: String, value: String) -> Bool {
+        if strings.startsWith(name, "not ") { return !this.holds(substring(name, 4, name.length - 4), value) }
+        let w = canvasWidth()
+        let h = canvasHeight()
+        let limit = values.read(value).at(0)
+        return match name {
+            "min-width" => w >= limit
+            "max-width" => w <= limit
+            "min-height" => h >= limit
+            "max-height" => h <= limit
+            "min-aspect" => w >= limit * h
+            "max-aspect" => w <= limit * h
+            "orientation" => (w >= h) == (value == "landscape")
+            "touch" => touch.available()
+            _ => this.calm
+        }
+    }
+    fn restyle() { for node in this.nodes { if node.above.length == 0 { node.prepare(true) } } }
+    // Follows the pointer, the focus and the size of the canvas.
+    fn update() {
+        if this.measure() { this.restyle() }
+        for node in this.nodes { if node.watch > 0 { node.react() } }
+        this.point()
+    }
+    fn advance(dt: Float) {
+        var i = 0
+        while i < this.moving.length { if this.moving[i].advance(dt) { i += 1 } else { this.moving.remove(i) } }
+    }
+    fn pointed(node: Node) {
+        for item in this.cursors { if item == node { return } }
+        this.cursors.push(node)
+    }
+    private fn point() {
+        if this.cursors.length == 0 { return }
+        var wanted = "none"
+        for node in this.cursors { if node.source.hovered && node.source.visible { wanted = node.cursor() } }
+        if wanted == this.pointer || wanted == "none" && this.pointer == "" { return }
+        this.pointer = wanted
+        if wanted == "none" { input.cursorDefault(); return }
+        let v = values.read(wanted)
+        input.cursorImage(sprites.full(texture(values.unquoted(values.split(wanted)[0]))), int(v.at(0)), int(v.at(1)))
+    }
+}

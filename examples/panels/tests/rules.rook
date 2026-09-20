@@ -1,0 +1,111 @@
+import core
+import src.markup as markup
+import src.selector as selectors
+import src.style as style
+import src.value as values
+
+fn computed(text: String) -> String {
+    let sheet = style.Sheet()
+    core.expect(sheet.read("\$gold: #efbd74; \$gap: 4;"))
+    return match sheet.evaluate(text) { Ok(value) => value, Err(problem) => problem }
+}
+fn same(found: String, wanted: String) { assert(found == wanted, "${found} instead of ${wanted}") }
+fn element(tag: String, state: Int = 0, classes: [String] = [], id: String = "") -> selectors.Subject {
+    let result = selectors.Subject()
+    result.tag = tag
+    result.state = state
+    result.classes = classes
+    result.id = id
+    return result
+}
+fn failed(text: String) -> String { return match style.Sheet().read(text) { Ok(_) => "read", Err(problem) => problem } }
+
+test "computes values" {
+    same(computed("\$gap * 2 \$gap"), "8 4")
+    same(computed("(\$gap + 2) * 3"), "18")
+    same(computed("calc(100% / 3 * 3)"), "100%")
+    same(computed("2 + 3 * 4 -1"), "14 -1")
+    same(computed("0.2s * 2"), "0.4s")
+    same(computed("max(\$gap, 10) min(3, 1, 2)"), "10 1")
+    same(computed("lighten(#000000, 50%)"), "#808080")
+    same(computed("darken(#ffffff, 0.5)"), "#808080")
+    same(computed("mix(#000000, #ffffff, 25%)"), "#404040")
+    same(computed("alpha(\$gold, 50%)"), "#efbd7480")
+    same(computed("rgba(255, 0, 16, 0.5)"), "#ff001080")
+    same(computed("blur(\$gap) tint(\$gold)"), "blur(4) tint(#efbd74)")
+    same(computed("\$gold 1s, \$gap 2s"), "#efbd74 1s, 4 2s")
+    same(computed("\$gapp"), "unknown variable \$gapp")
+    same(computed("50% + 2"), "+ cannot mix 50% and 2")
+    same(computed("3 / 0"), "a division by zero")
+    same(computed("lighten(red2, 5%)"), "red2 is not a color")
+}
+
+test "describes values" {
+    same(values.read("4 50% 200ms 90deg #fff").shape, "n % t d c")
+    assert(values.read("200ms").at(0) == 0.2 && values.read("#ff000080").rgb() == 0xff0000, "numbers")
+    same(values.read("blur(2, #fff) \"a b.ttf\"").shape, "blur(n, c) \"a b.ttf\"")
+    let half = values.blend(values.read("0 #000000"), values.read("10 #ff0000"), 0.5)
+    assert(half.at(0) == 5 && half.rgb(1) == 0x800000, "blend")
+}
+
+test "finds the elements of a selector" {
+    let card = element("panel", 0, ["card", "big"])
+    let row = element("row")
+    let button = element("button", selectors.HOVER | selectors.FIRST, ["main"], "play")
+    row.above = [card]
+    button.above = [row]
+    for text in ["button", ".card button", ".card row > button", "panel.card.big .main", "#play", "*", "button:hover",
+                 "button.main:hover:first-child", "button:not(.other)", ".card:not(.small) :not(:disabled)", ".card row>.main"] {
+        assert(core.expect(selectors.parse(text)).fits(button), text)
+    }
+    for text in ["label", ".card > button", "panel.card.small button", "button:focus", "button:not(.main)", "row:hover button",
+                 "button:hover:disabled", "button:not(:hover)"] {
+        assert(!core.expect(selectors.parse(text)).fits(button), text)
+    }
+    assert(core.expect(selectors.parse("row:hover button:not(:hover)")).fits(button, false), "without states")
+    assert(!core.expect(selectors.parse("row:hover label")).fits(button, false), "without states")
+    let weights = [("*", 0), ("button", 1), (".a button", 101), ("#x.a:hover", 10200), (".a:not(.b)", 200)]
+    for item in weights { assert(core.expect(selectors.parse(item.0)).weight() == item.1, item.0) }
+}
+
+test "reads nested blocks and mixins" {
+    let sheet = style.Sheet()
+    core.expect(sheet.read("\$gap: 4;\n" +
+        "@mixin card(\$pad: 6, \$tone) { padding: \$pad; fill: \$tone; &:hover { fill: #fff } }\n" +
+        ".card { width: 5; @include card(\$gap, #000); .title, > label { color: #111 } height: 2 }\n" +
+        "@media (max-width: 400) and (touch), not (orientation: portrait) { .card { width: 9 } \$gap: 2; }\n" +
+        "@keyframes pop { from { scale: 0 } 50%, 80% { scale: 2 } to { scale: 1 } }"))
+    let found: [String] = []
+    for rule in sheet.rules { for entry in rule.entries { found.push("${rule.weight} ${entry.name} ${entry.value}") } }
+    let all = "100 width 5,100 padding \$gap,100 fill #000,100 height 2,100 width 9,101 color #111,200 fill #fff,200 color #111"
+    var text = ""
+    for item in found { if text != "" { text += "," } text += item }
+    same(text, all)
+    assert(sheet.media[0].groups.length == 2 && sheet.media[0].groups[1][0].0 == "not orientation", "media")
+    assert(sheet.frames[0].steps.length == 4 && sheet.frames[0].steps[2].place == 0.8, "steps")
+    same(sheet.variable("gap")[0], "4")
+    sheet.media[0].holds = true
+    same(sheet.variable("gap")[0], "2")
+    sheet.setVariable("gap", "7")
+    same(sheet.variable("gap")[0], "7")
+}
+
+test "names the place of a mistake" {
+    let cases = [
+        (".a {\n  b: 1;\n  .c:over { d: 1 }\n}", "3:3: unknown state :over, there are :hover, :press, :focus, :disabled, :checked, :first-child, :last-child, :odd, :even and :not()"),
+        (".a {\n  @include card;\n}", "2:3: unknown mixin card"),
+        ("@mixin a(\$b) { c: \$b }\n.d { @include a; }", "2:6: a needs a value for \$b"),
+        ("@mixin a { c: 1 }\n.d { @include a(2); }", "2:6: a takes 0 values"),
+        ("@media (wide) { }", "1:1: (wide) is not a condition, there are min-width, max-width, min-height, max-height, min-aspect, max-aspect, orientation, touch and calm"),
+        ("@media { }", "1:1: @media needs a condition such as (max-width: 400)"),
+        ("@keyframes a { half { b: 1 } }", "1:16: a step is from, to or a part such as 50%, not half"),
+        ("@page { }", "1:1: unknown @page, there are @media, @keyframes, @mixin and @include"),
+        (".a { \$b: 1; }", "1:6: a variable stands outside of the blocks"),
+        (".a { b: ; }", "1:6: b needs a value"),
+        (".a { b: (1 + 2; }", "1:6: a bracket is not closed"),
+        (".a { b: \"x\n }", "1:11: a quote is not closed"),
+        ("> label { a: 1 }", "1:1: > label needs an element on both sides of >"),
+        (".a { .b {", "1:9: a block is not closed")
+    ]
+    for item in cases { same(failed(item.0), item.1) }
+}

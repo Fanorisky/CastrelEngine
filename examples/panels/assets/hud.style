@@ -1,0 +1,8 @@
+$tone: #ff0000;
+.hud { spacing: 4; .danger { color: $tone; transition: color 200ms linear } }
+.tag:odd { color: #111111 }
+.tag:last-child { color: #222222 }
+.rare { color: #333333 }
+.stat { padding: 2 }
+.big { letter-spacing: 2 }
+@keyframes blink { from { opacity: 0 } to { opacity: 1 } }

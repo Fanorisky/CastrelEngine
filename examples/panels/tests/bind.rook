@@ -1,0 +1,99 @@
+import game
+import game.ui as ui
+import hud as hud
+import lib as panels
+
+class Item { var name: String; var count: Int }
+class Data {
+    var health: Int = 50
+    var most: Int = 100
+    var music: Float = 0.25
+    var count: Int = 2
+    var name: String = "Ada"
+    var shake: Bool = true
+    var gold: Int = 7
+    var tags: [String] = ["a", "b"]
+    var bag: [Item] = []
+    fn heal(amount: Int) { this.health += amount }
+}
+class Log { var text: String = "" }
+
+fn shown() -> (ui.Root, Log, Data, hud.Page) {
+    window(480, 480, "HUD", 1)
+    let root = ui.Root()
+    root.place(0, 0, 480, 480)
+    let data = Data()
+    let log = Log()
+    for i in 0..100 { data.bag.push(Item("item ${i}", i)) }
+    let page = hud.load()
+    hud.bind(page, data, log)
+    root.add(page)
+    root.reflow()
+    return (root, log, data, page)
+}
+
+test "shows the data of the program" {
+    let all = shown()
+    let root = all.0
+    let data = all.2
+    let page = all.3
+    assert(hud.healthLabel(page).value == "Health 50 of 100", hud.healthLabel(page).value)
+    assert(hud.barProgress(page).value == 0.5 && hud.musicSlider(page).value == 0.25, "numbers")
+    assert(hud.nameInput(page).value == "Ada" && hud.shakeCheckbox(page).checked, "texts and flags")
+    assert(hud.shakeCheckbox(page).label == "Shake 2", hud.shakeCheckbox(page).label)
+    assert(hud.goldTitleLabel(page).value == "Gold: 14" && hud.gemsTitleLabel(page).value == "Gems: 6", "templates")
+    assert(hud.moreLabel(page).value == "7 coins", "slots")
+    assert(!hud.deadLabel(page).visible, "if")
+    data.health = 0
+    data.gold = 8
+    root.reflow()
+    assert(hud.healthLabel(page).value == "Health 0 of 100" && hud.deadLabel(page).visible, "changes")
+    assert(page.hasClass("health", "danger") && hud.goldTitleLabel(page).value == "Gold: 16", "classes")
+}
+
+test "writes back what the player enters" {
+    let all = shown()
+    let root = all.0
+    let data = all.2
+    let page = all.3
+    hud.musicSlider(page).value = 0.75
+    hud.countNumber(page).value = 4
+    root.reflow()
+    assert(data.music == 0.75 && data.count == 4, "both ways")
+    data.music = 0.5
+    root.reflow()
+    assert(hud.musicSlider(page).value == 0.5, "the program changes it")
+    hud.shakeCheckbox(page).activate()
+    root.reflow()
+    assert(!data.shake, "a click")
+    hud.healButton(page).activate()
+    assert(data.health == 55, "an action")
+    data.health = 100
+    root.reflow()
+    assert(!hud.healButton(page).enabled, "enabled")
+}
+
+test "repeats elements" {
+    let all = shown()
+    let root = all.0
+    let data = all.2
+    let page = all.3
+    let tags = hud.tagsBox(page)
+    assert(tags.inner().length == 2, "two")
+    data.tags.push("c")
+    root.reflow()
+    assert(tags.inner().length == 3 && tags.inner()[2].visible, "three")
+    tags.inner()[2].activate()
+    data.tags = ["z"]
+    root.reflow()
+    tags.inner()[0].activate()
+    assert(!tags.inner()[1].visible && all.1.text == "3 c 1 z ", all.1.text)
+    let bag = hud.bagList(page)
+    assert(bag.count == 100 && bag.inner().length < 6, "only the visible rows")
+    bag.scrollTo(90)
+    root.reflow()
+    for row in bag.controlOf(90) { row.inner()[0].inner()[1].activate() }
+    assert(data.bag[90].count == 91, "a button in a row")
+    bag.chosen.emit(3)
+    assert(all.1.text == "3 c 1 z bag ", all.1.text)
+}

@@ -46,6 +46,8 @@ def template():
     os.chdir("panels")
     assert "3 passed, 0 failed" in run(rook, "test", "tests/panels.rook").stdout
     assert "4 passed, 0 failed" in run(rook, "test", "tests/typed.rook").stdout
+    for name, count in (("rules", 5), ("live", 4), ("bind", 3)):
+        assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
     page = Path("assets/settings.ui")
     page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
     message = run(rook, "test", "tests/typed.rook", code=1).stderr
@@ -596,6 +598,103 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
         finally:
             game.kill()
     assert "done true" in Path("log").read_text(), Path("log").read_text()
+
+
+def page_data():
+    Path("game/assets").mkdir(parents=True)
+    shutil.copytree(repo / "examples/panels/src", "game/src")
+    os.rename("game/src/lib.rook", "game/src/panels.rook")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    Path("game/src/hud.rook").write_text('import panels as panels\n\n@generate panels.page("hud.ui", "hud.style", "parts.ui")\n')
+    page = '<column>\n  <label id="health" class="{game.mood()}">Health {game.health}</label>\n%s</column>\n'
+    parts = '<template name="stat" title="String" amount="Int">\n  <row><label id="line">{title}: {amount}</label></row>\n</template>\n'
+    sheet = "$low: #ff0000;\n.sad { color: $low }\n.fine { color: #00ff00 }\n"
+
+    def put(path, text):
+        Path("next").write_text(text)
+        os.replace("next", path)
+
+    put("game/assets/hud.ui", page % "")
+    put("game/assets/hud.style", sheet)
+    put("game/assets/parts.ui", parts)
+    code = """import fs
+import game
+import game.ui as ui
+import hud as hud
+class Game extends App {
+    var health: Int = 7
+    var steps: Int = 0
+    var page: hud.Page = hud.load()
+    var root: ui.Root = ui.Root()
+    fn mood() -> String { return match this.health < 9 { true => "sad", false => "fine" } }
+    override fn init() { hud.bind(this.page, this); this.root.add(this.page) }
+    override fn update(dt: Float) {
+        this.steps += 1
+        this.root.place(0, 0, 300, 200)
+        this.root.update()
+        hud.bind(this.page, this)
+        SHOW
+    }
+}
+fn main() { run(Game(), 300, 200, "HUD", 1) }
+"""
+    show = 'fs.writeText("seen", "${hud.healthLabel(this.page).value} ${this.page.problem}")'
+    put("game/src/main.rook", code.replace("SHOW", show))
+
+    def check(path, old, new, message):
+        text = Path(path).read_text()
+        assert old in text, old
+        Path(path).write_text(text.replace(old, new))
+        result = run(rook, "check", "game/src/main.rook", "--offline", code=1).stderr.replace("\\", "/")
+        Path(path).write_text(text)
+        assert message in result, (message, result)
+
+    extra = page % '  <stat id="gold" title="Gold" amount="{game.health * 2}"/>\n'
+    put("game/assets/hud.ui", extra)
+    check("game/assets/hud.ui", "{game.health}", "{game.helth}", "hud.ui:2:57: error: Game has no field 'helth'")
+    check("game/assets/hud.ui", "{game.health * 2}", "{game.mood()}", "hud.ui:3:")
+    check("game/assets/hud.ui", "<stat", "<stats", "hud.ui:3:3: error: unknown element <stats>")
+    check("game/assets/hud.ui", ' title="Gold"', "", "hud.ui:3:3: error: <stat> needs title")
+    check("game/assets/hud.ui", 'class="{game.mood()}"', 'class="sadd"', "hud.ui:2:22: error: no rule is for the class sadd")
+    check("game/assets/hud.ui", "{game.health}", "{game.health", "hud.ui:2:51: error: a { is not closed")
+    check("game/assets/hud.ui", "{game.health}", "{game.health +}", "hud.ui:2:")
+    check("game/assets/parts.ui", "{amount}", "{amonut}", "parts.ui:2:35: error: unknown variable 'amonut'")
+    check("game/assets/hud.style", "$low }", "$lwo }", "hud.style:2:")
+    check("game/assets/hud.style", "#00ff00", "gren", "hud.style:3:")
+    put("game/assets/hud.ui", page % "")
+
+    def until(ready):
+        limit = time.monotonic() + 60
+        while not ready():
+            assert game.poll() is None and time.monotonic() < limit, (seen(), Path("log").read_text())
+            time.sleep(0.02)
+
+    def seen():
+        return Path("seen").read_text() if Path("seen").exists() else None
+
+    with open("log", "w") as log:
+        game = subprocess.Popen([rook, "run", "game", "--offline", "--watch", "--headless", "--frames", "1000000000"],
+                                stdout=log, stderr=log)
+        try:
+            until(lambda: seen() == "Health 7 ")
+            put("game/assets/hud.ui", (page % "").replace("{game.health}", "{game.health * 3}!"))
+            until(lambda: seen() == "Health 21! ")
+            put("game/assets/hud.ui", extra)
+            put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", hud.goldLineLabel(this.page).value)'))
+            until(lambda: seen() == "Gold: 14")
+            put("game/assets/hud.ui", extra.replace("health * 2", "helth * 2"))
+            until(lambda: "hud.ui:3:" in Path("log").read_text())
+            until(lambda: seen() == "Gold: 14")
+            put("game/assets/hud.ui", extra.replace("health * 2", "health * 5"))
+            until(lambda: seen() == "Gold: 35")
+            put("game/assets/parts.ui", parts.replace("{title}: ", "{title} = "))
+            until(lambda: seen() == "Gold = 35")
+            put("game/src/main.rook", code.replace("SHOW", 'if this.steps > 100 { print("done"); quit() }'))
+            assert game.wait(60) == 0
+        finally:
+            game.kill()
+    # Without a restart, the steps go on.
+    assert "done" in Path("log").read_text() and "restart" not in Path("log").read_text(), Path("log").read_text()
 
 
 def packs():

@@ -1,0 +1,253 @@
+// Values of style properties: numbers, colors and words, with sums and variables.
+import core
+import game
+import game.graphics as gfx
+import strings
+
+private const NAMED = " white:#ffffff black:#000000 transparent:#00000000 red:#e5484d green:#46a758 blue:#3e8bd6 yellow:#ffd644 orange:#f5913d gray:#808080 "
+
+// `shape` describes the text: n for a number, % for a part, t for seconds, d for degrees and c for a
+// color, which takes four numbers. Values of the same shape can change into each other.
+class Value {
+    var shape: String
+    var numbers: [Float]
+    var text: String
+
+    fn at(index: Int, fallback: Float = 0) -> Float {
+        if index < this.numbers.length { return this.numbers[index] }
+        return fallback
+    }
+    fn rgb(index: Int = 0) -> Int {
+        return int(clamp(this.at(index), 0, 255) + 0.5) * 65536 + int(clamp(this.at(index + 1), 0, 255) + 0.5) * 256 +
+               int(clamp(this.at(index + 2), 0, 255) + 0.5)
+    }
+    fn alpha(index: Int = 0) -> Float { return clamp(this.at(index + 3), 0, 1) }
+    fn color(index: Int = 0) -> gfx.Color { return gfx.Color(this.rgb(index), this.alpha(index)) }
+    // One, two or four numbers for the top, right, bottom and left.
+    fn sides() -> [Float] {
+        let n = this.numbers
+        if n.length == 1 { return [n[0], n[0], n[0], n[0]] }
+        if n.length == 2 { return [n[0], n[1], n[0], n[1]] }
+        return n
+    }
+}
+fn blend(a: Value, b: Value, amount: Float) -> Value {
+    let numbers: [Float] = []
+    for i in 0..b.numbers.length { numbers.push(a.numbers[i] + (b.numbers[i] - a.numbers[i]) * amount) }
+    return Value(b.shape, numbers, "")
+}
+
+// Cuts at spaces or commas, but not inside of brackets and quotes.
+fn split(text: String, commas: Bool = false) -> [String] {
+    let result: [String] = []
+    var part = ""
+    var depth = 0
+    var quoted = false
+    for letter in strings.chars(text) {
+        if letter == "\"" { quoted = !quoted }
+        if !quoted {
+            if letter == "(" { depth += 1 }
+            if letter == ")" { depth -= 1 }
+            let ends = match commas { true => letter == ",", false => letter == " " || letter == "\n" || letter == "\t" || letter == "\r" }
+            if ends && depth == 0 {
+                if strings.trim(part) != "" { result.push(strings.trim(part)) }
+                part = ""
+                continue
+            }
+        }
+        part += letter
+    }
+    if strings.trim(part) != "" { result.push(strings.trim(part)) }
+    return result
+}
+fn unquoted(text: String) -> String {
+    if text.length > 1 && strings.startsWith(text, "\"") && strings.endsWith(text, "\"") { return substring(text, 1, text.length - 2) }
+    return text
+}
+// The name and the arguments of `name(a, b)`. The name is empty for anything else.
+fn called(text: String) -> (String, [String]) {
+    if !strings.endsWith(text, ")") { return ("", []) }
+    match strings.indexOf(text, "(") {
+        None => { return ("", []) }
+        Some(at) => {
+            let name = substring(text, 0, at)
+            if name == "" || strings.contains(name, "\"") { return ("", []) }
+            return (name, split(substring(text, at + 1, text.length - at - 2), true))
+        }
+    }
+}
+fn isName(text: String) -> Bool {
+    for letter in strings.chars(text) { if !inName(letter) { return false } }
+    return text != ""
+}
+fn inName(letter: String) -> Bool {
+    let c = strings.codePoints(letter)[0]
+    return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || letter == "-" || letter == "_"
+}
+
+// The kind of a number, or "" for something else.
+private fn number(text: String) -> (String, Float) {
+    var kind = "n"
+    var digits = text
+    var factor = 1.0
+    if strings.endsWith(text, "%") { kind = "%"; digits = substring(text, 0, text.length - 1) }
+    else if strings.endsWith(text, "px") { digits = substring(text, 0, text.length - 2) }
+    else if strings.endsWith(text, "ms") { kind = "t"; factor = 0.001; digits = substring(text, 0, text.length - 2) }
+    else if strings.endsWith(text, "deg") { kind = "d"; digits = substring(text, 0, text.length - 3) }
+    else if strings.endsWith(text, "s") { kind = "t"; digits = substring(text, 0, text.length - 1) }
+    return match strings.parseFloat(digits) { Some(found) => (kind, found * factor), None => ("", 0.0) }
+}
+// Red, green, blue and alpha of a color, or nothing.
+fn colorOf(text: String) -> [Float] {
+    var code = text
+    if !strings.startsWith(code, "#") {
+        match strings.indexOf(NAMED, " ${text}:") {
+            None => { return [] }
+            Some(at) => { code = strings.split(substring(NAMED, at + text.length + 2, 10), " ")[0] }
+        }
+    }
+    if code.length == 4 {
+        let c = strings.chars(code)
+        code = "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3]
+    }
+    if code.length != 7 && code.length != 9 { return [] }
+    for letter in strings.chars(substring(code, 1, code.length - 1)) {
+        if !strings.contains("0123456789abcdefABCDEF", letter) { return [] }
+    }
+    let color = gfx.hex(code)
+    return [color.red(), color.green(), color.blue(), color.alpha]
+}
+
+fn read(text: String) -> Value {
+    let numbers: [Float] = []
+    let shape = describe(text, numbers)
+    return Value(shape, numbers, text)
+}
+private fn describe(text: String, numbers: [Float]) -> String {
+    let shapes: [String] = []
+    for part in split(text) {
+        let call = called(part)
+        if call.0 != "" {
+            let inner: [String] = []
+            for argument in call.1 { inner.push(describe(argument, numbers)) }
+            shapes.push("${call.0}(${strings.join(inner, ", ")})")
+            continue
+        }
+        let found = number(part)
+        if found.0 != "" { numbers.push(found.1); shapes.push(found.0); continue }
+        let color = colorOf(part)
+        if color.length == 4 { for item in color { numbers.push(item) } shapes.push("c"); continue }
+        shapes.push(part)
+    }
+    return strings.join(shapes, " ")
+}
+
+// Computes sums, colors and variables. `find` gives the text of a variable.
+fn evaluate(text: String, find: fn(String) -> [String]) -> core.Result<String, String> {
+    if !strings.contains(text, "$") && !strings.contains(text, "(") && !strings.contains(text, " * ") &&
+       !strings.contains(text, " / ") && !strings.contains(text, " + ") && !strings.contains(text, " - ") { return Ok(text) }
+    return compute(text, find, 0)
+}
+private fn compute(text: String, find: fn(String) -> [String], depth: Int) -> core.Result<String, String> {
+    if depth > 24 { return Err("${text} depends on itself") }
+    let lists: [String] = []
+    for list in split(text, true) {
+        let parts: [String] = []
+        for part in split(list) {
+            if strings.startsWith(part, "$") {
+                let name = substring(part, 1, part.length - 1)
+                let found = find(name)
+                if found.length == 0 { return Err("unknown variable $" + name) }
+                parts.push(compute(found[0], find, depth + 1)?)
+                continue
+            }
+            if strings.startsWith(part, "(") && strings.endsWith(part, ")") {
+                parts.push(compute(substring(part, 1, part.length - 2), find, depth + 1)?)
+                continue
+            }
+            let call = called(part)
+            if call.0 == "" { parts.push(part); continue }
+            let arguments: [String] = []
+            for argument in call.1 { arguments.push(compute(argument, find, depth + 1)?) }
+            parts.push(change(call.0, arguments)?)
+        }
+        lists.push(strings.join(sums(sums(parts, "*", "/")?, "+", "-")?, " "))
+    }
+    return Ok(strings.join(lists, ", "))
+}
+private fn sums(parts: [String], first: String, second: String) -> core.Result<[String], String> {
+    let result: [String] = []
+    var i = 0
+    while i < parts.length {
+        let part = parts[i]
+        i += 1
+        if part != first && part != second || result.length == 0 || i >= parts.length { result.push(part); continue }
+        let left = number(result[result.length - 1])
+        let right = number(parts[i])
+        i += 1
+        if left.0 == "" || right.0 == "" { return Err("${part} needs a number on both sides") }
+        if left.0 != right.0 && (left.0 != "n" && right.0 != "n" || part == "+" || part == "-") {
+            return Err("${part} cannot mix ${result[result.length - 1]} and ${parts[i - 1]}")
+        }
+        if part == "/" && right.1 == 0 { return Err("a division by zero") }
+        let sum = match part { "*" => left.1 * right.1, "/" => left.1 / right.1, "+" => left.1 + right.1, _ => left.1 - right.1 }
+        var kind = left.0
+        if kind == "n" { kind = right.0 }
+        let unit = match kind { "%" => "%", "t" => "s", "d" => "deg", _ => "" }
+        result[result.length - 1] = "${sum}${unit}"
+    }
+    return Ok(result)
+}
+private fn change(name: String, arguments: [String]) -> core.Result<String, String> {
+    if name == "calc" && arguments.length == 1 { return Ok(arguments[0]) }
+    if name == "min" || name == "max" {
+        if arguments.length == 0 { return Err("${name}() needs numbers") }
+        var best = arguments[0]
+        for item in arguments {
+            let a = number(item)
+            let b = number(best)
+            if a.0 == "" || a.0 != b.0 { return Err("${name}() needs numbers of one kind") }
+            if name == "min" && a.1 < b.1 || name == "max" && a.1 > b.1 { best = item }
+        }
+        return Ok(best)
+    }
+    if name == "rgb" || name == "rgba" {
+        let parts: [Float] = []
+        for item in arguments { let found = number(item); if found.0 == "n" { parts.push(found.1) } }
+        if parts.length != arguments.length || parts.length < 3 || parts.length > 4 { return Err("${name}() needs red, green and blue") }
+        if parts.length == 3 { parts.push(1) }
+        return Ok(code(parts))
+    }
+    if name == "lighten" || name == "darken" || name == "alpha" || name == "mix" {
+        let count = match name { "mix" => 3, _ => 2 }
+        if arguments.length != count { return Err("${name}() needs ${count} values") }
+        let color = colorOf(arguments[0])
+        let amount = number(arguments[count - 1])
+        if color.length == 0 { return Err("${arguments[0]} is not a color") }
+        if amount.0 != "%" && amount.0 != "n" { return Err("${name}() needs an amount such as 20%") }
+        var part = amount.1
+        if amount.0 == "%" { part /= 100 }
+        if name == "alpha" { return Ok(code([color[0], color[1], color[2], part])) }
+        var other: [Float] = [255, 255, 255, color[3]]
+        if name == "darken" { other = [0, 0, 0, color[3]] }
+        if name == "mix" {
+            other = colorOf(arguments[1])
+            if other.length == 0 { return Err("${arguments[1]} is not a color") }
+        }
+        let mixed: [Float] = []
+        for i in 0..4 { mixed.push(color[i] + (other[i] - color[i]) * part) }
+        return Ok(code(mixed))
+    }
+    return Ok("${name}(${strings.join(arguments, ", ")})")
+}
+private fn code(parts: [Float]) -> String {
+    var result = "#"
+    for i in 0..4 {
+        var amount = parts[i]
+        if i == 3 { amount *= 255 }
+        let whole = int(clamp(amount, 0, 255) + 0.5)
+        if i == 3 && whole == 255 { break }
+        result += substring("0123456789abcdef", whole / 16, 1) + substring("0123456789abcdef", whole % 16, 1)
+    }
+    return result
+}

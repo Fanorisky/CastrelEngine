@@ -114,13 +114,15 @@ class Theme {
         if this.typeface.length > 0 { return this.typeface[0].height(value, width) }
         return this.fold(value, width).length * 10 - 3
     }
-    fn writeWrapped(value: String, x: Float, y: Float, width: Float, color: Int) {
+    fn writeWrapped(value: String, x: Float, y: Float, width: Float, color: Int, align: Int = 0) {
         if this.typeface.length > 0 {
-            this.typeface[0].drawBox(value, floor(x + 0.5), floor(y + 0.5), width, 0, gfx.Color(color))
+            this.typeface[0].drawBox(value, floor(x + 0.5), floor(y + 0.5), width, align, gfx.Color(color))
             return
         }
         let lines = this.fold(value, width)
-        for i in 0..lines.length { text(lines[i], x, y + i * 10, color, 1) }
+        for i in 0..lines.length {
+            text(lines[i], x + floor((width - lines[i].length * 6) * align * 0.5), y + i * 10, color, 1)
+        }
     }
 }
 class Style {
@@ -133,6 +135,18 @@ class Style {
     var press: Int = -1
     var focus: Int = -1
     var disabled: Int = -1
+    // START, CENTER or END for the text of a label or a button. INHERIT keeps the usual place.
+    var align: Int = -1
+}
+// Changes how a control looks beyond its colors. `game.ui.skin` has one that a program can use.
+class Skin {
+    // The theme of the control and of everything inside it.
+    fn themed(theme: Theme) -> Theme { return theme }
+    // Run before and after the control and its children are drawn.
+    fn begin(control: Control) {}
+    fn end(control: Control) {}
+    // Draws the area behind the content, or returns false for the usual one.
+    fn surface(control: Control, fill: Int, radius: Float) -> Bool { return false }
 }
 // Where a child lies in its cell, and where the children lie in a larger container.
 const INHERIT = -1
@@ -158,6 +172,11 @@ class Sizing {
     var grow: Float = 0
     var alignX: Int = -1
     var alignY: Int = -1
+    // Free space around the control inside a container.
+    var margin: [Padding] = []
+
+    fn marginX() -> Float { if this.margin.length == 0 { return 0 } return this.margin[0].left + this.margin[0].right }
+    fn marginY() -> Float { if this.margin.length == 0 { return 0 } return this.margin[0].top + this.margin[0].bottom }
 }
 // Fades in and rises a little. Ends with gfx.pop().
 private fn appear(stage: Float) {
@@ -202,6 +221,7 @@ class Control {
     var anchor: [Anchor] = []
     var theme: Theme = Theme()
     var sizing: Sizing = Sizing()
+    var skin: [Skin] = []
     // The largest size that fits around it, or 0 if that is open.
     protected var roomWidth: Float = 0
     protected var roomHeight: Float = 0
@@ -277,6 +297,7 @@ class Control {
     }
     fn layout(theme: Theme) {
         this.theme = theme
+        for skin in this.skin { this.theme = skin.themed(theme) }
         this.ownSize()
         this.limitSize()
         let room = this.innerRoom()
@@ -287,7 +308,11 @@ class Control {
             child.clipView = window
             child.roomWidth = room.x
             child.roomHeight = room.y
-            child.layout(theme)
+            if child.sizing.margin.length > 0 {
+                child.roomWidth = max(0, room.x - child.sizing.marginX())
+                child.roomHeight = max(0, room.y - child.sizing.marginY())
+            }
+            child.layout(this.theme)
         }
         this.measure()
         this.limitSize()
@@ -383,6 +408,8 @@ class Control {
     fn openMenu(x: Float, y: Float) { for run in this.menus { run(this, x, y) } }
     fn hasMenu() -> Bool { return this.menus.length > 0 }
     // The control whose menu a key opens here, and the one under the pointer.
+    /// The controls inside, in their order.
+    fn inner() -> [Control] { return this.children }
     fn menuSource() -> [Control] {
         if this.hasMenu() { return [this] }
         return []
@@ -470,6 +497,7 @@ class Control {
         if !this.visible { return }
         let faded = !this.enabled || this.carried
         if faded { gfx.push(); gfx.opacity(0.45) }
+        for skin in this.skin { skin.begin(this) }
         this.draw()
         if this.clipChildren {
             gfx.push()
@@ -479,6 +507,7 @@ class Control {
         } else if this.clipView.length > 0 {
             for child in this.children { if !child.farFrom(this.clipView[0]) { child.drawTree() } }
         } else { for child in this.children { child.drawTree() } }
+        for skin in this.skin { skin.end(this) }
         if faded { gfx.pop() }
     }
     // Leaves out what is far outside. A control may draw a little outside of its place.
@@ -520,6 +549,7 @@ class Control {
     protected fn surface(fill: Int) {
         var radius = this.theme.radius
         if this.style.radius >= 0 { radius = this.style.radius }
+        for skin in this.skin { if skin.surface(this, fill, radius) { return } }
         if this.focused || this.targeted {
             gfx.roundedRect(this.x - 1, this.y - 1, this.width + 2, this.height + 2, radius + 1,
                             gfx.Color(this.theme.focus))
@@ -534,6 +564,16 @@ class Control {
         for i in 1..4 {
             gfx.roundedRect(this.x - i, this.y - i + 2, this.width + i * 2, this.height + i * 2, this.theme.radius + i,
                             gfx.Color(0, this.theme.shadow / 3))
+        }
+    }
+    // Where a text of this width starts, from the left edge.
+    protected fn textStart(width: Float, usual: Float) -> Float {
+        let p = this.style.padding
+        return match this.style.align {
+            0 => max(4, p.left)
+            1 => (this.width - width) * 0.5
+            2 => this.width - width - max(4, p.right)
+            _ => usual
         }
     }
     protected fn caption(value: String, left: Float) {
@@ -583,8 +623,12 @@ class Label extends Control {
     }
     override fn draw() {
         if this.wrap != 0 {
-            this.theme.writeWrapped(this.value, this.x, this.y, this.wrapWidth(), this.foreground())
-        } else { this.theme.write(this.value, this.x, this.y, this.foreground()) }
+            this.theme.writeWrapped(this.value, this.x, this.y, this.wrapWidth(), this.foreground(), int(max(0, this.style.align)))
+            return
+        }
+        var left = 0.0
+        if this.style.align > 0 { left = (this.width - this.theme.measure(this.value)) * this.style.align * 0.5 }
+        this.theme.write(this.value, this.x + left, this.y, this.foreground())
     }
 }
 
@@ -615,7 +659,8 @@ class Button extends Control {
     override fn hold() { this.held.emit(0) }
     override fn draw() {
         this.surface(this.background())
-        this.caption(this.label, max(2, (this.width - this.theme.measure(this.label)) * 0.5))
+        let width = this.theme.measure(this.label)
+        this.caption(this.label, this.textStart(width, max(2, (this.width - width) * 0.5)))
     }
 }
 
@@ -1190,14 +1235,16 @@ class Container extends Control {
             var line = 0.0
             for child in items {
                 let last = this.counts.length - 1
-                if last < 0 || room > 0 && line + this.spacing + child.width > room + 0.001 {
+                let width = child.width + child.sizing.marginX()
+                let height = child.height + child.sizing.marginY()
+                if last < 0 || room > 0 && line + this.spacing + width > room + 0.001 {
                     this.counts.push(1)
-                    this.heights.push(child.height)
-                    line = child.width
+                    this.heights.push(height)
+                    line = width
                 } else {
                     this.counts[last] += 1
-                    this.heights[last] = max(this.heights[last], child.height)
-                    line += this.spacing + child.width
+                    this.heights[last] = max(this.heights[last], height)
+                    line += this.spacing + width
                 }
                 this.contentWidth = max(this.contentWidth, line)
             }
@@ -1210,8 +1257,8 @@ class Container extends Control {
                 let col = index % cols
                 if col == this.widths.length { this.widths.push(0) }
                 if row == this.heights.length { this.heights.push(0); this.counts.push(0) }
-                this.widths[col] = max(this.widths[col], child.width)
-                this.heights[row] = max(this.heights[row], child.height)
+                this.widths[col] = max(this.widths[col], child.width + child.sizing.marginX())
+                this.heights[row] = max(this.heights[row], child.height + child.sizing.marginY())
                 this.counts[row] += 1
             }
             this.contentWidth = p.left + p.right + max(0, this.widths.length - 1) * this.spacing
@@ -1260,7 +1307,7 @@ class Container extends Control {
             let count = int(min(this.counts[line], items.length - index))
             let widths: [Float] = []
             var across = Vec2()
-            if wraps { for i in 0..count { widths.push(items[index + i].width) } }
+            if wraps { for i in 0..count { widths.push(items[index + i].width + items[index + i].sizing.marginX()) } }
             else { for w in this.widths { widths.push(w) } }
             if single { if widths.length > 0 { widths[0] = max(widths[0], room.x) } }
             else {
@@ -1284,7 +1331,10 @@ class Container extends Control {
                     if this.stacked || !single { ax = STRETCH }
                     if single { ay = STRETCH }
                 }
-                child.fit(x, y, widths[i], heights[line], ax, ay)
+                if child.sizing.margin.length > 0 {
+                    let m = child.sizing.margin[0]
+                    child.fit(x + m.left, y + m.top, widths[i] - m.left - m.right, heights[line] - m.top - m.bottom, ax, ay)
+                } else { child.fit(x, y, widths[i], heights[line], ax, ay) }
                 x += widths[i] + this.spacing + across.y
             }
             index += count
