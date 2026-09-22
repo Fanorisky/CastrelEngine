@@ -105,7 +105,12 @@ fn problemOf(tag: String, name: String, value: String) -> String {
     else if name == "gradient" { fine = strings.startsWith(shape, "c c") && strings.replace(strings.replace(strings.replace(shape, "c", ""), "d", ""), " ", "") == "" && !strings.contains(shape, "d ") }
     else if within(" image font cursor click-sound hover-sound ", name) {
         let parts = values.split(value)
-        let count = found.numbers.length
+        var count = found.numbers.length
+        if name == "image" && count > 1 && strings.endsWith(value, "%") {
+            // The size of the edges comes last.
+            count -= 1
+            parts.pop()
+        }
         fine = parts.length == count + 1 && count == numbers(strings.join(tail(parts), " ")) && match name {
             "image" => count == 0 || count == 1 || count == 2 || count == 4
             "font" => count == 1 && found.at(0) >= 1
@@ -270,6 +275,7 @@ fn kindOf(tag: String, name: String) -> String {
             "dropdown" => "both"
             "color" => "both"
             "split" => "both"
+            "list" => "both"
             _ => ""
         }
     }
@@ -285,7 +291,7 @@ fn kindOf(tag: String, name: String) -> String {
         return ""
     }
     if name == "placeholder" { return match within(" input area ", tag) { true => "text", false => "" } }
-    if name == "src" { return match tag == "image" { true => "text", false => "" } }
+    if name == "src" || name == "part" { return match tag == "image" { true => "text", false => "" } }
     if (name == "min" || name == "max" || name == "step") && within(" slider number ", tag) { return "number" }
     if isContent(name) || within(BOXES, name) && !isBox(tag) { return "" }
     if within(EVERYWHERE, name) || within(BOXES, name) { return "text" }

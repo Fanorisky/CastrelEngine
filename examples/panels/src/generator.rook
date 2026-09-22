@@ -159,7 +159,7 @@ private class Binder {
         var type = "Float"
         if strings.contains(" checkbox switch ", " ${e.tag} ") { kind = "Flag"; type = "Bool" }
         if e.tag == "input" || e.tag == "area" { kind = "Text"; type = "String" }
-        if strings.contains(" tabs radio dropdown color ", " ${e.tag} ") { kind = "Whole"; type = "Int" }
+        if strings.contains(" tabs radio dropdown color list ", " ${e.tag} ") { kind = "Whole"; type = "Int" }
         var value = "value__"
         // Such a control only has whole numbers, so the variable may be one.
         let step = schema.number(e, "step", match e.tag { "number" => 1, _ => 0.05 })

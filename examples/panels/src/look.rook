@@ -1,4 +1,5 @@
 // The elements of a page while it runs: which rules hold, and the changes that are under way.
+import collections
 import core
 import game
 import game.audio as audio
@@ -146,7 +147,9 @@ class Node extends selectors.Subject {
 
     // Whether its `if` holds.
     fn setPresent(on: Bool) {
+        let again = on && !this.present
         this.present = on
+        if again && this.animation != "" { this.halt(); this.motion() }
         this.control.visible = on && this.currentOf("visible").text != "false"
     }
     // After an attribute changed.
@@ -204,6 +207,13 @@ class Node extends selectors.Subject {
         for item in this.properties { if item.name == name && item.found { return item.text } }
         return ""
     }
+    // Ends the animations of rules, so that they can start again.
+    fn halt() {
+        this.animation = ""
+        for play in this.plays { if !play.once { this.settle(play) } }
+        var i = this.plays.length
+        while i > 0 { i -= 1; if !this.plays[i].once { this.plays.remove(i) } }
+    }
     private fn motion() {
         let transition = this.textFor("transition")
         if transition != this.transition {
@@ -212,10 +222,8 @@ class Node extends selectors.Subject {
         }
         let animation = this.textFor("animation")
         if animation == this.animation { return }
+        this.halt()
         this.animation = animation
-        for play in this.plays { if !play.once { this.settle(play) } }
-        var i = this.plays.length
-        while i > 0 { i -= 1; if !this.plays[i].once { this.plays.remove(i) } }
         match motions.timings(animation, true) {
             Ok(list) => { for timing in list { for frames in this.page.sheet.animation(timing.name) { this.plays.push(Play(timing, frames, false)) } } }
             Err(_) => {}
@@ -446,7 +454,10 @@ class Node extends selectors.Subject {
                 own.shadowBlur = max(0, v.at(2))
                 own.shadowColor = v.color(3)
             }
-            "image" => { this.area().picture = pictured(words, v, none) }
+            "image" => {
+                this.area().picture = pictured(words, v, none)
+                this.area().pictureScale = match strings.endsWith(v.text, "%") { true => v.at(v.numbers.length - 1) / 100, false => 1 }
+            }
             "ring" => { this.skinned().ring = match none { true => -2, false => v.rgb() } }
             "accent" => { this.skinned().accent = match none { true => -1, false => v.rgb() } }
             "field" => { this.skinned().field = match none { true => -1, false => v.rgb() } }
@@ -487,6 +498,9 @@ class Node extends selectors.Subject {
         look.press = own
         look.focus = own
         look.disabled = own
+        if strings.contains(" tabs radio dropdown input area number slider progress ", " ${this.tag} ") && (!none || this.look.length > 0) {
+            this.skinned().field = color
+        }
         for part in this.box { part.filled = !none || this.look.length > 0 || this.tag == "panel" }
         if this.look.length > 0 || !none && (v.alpha() < 1 || this.box.length == 0 && strings.contains(" label image space ", " ${this.tag} ")) {
             this.skinned()
@@ -586,7 +600,10 @@ private fn pictured(words: [String], v: values.Value, none: Bool) -> [sprites.Ni
     if none || words.length == 0 { return [] }
     let region = sprites.full(texture(values.unquoted(words[0])))
     if v.numbers.length == 0 { return [sprites.NineSlice(region, 0, 0, 0, 0)] }
-    let b = v.sides()
+    let b = match strings.endsWith(v.text, "%") {
+        true => values.Value("n", collections.slice(v.numbers, 0, v.numbers.length - 1), "").sides()
+        false => v.sides()
+    }
     return [sprites.NineSlice(region, int(b[3]), int(b[0]), int(b[1]), int(b[2]))]
 }
 private fn fontOf(v: values.Value) -> fonts.Font { return fonts.load(values.unquoted(values.split(v.text)[0]), int(v.at(0))) }
@@ -681,6 +698,13 @@ class Page {
             "touch" => touch.available()
             _ => this.calm
         }
+    }
+    fn wear(sheet: style.Sheet) {
+        this.sheet = sheet
+        this.room = ""
+        this.measure()
+        for node in this.nodes { node.halt() }
+        this.restyle()
     }
     fn restyle() { for node in this.nodes { if node.above.length == 0 { node.prepare(true) } } }
     // Follows the pointer, the focus and the size of the canvas.

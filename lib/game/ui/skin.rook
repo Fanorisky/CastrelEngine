@@ -31,8 +31,10 @@ class Look extends ui.Skin {
     var shadow: Vec2 = Vec2()
     var shadowBlur: Float = 0
     var shadowColor: gfx.Color = gfx.Color(0, 0)
-    /// A picture whose edges keep their size.
+    /// A picture whose edges keep their size. Without edges it fills the area and keeps its shape.
     var picture: [sprites.NineSlice] = []
+    /// The size of the edges on the screen, such as 0.5 for a picture with twice the detail.
+    var pictureScale: Float = 1
     /// The color of the ring in focus. -1 is the one of the theme, and -2 draws none.
     var ring: Int = -1
 
@@ -102,9 +104,7 @@ class Look extends ui.Skin {
             gfx.roundedRect(c.x - 1, c.y - 1, c.width + 2, c.height + 2, radius + 1, gfx.Color(color))
         }
         if this.picture.length > 0 {
-            let p = this.picture[0]
-            if c.width >= p.left + p.right && c.height >= p.top + p.bottom { p.draw(c.x, c.y, c.width, c.height) }
-            else { p.region.stretch(c.x, c.y, c.width, c.height, p.tint) }
+            this.show(this.picture[0], c)
         } else if this.gradient.length > 1 {
             let x = cos(this.angle) * c.width / 2
             let y = sin(this.angle) * c.height / 2
@@ -119,6 +119,31 @@ class Look extends ui.Skin {
         if this.border.length == 4 { this.lines(c, radius) }
         else if c.theme.outline >= 0 && !marked && !this.behind {
             gfx.outline(c.x, c.y, c.width, c.height, 1, gfx.Color(c.theme.outline), radius)
+        }
+    }
+    private fn show(p: sprites.NineSlice, c: ui.Control) {
+        let r = p.region
+        if c.width <= 0 || c.height <= 0 { return }
+        if p.left + p.right + p.top + p.bottom == 0 {
+            let part = min(r.width / c.width, r.height / c.height)
+            let w = int(c.width * part)
+            let h = int(c.height * part)
+            gfx.castrelSprite(r.image, r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h, c.x, c.y, c.width, c.height,
+                              0, 0, 0, false, false, p.tint.rgb, p.tint.alpha)
+            return
+        }
+        // Small areas get smaller edges.
+        let size = min(this.pictureScale, min(c.width / max(1, p.left + p.right), c.height / max(1, p.top + p.bottom)))
+        let sx = [0, p.left, r.width - p.right, r.width]
+        let sy = [0, p.top, r.height - p.bottom, r.height]
+        let dx: [Float] = [c.x, c.x + p.left * size, c.x + c.width - p.right * size, c.x + c.width]
+        let dy: [Float] = [c.y, c.y + p.top * size, c.y + c.height - p.bottom * size, c.y + c.height]
+        for j in 0..3 {
+            for i in 0..3 {
+                if sx[i + 1] <= sx[i] || sy[j + 1] <= sy[j] || dx[i + 1] <= dx[i] || dy[j + 1] <= dy[j] { continue }
+                gfx.castrelSprite(r.image, r.x + sx[i], r.y + sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j], dx[i], dy[j],
+                                  dx[i + 1] - dx[i], dy[j + 1] - dy[j], 0, 0, 0, false, false, p.tint.rgb, p.tint.alpha)
+            }
         }
     }
     private fn lines(c: ui.Control, radius: Float) {

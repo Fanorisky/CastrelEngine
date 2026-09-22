@@ -1,0 +1,23 @@
+$text: #d8f6ff;
+$soft: #7fb4cc;
+$number: #63ecff;
+
+.screen { image: "scifi-back.png"; font: "chakra-petch.ttf" 12 }
+.frame { image: "scifi-frame.png" 40 45%; padding: 13; &.low { padding: 12 } }
+.title { font: "chakra-petch.ttf" 18; color: #ffffff; letter-spacing: 2; text-shadow: 0 0 #63ecff }
+.heading, .name { color: #63ecff; letter-spacing: 1 }
+.gold { color: #ffd36a; font: "chakra-petch.ttf" 13 }
+.foe { image: "scifi-foe.png" }
+.portrait { image: "scifi-hero.png"; border: 1 #63ecff }
+button { image: "scifi-button-dark.png" 24 45%; color: #bfeeff; height: 28; letter-spacing: 1; &.main { image: "scifi-button.png" 24 45%; color: #ffffff } }
+.slot { image: "scifi-slot.png" 22 45%; .icon { filter: saturation(0.55) tint(#8fe8ff, 0.25) } &.chosen { filter: glow(5, #3fe0ff) } &:hover .icon { filter: none } }
+.count { margin: 2 5 }
+.worn { margin: 1 5; color: #ff6ad5 }
+.stat { border-width: 0 0 1 0; border-color: #3fe0ff33; fill: #00000000; padding: 0 0 2 0 }
+.more { color: #7dffb0 }
+tabs { fill: #0a1c2e; accent: #0f7f9c; radius: 0 }
+progress { radius: 0; field: #06111c }
+.health, .enemy { accent: #ff4f8b }
+.power { accent: #3fe0ff }
+.note { fill: #0a2438; border-width: 0 0 0 3; border-color: #63ecff; color: #ffffff; padding: 5 10 }
+.boss .heading { color: #ff8ab4; letter-spacing: 3 }

@@ -1,0 +1,3 @@
+import panels as panels
+
+@generate panels.page("character.ui", "base.style", "fantasy.style", "parts.ui")

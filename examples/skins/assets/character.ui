@@ -1,0 +1,48 @@
+<column class="screen" data="game" width="100%" height="100%" padding="8" spacing="8" items-x="stretch">
+    <row spacing="8" items-y="center">
+        <label class="title">{game.world().title}</label>
+        <tabs id="skin" bind="game.skin" grow="1"><item>Fantasy</item><item>Sci-fi</item><item>Minimal</item></tabs>
+        <label class="gold">{game.gold} {game.world().coin}</label>
+        <button id="battle" class="main" on-click="game.fight()">Battle</button>
+    </row>
+    <row grow="1" spacing="8" items-y="stretch">
+        <column class="frame" width="158" spacing="5" items-x="stretch">
+            <row spacing="8" items-y="center">
+                <column class="portrait" width="50" height="50"/>
+                <column spacing="2" grow="1">
+                    <label class="name">{game.world().hero}</label>
+                    <label class="small">Level {game.level}</label>
+                </column>
+            </row>
+            <meter title="{game.world().health}" now="{game.health}" most="{game.most}" kind="health"/>
+            <meter title="{game.world().power}" now="{game.power}" most="100" kind="power"/>
+            <stat title="{game.world().stats[0]}" value="18" more="{game.bonus(0)}"/>
+            <stat title="{game.world().stats[1]}" value="12" more="{game.bonus(1)}"/>
+            <stat title="{game.world().stats[2]}" value="9" more="{game.bonus(2)}"/>
+        </column>
+        <column class="frame" grow="1" spacing="6" items-x="stretch">
+            <row spread="between"><label class="heading">{game.world().bag}</label><label class="small">{game.bag.length} / 40</label></row>
+            <list id="bag" each="item, i in game.slots" bind="game.chosen" columns="6" row-height="44" spacing="5" padding="0 6 0 0" grow="1">
+                <panel class="slot" class:chosen="i == game.chosen" class:empty="item.kind < 0">
+                    <image if="item.kind >= 0" class="icon" src="items.png" part="{item.part()}" anchor="0.5 0.5" width="32" height="32"/>
+                    <label if="item.count > 1" class="count" anchor="1 1">{item.count}</label>
+                    <label if="item.worn" class="worn" anchor="0 0">E</label>
+                </panel>
+            </list>
+        </column>
+        <column class="frame" width="178" spacing="6" items-x="stretch" if="game.picked().kind >= 0">
+            <row spacing="8" items-y="center">
+                <panel class="slot" width="44" height="44"><image class="icon" src="items.png" part="{game.picked().part()}" anchor="0.5 0.5" width="34" height="34"/></panel>
+                <column spacing="1" grow="1">
+                    <label class="name" wrap="true">{game.picked().name}</label>
+                    <label class="small {game.picked().rank()}">{game.picked().rank()}</label>
+                </column>
+            </row>
+            <label class="about" wrap="true" grow="1">{game.picked().about}</label>
+            <row spacing="6">
+                <button id="use" class="main" width="40" grow="1" on-click="game.use()">{game.picked().verb()}</button>
+                <button id="drop" width="40" grow="1" on-click="game.drop()">Drop</button>
+            </row>
+        </column>
+    </row>
+</column>

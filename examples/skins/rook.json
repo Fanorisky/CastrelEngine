@@ -1,0 +1,11 @@
+{
+  "name": "skins",
+  "entry": "src/main.rook",
+  "dependencies": { "panels": "^1.2.0" },
+  "assets": { "png": true },
+  "platforms": {
+    "android": {
+      "label": "Skins"
+    }
+  }
+}

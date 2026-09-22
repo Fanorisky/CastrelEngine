@@ -388,6 +388,16 @@ class View extends Block {
         this.page.restyle()
         return true
     }
+    /// Uses other style sheets from now on. The controls, their values and the focus stay.
+    fn wear(styles: [String]) {
+        this.build()
+        this.styles = sheets(styles)
+        match this.sheet() {
+            Ok(sheet) => { this.page.wear(sheet) }
+            Err(problem) => assert(false, "invalid style: " + problem)
+        }
+        this.revisions = this.versions()
+    }
     /// Runs an animation of the style sheet once on the element with this ID.
     fn play(id: String, name: String) {
         this.build()
@@ -461,10 +471,14 @@ class View extends Block {
         this.faded = false
     }
     /// Reads the files again if they changed. The root calls it.
-    fn build() {
+    private fn versions() -> [Int] {
         let now = [this.file.revision()]
         for item in this.pieces { now.push(item.revision()) }
         for item in this.styles { now.push(item.revision()) }
+        return now
+    }
+    fn build() {
+        let now = this.versions()
         var same = now.length == this.revisions.length
         if same { for i in 0..now.length { same = same && now[i] == this.revisions[i] } }
         if same && this.wanted == this.shape() { return }
@@ -521,7 +535,7 @@ class View extends Block {
         if this.early { return file.latest() }
         return file.read()
     }
-    private fn read() -> core.Result<ui.Control, String> {
+    private fn sheet() -> core.Result<style.Sheet, String> {
         let sheet = style.Sheet()
         for file in this.styles {
             match sheet.read(this.textOf(file)) {
@@ -531,6 +545,10 @@ class View extends Block {
         }
         match generator.checkSheet(sheet) { Ok(_) => {}, Err(problem) => { return Err("style: " + markup.shorter(problem)) } }
         for item in this.variables { if sheet.hasVariable(item.0) { sheet.setVariable(item.0, item.1) } }
+        return Ok(sheet)
+    }
+    private fn read() -> core.Result<ui.Control, String> {
+        let sheet = this.sheet()?
         let names = [""]
         let texts = [this.textOf(this.file)]
         for i in 0..this.pieces.length { names.push("template file ${i + 1}"); texts.push(this.textOf(this.pieces[i])) }
@@ -746,6 +764,7 @@ class View extends Block {
         this.box = [list]
         slots.push(ListSlot(list, rows))
         this.ports.push(("each", slots[0]))
+        this.ports.push(("bind", WholePair(Pair<Int>(fn() -> Int { return list.selected }, fn(value: Int) { list.selected = value }))))
         this.shelf.lists.push(Kept<ui.List<Row>>(id, list))
         this.shelf.containers.push(Kept<ui.Container>(id, list))
         keep(this.shelf, id, list, fn() -> String { return "${list.selected}" }, fn(value: String) { list.selected = int(parsed(value)) })
@@ -975,6 +994,11 @@ class View extends Block {
                 image.region = sprites.full(texture(value))
                 if width <= 0 && image.width == old.width { image.width = image.region.width }
                 if height <= 0 && image.height == old.height { image.height = image.region.height }
+            })))
+            this.ports.push(("part", TextSlot(fn(value: String) {
+                let numbers = list(value)
+                assert(numbers.length == 4, "part needs x, y, width and height, not ${value}")
+                image.region = sprites.Region(image.region.image, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3]))
             })))
             if width > 0 { image.width = width }
             if height > 0 { image.height = height }

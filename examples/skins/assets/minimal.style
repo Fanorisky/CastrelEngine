@@ -1,0 +1,25 @@
+$text: #1d2233;
+$soft: #6d7590;
+$number: #1d2233;
+
+.screen { gradient: #eef1fb #d5dcf3; font: "inter.ttf" 11 }
+.frame { fill: #ffffff; radius: 12; padding: 12; shadow: 0 4 14 #33417733; &.low { padding: 10 } }
+.title { font: "inter.ttf" 17 }
+.heading, .name { font: "inter.ttf" 13 }
+.gold { font: "inter.ttf" 13; color: #4f63d8 }
+.foe { image: "minimal-foe.png" }
+.portrait { image: "minimal-hero.png" }
+button { fill: #e6eafb; color: #3b4ab0; height: 28; radius: 14; &.main { fill: #4f63d8; color: #ffffff } }
+.slot { fill: #f1f3fc; radius: 10; border: 2 #f1f3fc; &.chosen { border-color: #4f63d8; fill: #ffffff } &:hover { fill: #e6eafb } }
+.count { margin: 1 5; color: #4f63d8 }
+.worn { margin: 1 5; color: #21a366 }
+.stat { padding: 1 0; fill: #ffffff00 }
+.more { color: #21a366 }
+tabs { fill: #ffffff; accent: #4f63d8; radius: 14 }
+progress { radius: 4; field: #e6eafb }
+.health, .enemy { accent: #f0566a }
+.power { accent: #4f63d8 }
+.note { fill: #1d2233; color: #ffffff; radius: 10; padding: 6 12 }
+.wait { text-shadow: none }
+.rare { color: #2f7fd0 }
+.epic { color: #9a45d0 }

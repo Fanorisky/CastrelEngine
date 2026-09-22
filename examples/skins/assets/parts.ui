@@ -1,0 +1,12 @@
+<template name="meter" title="String" now="Int" most="Int" kind="String">
+    <column items-x="stretch" spacing="1">
+        <row spread="between"><label class="small">{title}</label><label class="small number">{now} / {most}</label></row>
+        <progress class="{kind}" value="{now / float(most)}" height="8"/>
+    </column>
+</template>
+<template name="stat" title="String" value="Int" more="Int = 0">
+    <row class="stat" spread="between">
+        <label>{title}</label>
+        <row spacing="4"><label class="number">{value}</label><label class="more" if="more > 0">+{more}</label></row>
+    </row>
+</template>

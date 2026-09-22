@@ -1,0 +1,40 @@
+/* What every skin shares: movement, and the colors of the bars. */
+$text: #ffffff;
+$soft: #aaaaaa;
+$number: #ffffff;
+$main: #3a7bd5;
+$slot-ring: #ffffff;
+$quick: 140ms;
+
+.screen { color: $text; animation: arrive 300ms }
+.small, .about { color: $soft }
+.number, .count { color: $number }
+.portrait { transition: filter 200ms; &.hurt { animation: danger 700ms infinite alternate } }
+.icon { transition: scale $quick back }
+.slot {
+    transition: border-color $quick, scale $quick, offset $quick;
+    &:hover .icon { scale: 1.12 }
+    &.empty { opacity: 0.55 }
+}
+.skill { opacity: 0.6; transition: opacity 200ms; &.ready { opacity: 1; animation: ready 350ms back } }
+.hit { opacity: 0 }
+.wait { text-shadow: 1 1 #000000 }
+button {
+    transition: scale $quick, filter $quick;
+    &:hover { filter: brightness(1.15) }
+    &:press { scale: 0.95 }
+}
+.note { padding: 4 8; animation: slide 260ms back; transition: opacity 350ms; &.leaving { opacity: 0 } }
+.quest.done { opacity: 0.5 }
+.talk { animation: rise 350ms back }
+.foe { animation: float 2400ms ease-in-out infinite alternate; transition: opacity 600ms, scale 600ms; &.beaten { opacity: 0; scale: 0.6 } }
+.rare { color: #6fb7ff }
+.epic { color: #d08aff }
+
+@keyframes arrive { from { opacity: 0 } to { opacity: 1 } }
+@keyframes ready { from { scale: 0.8 } to { scale: 1 } }
+@keyframes slide { from { offset: 60 0; opacity: 0 } to { offset: 0 0; opacity: 1 } }
+@keyframes rise { from { offset: 0 40; opacity: 0 } to { offset: 0 0; opacity: 1 } }
+@keyframes float { from { offset: 0 -5 } to { offset: 0 5 } }
+@keyframes hit { from { filter: brightness(2.4); scale: 0.94 } to { filter: brightness(1); scale: 1 } }
+@keyframes danger { from { filter: brightness(1) } to { filter: brightness(1.6) } }

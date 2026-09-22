@@ -1,0 +1,187 @@
+// One interface in three skins. The pages and the program stay the same, only the style sheets change.
+import character as character
+import collections
+import game
+import game.graphics as gfx
+import game.ui as ui
+import hud as hud
+import panels as panels
+
+@generate panels.styles("base.style")
+@generate panels.styles("fantasy.style")
+@generate panels.styles("scifi.style")
+@generate panels.styles("minimal.style")
+
+class World {
+    var title: String
+    var hero: String
+    var enemy: String
+    var coin: String
+    var bag: String
+    var quests: String
+    var health: String
+    var power: String
+    var stats: [String]
+    var talk: [String]
+}
+class Item {
+    var name: String
+    var kind: Int
+    var tier: Int
+    var about: String
+    var count: Int = 1
+    var worn: Bool = false
+
+    fn part() -> String { return "${this.kind % 8 * 96} ${this.kind / 8 * 96} 96 96" }
+    fn rank() -> String { return ["common", "rare", "epic"][this.tier] }
+    fn wearable() -> Bool { return this.kind >= 0 && this.kind < 8 }
+    fn verb() -> String {
+        if !this.wearable() { return "Use" }
+        return match this.worn { true => "Take off", false => "Wear" }
+    }
+}
+class Skill {
+    var kind: Int
+    var wait: Float
+    var hit: Int
+    var left: Float = 0
+    fn part() -> String { return "${this.kind % 8 * 96} ${this.kind / 8 * 96} 96 96" }
+    fn seconds() -> Int { return int(ceil(this.left)) }
+}
+class Quest { var name: String; var now: Int; var most: Int }
+class Note { var text: String; var time: Float = 3 }
+
+class Skins extends App {
+    var skin: Int = 0
+    var gold: Int = 1250
+    var level: Int = 12
+    var health: Int = 82
+    var most: Int = 100
+    var power: Int = 60
+    var chosen: Int = 0
+    var fighting: Bool = false
+    var enemy: Int = 400
+    var line: Int = 0
+    var slots: [Item] = []
+    var bag: [Item] = []
+    var notes: [Note] = []
+    var quests: [Quest] = [Quest("Find the key", 1, 1), Quest("Land hits", 0, 10), Quest("Win", 0, 1)]
+    var skills: [Skill] = [Skill(0, 1, 14), Skill(4, 4, 45), Skill(3, 7, 80), Skill(8, 10, 0)]
+    private var worlds: [World] = [
+        World("Moonhold", "Aldric", "The Ashen King", "gold", "Satchel", "Quests", "Health", "Mana", ["Strength", "Agility", "Wisdom"],
+              ["The gate is broken. He is coming through.", "Take this flask. You will need it.", "Go now, and may the moon light your way."]),
+        World("ORBITAL 9", "Unit K-7", "WARDEN MK IV", "credits", "Cargo", "Mission", "Hull", "Energy", ["Force", "Servo", "Logic"],
+              ["Breach on deck four. Something is inside.", "Repair kit loaded. Use it well.", "Airlock opens in three. Good luck."]),
+        World("Overview", "Sam", "Deadline", "points", "Items", "Tasks", "Focus", "Energy", ["Power", "Speed", "Mind"],
+              ["You have one open task.", "Take a break when you need one.", "All set. You can start."])
+    ]
+    private var worn: Int = 0
+    private var root: ui.Root = ui.Root()
+    private var page: character.Page = character.load()
+    private var battle: hud.Page = hud.load()
+    private var clock: Float = 0
+
+    fn world() -> World { return this.worlds[this.skin] }
+    fn picked() -> Item { return this.slots[int(clamp(this.chosen, 0, 39))] }
+    fn bonus(stat: Int) -> Int {
+        var sum = 0
+        for item in this.bag { if item.worn && item.kind % 3 == stat { sum += 2 + item.tier * 2 } }
+        return sum
+    }
+    fn say(text: String) { this.notes.push(Note(text)); if this.notes.length > 4 { this.notes.remove(0) } }
+    fn fight() {
+        this.fighting = true
+        this.line = 0
+        if this.enemy <= 0 { this.enemy = 400 }
+    }
+    fn use() {
+        let item = this.picked()
+        if item.kind < 0 { return }
+        if item.wearable() {
+            let on = !item.worn
+            for other in this.bag { if other.kind == item.kind || item.kind < 5 && other.kind < 5 { other.worn = false } }
+            item.worn = on
+            return
+        }
+        this.health = int(min(this.most, this.health + 15))
+        this.drop()
+    }
+    fn drop() {
+        let item = this.picked()
+        item.count -= 1
+        if item.count <= 0 { this.bag.remove(this.chosen); this.fill() }
+    }
+    fn cast(index: Int) {
+        let skill = this.skills[index]
+        if skill.left > 0 { return }
+        skill.left = skill.wait
+        if skill.hit == 0 { this.health = int(min(this.most, this.health + 35)); this.say("+35 ${this.world().health}"); return }
+        if this.enemy <= 0 { return }
+        this.enemy = int(max(0, this.enemy - skill.hit))
+        this.quests[1].now = int(min(10, this.quests[1].now + 1))
+        hud.foePlay(this.battle, "hit")
+        if this.quests[1].now == 10 { this.say("Land hits: done") }
+        if this.enemy == 0 { this.quests[2].now = 1; this.gold += 250; this.say("+250 ${this.world().coin}") }
+    }
+    private fn fill() {
+        this.slots = []
+        for item in this.bag { this.slots.push(item) }
+        while this.slots.length < 40 { this.slots.push(Item("", -1, 0, "")) }
+    }
+
+    override fn init() {
+        gfx.scaleMode("expand")
+        this.bag = [
+            Item("Steel sword", 0, 0, "Light, sharp and well balanced. It has seen many battles.", 1, true),
+            Item("Ember blade", 1, 2, "Still warm from the forge. It never cools down."),
+            Item("Hunting bow", 2, 0, "Quiet and quick. Needs a steady hand."),
+            Item("War axe", 3, 1, "Slow, but nobody asks twice."),
+            Item("Star staff", 4, 1, "Hums when a storm is near."),
+            Item("Guardian shield", 5, 1, "Stops almost everything once.", 1, true),
+            Item("Iron helmet", 6, 0, "A little dented, still solid."),
+            Item("Travel boots", 7, 0, "They know the way home."),
+            Item("Red flask", 8, 0, "Gives back some strength.", 5),
+            Item("Blue flask", 9, 0, "Tastes of rain and copper.", 3),
+            Item("Green flask", 10, 1, "Do not drink it near a fire.", 2),
+            Item("Apple", 12, 0, "Crisp and sweet.", 8),
+            Item("Bread", 13, 0, "Two days old. Still good.", 4),
+            Item("Ruby", 16, 2, "Bright as a coal in the dark."),
+            Item("Sapphire", 17, 1, "Cold to the touch.", 2),
+            Item("Gold ring", 20, 2, "There are letters inside, too small to read."),
+            Item("Old key", 21, 1, "It must open something."),
+            Item("Field notes", 22, 0, "Half of the pages are missing."),
+            Item("Map", 23, 0, "An X marks a place in the hills.")
+        ]
+        this.fill()
+        character.bind(this.page, this)
+        hud.bind(this.battle, this)
+        this.root.add(this.page)
+        this.root.add(this.battle)
+    }
+    override fn update(dt: Float) {
+        if this.worn != this.skin {
+            this.worn = this.skin
+            let sheets = [baseStyle, [fantasyStyle, scifiStyle, minimalStyle][this.skin]]
+            this.page.wear(sheets)
+            this.battle.wear(sheets)
+        }
+        this.page.visible = !this.fighting
+        this.battle.visible = this.fighting
+        for skill in this.skills { skill.left = max(0, skill.left - dt) }
+        var i = 0
+        while i < this.notes.length { this.notes[i].time -= dt; if this.notes[i].time <= 0 { this.notes.remove(i) } else { i += 1 } }
+        if this.fighting {
+            this.clock += dt
+            if this.clock >= 1 {
+                this.clock = 0
+                this.power = int(min(100, this.power + 3))
+                if this.enemy > 0 { this.health = int(max(12, this.health - 4)) }
+            }
+        }
+        this.root.place(0, 0, canvasWidth(), canvasHeight())
+        this.root.update()
+    }
+    override fn draw() { clear(0x000000); this.root.draw() }
+}
+
+fn main() { run(Skins(), 640, 360, "Skins", 2) }

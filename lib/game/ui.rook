@@ -348,8 +348,10 @@ class Control {
             if !child.visible { continue }
             if child.anchor.length > 0 {
                 let a = child.anchor[0]
-                child.x = this.x + (this.width - child.width) * a.x + a.offsetX
-                child.y = this.y + (this.height - child.height) * a.y + a.offsetY
+                let s = child.sizing
+                child.x = this.x + (this.width - s.marginX() - child.width) * a.x + a.offsetX
+                child.y = this.y + (this.height - s.marginY() - child.height) * a.y + a.offsetY
+                if s.margin.length > 0 { child.x += s.margin[0].left; child.y += s.margin[0].top }
             }
             child.positionChildren()
         }
@@ -1261,6 +1263,7 @@ class Container extends Control {
                 this.heights[row] = max(this.heights[row], child.height + child.sizing.marginY())
                 this.counts[row] += 1
             }
+            if cols > 1 && this.heights.length == 1 { this.shrink(items) }
             this.contentWidth = p.left + p.right + max(0, this.widths.length - 1) * this.spacing
             for w in this.widths { this.contentWidth += w }
         }
@@ -1270,6 +1273,27 @@ class Container extends Control {
         this.limitSize()
         this.scrollX = clamp(this.scrollX, 0, max(0, this.contentWidth - this.width))
         this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
+    }
+    protected fn shrinks() -> Bool { return true }
+    // A row that is too wide takes the room back from the controls that grow.
+    private fn shrink(items: [Control]) {
+        let room = this.innerRoom().x
+        var over = max(0, items.length - 1) * this.spacing - room
+        var total = 0.0
+        for child in items { total += max(0, child.sizing.grow) }
+        for w in this.widths { over += w }
+        if room <= 0 || over <= 0.001 || total <= 0 || !this.shrinks() { return }
+        this.heights[0] = 0
+        for i in 0..items.length {
+            let child = items[i]
+            let s = child.sizing
+            if s.grow > 0 {
+                this.widths[i] = max(s.minWidth + s.marginX(), this.widths[i] - over * s.grow / total)
+                child.roomWidth = this.widths[i] - s.marginX()
+                child.layout(this.theme)
+            }
+            this.heights[0] = max(this.heights[0], child.height + s.marginY())
+        }
     }
     // Gives free room to the sizes that grow. Returns the start and the extra space between.
     private fn share(sizes: [Float], shares: [Float], room: Float) -> Vec2 {
@@ -1399,6 +1423,7 @@ class ScrollView extends Container {
         this.autoSize = false
         this.clipChildren = true
     }
+    protected override fn shrinks() -> Bool { return false }
     protected override fn lanes() -> Int {
         if this.horizontal { return 2147483647 }
         return super.lanes()

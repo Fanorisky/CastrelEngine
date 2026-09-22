@@ -1,0 +1,25 @@
+$text: #f7e8c8;
+$soft: #cdb48a;
+$number: #ffd76a;
+
+.screen { image: "fantasy-back.png"; font: "eb-garamond.ttf" 13 }
+.frame { image: "fantasy-frame.png" 46 46%; padding: 13; &.low { padding: 11 } }
+.title, .heading, .name, button { font: "cinzel.ttf" 12 }
+.title { font: "cinzel.ttf" 17; color: #ffe2a0; text-shadow: 0 2 #1a0c04 }
+.heading, .name { color: #ffd98a }
+.gold { font: "cinzel.ttf" 13; color: #ffd76a }
+.foe { image: "fantasy-foe.png" }
+.portrait { image: "fantasy-hero.png"; border: 2 #d9a441; radius: 0 }
+button { image: "fantasy-button-dark.png" 26 26 28 26 46%; color: #f7e8c8; height: 28; &.main { image: "fantasy-button.png" 26 26 28 26 46% } }
+.slot { image: "fantasy-slot.png" 20 45%; &.chosen { filter: glow(5, #ffcf5a) } &:hover { filter: brightness(1.25) } }
+.count { margin: 1 5; text-shadow: 1 1 #000000 }
+.worn { margin: 1 5; color: #9be08a }
+.about { color: #e6d2a8 }
+.stat { border-width: 0 0 1 0; border-color: #f0c66533; fill: #00000000; padding: 0 0 2 0 }
+.more { color: #9be08a }
+tabs { fill: #2a170c; accent: #ffd76a; font: "cinzel.ttf" 11; radius: 5 }
+progress { radius: 4; field: #1a0d05 }
+.health, .enemy { accent: #d8433f }
+.power { accent: #3f7fe0 }
+.note { image: "fantasy-parchment.png" 24 40%; color: #4a2c10; padding: 6 12 }
+.boss .heading { text-shadow: 0 2 #1a0c04; font: "cinzel.ttf" 14 }

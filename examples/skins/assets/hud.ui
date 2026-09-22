@@ -1,0 +1,38 @@
+<panel class="screen" data="game" width="100%" height="100%">
+    <column id="foe" class="foe" class:beaten="game.enemy <= 0" anchor="0.5 0.5" width="170" height="170"/>
+    <row class="frame low" anchor="0 0" margin="8" spacing="8" items-y="center">
+        <column class="portrait" class:hurt="game.health < 35" width="50" height="50"/>
+        <column width="120" spacing="3" items-x="stretch">
+            <label class="name">{game.world().hero}</label>
+            <meter title="{game.world().health}" now="{game.health}" most="{game.most}" kind="health"/>
+            <meter title="{game.world().power}" now="{game.power}" most="100" kind="power"/>
+        </column>
+    </row>
+    <column class="boss" anchor="0.5 0" margin="10" width="190" spacing="3" items-x="stretch" if="game.enemy > 0">
+        <label class="heading" text-align="center">{game.world().enemy}</label>
+        <progress id="enemy" class="enemy" value="{game.enemy / 400.0}" height="10"/>
+    </column>
+    <column class="frame low" anchor="1 0" margin="8" width="150" spacing="3" items-x="stretch">
+        <label class="heading">{game.world().quests}</label>
+        <column spacing="2" items-x="stretch" each="quest in game.quests">
+            <row class="quest" class:done="quest.now >= quest.most" spread="between">
+                <label class="small">{quest.name}</label><label class="small number">{quest.now}/{quest.most}</label>
+            </row>
+        </column>
+    </column>
+    <column anchor="1 0.62" margin="8" spacing="4" items-x="end" each="note in game.notes">
+        <label class="note" class:leaving="note.time < 0.4">{note.text}</label>
+    </column>
+    <row anchor="0.5 1" margin="10" spacing="7" each="skill, i in game.skills">
+        <panel class="slot skill" class:ready="skill.left <= 0" width="46" height="46">
+            <image class="icon" src="items.png" part="{skill.part()}" anchor="0.5 0.5" width="34" height="34"/>
+            <label class="wait" if="skill.left > 0" anchor="0.5 0.5">{skill.seconds()}</label>
+            <button class="hit" anchor="0 0" width="100%" height="100%" on-click="game.cast(i)"/>
+        </panel>
+    </row>
+    <row class="frame low talk" anchor="0 1" margin="8" width="200" spacing="8" items-y="center" if="game.line < 3">
+        <label class="small" grow="1" wrap="true">{game.world().talk[game.line]}</label>
+        <button class="main" on-click="game.line += 1">Next</button>
+    </row>
+    <button id="back" anchor="1 1" margin="8" on-click="game.fighting = false">Bag</button>
+</panel>
