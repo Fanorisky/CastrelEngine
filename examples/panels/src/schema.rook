@@ -350,3 +350,34 @@ fn check(root: markup.Element, custom: String, styled: [[String]] = []) -> core.
 fn styles(name: String) -> Bool {
     return !within(" id class data tags ", name) && (within(EVERYWHERE, name) || within(BOXES, name) || isContent(name))
 }
+
+// The method of a page that makes an element, without its "make".
+fn makerOf(tag: String) -> String {
+    return match tag {
+        "column" => "Box"
+        "row" => "Box"
+        "grid" => "Box"
+        "panel" => "Box"
+        "scroll" => "Scroll"
+        "space" => "Space"
+        "label" => "Label"
+        "button" => "Button"
+        "progress" => "Progress"
+        "checkbox" => "Check"
+        "switch" => "Check"
+        "slider" => "Slider"
+        "input" => "Input"
+        "area" => "Input"
+        "tabs" => "Choice"
+        "dropdown" => "Choice"
+        "radio" => "Choice"
+        "number" => "Number"
+        "color" => "Color"
+        "tree" => "Tree"
+        "table" => "Table"
+        "image" => "Image"
+        "split" => "Split"
+        "list" => "List"
+        _ => ""
+    }
+}

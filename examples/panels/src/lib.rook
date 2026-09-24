@@ -296,7 +296,7 @@ fn styles(file: meta.File) -> core.Result<String, String> { return generator.wri
 
 /// Reads an interface and its style sheets from the assets. Later sheets win over earlier ones.
 @asset()
-fn load(path: String, styles: [String] = []) -> View { return View(assets.textFile(path), sheets(styles)) }
+fn load(path: String, styles: [String] = []) -> View { return Everything(assets.textFile(path), sheets(styles)) }
 private fn sheets(paths: [String]) -> [assets.TextFile] {
     let result: [assets.TextFile] = []
     for path in paths { result.push(assets.TextFile(path)) }
@@ -560,10 +560,11 @@ class View extends Block {
             Ok(element) => {
                 let now = generator.shapeOf(element)
                 for part in strings.split(this.wanted, " ") {
-                    if part != "" && !strings.startsWith(part, "@") && !strings.contains(" " + now, " ${part} ") {
+                    if part != "" && !strings.startsWith(part, "@") && !strings.startsWith(part, "#") && !strings.contains(" " + now, " ${part} ") {
                         return Err("the program still uses the ID ${idOf(part)}")
                     }
                 }
+                if this.wanted != "" && !knows(this.wanted, now) { return Err("the program does not have all elements of this version yet") }
                 if codeIn(now) != codeIn(this.wanted) {
                     if this.wanted == "" { return Err("a file with code needs @generate panels.page(...)") }
                     return Err("the program does not have the code of this version yet")
@@ -596,12 +597,7 @@ class View extends Block {
         this.used = []
         let own: [looks.Node] = []
         let first = this.page.nodes.length
-        let made = match element.tag {
-            "split" => this.halves(element, into, own)
-            "list" => this.rows(element, own)
-            _ => this.control(element, into)
-        }
-        match made {
+        match this.control(element, into, own) {
             Err(problem) => { return Err("line ${element.line}: ${problem}") }
             Ok(control) => {
                 control.draggable = element.get("draggable") == "true"
@@ -697,7 +693,7 @@ class View extends Block {
             }))
         }
     }
-    private fn halves(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+    protected fn makeSplit(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         if e.children.length != 2 { return Err("<split> needs two elements") }
         let first = this.make(e.children[0], into, own, bits(0, 2))?
         let second = this.make(e.children[1], into, own, bits(1, 2))?
@@ -714,7 +710,7 @@ class View extends Block {
         return Ok(split)
     }
     // Makes the element inside of the list once for each row on the screen.
-    private fn rows(e: markup.Element, own: [looks.Node]) -> core.Result<ui.Control, String> {
+    protected fn makeList(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         let id = e.get("id")
         let each = e.code("each")
         if id == "" && each.length == 0 || e.children.length != 1 { return Err("<list> needs an id and one element") }
@@ -779,234 +775,300 @@ class View extends Block {
         for item in this.changes { if item.id == id { item.run(value) } }
     }
 
-    private fn control(e: markup.Element, into: Scope) -> core.Result<ui.Control, String> {
+    private fn control(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        for maker in this.makers {
+            if maker.tag != e.tag { continue }
+            let made = maker.make(e)
+            keep(into.shelf, e.get("id"), made, fn() -> String { return "" }, fn(value: String) {})
+            return Ok(made)
+        }
+        return this.create(e.tag, e, into, own)
+    }
+    // Generated pages make the elements in their files here. The program leaves out all others.
+    protected fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        return Err("unknown element <${tag}>")
+    }
+    protected fn makeBox(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let box = ui.Column(0, 0, 0)
+        if e.tag == "row" { box.columns = 2147483647 }
+        if e.tag == "grid" { box.columns = int(max(1, number(e, "columns", 2))) }
+        box.filled = e.tag == "panel"
+        box.stackBelow = number(e, "stack-below", 0)
+        this.box = [box]
+        shelf.containers.push(Kept<ui.Container>(id, box))
+        keep(shelf, id, box, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(box)
+    }
+    protected fn makeScroll(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let list = ui.ScrollView(0, 0, width, height)
+        list.autoSize = !e.has("height")
+        list.horizontal = e.get("horizontal") == "true"
+        list.bounce = e.get("bounce") == "true"
+        list.snap = number(e, "snap", 0)
+        this.box = [list]
+        shelf.containers.push(Kept<ui.Container>(id, list))
+        keep(shelf, id, list, fn() -> String { return "${list.scrollY}" }, fn(value: String) { list.scrollY = parsed(value) })
+        return Ok(list)
+    }
+    protected fn makeSpace(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let space = ui.Control()
+        space.place(0, 0, width, height)
+        keep(shelf, id, space, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(space)
+    }
+    protected fn makeLabel(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let label = ui.Label(e.get("value", e.text), 0, 0)
+        if e.get("wrap") == "true" { label.wrap = ui.FIT }
+        // The file decides about the text again after a reload.
+        shelf.labels.push(Kept<ui.Label>(id, label))
+        this.ports.push(("value", TextSlot(fn(value: String) { label.value = value })))
+        let written = [label.value]
+        keep(shelf, id, label, fn() -> String {
+            if label.value == written[0] { return KEEP }
+            return label.value
+        }, fn(value: String) { if value != KEEP { label.value = value } })
+        return Ok(label)
+    }
+    protected fn makeButton(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         let id = e.get("id")
         let view = this
         let shelf = into.shelf
-        for maker in this.makers {
-            if maker.tag != e.tag { continue }
-            let own = maker.make(e)
-            keep(shelf, id, own, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(own)
-        }
         let width = length(e.get("width"))
         let height = length(e.get("height"))
-        if e.tag == "column" || e.tag == "row" || e.tag == "grid" || e.tag == "panel" {
-            let box = ui.Column(0, 0, 0)
-            if e.tag == "row" { box.columns = 2147483647 }
-            if e.tag == "grid" { box.columns = int(max(1, number(e, "columns", 2))) }
-            box.filled = e.tag == "panel"
-            box.stackBelow = number(e, "stack-below", 0)
-            this.box = [box]
-            shelf.containers.push(Kept<ui.Container>(id, box))
-            keep(shelf, id, box, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(box)
+        var tall = 22.0
+        if height > 0 { tall = height }
+        let button = TextButton(e.get("value", e.text), width, tall)
+        if into == this.scope { button.clicked.connect(fn(unused: Int) { view.clicked(id, id) }) }
+        shelf.buttons.push(Kept<ui.Button>(id, button))
+        this.ports.push(("value", TextSlot(fn(value: String) { button.label = value })))
+        this.used = [fn(run: fn()) { button.clicked.connect(fn(unused: Int) { run() }) }]
+        if e.code("on-hold").length > 0 {
+            let slot = RunSlot()
+            button.held.connect(fn(unused: Int) { slot.go() })
+            this.ports.push(("on-hold", slot))
         }
-        if e.tag == "scroll" {
-            let list = ui.ScrollView(0, 0, width, height)
-            list.autoSize = !e.has("height")
-            list.horizontal = e.get("horizontal") == "true"
-            list.bounce = e.get("bounce") == "true"
-            list.snap = number(e, "snap", 0)
-            this.box = [list]
-            shelf.containers.push(Kept<ui.Container>(id, list))
-            keep(shelf, id, list, fn() -> String { return "${list.scrollY}" }, fn(value: String) { list.scrollY = parsed(value) })
-            return Ok(list)
-        }
-        if e.tag == "space" {
-            let space = ui.Control()
-            space.place(0, 0, width, height)
-            keep(shelf, id, space, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(space)
-        }
-        if e.tag == "label" {
-            let label = ui.Label(e.get("value", e.text), 0, 0)
-            if e.get("wrap") == "true" { label.wrap = ui.FIT }
-            // The file decides about the text again after a reload.
-            shelf.labels.push(Kept<ui.Label>(id, label))
-            this.ports.push(("value", TextSlot(fn(value: String) { label.value = value })))
-            let written = [label.value]
-            keep(shelf, id, label, fn() -> String {
-                if label.value == written[0] { return KEEP }
-                return label.value
-            }, fn(value: String) { if value != KEEP { label.value = value } })
-            return Ok(label)
-        }
-        if e.tag == "button" {
-            var tall = 22.0
-            if height > 0 { tall = height }
-            let button = TextButton(e.get("value", e.text), width, tall)
-            if into == this.scope { button.clicked.connect(fn(unused: Int) { view.clicked(id, id) }) }
-            shelf.buttons.push(Kept<ui.Button>(id, button))
-            this.ports.push(("value", TextSlot(fn(value: String) { button.label = value })))
-            this.used = [fn(run: fn()) { button.clicked.connect(fn(unused: Int) { run() }) }]
-            if e.code("on-hold").length > 0 {
-                let slot = RunSlot()
-                button.held.connect(fn(unused: Int) { slot.go() })
-                this.ports.push(("on-hold", slot))
-            }
-            let written = [button.label]
-            keep(shelf, id, button, fn() -> String {
-                if button.label == written[0] { return KEEP }
-                return button.label
-            }, fn(value: String) { if value != KEEP { button.label = value } })
-            return Ok(button)
-        }
-        if e.tag == "progress" {
-            let bar = ui.ProgressBar(0, 0, sized(width, 100), sized(height, 8))
-            bar.value = number(e, "value", 0)
-            shelf.bars.push(Kept<ui.ProgressBar>(id, bar))
-            this.ports.push(("value", NumberSlot(fn(value: Float) { bar.value = value })))
-            keep(shelf, id, bar, fn() -> String { return "${bar.value}" }, fn(value: String) { bar.value = parsed(value) })
-            return Ok(bar)
-        }
-        if e.tag == "checkbox" || e.tag == "switch" {
-            var box = ui.CheckBox(e.text, 0, 0)
-            if e.tag == "switch" { box = widgets.Switch(e.text, 0, 0) }
-            shelf.boxes.push(Kept<ui.CheckBox>(id, box))
-            box.checked = e.get("value") == "true"
-            if e.code("").length > 0 { this.ports.push(("", TextSlot(fn(value: String) { box.label = value }))) }
-            this.ports.push(("value", FlagSlot(fn(value: Bool) { box.checked = value })))
-            this.ports.push(("bind", FlagPair(Pair<Bool>(fn() -> Bool { return box.checked }, fn(value: Bool) { box.checked = value }))))
-            this.used = [fn(run: fn()) { box.changed.connect(fn(unused: Bool) { run() }) }]
-            box.changed.connect(fn(value: Bool) { view.changed(id, "${value}") })
-            keep(shelf, id, box, fn() -> String { return "${box.checked}" }, fn(value: String) { box.checked = value == "true" })
-            return Ok(box)
-        }
-        if e.tag == "slider" {
-            let slider = ui.Slider(0, 0, sized(width, 100))
-            shelf.sliders.push(Kept<ui.Slider>(id, slider))
-            slider.minimum = number(e, "min", 0)
-            slider.maximum = number(e, "max", 1)
-            slider.step = number(e, "step", 0.05)
-            slider.value = number(e, "value", slider.minimum)
-            if !(slider.maximum > slider.minimum) { return Err("min must be below max") }
-            let write = fn(value: Float) { slider.value = clamp(value, slider.minimum, slider.maximum) }
-            this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return slider.value }, write))),
-                          ("min", NumberSlot(fn(value: Float) { slider.minimum = value })),
-                          ("max", NumberSlot(fn(value: Float) { slider.maximum = value })),
-                          ("step", NumberSlot(fn(value: Float) { slider.step = value }))]
-            this.used = [fn(run: fn()) { slider.changed.connect(fn(unused: Float) { run() }) }]
-            slider.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
-            keep(shelf, id, slider, fn() -> String { return "${slider.value}" }, fn(value: String) {
-                slider.value = clamp(parsed(value), slider.minimum, slider.maximum)
-            })
-            return Ok(slider)
-        }
-        if e.tag == "input" || e.tag == "area" {
-            var field = ui.TextInput(0, 0, sized(width, 140), sized(height, 22))
-            if e.tag == "area" { field = ui.TextArea(0, 0, sized(width, 140), sized(height, 60)) }
-            shelf.inputs.push(Kept<ui.TextInput>(id, field))
-            field.value = e.get("value", e.text)
-            field.placeholder = e.get("placeholder")
-            let write = fn(value: String) { field.value = value }
-            this.ports = [("value", TextSlot(write)), ("bind", TextPair(Pair<String>(fn() -> String { return field.value }, write))),
-                          ("placeholder", TextSlot(fn(value: String) { field.placeholder = value }))]
-            this.used = [fn(run: fn()) { field.changed.connect(fn(unused: String) { run() }) }]
-            field.changed.connect(fn(value: String) { view.changed(id, value) })
-            keep(shelf, id, field, fn() -> String { return field.value }, fn(value: String) { field.value = value })
-            return Ok(field)
-        }
-        if e.tag == "tabs" || e.tag == "dropdown" || e.tag == "radio" {
-            let items: [String] = []
-            for child in e.children { if child.tag == "item" { items.push(child.text) } }
-            if items.length == 0 { return Err("<${e.tag}> needs an <item>") }
-            let choice = made(e, items, sized(width, 120), sized(height, 22))
-            shelf.choices.push(Kept<ui.Choice>(id, choice))
-            choice.select(int(number(e, "value", 0)))
-            let write = fn(value: Int) { choice.selected = int(clamp(value, 0, items.length - 1)) }
-            this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
-                          ("bind", WholePair(Pair<Int>(fn() -> Int { return choice.selected }, write)))]
-            this.used = [fn(run: fn()) { choice.changed.connect(fn(unused: Int) { run() }) }]
-            choice.changed.connect(fn(value: Int) { view.changed(id, "${value}") })
-            keep(shelf, id, choice, fn() -> String { return "${choice.selected}" }, fn(value: String) { choice.select(int(parsed(value))) })
-            return Ok(choice)
-        }
-        if e.tag == "number" {
-            let field = widgets.NumberInput(0, 0, sized(width, 110), sized(height, 22))
-            shelf.numbers.push(Kept<widgets.NumberInput>(id, field))
-            field.minimum = number(e, "min", 0)
-            field.maximum = number(e, "max", 100)
-            field.step = number(e, "step", 1)
-            field.decimals = int(number(e, "decimals", 0))
-            field.value = number(e, "value", field.minimum)
-            let write = fn(value: Float) { field.value = clamp(value, field.minimum, field.maximum) }
-            this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return field.value }, write))),
-                          ("min", NumberSlot(fn(value: Float) { field.minimum = value })),
-                          ("max", NumberSlot(fn(value: Float) { field.maximum = value })),
-                          ("step", NumberSlot(fn(value: Float) { field.step = value }))]
-            this.used = [fn(run: fn()) { field.changed.connect(fn(unused: Float) { run() }) }]
-            field.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
-            keep(shelf, id, field, fn() -> String { return "${field.value}" },
-                 fn(value: String) { field.value = clamp(parsed(value), field.minimum, field.maximum) })
-            return Ok(field)
-        }
-        if e.tag == "color" {
-            let picker = widgets.ColorPicker(tone(e.get("value", "#ffffff")), 0, 0, sized(width, 160), sized(height, 130))
-            shelf.colors.push(Kept<widgets.ColorPicker>(id, picker))
-            this.ports = [("value", NumberSlot(fn(value: Float) { picker.value = int(value) })),
-                          ("bind", WholePair(Pair<Int>(fn() -> Int { return picker.value }, fn(value: Int) { picker.value = value })))]
-            this.used = [fn(run: fn()) { picker.changed.connect(fn(unused: Int) { run() }) }]
-            picker.changed.connect(fn(value: Int) { view.changed(id, picker.code()) })
-            keep(shelf, id, picker, fn() -> String { return picker.code() }, fn(value: String) { picker.value = tone(value) })
-            return Ok(picker)
-        }
-        if e.tag == "tree" {
-            let tree = data.Tree(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)))
-            shelf.trees.push(Kept<data.Tree>(id, tree))
-            tree.picked.connect(fn(node: data.TreeNode) { for item in view.pickers { if item.id == id { item.run(node) } } })
-            keep(shelf, id, tree, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(tree)
-        }
-        if e.tag == "table" {
-            let columns: [data.TableColumn] = []
-            for child in e.children {
-                if child.tag != "item" { continue }
-                columns.push(data.TableColumn(child.text, number(child, "width", 80), number(child, "grow", 0),
-                                            child.get("right") == "true"))
-            }
-            if columns.length == 0 { return Err("<table> needs an <item>") }
-            let table = data.Table(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)), columns,
-                                 fn(row: Int, column: Int) -> String {
-                for item in view.cells { if item.id == id { return item.run(row, column) } }
-                return ""
-            })
-            shelf.tables.push(Kept<data.Table>(id, table))
-            this.used = [fn(run: fn()) { table.chosen.connect(fn(unused: Int) { run() }) }]
-            table.chosen.connect(fn(row: Int) { view.changed(id, "${row}") })
-            keep(shelf, id, table, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(table)
-        }
-        if e.tag == "image" {
-            let later = e.code("src").length > 0
-            if e.get("src") == "" && !later { return Err("<image> needs src") }
-            var part = sprites.Region(0, 0, 0, 1, 1)
-            if !later { part = sprites.full(texture(e.get("src"))) }
-            let handle = part.image
-            let numbers = list(e.get("part"))
-            if numbers.length == 4 { part = sprites.Region(handle, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3])) }
-            let image = Picture(part)
-            image.ready = !later
-            this.ports.push(("src", TextSlot(fn(value: String) {
-                image.ready = value != ""
-                if value == "" { return }
-                let old = image.region
-                image.region = sprites.full(texture(value))
-                if width <= 0 && image.width == old.width { image.width = image.region.width }
-                if height <= 0 && image.height == old.height { image.height = image.region.height }
-            })))
-            this.ports.push(("part", TextSlot(fn(value: String) {
-                let numbers = list(value)
-                assert(numbers.length == 4, "part needs x, y, width and height, not ${value}")
-                image.region = sprites.Region(image.region.image, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3]))
-            })))
-            if width > 0 { image.width = width }
-            if height > 0 { image.height = height }
-            keep(shelf, id, image, fn() -> String { return "" }, fn(value: String) {})
-            return Ok(image)
-        }
-        return Err("unknown element <${e.tag}>")
+        let written = [button.label]
+        keep(shelf, id, button, fn() -> String {
+            if button.label == written[0] { return KEEP }
+            return button.label
+        }, fn(value: String) { if value != KEEP { button.label = value } })
+        return Ok(button)
     }
+    protected fn makeProgress(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let bar = ui.ProgressBar(0, 0, sized(width, 100), sized(height, 8))
+        bar.value = number(e, "value", 0)
+        shelf.bars.push(Kept<ui.ProgressBar>(id, bar))
+        this.ports.push(("value", NumberSlot(fn(value: Float) { bar.value = value })))
+        keep(shelf, id, bar, fn() -> String { return "${bar.value}" }, fn(value: String) { bar.value = parsed(value) })
+        return Ok(bar)
+    }
+    protected fn makeCheck(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        var box = ui.CheckBox(e.text, 0, 0)
+        if e.tag == "switch" { box = widgets.Switch(e.text, 0, 0) }
+        shelf.boxes.push(Kept<ui.CheckBox>(id, box))
+        box.checked = e.get("value") == "true"
+        if e.code("").length > 0 { this.ports.push(("", TextSlot(fn(value: String) { box.label = value }))) }
+        this.ports.push(("value", FlagSlot(fn(value: Bool) { box.checked = value })))
+        this.ports.push(("bind", FlagPair(Pair<Bool>(fn() -> Bool { return box.checked }, fn(value: Bool) { box.checked = value }))))
+        this.used = [fn(run: fn()) { box.changed.connect(fn(unused: Bool) { run() }) }]
+        box.changed.connect(fn(value: Bool) { view.changed(id, "${value}") })
+        keep(shelf, id, box, fn() -> String { return "${box.checked}" }, fn(value: String) { box.checked = value == "true" })
+        return Ok(box)
+    }
+    protected fn makeSlider(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let slider = ui.Slider(0, 0, sized(width, 100))
+        shelf.sliders.push(Kept<ui.Slider>(id, slider))
+        slider.minimum = number(e, "min", 0)
+        slider.maximum = number(e, "max", 1)
+        slider.step = number(e, "step", 0.05)
+        slider.value = number(e, "value", slider.minimum)
+        if !(slider.maximum > slider.minimum) { return Err("min must be below max") }
+        let write = fn(value: Float) { slider.value = clamp(value, slider.minimum, slider.maximum) }
+        this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return slider.value }, write))),
+                      ("min", NumberSlot(fn(value: Float) { slider.minimum = value })),
+                      ("max", NumberSlot(fn(value: Float) { slider.maximum = value })),
+                      ("step", NumberSlot(fn(value: Float) { slider.step = value }))]
+        this.used = [fn(run: fn()) { slider.changed.connect(fn(unused: Float) { run() }) }]
+        slider.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
+        keep(shelf, id, slider, fn() -> String { return "${slider.value}" }, fn(value: String) {
+            slider.value = clamp(parsed(value), slider.minimum, slider.maximum)
+        })
+        return Ok(slider)
+    }
+    protected fn makeInput(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        var field = ui.TextInput(0, 0, sized(width, 140), sized(height, 22))
+        if e.tag == "area" { field = ui.TextArea(0, 0, sized(width, 140), sized(height, 60)) }
+        shelf.inputs.push(Kept<ui.TextInput>(id, field))
+        field.value = e.get("value", e.text)
+        field.placeholder = e.get("placeholder")
+        let write = fn(value: String) { field.value = value }
+        this.ports = [("value", TextSlot(write)), ("bind", TextPair(Pair<String>(fn() -> String { return field.value }, write))),
+                      ("placeholder", TextSlot(fn(value: String) { field.placeholder = value }))]
+        this.used = [fn(run: fn()) { field.changed.connect(fn(unused: String) { run() }) }]
+        field.changed.connect(fn(value: String) { view.changed(id, value) })
+        keep(shelf, id, field, fn() -> String { return field.value }, fn(value: String) { field.value = value })
+        return Ok(field)
+    }
+    protected fn makeChoice(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let items: [String] = []
+        for child in e.children { if child.tag == "item" { items.push(child.text) } }
+        if items.length == 0 { return Err("<${e.tag}> needs an <item>") }
+        let choice = made(e, items, sized(width, 120), sized(height, 22))
+        shelf.choices.push(Kept<ui.Choice>(id, choice))
+        choice.select(int(number(e, "value", 0)))
+        let write = fn(value: Int) { choice.selected = int(clamp(value, 0, items.length - 1)) }
+        this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
+                      ("bind", WholePair(Pair<Int>(fn() -> Int { return choice.selected }, write)))]
+        this.used = [fn(run: fn()) { choice.changed.connect(fn(unused: Int) { run() }) }]
+        choice.changed.connect(fn(value: Int) { view.changed(id, "${value}") })
+        keep(shelf, id, choice, fn() -> String { return "${choice.selected}" }, fn(value: String) { choice.select(int(parsed(value))) })
+        return Ok(choice)
+    }
+    protected fn makeNumber(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let field = widgets.NumberInput(0, 0, sized(width, 110), sized(height, 22))
+        shelf.numbers.push(Kept<widgets.NumberInput>(id, field))
+        field.minimum = number(e, "min", 0)
+        field.maximum = number(e, "max", 100)
+        field.step = number(e, "step", 1)
+        field.decimals = int(number(e, "decimals", 0))
+        field.value = number(e, "value", field.minimum)
+        let write = fn(value: Float) { field.value = clamp(value, field.minimum, field.maximum) }
+        this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return field.value }, write))),
+                      ("min", NumberSlot(fn(value: Float) { field.minimum = value })),
+                      ("max", NumberSlot(fn(value: Float) { field.maximum = value })),
+                      ("step", NumberSlot(fn(value: Float) { field.step = value }))]
+        this.used = [fn(run: fn()) { field.changed.connect(fn(unused: Float) { run() }) }]
+        field.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
+        keep(shelf, id, field, fn() -> String { return "${field.value}" },
+             fn(value: String) { field.value = clamp(parsed(value), field.minimum, field.maximum) })
+        return Ok(field)
+    }
+    protected fn makeColor(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let picker = widgets.ColorPicker(tone(e.get("value", "#ffffff")), 0, 0, sized(width, 160), sized(height, 130))
+        shelf.colors.push(Kept<widgets.ColorPicker>(id, picker))
+        this.ports = [("value", NumberSlot(fn(value: Float) { picker.value = int(value) })),
+                      ("bind", WholePair(Pair<Int>(fn() -> Int { return picker.value }, fn(value: Int) { picker.value = value })))]
+        this.used = [fn(run: fn()) { picker.changed.connect(fn(unused: Int) { run() }) }]
+        picker.changed.connect(fn(value: Int) { view.changed(id, picker.code()) })
+        keep(shelf, id, picker, fn() -> String { return picker.code() }, fn(value: String) { picker.value = tone(value) })
+        return Ok(picker)
+    }
+    protected fn makeTree(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let tree = data.Tree(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)))
+        shelf.trees.push(Kept<data.Tree>(id, tree))
+        tree.picked.connect(fn(node: data.TreeNode) { for item in view.pickers { if item.id == id { item.run(node) } } })
+        keep(shelf, id, tree, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(tree)
+    }
+    protected fn makeTable(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let columns: [data.TableColumn] = []
+        for child in e.children {
+            if child.tag != "item" { continue }
+            columns.push(data.TableColumn(child.text, number(child, "width", 80), number(child, "grow", 0),
+                                        child.get("right") == "true"))
+        }
+        if columns.length == 0 { return Err("<table> needs an <item>") }
+        let table = data.Table(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)), columns,
+                             fn(row: Int, column: Int) -> String {
+            for item in view.cells { if item.id == id { return item.run(row, column) } }
+            return ""
+        })
+        shelf.tables.push(Kept<data.Table>(id, table))
+        this.used = [fn(run: fn()) { table.chosen.connect(fn(unused: Int) { run() }) }]
+        table.chosen.connect(fn(row: Int) { view.changed(id, "${row}") })
+        keep(shelf, id, table, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(table)
+    }
+    protected fn makeImage(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let shelf = into.shelf
+        let width = length(e.get("width"))
+        let height = length(e.get("height"))
+        let later = e.code("src").length > 0
+        if e.get("src") == "" && !later { return Err("<image> needs src") }
+        var part = sprites.Region(0, 0, 0, 1, 1)
+        if !later { part = sprites.full(texture(e.get("src"))) }
+        let handle = part.image
+        let numbers = list(e.get("part"))
+        if numbers.length == 4 { part = sprites.Region(handle, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3])) }
+        let image = Picture(part)
+        image.ready = !later
+        this.ports.push(("src", TextSlot(fn(value: String) {
+            image.ready = value != ""
+            if value == "" { return }
+            let old = image.region
+            image.region = sprites.full(texture(value))
+            if width <= 0 && image.width == old.width { image.width = image.region.width }
+            if height <= 0 && image.height == old.height { image.height = image.region.height }
+        })))
+        this.ports.push(("part", TextSlot(fn(value: String) {
+            let numbers = list(value)
+            assert(numbers.length == 4, "part needs x, y, width and height, not ${value}")
+            image.region = sprites.Region(image.region.image, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3]))
+        })))
+        if width > 0 { image.width = width }
+        if height > 0 { image.height = height }
+        keep(shelf, id, image, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(image)
+    }
+}
+// Whether the program has every kind of element that the file needs.
+private fn knows(program: String, file: String) -> Bool {
+    for part in strings.split(file, " ") { if strings.startsWith(part, "#") && !strings.contains(" ${program} ", " ${part} ") { return false } }
+    return true
 }
 private fn codeIn(shape: String) -> String {
     for part in strings.split(shape, " ") { if strings.startsWith(part, "@") { return part } }
@@ -1072,4 +1134,36 @@ private fn color(value: String) -> Int {
     if schema.isColor(value) { return gfx.hex(value).rgb }
     return -2
 }
-
+// Knows every element, for files that the program reads without @generate.
+private class Everything extends View {
+    constructor(file: assets.TextFile, styles: [assets.TextFile]) { super(file, styles) }
+    protected override fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        return match tag {
+            "column" => this.makeBox(e, into, own)
+            "row" => this.makeBox(e, into, own)
+            "grid" => this.makeBox(e, into, own)
+            "panel" => this.makeBox(e, into, own)
+            "scroll" => this.makeScroll(e, into, own)
+            "space" => this.makeSpace(e, into, own)
+            "label" => this.makeLabel(e, into, own)
+            "button" => this.makeButton(e, into, own)
+            "progress" => this.makeProgress(e, into, own)
+            "checkbox" => this.makeCheck(e, into, own)
+            "switch" => this.makeCheck(e, into, own)
+            "slider" => this.makeSlider(e, into, own)
+            "input" => this.makeInput(e, into, own)
+            "area" => this.makeInput(e, into, own)
+            "tabs" => this.makeChoice(e, into, own)
+            "dropdown" => this.makeChoice(e, into, own)
+            "radio" => this.makeChoice(e, into, own)
+            "number" => this.makeNumber(e, into, own)
+            "color" => this.makeColor(e, into, own)
+            "tree" => this.makeTree(e, into, own)
+            "table" => this.makeTable(e, into, own)
+            "image" => this.makeImage(e, into, own)
+            "split" => this.makeSplit(e, into, own)
+            "list" => this.makeList(e, into, own)
+            _ => Err("unknown element <${tag}>")
+        }
+    }
+}

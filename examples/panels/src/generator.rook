@@ -172,7 +172,25 @@ private class Binder {
 fn shapeOf(root: markup.Element) -> String {
     let writer = Writer()
     writer.element(root, "")
-    return writer.shape + slotsOf(root)
+    var tags = ""
+    for tag in tagsOf(root, []) { tags += "#${tag} " }
+    return writer.shape + tags + slotsOf(root)
+}
+private fn tagsOf(e: markup.Element, found: [String]) -> [String] {
+    var known = e.tag == "item"
+    for tag in found { known = known || tag == e.tag }
+    if !known { found.push(e.tag) }
+    for child in e.children { tagsOf(child, found) }
+    return found
+}
+// The function that makes the elements of the files. The program leaves out all others.
+private fn creator(root: markup.Element) -> String {
+    var code = "protected override fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {\nreturn match tag {\n"
+    for tag in tagsOf(root, []) {
+        let kind = schema.makerOf(tag)
+        if kind != "" { code += "${meta.quote(tag)} => this.make${kind}(e, into, own)\n" }
+    }
+    return code + "_ => Err(tag)\n}\n}\n"
 }
 // The kinds of all places with code, as one word.
 fn slotsOf(root: markup.Element) -> String {
@@ -219,7 +237,7 @@ fn writePage(files: [meta.File]) -> core.Result<String, String> {
     for name in names { if name != names[0] { if more != "" { more += ", " } more += "assets.textFile(${meta.quote(name)})" } }
     var code = "class Page extends View {\n" +
         "constructor(styles: [String]) { super(assets.textFile(${meta.quote(names[0])}), sheets(styles)); this.pieces = [${more}] }\n" +
-        "protected override fn shape() -> String { return ${meta.quote(writer.shape + slotsOf(root))} }\n}\n" +
+        "protected override fn shape() -> String { return ${meta.quote(shapeOf(root))} }\n" + creator(root) + "}\n" +
         "fn load(styles: [String] = [${strings.join(sheets, ", ")}]) -> Page { return Page(styles) }\n" +
         "fn whole(page: Page) -> View { return page }\n" + writer.code
     if binder.code != "" { code += "macro fn bind(page, ${strings.join(data, ", ")}) => whole(page).bindTo(fn(scope__: Scope) {\n" + binder.code + "})\n" }
