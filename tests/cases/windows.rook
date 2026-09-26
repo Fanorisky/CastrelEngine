@@ -1,0 +1,159 @@
+import game
+import game.ui as ui
+import game.ui.widgets as widgets
+import game.ui.windows as windows
+
+class Log {
+    var text: String = ""
+    fn add(value: String) { this.text += value + " " }
+    fn take() -> String { let now = this.text; this.text = ""; return now }
+}
+fn check(tick: Int, now: Bool, name: String) { assert(now, "tick ${tick}: ${name}") }
+fn button(label: String, log: Log) -> ui.Button {
+    let made = ui.Button(label, 0, 0, 60, 20)
+    made.clicked.connect(fn(unused: Int) { log.add(label) })
+    return made
+}
+fn lies(control: ui.Control, x: Float, y: Float, width: Float, height: Float) -> Bool {
+    return control.x == x && control.y == y && control.width == width && control.height == height
+}
+
+class Scene {
+    var root: ui.Root = ui.Root()
+    var log: Log = Log()
+    constructor() { this.root.fill(false) }
+    fn step(tick: Int) {}
+}
+
+class Floating extends Scene {
+    var desk: windows.Desk = windows.Desk()
+    var first: windows.Window
+    var second: windows.Window
+    var third: windows.Window
+    var keep: [Bool] = [true]
+    constructor() {
+        super()
+        let log = this.log
+        let keep = this.keep
+        this.first = windows.Window("First", button("a", log), 160, 100)
+        this.second = windows.Window("Second", button("b", log), 160, 100)
+        this.third = windows.Window("Third", button("c", log), 120, 80)
+        this.third.modal = true
+        this.first.mayClose = fn() -> Bool { return !keep[0] }
+        this.first.closed.connect(fn(unused: Bool) { log.add("closed") })
+        this.desk.add(button("under", log)).setAnchor(ui.Anchor(1, 0))
+        this.desk.open(this.first, 20, 20)
+        this.desk.open(this.second, 100, 60)
+        this.root.add(this.desk)
+    }
+    override fn step(tick: Int) {
+        let a = this.first
+        let b = this.second
+        if tick == 0 { check(tick, b.active && !a.active, "the last one takes the keys") }
+        if tick == 4 { check(tick, a.active && lies(a, 40, 40, 160, 100), "moves") }
+        if tick == 8 { check(tick, lies(a, 40, 40, 190, 120), "resizes") }
+        if tick == 11 { check(tick, this.log.take() == "a ", "covers the lower one") }
+        if tick == 14 { check(tick, a.minimized && b.active, "minimizes") }
+        if tick == 17 { check(tick, a.active && !a.minimized, "returns from the list") }
+        if tick == 22 { check(tick, lies(a, 0, 0, 400, 260), "fills the desk after two taps") }
+        if tick == 25 { check(tick, lies(a, 40, 40, 190, 120), "restores") }
+        if tick == 28 { check(tick, a.visible && this.log.take() == "", "asks before it closes"); this.keep[0] = false }
+        if tick == 32 {
+            check(tick, this.desk.windows().length == 1 && this.log.take() == "closed ", "closes")
+            this.desk.open(this.third, 10, 10)
+        }
+        if tick == 35 { check(tick, this.log.take() == "", "blocks the others") }
+        if tick == 38 { check(tick, this.third.gone && this.log.take() == "" && b.active, "Esc closes a modal window") }
+        if tick == 41 { check(tick, this.log.take() == "under ", "lies on other controls") }
+        if tick == 44 { check(tick, b.x == -120 && b.y == 0, "keeps the title in reach") }
+        if tick == 49 { check(tick, this.log.take() == "b ", "a key reaches the content") }
+    }
+}
+
+class Asking extends Scene {
+    constructor() {
+        super()
+        let log = this.log
+        let root = this.root
+        let ask = ui.Button("ask", 0, 0, 60, 20)
+        ask.clicked.connect(fn(unused: Int) {
+            windows.message(root, "Leave", "All progress since the last save is lost.", ["Leave", "Stay"],
+                            fn(answer: Int) { log.add("${answer}") }, "question")
+        })
+        this.root.add(ask)
+    }
+    override fn step(tick: Int) {
+        if tick == 3 { check(tick, this.root.inner().length == 2 && this.log.take() == "", "opens") }
+        if tick == 6 { check(tick, this.log.take() == "0 ", "Enter takes the first answer") }
+        if tick == 13 { check(tick, this.log.take() == "-1 ", "Esc takes none") }
+        if tick == 15 { check(tick, this.root.inner().length == 2, "forgets answered boxes") }
+        if tick == 19 { check(tick, this.log.take() == "1 ", "takes the second answer") }
+    }
+}
+
+class Bars extends Scene {
+    var on: [Bool] = [false]
+    var bar: windows.MenuBar = windows.MenuBar(0, 0)
+    constructor() {
+        super()
+        let log = this.log
+        let on = this.on
+        let file = this.bar.menu("File")
+        file.add("New", fn() { log.add("new") })
+        file.add("Quit", fn() { log.add("quit") })
+        this.bar.menu("View").check("Grid", fn() -> Bool { return on[0] }, fn() { on[0] = !on[0] })
+        this.root.add(this.bar)
+    }
+    override fn step(tick: Int) {
+        if tick == 3 { check(tick, this.root.popups() == 1, "opens a menu") }
+        if tick == 6 { check(tick, this.log.take() == "quit " && this.root.popups() == 0, "runs an item") }
+        if tick == 11 { check(tick, this.root.popups() == 1, "the pointer opens the next menu") }
+        if tick == 14 { check(tick, this.on[0], "sets a tick") }
+    }
+}
+
+class Folding extends Scene {
+    var view: windows.TabView = windows.TabView(0, 0, 200, 80)
+    var list: windows.Accordion = windows.Accordion(0, 100)
+    var one: windows.Section
+    var two: windows.Section
+    var side: windows.SideBar
+    constructor() {
+        super()
+        let log = this.log
+        this.view.page("One", button("1", log))
+        this.view.page("Two", button("2", log))
+        this.one = this.list.section("First", button("x", log), true)
+        this.two = this.list.section("Second", button("y", log))
+        this.side = windows.SideBar("right", 100, button("s", log))
+        this.side.closed.connect(fn(unused: Bool) { log.add("shut") })
+        this.root.add(this.view)
+        this.root.add(this.list)
+        this.root.add(this.side)
+    }
+    override fn step(tick: Int) {
+        if tick == 3 { check(tick, this.view.tabs.selected == 1, "changes the page") }
+        if tick == 6 { check(tick, this.log.take() == "2 ", "shows one page") }
+        if tick == 7 { check(tick, this.one.height == 54 && this.two.height == 22, "opens one section") }
+        if tick == 9 { check(tick, this.two.opened && !this.one.opened, "closes the other one") }
+        if tick == 12 { check(tick, this.log.take() == "y ", "uses the section"); this.side.show() }
+        if tick == 16 { check(tick, this.log.take() == "s ", "uses the side bar") }
+        if tick == 19 { check(tick, this.log.take() == "shut " && !this.side.visible, "a tap beside it closes it") }
+    }
+}
+
+fn main() {
+    window(400, 260, "Windows", 1)
+    let scenes: [Scene] = [Floating(), Asking(), Bars(), Folding()]
+    let lengths = [50, 20, 20, 20]
+    for i in 0..scenes.length {
+        for tick in 0..lengths[i] {
+            scenes[i].root.update()
+            scenes[i].step(tick)
+            clear(0x3a4a5f)
+            scenes[i].root.draw()
+            present()
+        }
+    }
+    print("ok")
+}

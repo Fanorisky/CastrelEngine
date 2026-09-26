@@ -8,6 +8,10 @@ extern fn castrelCursor(visible: Bool, relative: Bool)
 extern fn castrelCursorImage(image: Int, x: Int, y: Int, width: Int, height: Int, pointX: Int, pointY: Int,
                              scale: Int)
 extern fn castrelTextInput() -> String
+extern fn castrelTextComposing() -> String
+extern fn castrelTextComposingAt() -> Int
+extern fn castrelPressedSource() -> String
+extern fn castrelCursorShape(name: String)
 extern fn castrelTextStart()
 extern fn castrelTextStop()
 extern fn castrelTextActive() -> Bool
@@ -39,8 +43,16 @@ fn cursorImage(region: sprites.Region, pointX: Int = 0, pointY: Int = 0, scale: 
     castrelCursorImage(region.image, region.x, region.y, region.width, region.height, pointX, pointY, scale)
 }
 // Returns to the cursor of the system.
+// Shows a cursor of the system: default, text, wait, cross, hand, move, forbidden, resize-x, resize-y,
+// resize-down for the corner at the bottom right, or resize-up for the one at the top right.
+fn cursorShape(name: String) { castrelCursorShape(name) }
 fn cursorDefault() { castrelCursorImage(0, 0, 0, 0, 0, 0, 0, 1) }
 fn typedText() -> String { return castrelTextInput() }
+// The word that an input method still puts together, such as for Japanese, and where its cursor stands.
+fn composingText() -> String { return castrelTextComposing() }
+fn composingCursor() -> Int { return castrelTextComposingAt() }
+// What went down in this step: a key, a mouse button or a button such as "gamepad.a". Fits InputMap.bind().
+fn pressedSource() -> String { return castrelPressedSource() }
 // Text input starts with the window unless that would open an on-screen keyboard.
 fn startTextInput() { castrelTextStart() }
 fn stopTextInput() { castrelTextStop() }
@@ -200,6 +212,23 @@ class InputMap {
         }
     }
 
+    // The actions that use a key or button.
+    fn actionsOf(source: String) -> [String] {
+        let found: [String] = []
+        for item in this.bindings {
+            if item.pad < 0 && item.source == source || item.pad == 0 && "gamepad." + item.source == source { found.push(item.action) }
+        }
+        return found
+    }
+    // The keys and buttons of an action, as bind() takes them.
+    fn sourcesOf(action: String) -> [String] {
+        let found: [String] = []
+        for item in this.bindings {
+            if item.action != action { continue }
+            if item.pad < 0 { found.push(item.source) } else { found.push("gamepad." + item.source) }
+        }
+        return found
+    }
     fn rebind(action: String, source: String) {
         this.clearAction(action)
         this.bind(action, source)

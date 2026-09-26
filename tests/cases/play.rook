@@ -1,0 +1,143 @@
+import game
+import game.input as input
+import game.richtext as richtext
+import game.text as fonts
+import game.ui as ui
+import game.ui.play as play
+
+class Log {
+    var text: String = ""
+    fn add(value: String) { this.text += value + " " }
+    fn take() -> String { let now = this.text; this.text = ""; return now }
+}
+fn check(tick: Int, now: Bool, name: String) { assert(now, "tick ${tick}: ${name}") }
+
+class Scene {
+    var root: ui.Root = ui.Root()
+    var log: Log = Log()
+    fn step(tick: Int) {}
+}
+
+class Resting extends Scene {
+    var skill: play.Cooldown = play.Cooldown("Q", 0, 0, 40)
+    var meter: play.Meter = play.Meter(0, 50, 100, 10)
+    constructor() {
+        super()
+        let log = this.log
+        this.skill.seconds = 0.1
+        this.skill.uses = 2
+        this.skill.clicked.connect(fn(unused: Int) { log.add("cast") })
+        this.skill.ready.connect(fn(unused: Int) { log.add("ready") })
+        this.root.add(this.skill)
+        this.root.add(this.meter)
+    }
+    override fn step(tick: Int) {
+        if tick == 5 { check(tick, this.log.take() == "cast " && !this.skill.usable(), "rests after one use") }
+        if tick == 8 { check(tick, this.log.take() == "ready " && this.skill.usable(), "is ready again") }
+        if tick == 19 { check(tick, this.log.take() == "cast ready " && this.skill.uses == 0, "counts its uses") }
+        if tick == 22 { check(tick, this.log.take() == "", "is used up") }
+    }
+}
+
+class Turning extends Scene {
+    var wheel: play.RadialMenu = play.RadialMenu(60)
+    var base: ui.Button = ui.Button("", 0, 0, 10, 10)
+    constructor() {
+        super()
+        let log = this.log
+        for name in ["up", "right", "down", "left"] { this.wheel.item(name, fn() { log.add(name) }) }
+        this.root.add(this.base)
+    }
+    override fn step(tick: Int) {
+        let wheel = this.wheel
+        if tick == 0 { this.root.place(0, 0, 200, 200); wheel.show(this.base, 100, 100) }
+        if tick == 2 { check(tick, wheel.current == 1, "aims with the pointer") }
+        if tick == 3 { check(tick, wheel.current == -1, "nothing in the middle") }
+        if tick == 6 { check(tick, this.log.take() == "down " && !wheel.shown(), "a click runs it"); wheel.show(this.base, 100, 100) }
+        if tick == 10 { check(tick, wheel.current == 1, "keys turn it") }
+        if tick == 12 { check(tick, this.log.take() == "right ", "Enter runs it"); wheel.show(this.base, 100, 100) }
+        if tick == 14 { check(tick, wheel.current == 3, "a stick aims"); wheel.activate(); check(tick, this.log.take() == "left ", "a game runs it") }
+        if tick == 15 { wheel.show(this.base, 100, 100) }
+        if tick == 18 { check(tick, !wheel.shown() && this.log.take() == "", "Esc closes it") }
+    }
+}
+
+class Binding extends Scene {
+    var keys: input.InputMap = input.InputMap()
+    var key: play.KeyBinder
+    var button: play.KeyBinder
+    constructor() {
+        super()
+        let log = this.log
+        let keys = this.keys
+        keys.bind("jump", "space")
+        keys.bind("jump", "gamepad.a")
+        keys.bind("open", "e")
+        this.key = play.KeyBinder(keys, "jump", 0, 0, 80, 20)
+        this.button = play.KeyBinder(keys, "jump", 0, 30, 80, 20)
+        this.button.gamepad = true
+        this.key.changed.connect(fn(source: String) { log.add(source) })
+        this.key.clash = fn(source: String, others: [String]) -> Bool { log.add("taken:${others[0]}"); return false }
+        this.root.add(this.key)
+        this.root.add(this.button)
+        this.root.add(play.Hint(keys, "jump", "Jump"))
+    }
+    override fn step(tick: Int) {
+        if tick == 5 { check(tick, this.log.take() == "tab " && this.key.focused && this.keys.pressed("jump"), "takes the next key") }
+        if tick == 6 { check(tick, this.keys.sourcesOf("jump").length == 2 && this.keys.sourcesOf("jump")[0] == "gamepad.a", "keeps the gamepad") }
+        if tick == 11 { check(tick, this.log.take() == "taken:open " && this.key.source() == "tab", "asks before it takes a key") }
+        if tick == 17 { check(tick, this.key.source() == "tab" && this.log.take() == "", "Esc keeps the old key") }
+        if tick == 23 { check(tick, this.button.source() == "gamepad.x" && this.key.source() == "tab", "takes a button") }
+        if tick == 24 { check(tick, play.sourceLabel("mouse1") == "Left mouse" && play.sourceLabel("gamepad.leftshoulder") == "LB", "names") }
+    }
+}
+
+class Talking extends Scene {
+    var speech: play.Speech
+    constructor() {
+        super()
+        let log = this.log
+        this.speech = play.Speech(richtext.RichText(fonts.load("DejaVuSans.ttf", 12)), 0, 0, 200, 100)
+        this.speech.next.connect(fn(unused: Int) { log.add("next") })
+        this.speech.answered.connect(fn(index: Int) { log.add("${index}") })
+        this.root.add(this.speech)
+    }
+    override fn step(tick: Int) {
+        if tick == 0 { this.speech.say("Mira", "A long sentence for the first page") }
+        if tick == 3 { check(tick, !this.speech.finished() && this.speech.focused, "writes letter by letter") }
+        if tick == 4 { check(tick, this.speech.finished() && this.log.take() == "", "a press shows the rest") }
+        if tick == 6 { check(tick, this.log.take() == "next ", "another one goes on"); this.speech.say("Mira", "Yes?", ["Yes", "No"]); this.speech.speed = 0 }
+        if tick == 12 { check(tick, this.log.take() == "1 ", "keys choose an answer") }
+    }
+}
+
+class Composing extends Scene {
+    var field: ui.TextInput = ui.TextInput(0, 0, 100, 20)
+    constructor() {
+        super()
+        let log = this.log
+        this.field.submitted.connect(fn(text: String) { log.add(text) })
+        this.root.add(this.field)
+    }
+    override fn step(tick: Int) {
+        if tick == 4 { check(tick, this.field.value == "" && input.composingText() == "ni" && this.log.take() == "", "keeps an unfinished word out") }
+        if tick == 6 { check(tick, this.field.value == "日" && input.composingText() == "", "takes the finished word") }
+        if tick == 8 { check(tick, this.log.take() == "日 ", "Enter submits again") }
+    }
+}
+
+fn main() {
+    window(200, 200, "Play", 1)
+    let scenes: [Scene] = [Resting(), Turning(), Binding(), Talking(), Composing()]
+    let lengths = [24, 20, 26, 14, 10]
+    for i in 0..scenes.length {
+        for tick in 0..lengths[i] {
+            scenes[i].root.update()
+            scenes[i].step(tick)
+            clear(0)
+            scenes[i].root.draw()
+            present()
+        }
+    }
+    print("ok")
+}

@@ -1,0 +1,55 @@
+0
+1 mouse=20,20 mouse1
+2 mouse=20,20
+3 mouse=20,20 mouse1
+4 mouse=20,20
+10 mouse=20,20 mouse1
+11 mouse=20,20
+20 mouse=20,20 mouse1
+21 mouse=20,20
+26 mouse=140,100
+27 mouse=100,100
+28 mouse=100,140 mouse1
+29 mouse=100,140
+31 right
+32
+33 right
+34
+35 enter
+36
+38 pad0_leftx=-1
+39
+41 escape
+42
+45 mouse=20,10 mouse1
+46 mouse=20,10
+49 tab
+50
+51 mouse=20,10 mouse1
+52 mouse=20,10
+55 e
+56
+57 mouse=20,10 mouse1
+58 mouse=20,10
+60 escape
+61
+62 mouse=20,40 mouse1
+63 mouse=20,40
+66 pad0_x
+67
+74 enter
+75
+76 enter
+77
+79 down
+80
+82 enter
+83
+85 mouse=20,10 mouse1
+86 mouse=20,10
+88 compose=ni enter
+89
+90 text=%E6%97%A5
+91
+92 enter
+93

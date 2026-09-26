@@ -1,0 +1,138 @@
+import game
+import game.ui as ui
+import game.ui.forms as forms
+import time
+
+class Log {
+    var text: String = ""
+    fn add(value: String) { this.text += value + " " }
+    fn take() -> String { let now = this.text; this.text = ""; return now }
+}
+fn check(tick: Int, now: Bool, name: String) { assert(now, "tick ${tick}: ${name}") }
+
+class Scene {
+    var root: ui.Root = ui.Root()
+    var log: Log = Log()
+    fn step(tick: Int) {}
+}
+
+class Filling extends Scene {
+    var form: forms.Form = forms.Form()
+    var name: ui.TextInput
+    var mail: ui.TextInput
+    constructor() {
+        super()
+        let log = this.log
+        this.name = this.form.input("Name", [forms.required(), forms.letters(3, 8)])
+        this.mail = this.form.input("Mail", [forms.email("bad")], "rook")
+        this.form.submitted.connect(fn(unused: Int) { log.add("sent") })
+        this.root.add(this.form)
+    }
+    override fn step(tick: Int) {
+        if tick == 1 { check(tick, !this.form.submit() && this.name.focused, "goes to the first problem") }
+        if tick == 3 { check(tick, this.name.value == "ab" && !this.form.check(), "too short") }
+        if tick == 5 { check(tick, this.name.value == "abc" && this.log.take() == "", "Enter checks the rest") }
+        if tick == 7 { check(tick, this.mail.focused, "goes on to the next problem") }
+        if tick == 9 { check(tick, this.mail.value == "rook@a.io" && this.log.take() == "sent ", "submits") }
+        if tick == 10 {
+            check(tick, forms.between(1, 5)("6") == "Between 1 and 5" && forms.between(1, 5)("x") == "This is not a number", "numbers")
+            check(tick, forms.between(1, 5)("") == "" && forms.matches("[a-z]+", "no")("ab1") == "no", "patterns")
+        }
+    }
+}
+
+class Choosing extends Scene {
+    var range: forms.Range = forms.Range(10, 0, 100)
+    var stepper: forms.Stepper = forms.Stepper(["a", "b", "c"], 0, 20, 100, 20)
+    var one: forms.ToggleGroup = forms.ToggleGroup(["x", "y", "z"], 0, 50, 90, 20)
+    var many: forms.ToggleGroup = forms.ToggleGroup(["x", "y", "z"], 0, 80, 90, 20)
+    var up: ui.Slider = ui.Slider(150, 0, 20)
+    constructor() {
+        super()
+        this.many.several = true
+        this.up.vertical = true
+        this.up.height = 100
+        let all: [ui.Control] = [this.range, this.stepper, this.one, this.many, this.up]
+        for control in all { this.root.add(control) }
+    }
+    override fn step(tick: Int) {
+        let r = this.range
+        if tick == 3 { check(tick, abs(r.low - 0.3) < 0.001 && r.high == 1, "moves the low end") }
+        if tick == 6 { check(tick, abs(r.high - 0.6) < 0.001 && abs(r.low - 0.3) < 0.001, "moves the high end") }
+        if tick == 8 { check(tick, abs(r.high - 0.55) < 0.001, "a key moves it") }
+        if tick == 11 { check(tick, r.low == r.high, "the ends do not cross") }
+        if tick == 14 { check(tick, this.stepper.selected == 2, "steps back around") }
+        if tick == 16 { check(tick, this.stepper.selected == 0, "steps on") }
+        if tick == 19 { check(tick, this.one.selected() == 1, "chooses one") }
+        if tick == 22 { check(tick, this.one.chosen(2) && !this.one.chosen(1), "only one stays down") }
+        if tick == 28 { check(tick, this.many.chosen(0) && this.many.chosen(1), "several stay down") }
+        if tick == 31 { check(tick, !this.many.chosen(0), "lets go again") }
+        if tick == 34 { check(tick, abs(this.up.value - 0.75) < 0.001, "rises") }
+        if tick == 36 { check(tick, abs(this.up.value - 0.8) < 0.001, "up raises it") }
+    }
+}
+
+class Naming extends Scene {
+    var tags: forms.TagList = forms.TagList(["ice"])
+    constructor() {
+        super()
+        let log = this.log
+        this.tags.changed.connect(fn(count: Int) { log.add("${count}") })
+        this.root.add(this.tags)
+    }
+    override fn step(tick: Int) {
+        if tick == 5 { check(tick, this.tags.values().length == 2 && this.tags.values()[1] == "fire" && this.log.take() == "2 ", "adds") }
+        if tick == 7 { check(tick, this.tags.values().length == 3 && this.tags.field.focused, "a comma adds and keeps the cursor") }
+        if tick == 10 { check(tick, this.tags.values()[0] == "fire" && this.tags.field.value == "", "a tap removes") }
+    }
+}
+
+class Dates extends Scene {
+    var calendar: forms.Calendar = forms.Calendar(time.DateTime(2026, 12, 29), 0, 0)
+    override fn step(tick: Int) {
+        let day = this.calendar.value
+        if tick == 0 { this.root.add(this.calendar) }
+        if tick == 3 { check(tick, day.day == 1 && day.month == 12, "picks a day") }
+        if tick == 5 { check(tick, day.day == 30 && day.month == 11, "goes to the month before") }
+        if tick == 7 { check(tick, day.day == 7 && day.month == 12, "down goes a week on") }
+        if tick == 12 { check(tick, day.day == 1 && day.month == 1 && day.year == 2027, "turns the page") }
+    }
+}
+
+class Thing {
+    var size: Float = 4
+    var open: Bool = false
+}
+class Editing extends Scene {
+    var thing: Thing = Thing()
+    constructor() {
+        super()
+        let thing = this.thing
+        let log = this.log
+        let grid = forms.PropertyGrid(50)
+        grid.number("Size", fn() -> Float { return thing.size }, fn(value: Float) { thing.size = value }, 0, 10)
+        grid.flag("Open", fn() -> Bool { return thing.open }, fn(value: Bool) { thing.open = value })
+        grid.changed.connect(fn(name: String) { log.add(name) })
+        this.root.add(grid)
+    }
+    override fn step(tick: Int) {
+        if tick == 3 { check(tick, this.thing.size == 3 && this.log.take() == "Size ", "writes a number") }
+        if tick == 6 { check(tick, this.thing.open && this.log.take() == "Open ", "writes a flag") }
+    }
+}
+
+fn main() {
+    window(200, 200, "Fields", 1)
+    let scenes: [Scene] = [Filling(), Choosing(), Naming(), Dates(), Editing()]
+    let lengths = [12, 38, 12, 14, 10]
+    for i in 0..scenes.length {
+        for tick in 0..lengths[i] {
+            scenes[i].root.update()
+            scenes[i].step(tick)
+            clear(0)
+            scenes[i].root.draw()
+            present()
+        }
+    }
+    print("ok")
+}

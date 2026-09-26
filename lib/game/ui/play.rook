@@ -1,0 +1,445 @@
+namespace game.ui.play
+import game
+import game.events as events
+import game.graphics as gfx
+import game.input as input
+import game.richtext as richtext
+import game.sprites as sprites
+import game.ui as ui
+import strings
+
+private const TURN = 6.283185
+
+// Draws a part of a picture as large as it fits, without changing its shape.
+private fn picture(part: sprites.Region, x: Float, y: Float, width: Float, height: Float, alpha: Float = 1) {
+    let scale = min(width / part.width, height / part.height)
+    let w = part.width * scale
+    let h = part.height * scale
+    gfx.castrelSprite(part.image, part.x, part.y, part.width, part.height, x + (width - w) / 2, y + (height - h) / 2, w, h, 0, 0, 0,
+                      false, false, 0xffffff, alpha)
+}
+
+// A bar that shows what it just lost for a moment, such as for health.
+class Meter extends ui.ProgressBar {
+    // The color of the lost part. -1 takes the one of the text.
+    var lost: Int = -1
+    // How long the lost part stays, in seconds.
+    var delay: Float = 0.45
+    var label: String = ""
+    private var shown: Float = -1
+    private var wait: Float = 0
+    private var last: Float = 0
+    constructor(x: Float, y: Float, width: Float, height: Float) { super(x, y, width, height) }
+    override fn update() {
+        let now = clamp(this.value, 0, 1)
+        if this.shown < now { this.shown = now }
+        if now < this.last { this.wait = this.delay }
+        this.last = now
+        if this.wait > 0 { this.wait -= delta(); return }
+        this.shown = max(now, this.shown - delta() * 0.8)
+    }
+    override fn draw() {
+        super.draw()
+        let now = clamp(this.value, 0, 1)
+        var color = this.lost
+        if color < 0 { color = this.foreground() }
+        if this.shown > now && !this.vertical {
+            gfx.rectangle(this.x + this.width * now, this.y + 1, this.width * (this.shown - now), this.height - 2, gfx.Color(color, 0.8))
+        }
+        if this.label != "" { this.caption(this.label, (this.width - this.theme.measure(this.label)) / 2) }
+    }
+}
+
+// A button for a skill that has to rest after its use.
+class Cooldown extends ui.Button {
+    var icon: [sprites.Region] = []
+    // The rest after each click. 0 leaves start() to the game.
+    var seconds: Float = 0
+    // How often it can still be used, or -1 for no limit.
+    var uses: Int = -1
+    // Sent when the rest is over.
+    var ready: events.Signal<Int> = events.Signal<Int>()
+    private var left: Float = 0
+    private var whole: Float = 1
+    private var flash: Float = 0
+    constructor(label: String, x: Float, y: Float, size: Float) { super(label, x, y, size, size) }
+    fn start(seconds: Float) {
+        this.left = max(0, seconds)
+        this.whole = max(0.001, seconds)
+    }
+    fn remaining() -> Float { return this.left }
+    fn usable() -> Bool { return this.left <= 0 && this.uses != 0 }
+    override fn activate() {
+        if !this.usable() { return }
+        if this.uses > 0 { this.uses -= 1 }
+        if this.seconds > 0 { this.start(this.seconds) }
+        super.activate()
+    }
+    override fn update() {
+        super.update()
+        this.flash = max(0, this.flash - delta() * 4)
+        if this.left <= 0 { return }
+        this.left -= delta()
+        if this.left <= 0 { this.left = 0; this.flash = 1; this.ready.emit(0) }
+    }
+    // Stays readable on every picture.
+    private fn mark(text: String, x: Float, y: Float, color: Int) {
+        for at in [Vec2(-1, 0), Vec2(1, 0), Vec2(0, -1), Vec2(0, 1)] { this.theme.write(text, x + at.x, y + at.y, 0) }
+        this.theme.write(text, x, y, color)
+    }
+    override fn draw() {
+        this.surface(this.background())
+        let x = this.x + 2
+        let y = this.y + 2
+        let size = Vec2(this.width - 4, this.height - 4)
+        for part in this.icon { picture(part, x, y, size.x, size.y) }
+        if this.uses == 0 { gfx.roundedRect(this.x, this.y, this.width, this.height, this.theme.radius, gfx.Color(0, 0.55)) }
+        let center = Vec2(this.x + this.width / 2, this.y + this.height / 2)
+        if this.left > 0 {
+            gfx.push()
+            gfx.clip(x, y, size.x, size.y)
+            gfx.pie(center.x, center.y, this.width + this.height, -TURN / 4, -TURN / 4 - TURN * this.left / this.whole, gfx.Color(0, 0.6))
+            gfx.pop()
+            var time = "${int(this.left + 0.999)}"
+            if this.left < 1 { time = strings.fixed(this.left, 1) }
+            this.mark(time, center.x - this.theme.measure(time) / 2, center.y - this.theme.lineHeight() / 2, 0xffffff)
+        }
+        if this.flash > 0 { gfx.roundedRect(this.x, this.y, this.width, this.height, this.theme.radius, gfx.Color(0xffffff, this.flash * 0.6)) }
+        let edge = this.y + this.height - this.theme.lineHeight() - 2
+        if this.label != "" && (this.icon.length > 0 || this.left > 0) { this.mark(this.label, this.x + 4, edge, this.foreground()) }
+        else if this.label != "" { this.caption(this.label, (this.width - this.theme.measure(this.label)) / 2) }
+        if this.uses >= 0 {
+            let count = "${this.uses}"
+            this.mark(count, this.x + this.width - 4 - this.theme.measure(count), edge, this.foreground())
+        }
+    }
+}
+
+class RadialItem {
+    var label: String
+    var run: fn()
+    var icon: [sprites.Region] = []
+    var enabled: Bool = true
+}
+// Choices in a circle. The pointer, a stick or left and right aim at one of them.
+class RadialMenu extends ui.Control {
+    var items: [RadialItem] = []
+    var radius: Float
+    // The part in the middle that chooses nothing.
+    var hole: Float
+    var current: Int = -1
+    private var open: Bool = false
+    private var pointer: Vec2 = Vec2(-1, -1)
+    private var above: [ui.Control] = []
+    private var stage: Float = 0
+    constructor(radius: Float = 70) {
+        super()
+        this.radius = radius
+        this.hole = radius * 0.38
+        this.width = radius * 2
+        this.height = radius * 2
+        this.focusable = true
+    }
+    fn item(label: String, run: fn(), icon: [sprites.Region] = []) -> RadialItem {
+        let item = RadialItem(label, run, icon)
+        this.items.push(item)
+        return item
+    }
+    // Opens above a control of the same page, with this point in the middle.
+    fn show(control: ui.Control, x: Float, y: Float) {
+        assert(this.items.length > 0, "a radial menu needs items")
+        this.current = -1
+        this.stage = 0
+        this.pointer = Vec2(mouseX(), mouseY())
+        this.above = [control]
+        this.open = true
+        control.raisePopup(this, Box(x - this.radius, y - this.radius, 0, 0), false)
+    }
+    fn shown() -> Bool { return this.open }
+    override fn popupClosed() { this.open = false }
+    fn close() { for control in this.above { control.lowerPopup(this) } }
+    // Runs the current item. Call it when the player lets go of the key that holds the menu open.
+    override fn activate() {
+        let index = this.current
+        if !this.open || index >= 0 && !this.items[index].enabled { return }
+        this.close()
+        if index < 0 { return }
+        let run = this.items[index].run
+        run()
+    }
+    override fn adjust(step: Int) {
+        if this.current < 0 { this.current = 0; return }
+        this.current = (this.current + step + this.items.length) % this.items.length
+    }
+    override fn navigate(step: Int) -> Bool { this.adjust(step); return true }
+    private fn aim(x: Float, y: Float) {
+        // The first item points up, and the others follow clockwise.
+        let part = atan2(x, -y) / TURN * this.items.length
+        this.current = (int(floor(part + 0.5)) + this.items.length) % this.items.length
+    }
+    private fn point(x: Float, y: Float) {
+        let dx = x - this.x - this.radius
+        let dy = y - this.y - this.radius
+        if dx * dx + dy * dy < this.hole * this.hole { this.current = -1 } else { this.aim(dx, dy) }
+    }
+    override fn pointerClick(x: Float, y: Float) { this.point(x, y); this.activate() }
+    override fn update() {
+        this.stage = min(1, this.stage + delta() * 10)
+        let now = Vec2(mouseX(), mouseY())
+        if now.x != this.pointer.x || now.y != this.pointer.y { this.point(now.x, now.y) }
+        this.pointer = now
+        for i in 0..gamepadCount() {
+            for side in ["left", "right"] {
+                let x = gamepadAxis(i, side + "x")
+                let y = gamepadAxis(i, side + "y")
+                if x * x + y * y > 0.35 { this.aim(x, y) }
+            }
+        }
+    }
+    override fn draw() {
+        let center = Vec2(this.x + this.radius, this.y + this.radius)
+        let size = 0.8 + 0.2 * this.stage
+        gfx.transform(center.x, center.y, 0, size, size)
+        let part = TURN / this.items.length
+        for i in 0..this.items.length {
+            let item = this.items[i]
+            let middle = i * part - TURN / 4
+            var color = gfx.Color(this.theme.surface, 0.94)
+            if i == this.current && item.enabled { color = gfx.Color(this.theme.accent, 0.95) }
+            // Each part moves out a little, so that the gaps are even.
+            var gap = 0.0
+            if this.items.length > 1 { gap = 1 / max(0.5, sin(part / 2)) }
+            gfx.arc(cos(middle) * gap, sin(middle) * gap, (this.radius + this.hole) / 2, middle - part / 2, middle + part / 2,
+                    this.radius - this.hole, color)
+            let far = (this.radius + this.hole) / 2
+            let x = cos(middle) * far
+            let y = sin(middle) * far
+            var ink = this.foreground()
+            if i == this.current { ink = this.theme.field }
+            if !item.enabled { ink = this.theme.muted }
+            var down = -this.theme.lineHeight() / 2
+            for icon in item.icon {
+                picture(icon, x - 10, y - 14, 20, 20)
+                down = 7
+            }
+            this.theme.write(item.label, x - this.theme.measure(item.label) / 2, y + down, ink)
+        }
+        gfx.pop()
+    }
+}
+
+// The name of a key or button for the player, such as "Left mouse" for mouse1.
+fn sourceLabel(source: String) -> String {
+    if source == "" { return "-" }
+    if strings.startsWith(source, "gamepad.") {
+        let button = substring(source, 8, source.length - 8)
+        return match button {
+            "leftshoulder" => "LB"
+            "rightshoulder" => "RB"
+            "leftstick" => "L stick"
+            "rightstick" => "R stick"
+            "dpad_up" => "Pad up"
+            "dpad_down" => "Pad down"
+            "dpad_left" => "Pad left"
+            "dpad_right" => "Pad right"
+            _ => capital(button)
+        }
+    }
+    return match source {
+        "mouse1" => "Left mouse"
+        "mouse2" => "Right mouse"
+        "mouse3" => "Middle mouse"
+        "escape" => "Esc"
+        "return" => "Enter"
+        _ => capital(source)
+    }
+}
+private fn capital(word: String) -> String {
+    if strings.startsWith(word, "key.") { return capital(substring(word, 4, word.length - 4)) }
+    return strings.upper(substring(word, 0, 1)) + substring(word, 1, word.length - 1)
+}
+// A button that changes the key of an action. The next key or button that goes down becomes the new one.
+class KeyBinder extends ui.Button {
+    var actions: input.InputMap
+    var action: String
+    // Changes the button of a gamepad and not the key.
+    var gamepad: Bool = false
+    // Shown while it waits.
+    var question: String = "Press a key"
+    // Sent with the new source, after it was bound.
+    var changed: events.Signal<String> = events.Signal<String>()
+    // Runs when other actions use the source already. Return false to leave everything as it is.
+    var clash: fn(String, [String]) -> Bool = fn(source: String, others: [String]) -> Bool { return true }
+    private var waits: Int = 0
+    constructor(actions: input.InputMap, action: String, x: Float, y: Float, width: Float, height: Float) {
+        super("", x, y, width, height)
+        this.actions = actions
+        this.action = action
+    }
+    // The source that it changes, or "".
+    fn source() -> String {
+        for source in this.actions.sourcesOf(this.action) {
+            if strings.startsWith(source, "gamepad.") == this.gamepad { return source }
+        }
+        return ""
+    }
+    override fn activate() { this.waits = 1 }
+    override fn takesKeys() -> Bool { return this.waits > 0 }
+    override fn cancels() -> Bool { return this.waits > 0 }
+    override fn update() {
+        if this.waits == 0 { return }
+        if !this.focused { this.waits = 0; return }
+        this.waits += 1
+        // The press that started it does not count.
+        if this.waits < 3 { return }
+        if pressed("escape") { input.claim("escape"); this.waits = 0; return }
+        let source = input.pressedSource()
+        if source == "" || strings.startsWith(source, "gamepad.") != this.gamepad { return }
+        this.waits = 0
+        let others: [String] = []
+        for other in this.actions.actionsOf(source) { if other != this.action { others.push(other) } }
+        let ask = this.clash
+        if others.length > 0 && !ask(source, others) { return }
+        let old = this.source()
+        if old == source { return }
+        if old != "" { this.actions.unbind(this.action, old) }
+        this.actions.bind(this.action, source)
+        this.changed.emit(source)
+    }
+    override fn draw() {
+        this.label = sourceLabel(this.source())
+        if this.waits > 0 { this.label = this.question }
+        super.draw()
+    }
+}
+// The key of an action with a word beside it, such as "E  Open". It follows the device that the player used last.
+class Hint extends ui.Control {
+    var actions: input.InputMap
+    var action: String
+    var label: String
+    constructor(actions: input.InputMap, action: String, label: String) { this.actions = actions; this.action = action; this.label = label }
+    private fn name() -> String {
+        let pad = input.lastDevice() == "gamepad"
+        for source in this.actions.sourcesOf(this.action) {
+            if strings.startsWith(source, "gamepad.") == pad { return sourceLabel(source) }
+        }
+        return ""
+    }
+    override fn measure() {
+        let name = this.name()
+        let high = this.theme.lineHeight()
+        this.width = this.theme.measure(this.label)
+        this.height = high + 6
+        if name != "" && input.lastDevice() != "touch" { this.width += max(high + 6, this.theme.measure(name) + 10) + 6 }
+    }
+    protected override fn staysInside() -> Bool { return true }
+    override fn draw() {
+        let left = this.width - this.theme.measure(this.label)
+        let middle = this.y + (this.height - this.theme.lineHeight()) / 2
+        this.theme.write(this.label, this.x + left, middle, this.foreground())
+        if left < 6 { return }
+        let name = this.name()
+        var radius = 3.0
+        if input.lastDevice() == "gamepad" { radius = this.height / 2 }
+        gfx.roundedRect(this.x, this.y + 1, left - 6, this.height, radius, gfx.Color(0, 0.45))
+        gfx.roundedRect(this.x, this.y, left - 6, this.height, radius, gfx.Color(this.foreground()))
+        this.theme.write(name, this.x + (left - 6 - this.theme.measure(name)) / 2, middle, this.theme.field)
+    }
+}
+
+// What a character says, letter by letter, with a picture and answers.
+class Speech extends ui.Control {
+    var text: richtext.RichText
+    var name: String = ""
+    var portrait: [sprites.Region] = []
+    var portraitSize: Float = 56
+    // Letters in a second. 0 shows everything at once.
+    var speed: Float = 40
+    // Sent when the player goes on after the last letter.
+    var next: events.Signal<Int> = events.Signal<Int>()
+    // Sent with the number of an answer.
+    var answered: events.Signal<Int> = events.Signal<Int>()
+    private var answers: ui.Column = ui.Column(0, 0, 3)
+    private var letters: Float = 0
+    private var asks: Bool = false
+    private var age: Float = 0
+    constructor(text: richtext.RichText, x: Float, y: Float, width: Float, height: Float) {
+        super()
+        this.text = text
+        this.place(x, y, width, height)
+        this.focusable = true
+        this.answers.itemsX = ui.STRETCH
+        this.add(this.answers)
+    }
+    // The answers appear after the last letter.
+    fn say(name: String, text: String, answers: [String] = []) {
+        this.name = name
+        this.text.set(text)
+        this.letters = 0
+        this.asks = answers.length > 0
+        this.answers.clear()
+        let speech = this
+        for i in 0..answers.length {
+            let button = ui.Button(answers[i], 0, 0, 0, 0)
+            button.style.align = ui.START
+            button.style.padding = ui.Padding(8, 0, 8, 0)
+            button.clicked.connect(fn(unused: Int) { speech.answered.emit(i) })
+            this.answers.add(button)
+        }
+        this.takeFocus()
+    }
+    fn finished() -> Bool { return this.speed <= 0 || this.letters >= this.text.length() }
+    override fn activate() {
+        if !this.finished() { this.letters = this.text.length(); return }
+        if this.answers.length() == 0 { this.next.emit(0) }
+    }
+    private fn left() -> Float {
+        if this.portrait.length > 0 { return this.x + this.portraitSize + 18 }
+        return this.x + 12
+    }
+    override fn update() {
+        this.age += delta()
+        this.letters += delta() * this.speed
+        this.answers.visible = this.finished() && this.answers.length() > 0
+        // The keys go on to the answers.
+        if this.asks && this.answers.visible {
+            this.asks = false
+            if this.focused { this.answers.takeFocus() }
+        }
+    }
+    override fn layout(theme: ui.Theme) {
+        for button in this.answers.inner() {
+            button.height = theme.lineHeight() + 7
+            button.width = theme.measure("m") * 12
+        }
+        super.layout(theme)
+    }
+    override fn arrange() {
+        let room = this.x + this.width - 12 - this.left()
+        this.answers.fit(this.left(), this.y + this.height - 8 - this.answers.height, room, this.answers.height, ui.STRETCH, ui.START)
+    }
+    override fn draw() {
+        this.drawShadow()
+        this.surface(this.theme.surface)
+        for part in this.portrait {
+            gfx.roundedRect(this.x + 8, this.y + 8, this.portraitSize, this.portraitSize, this.theme.radius, gfx.Color(this.theme.field))
+            picture(part, this.x + 8, this.y + 8, this.portraitSize, this.portraitSize)
+        }
+        let left = this.left()
+        var top = this.y + 9
+        if this.name != "" {
+            this.theme.write(this.name, left, top, this.theme.accent)
+            top += this.theme.lineHeight() + 5
+        }
+        this.text.width = this.x + this.width - 12 - left
+        if this.text.color.rgb != this.foreground() { this.text.color = gfx.Color(this.foreground()); this.text.refresh() }
+        var shown = -1
+        if !this.finished() { shown = int(this.letters) }
+        this.text.draw(left, top, shown)
+        if this.finished() && this.answers.length() == 0 {
+            let x = this.x + this.width - 14
+            let y = this.y + this.height - 12 + sin(this.age * 5) * 1.5
+            gfx.polygon([Vec2(x - 4, y - 2), Vec2(x + 4, y - 2), Vec2(x, y + 3)], gfx.Color(this.theme.accent))
+        }
+    }
+}

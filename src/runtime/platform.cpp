@@ -1222,6 +1222,23 @@ struct Game final : Platform {
         return cv_array(ctx, int(values.size()), values.data());
     }
     std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> pointer{nullptr, SDL_DestroyCursor};
+    void cursorShape(const std::string& name) {
+        static const std::map<std::string, SDL_SystemCursor> shapes{
+            {"default", SDL_SYSTEM_CURSOR_DEFAULT},      {"text", SDL_SYSTEM_CURSOR_TEXT},
+            {"wait", SDL_SYSTEM_CURSOR_WAIT},            {"cross", SDL_SYSTEM_CURSOR_CROSSHAIR},
+            {"hand", SDL_SYSTEM_CURSOR_POINTER},         {"move", SDL_SYSTEM_CURSOR_MOVE},
+            {"forbidden", SDL_SYSTEM_CURSOR_NOT_ALLOWED}, {"resize-x", SDL_SYSTEM_CURSOR_EW_RESIZE},
+            {"resize-y", SDL_SYSTEM_CURSOR_NS_RESIZE},   {"resize-down", SDL_SYSTEM_CURSOR_NWSE_RESIZE},
+            {"resize-up", SDL_SYSTEM_CURSOR_NESW_RESIZE}};
+        requireScreen();
+        const auto it = shapes.find(name);
+        if (it == shapes.end()) throw std::runtime_error("unknown cursor: " + name);
+        if (opts.headless || !opts.input.empty()) return;
+        decltype(pointer) next{SDL_CreateSystemCursor(it->second), SDL_DestroyCursor};
+        if (!next) return;
+        SDL_SetCursor(next.get());
+        pointer = std::move(next);
+    }
     void cursorImage(const CvValue* a) {
         requireScreen();
         if (!a[0].i) {
@@ -1537,6 +1554,8 @@ struct Game final : Platform {
 #ifdef __EMSCRIPTEN__
         flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif
+        // Fields show the words that an input method puts together.
+        SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
         win.reset(SDL_CreateWindow(title, width * zoom, height * zoom, flags));
         sdlCheck(win != nullptr);
         if (!opts.headless)

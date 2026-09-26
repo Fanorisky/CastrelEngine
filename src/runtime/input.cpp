@@ -92,6 +92,10 @@ void Input::parse(Snapshot& s, std::string token) {
         s.text += unescape(std::string_view(token).substr(5));
         return;
     }
+    if (token.starts_with("compose=")) {
+        s.composing = unescape(std::string_view(token).substr(8));
+        return;
+    }
     if (token.starts_with("drop=")) {
         s.dropped.push_back(unescape(std::string_view(token).substr(5)));
         return;
@@ -325,6 +329,24 @@ uint64_t Input::heldSteps(int64_t index, const std::string& name) const {
     const auto it = padSince.find({int(index), code});
     return button(index, name, Edge::Held) && it != padSince.end() ? step - it->second : 0;
 }
+std::string Input::pressedSource() const {
+    std::string found;
+    for (auto& name : hit) {
+        if (name.starts_with("key.")) continue;
+        // Both sides also report a common name.
+        const bool common = name == "shift" || name == "ctrl" || name == "alt";
+        if (found.empty() || !common) found = name;
+        if (!common) return found;
+    }
+    for (auto& [index, pad] : pressed)
+        for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i)
+            if (found.empty() && pad.buttons[i]) {
+                found = SDL_GetGamepadStringForButton(SDL_GamepadButton(i));
+                if (found.starts_with("dp")) found.replace(0, 2, "dpad_");
+                found = "gamepad." + found;
+            }
+    return found;
+}
 int Input::count() const { return pads.empty() ? 0 : pads.rbegin()->first + 1; }
 void Input::padButton(int index, int button, bool down) {
     auto& held = pads[index].buttons.at(button);
@@ -358,6 +380,7 @@ void Input::pauseInput() {
     up.insert(keys.begin(), keys.end());
     keys.clear();
     setPads({});
+    composing.clear();
     for (size_t i = 0; i < touches.size(); ++i)
         release(i);
     resetRelative();
@@ -417,6 +440,11 @@ void Input::event(const SDL_Event& e) {
     }
     case SDL_EVENT_TEXT_INPUT:
         if (!paused) text += e.text.text;
+        composing.clear();
+        break;
+    case SDL_EVENT_TEXT_EDITING:
+        composing = !paused && e.edit.text ? e.edit.text : "";
+        composingAt = e.edit.start;
         break;
     // The window has no focus yet while files come from another one.
     case SDL_EVENT_DROP_FILE:
@@ -618,6 +646,8 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             t.position = point;
         }
         text = s.text;
+        composing = s.composing;
+        composingAt = int(SDL_utf8strlen(composing.c_str()));
         dropped = s.dropped;
         for (auto& [bridge, message] : s.messages) messages[bridge].push_back(message);
         if (s.pull) {

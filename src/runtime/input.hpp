@@ -29,7 +29,7 @@ class Input {
         std::optional<SDL_Point> pointer, resize;
         int wheelX = 0, wheelY = 0;
         std::optional<bool> pause;
-        std::string text;
+        std::string text, composing;
         std::vector<std::string> dropped;
         std::map<int, SDL_Point> touches;
         std::optional<std::array<double, 3>> pull;
@@ -156,6 +156,11 @@ class Input {
     bool enteredBackground();
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
+    // What an input method still puts together, and where its cursor stands in letters.
+    std::string composing;
+    int composingAt = 0;
+    // A key, mouse button or "gamepad.NAME" that went down in this step, or nothing.
+    std::string pressedSource() const;
     std::vector<std::string> dropped;
 };
 } // namespace rook

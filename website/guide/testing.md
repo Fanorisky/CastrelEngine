@@ -94,6 +94,7 @@ The same file always gives the same result, as long as your random numbers come 
 | `wheelup`, `wheeldown` | One step of the wheel |
 | `pad0_a`, `pad0_leftx=0.8` | Buttons and sticks of a gamepad |
 | `text=Hi%20there` | Typed text, with `%XX` for special characters |
+| `compose=ni` | A word that an input method still puts together |
 | `resize=800,600` | A new window size |
 | `focus=lost`, `focus=gained` | Leaving and returning to the window |
 

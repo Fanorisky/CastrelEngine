@@ -600,6 +600,13 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     assert "done true" in Path("log").read_text(), Path("log").read_text()
 
 
+def ui_parts():
+    for name in ("windows", "fields", "play"):
+        case = repo / "tests/cases" / name
+        run(rook, "build", case.with_suffix(".rook"), "--native", "-o", name)
+        for cmd in ((rook, "run", case.with_suffix(".rook")), (f"./{name}",)):
+            assert run(*cmd, "--headless", "--assets", repo / "examples/shared",
+                       "--input", case.with_suffix(".input")).stdout == "ok\n"
 def page_data():
     Path("game/assets").mkdir(parents=True)
     shutil.copytree(repo / "examples/panels/src", "game/src")

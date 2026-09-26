@@ -38,15 +38,20 @@ fn lightTheme(accent: Int = 0x2f6fde) -> ui.Theme {
     return theme
 }
 
-private class Pane extends ui.Control {
+// Clips one control and stretches it to its own size.
+class Pane extends ui.Control {
+    // Free space around the control.
+    var inset: Float = 0
     constructor(child: ui.Control) {
         this.clipChildren = true
         child.sizing.partWidth = 1
         child.sizing.partHeight = 1
         this.add(child)
     }
+    protected override fn innerRoom() -> Vec2 { return Vec2(max(0, this.width - this.inset * 2), max(0, this.height - this.inset * 2)) }
     override fn arrange() {
-        for child in this.children { child.fit(this.x, this.y, this.width, this.height, ui.STRETCH, ui.STRETCH) }
+        let room = this.innerRoom()
+        for child in this.children { child.fit(this.x + this.inset, this.y + this.inset, room.x, room.y, ui.STRETCH, ui.STRETCH) }
     }
     protected override fn staysInside() -> Bool { return true }
 }
@@ -135,6 +140,8 @@ class MenuItem {
     var hint: String = ""
     var enabled: Bool = true
     var inside: [ContextMenu] = []
+    // Whether it has a tick now.
+    var ticked: [fn() -> Bool] = []
 }
 private class MenuRows extends ui.Options {
     private var entries: [MenuItem]
@@ -159,7 +166,7 @@ private class MenuRows extends ui.Options {
         var most = 0.0
         for entry in this.entries {
             if entry.hint != "" { most = max(most, this.theme.measure(entry.hint) + 16) }
-            if entry.inside.length > 0 { most = max(most, 14) }
+            if entry.inside.length > 0 || entry.ticked.length > 0 { most = max(most, 14) }
         }
         return most
     }
@@ -204,6 +211,10 @@ private class MenuRows extends ui.Options {
             this.theme.write(entry.hint, this.x + this.width - 8 - this.theme.measure(entry.hint),
                              middle - this.theme.lineHeight() * 0.5, this.theme.muted)
         }
+        for ticked in entry.ticked {
+            let x = this.x + this.width - 14
+            if ticked() { gfx.lines([Vec2(x, middle), Vec2(x + 3, middle + 3), Vec2(x + 8, middle - 4)], 1.5, gfx.Color(this.theme.accent)) }
+        }
         if entry.inside.length > 0 {
             let x = this.x + this.width - 10
             gfx.polygon([Vec2(x - 2, middle - 4), Vec2(x + 3, middle), Vec2(x - 2, middle + 4)], gfx.Color(this.theme.muted))
@@ -220,6 +231,12 @@ class ContextMenu {
         assert(label != "", "a menu item needs a label")
         let item = MenuItem(label, run, hint)
         this.items.push(item)
+        return item
+    }
+    // An item with a tick while on() is true. Several of them can stand for the choices of one value.
+    fn check(label: String, on: fn() -> Bool, run: fn()) -> MenuItem {
+        let item = this.add(label, run)
+        item.ticked = [on]
         return item
     }
     fn separator() { this.items.push(MenuItem("", fn() {})) }

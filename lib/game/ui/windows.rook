@@ -1,0 +1,747 @@
+namespace game.ui.windows
+import game
+import game.events as events
+import game.graphics as gfx
+import game.input as input
+import game.ui as ui
+import game.ui.widgets as widgets
+
+const EDGE = 5
+
+private enum Sign { Close, Minimize, Maximize, Restore }
+private class SignButton extends ui.Button {
+    var sign: Sign
+    constructor(sign: Sign) { super("", 0, 0, 0, 0); this.sign = sign }
+    override fn draw() {
+        if this.hovered || this.focused || this.pushed { this.surface(this.background()) }
+        let color = gfx.Color(this.foreground())
+        let x = floor(this.x + this.width / 2) - 3
+        let y = floor(this.y + this.height / 2) - 3
+        match this.sign {
+            Close => { gfx.thickLine(x, y, x + 6, y + 6, 1.3, color); gfx.thickLine(x + 6, y, x, y + 6, 1.3, color) }
+            Minimize => { gfx.rectangle(x, y + 5, 7, 1.3, color) }
+            Maximize => { gfx.outline(x, y, 7, 7, 1.2, color) }
+            Restore => { gfx.outline(x, y + 2, 5, 5, 1.2, color); gfx.lines([Vec2(x + 2, y + 0.6), Vec2(x + 6.4, y + 0.6), Vec2(x + 6.4, y + 5)], 1.2, color) }
+        }
+    }
+}
+
+// A frame with a title that the player can move and resize. Open it in a Desk.
+class Window extends ui.Control {
+    var title: String
+    var closable: Bool = true
+    var minimizable: Bool = true
+    var maximizable: Bool = true
+    var resizable: Bool = true
+    var movable: Bool = true
+    // The smallest width and height.
+    var least: Vec2 = Vec2(110, 60)
+    var titleHeight: Float = 20
+    // Whether it takes the keys, which its Desk decides.
+    var active: Bool = false
+    var maximized: Bool = false
+    var minimized: Bool = false
+    // Asked before it closes. Return false to keep it open.
+    var mayClose: fn() -> Bool = fn() -> Bool { return true }
+    var closed: events.Signal<Bool> = events.Signal<Bool>()
+    // Sent after it was moved, resized, minimized, maximized or restored.
+    var changed: events.Signal<Bool> = events.Signal<Bool>()
+    // Closed windows leave their Desk in its next step.
+    var gone: Bool = false
+    private var pane: widgets.Pane
+    private var signs: [SignButton] = []
+    private var before: Box = Box(0, 0, 0, 0)
+    // 0 for nothing, 1 to move it and 2 to resize it in a direction.
+    private var drag: Int = 0
+    private var direction: Vec2 = Vec2()
+    private var grip: Vec2 = Vec2()
+    private var origin: Box = Box(0, 0, 0, 0)
+    private var tapped: Float = 10
+    constructor(title: String, content: ui.Control, width: Float, height: Float) {
+        super()
+        this.title = title
+        this.pane = widgets.Pane(content)
+        this.pane.inset = 7
+        this.width = width
+        this.height = height
+        this.add(this.pane)
+        let window = this
+        for sign in [Sign.Minimize, Sign.Maximize, Sign.Close] {
+            let button = SignButton(sign)
+            this.signs.push(button)
+            this.add(button)
+        }
+        this.signs[0].clicked.connect(fn(unused: Int) { window.minimize() })
+        this.signs[1].clicked.connect(fn(unused: Int) { window.toggle() })
+        this.signs[2].clicked.connect(fn(unused: Int) { window.close() })
+    }
+    // Returns whether it closed.
+    fn close() -> Bool {
+        let ask = this.mayClose
+        if this.gone || !ask() { return false }
+        this.gone = true
+        this.visible = false
+        this.blur()
+        this.closed.emit(true)
+        return true
+    }
+    fn minimize() {
+        if this.minimized || this.gone { return }
+        this.minimized = true
+        this.visible = false
+        this.drag = 0
+        this.blur()
+        this.changed.emit(true)
+    }
+    fn maximize() {
+        this.minimized = false
+        this.visible = true
+        if !this.maximized { this.before = this.bounds(); this.maximized = true }
+        this.changed.emit(true)
+    }
+    // Shows it again after minimize(), or else gives it its size from before maximize().
+    fn restore() {
+        if this.gone { return }
+        if this.minimized { this.minimized = false; this.visible = true }
+        else if this.maximized {
+            this.maximized = false
+            this.place(this.before.x, this.before.y, this.before.w, this.before.h)
+        }
+        this.changed.emit(true)
+    }
+    private fn toggle() { if this.maximized { this.restore() } else { this.maximize() } }
+    override fn focusOrder(items: [ui.Control], pointer: Bool) {
+        // Only the pointer uses the frame.
+        if pointer && pressed("mouse1") && this.hit(mouseX(), mouseY()) { items.push(this) }
+        super.focusOrder(items, pointer)
+    }
+    override fn backdrop() -> Bool { return true }
+    override fn holdsPointer() -> Bool { return true }
+    private fn edgeAt(x: Float, y: Float) -> Vec2 {
+        let edge = Vec2()
+        if !this.resizable || this.maximized { return edge }
+        // Corners reach further than the sides.
+        let far = EDGE * 2.5
+        if x < this.x + EDGE { edge.x = -1 } else if x >= this.x + this.width - EDGE { edge.x = 1 }
+        if y < this.y + EDGE { edge.y = -1 } else if y >= this.y + this.height - EDGE { edge.y = 1 }
+        if edge.y != 0 && edge.x == 0 {
+            if x < this.x + far { edge.x = -1 } else if x >= this.x + this.width - far { edge.x = 1 }
+        } else if edge.x != 0 && edge.y == 0 {
+            if y < this.y + far { edge.y = -1 } else if y >= this.y + this.height - far { edge.y = 1 }
+        }
+        return edge
+    }
+    // The cursor for this place, or "" for the usual one.
+    fn cursorAt(x: Float, y: Float) -> String {
+        var edge = this.edgeAt(x, y)
+        if this.drag == 2 { edge = this.direction }
+        if edge.x == 0 && edge.y == 0 { return "" }
+        if edge.y == 0 { return "resize-x" }
+        if edge.x == 0 { return "resize-y" }
+        if edge.x == edge.y { return "resize-down" }
+        return "resize-up"
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        this.grip = Vec2(x, y)
+        this.origin = this.bounds()
+        this.direction = this.edgeAt(x, y)
+        if this.direction.x != 0 || this.direction.y != 0 { this.drag = 2; return }
+        if y >= this.y + this.titleHeight { return }
+        if this.tapped < 0.4 && this.maximizable { this.tapped = 10; this.toggle(); return }
+        this.tapped = 0
+        if this.movable { this.drag = 1 }
+    }
+    override fn update() {
+        this.tapped += delta()
+        if this.drag == 0 { return }
+        if !down("mouse1") { this.drag = 0; this.changed.emit(true); return }
+        let by = Vec2(mouseX() - this.grip.x, mouseY() - this.grip.y)
+        if abs(by.x) + abs(by.y) > 3 { this.tapped = 10 }
+        if this.drag == 1 {
+            if this.maximized {
+                if abs(by.x) + abs(by.y) < 6 { return }
+                // It comes off under the pointer.
+                let part = (this.grip.x - this.x) / max(1, this.width)
+                this.restore()
+                this.origin = Box(this.grip.x - this.width * part, this.origin.y, this.width, this.height)
+            }
+            this.x = this.origin.x + by.x
+            this.y = this.origin.y + by.y
+            return
+        }
+        let from = this.origin
+        if this.direction.x > 0 { this.width = max(this.least.x, from.w + by.x) }
+        if this.direction.y > 0 { this.height = max(this.least.y, from.h + by.y) }
+        if this.direction.x < 0 { this.width = max(this.least.x, from.w - by.x); this.x = from.x + from.w - this.width }
+        if this.direction.y < 0 { this.height = max(this.least.y, from.h - by.y); this.y = from.y + from.h - this.height }
+    }
+    private fn divide() {
+        this.signs[0].visible = this.minimizable
+        this.signs[1].visible = this.maximizable
+        this.signs[2].visible = this.closable
+        this.signs[1].sign = Sign.Maximize
+        if this.maximized { this.signs[1].sign = Sign.Restore }
+        var right = this.x + this.width - 4
+        let size = this.titleHeight - 6
+        for i in 0..3 {
+            let sign = this.signs[2 - i]
+            if !sign.visible { continue }
+            right -= size + 2
+            sign.place(right, this.y + 3, size + 2, size)
+        }
+        this.pane.place(this.x + 1, this.y + this.titleHeight + 1, max(0, this.width - 2),
+                        max(0, this.height - this.titleHeight - 2))
+    }
+    override fn layout(theme: ui.Theme) {
+        this.titleHeight = max(20, theme.lineHeight() + 10)
+        this.divide()
+        super.layout(theme)
+    }
+    override fn arrange() { this.divide() }
+    override fn draw() {
+        this.drawShadow()
+        var fill = this.theme.surface
+        if this.style.fill >= 0 { fill = this.style.fill }
+        this.surface(fill)
+        var color = this.theme.muted
+        if this.active { color = this.foreground() }
+        let line = this.y + this.titleHeight
+        var edge = this.theme.hover
+        if this.active { edge = this.theme.accent }
+        rect(this.x + 6, line, this.width - 12, 1, edge)
+        var room = this.width - 14
+        for sign in this.signs { if sign.visible { room -= sign.width } }
+        gfx.push()
+        gfx.clip(this.x + 8, this.y, max(0, room), this.titleHeight)
+        this.theme.write(this.title, this.x + 8, this.y + (this.titleHeight - this.theme.lineHeight()) / 2, color)
+        gfx.pop()
+    }
+}
+
+// Where windows lie on top of each other. Other controls that are added to it lie below them all.
+// It takes all the room around it.
+class Desk extends ui.Control {
+    // Whether the pointer shows where a window can be resized. This replaces a cursor of the game.
+    var cursors: Bool = true
+    // Shows a button for each window at the bottom. Without it, the buttons appear while a window is minimized.
+    var bar: Bool = false
+    private var back: ui.Control = ui.Control()
+    private var items: [Window] = []
+    private var list: [WindowList] = []
+    private var shape: String = ""
+    private var placed: Int = 0
+    constructor() {
+        super()
+        this.list = [WindowList(this)]
+        this.sizing.partWidth = 1
+        this.sizing.partHeight = 1
+        this.setAnchor(ui.Anchor(0, 0))
+        this.back.sizing.partWidth = 1
+        this.back.sizing.partHeight = 1
+        super.add(this.back)
+        super.add(this.list[0])
+        this.list[0].visible = false
+    }
+    // Lies below the windows.
+    override fn add(child: ui.Control) -> ui.Control { return this.back.add(child) }
+    override fn remove(child: ui.Control) -> Bool { return this.back.remove(child) }
+    // Without a place, every window lies a little further than the last one.
+    fn open(window: Window, x: Float = -1, y: Float = -1) -> Window {
+        window.gone = false
+        window.minimized = false
+        window.visible = true
+        window.x = x
+        window.y = y
+        if x < 0 { window.x = this.x + 16 + this.placed % 6 * 18 }
+        if y < 0 { window.y = this.y + 12 + this.placed % 6 * 18 }
+        this.placed += 1
+        for old in this.items { if old == window { this.front(window); return window } }
+        super.add(window)
+        this.items.push(window)
+        this.front(window)
+        return window
+    }
+    // The windows, from the lowest to the highest.
+    fn windows() -> [Window] {
+        let found: [Window] = []
+        for window in this.items { if !window.gone { found.push(window) } }
+        return found
+    }
+    // The window that takes the keys, or nothing.
+    fn active() -> [Window] {
+        var i = this.items.length
+        while i > 0 { i -= 1; if this.items[i].visible && this.items[i].modal { return [this.items[i]] } }
+        i = this.items.length
+        while i > 0 { i -= 1; if this.items[i].visible { return [this.items[i]] } }
+        return []
+    }
+    fn front(window: Window) {
+        if window.minimized { window.restore() }
+        for i in 0..this.items.length {
+            if this.items[i] == window { this.items.remove(i); this.items.push(window); break }
+        }
+        this.sort()
+    }
+    private fn sort() {
+        let leader = this.active()
+        this.modal = false
+        this.children = [this.back, this.list[0]]
+        for window in this.items {
+            window.active = leader.length > 0 && leader[0] == window
+            this.modal = this.modal || window.modal && window.visible
+            this.children.push(window)
+        }
+    }
+    private fn under() -> [Window] {
+        var i = this.items.length
+        while i > 0 { i -= 1; if this.items[i].hit(mouseX(), mouseY()) { return [this.items[i]] } }
+        return []
+    }
+    override fn focusOrder(items: [ui.Control], pointer: Bool) {
+        this.hovered = false
+        if !this.enabled || !this.visible { this.blur(); return }
+        this.hovered = pointer && this.hit(mouseX(), mouseY())
+        let over = this.under()
+        let leader = this.active()
+        // Keys start in the window. A press looks for the last one of these that it hits.
+        let lower = pointer && over.length == 0
+        if this.modal { this.back.blur(); this.list[0].blur() }
+        else if pressed("mouse1") { this.back.focusOrder(items, lower); this.list[0].focusOrder(items, lower) }
+        for window in this.items {
+            let hovered = pointer && over.length > 0 && over[0] == window
+            let leads = leader.length > 0 && leader[0] == window
+            if leads || hovered && !this.modal { window.focusOrder(items, hovered) } else { window.blur() }
+        }
+        if !this.modal && !pressed("mouse1") { this.back.focusOrder(items, lower); this.list[0].focusOrder(items, lower) }
+    }
+    override fn update() {
+        var i = 0
+        while i < this.items.length {
+            let window = this.items[i]
+            if window.gone { this.items.remove(i); super.remove(window) } else { i += 1 }
+        }
+        if !this.modal && pressed("mouse1") && !this.popupCovers() {
+            for window in this.under() { this.front(window) }
+        }
+        this.list[0].sync()
+        this.sort()
+        let leader = this.active()
+        if this.modal && !this.popupCovers() {
+            input.holdBack()
+            let back = pressed("back")
+            if pressed("escape") { input.claim("escape") }
+            if back || !this.cancels() && (pressed("escape") || ui.padPressed("b")) {
+                if leader[0].closable { leader[0].close() }
+            }
+        }
+        if this.cursors && input.lastDevice() == "mouse" || this.shape != "" {
+            var shape = ""
+            if this.cursors && !this.popupCovers() {
+                for window in this.under() { if !this.modal || window.modal { shape = window.cursorAt(mouseX(), mouseY()) } }
+            }
+            if shape != this.shape {
+                if shape == "" { input.cursorDefault() } else { input.cursorShape(shape) }
+                this.shape = shape
+            }
+        }
+    }
+    override fn layout(theme: ui.Theme) {
+        this.list[0].visible = this.bar
+        for window in this.items { if window.minimized { this.list[0].visible = true } }
+        super.layout(theme)
+    }
+    override fn arrange() {
+        this.back.place(this.x, this.y, this.width, this.height)
+        var height = this.height
+        if this.list[0].visible {
+            height -= this.list[0].height
+            this.list[0].place(this.x, this.y + height, this.width, this.list[0].height)
+        }
+        for window in this.items {
+            if window.maximized { window.place(this.x, this.y, this.width, height); continue }
+            // A part of the title always stays in reach.
+            window.x = clamp(window.x, this.x - window.width + 40, this.x + this.width - 40)
+            window.y = clamp(window.y, this.y, max(this.y, this.y + height - window.titleHeight))
+        }
+    }
+    override fn drawTree() {
+        if !this.modal { super.drawTree(); return }
+        if !this.visible { return }
+        for child in this.children {
+            for window in this.active() {
+                if window == child { gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0, 0.4)) }
+            }
+            child.drawTree()
+        }
+    }
+}
+// A button for each window of a Desk, which shows, raises or minimizes it.
+class WindowList extends ui.Row {
+    private var desk: Desk
+    private var known: [Window] = []
+    private var buttons: [ui.Button] = []
+    constructor(desk: Desk) {
+        super(0, 0, 3)
+        this.desk = desk
+        this.style.padding = ui.Padding(3, 3, 3, 3)
+        this.filled = true
+    }
+    private fn use(window: Window) {
+        if window.active && window.visible { window.minimize() } else { this.desk.front(window) }
+    }
+    override fn update() { this.sync() }
+    fn sync() {
+        let now = this.desk.windows()
+        // New windows go to the end, so a button keeps its place.
+        var i = 0
+        while i < this.known.length {
+            if this.known[i].gone { this.known.remove(i); this.remove(this.buttons[i]); this.buttons.remove(i) } else { i += 1 }
+        }
+        for window in now {
+            var found = false
+            for old in this.known { found = found || old == window }
+            if found { continue }
+            let list = this
+            let button = ui.Button("", 0, 0, 90, 18)
+            button.clicked.connect(fn(unused: Int) { list.use(window) })
+            this.known.push(window)
+            this.buttons.push(button)
+            this.add(button)
+        }
+        let room = (this.width - 6) / max(1, this.known.length) - 3
+        for i in 0..this.known.length {
+            this.buttons[i].width = clamp(room, 20, 110)
+            this.buttons[i].label = this.known[i].title
+            this.buttons[i].marked = this.known[i].active && this.known[i].visible
+        }
+    }
+}
+
+// A question or a message with buttons. message() opens one.
+class MessageBox extends ui.Dialog {
+    // The number of the button, or -1 after Esc.
+    var answered: events.Signal<Int> = events.Signal<Int>()
+    var title: String
+    private var body: ui.Column = ui.Column(0, 0, 10)
+    private var buttons: [ui.Button] = []
+    private var kind: String
+    private var age: Int = 0
+    constructor(title: String, text: String, answers: [String], kind: String) {
+        super(0, 0, 0, 0)
+        this.title = title
+        this.kind = kind
+        this.setAnchor(ui.Anchor(0.5, 0.5))
+        let box = this
+        let words = ui.Label(text, 0, 0)
+        words.wrap = ui.FIT
+        words.sizing.maxWidth = 260
+        words.sizing.minWidth = 140
+        let line = ui.Row(0, 0, 10)
+        if kind != "" { line.add(Badge(kind)) }
+        line.add(words)
+        this.body.add(ui.Label(title, 0, 0))
+        this.body.add(line)
+        let row = ui.Row(0, 0, 6)
+        row.sizing.alignX = ui.END
+        for i in 0..answers.length {
+            let button = ui.Button(answers[i], 0, 0, 64, 20)
+            button.clicked.connect(fn(unused: Int) { box.answer(i) })
+            this.buttons.push(button)
+            row.add(button)
+        }
+        this.body.add(row)
+        this.add(this.body)
+        this.closed.connect(fn(accepted: Bool) { if !accepted { box.answered.emit(-1) } })
+    }
+    fn answer(index: Int) {
+        if !this.visible { return }
+        this.close(true)
+        this.answered.emit(index)
+    }
+    override fn show() { this.age = 0; super.show() }
+    override fn fadeStep() {
+        super.fadeStep()
+        if !this.visible && !this.fading() { this.leave() }
+    }
+    override fn update() {
+        super.update()
+        this.age += 1
+        for button in this.buttons { if button.focused { return } }
+        // The press that opened the box does not answer it.
+        if this.age > 1 && this.visible && (pressed("enter") || ui.padPressed("a")) { this.answer(0) }
+    }
+    override fn layout(theme: ui.Theme) {
+        for button in this.buttons { button.width = max(64, theme.measure(button.label) + 16); button.height = max(20, theme.lineHeight() + 8) }
+        super.layout(theme)
+    }
+    protected override fn innerRoom() -> Vec2 { return Vec2(max(0, this.roomWidth - 40), max(0, this.roomHeight - 40)) }
+    override fn measure() { this.width = this.body.width + 24; this.height = this.body.height + 24 }
+    override fn arrange() { this.body.place(this.x + 12, this.y + 12, this.body.width, this.body.height) }
+}
+private class Badge extends ui.Control {
+    var kind: String
+    constructor(kind: String) { this.kind = kind; this.width = 24; this.height = 24 }
+    override fn draw() {
+        let x = this.x + 12
+        let y = this.y + 12
+        let ink = gfx.Color(0xffffff)
+        var color = this.theme.accent
+        if this.kind == "warning" { color = 0xd9902f }
+        if this.kind == "error" { color = 0xd6485a }
+        gfx.disk(x, y, 12, gfx.Color(color))
+        if this.kind == "error" { gfx.thickLine(x - 4, y - 4, x + 4, y + 4, 2, ink); gfx.thickLine(x + 4, y - 4, x - 4, y + 4, 2, ink); return }
+        if this.kind == "question" {
+            gfx.lines([Vec2(x - 3, y - 3), Vec2(x - 2, y - 6), Vec2(x + 2, y - 6), Vec2(x + 3, y - 3), Vec2(x, y), Vec2(x, y + 2)], 2, ink)
+            gfx.disk(x, y + 6, 1.4, ink)
+            return
+        }
+        var top = y - 6
+        var dot = y + 5
+        if this.kind == "info" { top = y - 1; dot = y - 5 }
+        gfx.rectangle(x - 1, top, 2, 7, ink)
+        gfx.disk(x, dot, 1.4, ink)
+    }
+}
+// Asks the player above everything else in this root. The kind is "", info, question, warning or error.
+fn message(root: ui.Control, title: String, text: String, answers: [String], run: fn(Int), kind: String = "") -> MessageBox {
+    assert(answers.length > 0, "a message needs a button")
+    let box = MessageBox(title, text, answers, kind)
+    box.answered.connect(fn(index: Int) { run(index) })
+    root.add(box)
+    box.show()
+    return box
+}
+
+// Titles that open menus, such as at the top of an editor.
+class MenuBar extends ui.Row {
+    var rowHeight: Float = 20
+    private var lists: [widgets.ContextMenu] = []
+    private var titles: [ui.Button] = []
+    private var raised: [ui.Popup] = []
+    private var current: Int = -1
+    constructor(x: Float, y: Float) {
+        super(x, y, 0)
+        this.filled = true
+    }
+    fn menu(title: String) -> widgets.ContextMenu {
+        let menu = widgets.ContextMenu(this.rowHeight)
+        let index = this.lists.length
+        let bar = this
+        let button = ui.Button(title, 0, 0, 0, 0)
+        button.clicked.connect(fn(unused: Int) { bar.open(index) })
+        this.lists.push(menu)
+        this.titles.push(button)
+        this.add(button)
+        return menu
+    }
+    fn open(index: Int) {
+        this.close()
+        if this.lists[index].items.length == 0 { return }
+        this.lists[index].target = [this.titles[index]]
+        let panel = this.lists[index].build(this.rowHeight, [])
+        this.raised = [panel]
+        this.current = index
+        this.raisePopup(panel, this.titles[index].bounds(), false)
+    }
+    fn close() {
+        for panel in this.raised { if panel.raised() { this.lowerPopup(panel) } }
+        this.raised.clear()
+        this.current = -1
+    }
+    override fn update() {
+        for title in this.titles { title.marked = false }
+        if this.raised.length == 0 { return }
+        if !this.raised[0].raised() { this.raised.clear(); this.current = -1; return }
+        this.titles[this.current].marked = true
+        // While a menu is open, the pointer opens the others too.
+        for i in 0..this.titles.length {
+            if i != this.current && this.titles[i].hit(mouseX(), mouseY()) { this.open(i); return }
+        }
+    }
+    override fn layout(theme: ui.Theme) {
+        for title in this.titles { title.width = theme.measure(title.label) + 16; title.height = max(20, theme.lineHeight() + 8) }
+        super.layout(theme)
+    }
+}
+
+// Pages with a title for each, of which one is visible.
+class TabView extends ui.Control {
+    var headerHeight: Float = 22
+    var tabs: ui.Tabs = ui.Tabs([""], 0, 0, 0, 0)
+    private var pages: [widgets.Pane] = []
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        super()
+        this.place(x, y, width, height)
+        this.add(this.tabs)
+    }
+    fn page(title: String, content: ui.Control) {
+        if this.pages.length == 0 { this.tabs.items = [] }
+        this.tabs.items.push(title)
+        let pane = widgets.Pane(content)
+        pane.inset = 6
+        this.pages.push(pane)
+        this.add(pane)
+    }
+    fn count() -> Int { return this.pages.length }
+    fn drop(index: Int) {
+        this.remove(this.pages[index])
+        this.pages.remove(index)
+        this.tabs.items.remove(index)
+        if this.tabs.items.length == 0 { this.tabs.items = [""] }
+        if this.tabs.selected > index || this.tabs.selected >= this.tabs.items.length { this.tabs.selected = int(max(0, this.tabs.selected - 1)) }
+    }
+    private fn divide() {
+        let top = max(this.headerHeight, this.theme.lineHeight() + 10)
+        this.tabs.place(this.x, this.y, this.width, top)
+        for i in 0..this.pages.length {
+            this.pages[i].visible = i == this.tabs.selected
+            this.pages[i].place(this.x, this.y + top, this.width, max(0, this.height - top))
+        }
+    }
+    override fn layout(theme: ui.Theme) { this.divide(); super.layout(theme) }
+    override fn arrange() { this.divide() }
+}
+
+// A title that shows and hides what lies below it.
+class Section extends ui.Control {
+    var opened: Bool
+    var changed: events.Signal<Bool> = events.Signal<Bool>()
+    var title: ui.Button
+    private var body: ui.Control
+    private var stage: Float = 0
+    constructor(title: String, body: ui.Control, opened: Bool = false) {
+        super()
+        this.title = ui.Button(title, 0, 0, 0, 0)
+        this.body = body
+        this.opened = opened
+        if opened { this.stage = 1 }
+        this.clipChildren = true
+        this.title.style.align = ui.START
+        this.title.style.padding = ui.Padding(18, 0, 0, 0)
+        this.add(this.title)
+        this.add(body)
+        let section = this
+        this.title.clicked.connect(fn(unused: Int) { section.show(!section.opened) })
+    }
+    fn show(opened: Bool) {
+        if this.opened == opened { return }
+        this.opened = opened
+        this.changed.emit(opened)
+    }
+    override fn fadeStep() { this.move() }
+    private fn move() {
+        var step = 1.0
+        if this.theme.motion > 0 { step = delta() / this.theme.motion }
+        if this.opened { this.stage = min(1, this.stage + step) } else { this.stage = max(0, this.stage - step) }
+        this.body.visible = this.stage > 0
+    }
+    override fn update() { this.move() }
+    private fn top() -> Float { return max(22, this.theme.lineHeight() + 10) }
+    override fn measure() {
+        this.width = max(this.theme.measure(this.title.label) + 28, this.body.width + 16)
+        this.height = this.top()
+        if this.stage > 0 { this.height += (this.body.height + 12) * this.stage }
+    }
+    override fn arrange() {
+        this.title.place(this.x, this.y, this.width, this.top())
+        this.body.fit(this.x + 8, this.y + this.top() + 6, this.width - 16, this.body.height, ui.STRETCH, ui.START)
+    }
+    override fn drawTree() {
+        super.drawTree()
+        if !this.visible { return }
+        let x = this.x + 9
+        let y = this.y + this.top() / 2
+        gfx.transform(x, y, this.stage * 1.5708, 1, 1)
+        gfx.polygon([Vec2(-2, -4), Vec2(3, 0), Vec2(-2, 4)], gfx.Color(this.theme.muted))
+        gfx.pop()
+    }
+}
+// Sections below each other. Opening one closes the others, unless `several` is on.
+class Accordion extends ui.Column {
+    var several: Bool = false
+    private var sections: [Section] = []
+    constructor(x: Float, y: Float) {
+        super(x, y, 4)
+        this.itemsX = ui.STRETCH
+    }
+    fn section(title: String, body: ui.Control, opened: Bool = false) -> Section {
+        let section = Section(title, body, opened)
+        let all = this
+        section.changed.connect(fn(open: Bool) { if open { all.opened(section) } })
+        this.sections.push(section)
+        this.add(section)
+        return section
+    }
+    private fn opened(now: Section) {
+        if this.several { return }
+        for section in this.sections { if section != now { section.show(false) } }
+    }
+}
+
+// Slides in from a side above everything else. A tap beside it or Esc closes it.
+class SideBar extends ui.Control {
+    var opened: Bool = false
+    var closed: events.Signal<Bool> = events.Signal<Bool>()
+    // How dark the rest gets, up to 1.
+    var shade: Float = 0.4
+    private var side: String
+    private var size: Float
+    private var pane: widgets.Pane
+    private var stage: Float = 0
+    // The side is left, right, top or bottom. The size is its width, or its height at the top and the bottom.
+    constructor(side: String, size: Float, content: ui.Control) {
+        super()
+        assert(side == "left" || side == "right" || side == "top" || side == "bottom", "unknown side ${side}")
+        this.side = side
+        this.size = size
+        this.pane = widgets.Pane(content)
+        this.pane.inset = 8
+        this.modal = true
+        this.visible = false
+        this.sizing.partWidth = 1
+        this.sizing.partHeight = 1
+        this.setAnchor(ui.Anchor(0, 0))
+        this.add(this.pane)
+    }
+    fn show() { this.opened = true; this.visible = true; this.modal = true }
+    fn close() {
+        if !this.opened { return }
+        this.opened = false
+        this.modal = false
+        this.blur()
+        this.closed.emit(true)
+    }
+    override fn fadeStep() {
+        var step = 1.0
+        if this.theme.motion > 0 { step = delta() / this.theme.motion / 1.5 }
+        if this.opened { this.stage = min(1, this.stage + step) } else { this.stage = max(0, this.stage - step) }
+        if this.stage == 0 { this.visible = false }
+    }
+    override fn drawnLast() -> Bool { return !this.modal }
+    override fn focusOrder(items: [ui.Control], pointer: Bool) {
+        if this.opened { super.focusOrder(items, pointer) } else { this.blur() }
+    }
+    override fn update() {
+        if !this.opened || this.popupCovers() { return }
+        input.holdBack()
+        if pressed("escape") { input.claim("escape") }
+        let away = pressed("mouse1") && this.stage > 0 && !this.pane.hit(mouseX(), mouseY())
+        if away || pressed("back") || !this.cancels() && (pressed("escape") || ui.padPressed("b")) { this.close() }
+    }
+    private fn divide() {
+        let left = 1 - this.stage
+        let away = -left * left * (this.size + 8)
+        if this.side == "left" { this.pane.place(this.x + away, this.y, this.size, this.height) }
+        if this.side == "right" { this.pane.place(this.x + this.width - this.size - away, this.y, this.size, this.height) }
+        if this.side == "top" { this.pane.place(this.x, this.y + away, this.width, this.size) }
+        if this.side == "bottom" { this.pane.place(this.x, this.y + this.height - this.size - away, this.width, this.size) }
+    }
+    override fn layout(theme: ui.Theme) { this.divide(); super.layout(theme) }
+    override fn arrange() { this.divide() }
+    override fn draw() {
+        gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0, this.shade * this.stage))
+        var fill = this.theme.surface
+        if this.style.fill >= 0 { fill = this.style.fill }
+        gfx.rectangle(this.pane.x, this.pane.y, this.pane.width, this.pane.height, gfx.Color(fill))
+    }
+}

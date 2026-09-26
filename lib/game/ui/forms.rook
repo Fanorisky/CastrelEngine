@@ -1,0 +1,659 @@
+namespace game.ui.forms
+import game
+import game.events as events
+import game.graphics as gfx
+import game.system as system
+import game.ui as ui
+import game.ui.widgets as widgets
+import game.ui.windows as windows
+import regex
+import strings
+import time
+
+// An area with a title and some space around its content.
+class Card extends ui.Column {
+    constructor(title: String = "") {
+        super(0, 0, 6)
+        this.filled = true
+        this.itemsX = ui.STRETCH
+        this.style.padding = ui.Padding(10, 8, 10, 10)
+        if title != "" { this.add(Heading(title)) }
+    }
+}
+// A line around its content with a title in it.
+class Frame extends ui.Column {
+    var title: String
+    constructor(title: String) {
+        super(0, 0, 6)
+        this.title = title
+        this.itemsX = ui.STRETCH
+        this.style.padding = ui.Padding(10, 14, 10, 10)
+    }
+    override fn measure() {
+        this.style.padding.top = this.theme.lineHeight() + 7
+        super.measure()
+    }
+    override fn draw() {
+        let color = gfx.Color(this.theme.muted, 0.7)
+        let high = this.theme.lineHeight() / 2
+        let from = this.x + 10
+        let to = min(this.x + this.width - 10, from + this.theme.measure(this.title) + 8)
+        let top = this.y + high
+        let height = this.height - high
+        // The line leaves room for the title.
+        for part in [Box(this.x - 1, top - 1, from - this.x + 1, height + 2), Box(to, top - 1, this.x + this.width - to + 1, height + 2),
+                     Box(from, top + 4, to - from, height)] {
+            gfx.push()
+            gfx.clip(part.x, part.y, part.w, part.h)
+            gfx.outline(this.x, top, this.width, height, 1, color, this.theme.radius)
+            gfx.pop()
+        }
+        this.theme.write(this.title, from + 4, this.y, this.foreground())
+    }
+}
+// A title with a line up to the end.
+class Heading extends ui.Label {
+    constructor(value: String) { super(value, 0, 0) }
+    override fn draw() {
+        super.draw()
+        let from = this.x + this.theme.measure(this.value) + 8
+        let color = gfx.Color(this.theme.muted, 0.5)
+        if from < this.x + this.width { gfx.rectangle(from, floor(this.y + this.height / 2), this.x + this.width - from, 1, color) }
+    }
+}
+// A text that opens a page or runs something.
+class Link extends ui.Button {
+    constructor(label: String, url: String = "") {
+        super(label, 0, 0, 0, 0)
+        if url != "" { this.clicked.connect(fn(unused: Int) { system.openUrl(url) }) }
+    }
+    override fn measure() {
+        this.width = this.theme.measure(this.label)
+        this.height = this.theme.lineHeight() + 3
+    }
+    override fn draw() {
+        var color = this.theme.accent
+        if this.focused { color = this.theme.focus }
+        this.theme.write(this.label, this.x, this.y, color)
+        if this.hovered || this.focused { rect(this.x, this.y + this.height - 2, this.width, 1, color) }
+    }
+}
+
+// A slider with two ends.
+class Range extends ui.Control {
+    var minimum: Float = 0
+    var maximum: Float = 1
+    var low: Float = 0
+    var high: Float = 1
+    var step: Float = 0.05
+    // Sent with the low and the high end.
+    var changed: events.Signal<Vec2> = events.Signal<Vec2>()
+    private var upper: Bool = false
+    private var dragging: Bool = false
+    constructor(x: Float, y: Float, width: Float) {
+        this.place(x, y, width, 16)
+        this.focusable = true
+    }
+    fn set(low: Float, high: Float) {
+        let a = clamp(low, this.minimum, this.maximum)
+        let b = clamp(high, a, this.maximum)
+        if a == this.low && b == this.high { return }
+        this.low = a
+        this.high = b
+        this.changed.emit(Vec2(a, b))
+    }
+    private fn move(to: Float) {
+        if this.upper { this.set(this.low, max(this.low, to)) } else { this.set(min(this.high, to), this.high) }
+    }
+    override fn adjust(step: Int) {
+        if this.upper { this.move(this.high + step * this.step) } else { this.move(this.low + step * this.step) }
+    }
+    // Enter changes between the ends.
+    override fn activate() { this.upper = !this.upper }
+    override fn holdsPointer() -> Bool { return true }
+    private fn valueAt(x: Float) -> Float { return this.minimum + (x - this.x) / max(1, this.width) * (this.maximum - this.minimum) }
+    override fn pointerClick(x: Float, y: Float) {
+        let at = this.valueAt(x)
+        this.upper = abs(at - this.high) < abs(at - this.low) || at > this.high
+        this.dragging = true
+        this.move(at)
+    }
+    override fn update() {
+        assert(this.maximum > this.minimum, "minimum must be below maximum")
+        if !down("mouse1") { this.dragging = false }
+        if this.dragging { this.move(this.valueAt(mouseX())) }
+    }
+    private fn spot(value: Float) -> Float {
+        return this.x + this.width * clamp((value - this.minimum) / (this.maximum - this.minimum), 0, 1)
+    }
+    protected override fn staysInside() -> Bool { return true }
+    override fn draw() {
+        let middle = this.y + this.height / 2
+        let from = this.spot(this.low)
+        let to = this.spot(this.high)
+        rect(this.x, middle - 2, this.width, 4, this.theme.field)
+        rect(from, middle - 2, to - from, 4, this.theme.accent)
+        for upper in [false, true] {
+            var color = this.foreground()
+            if this.focused && upper == this.upper { color = this.theme.focus }
+            var x = from
+            if upper { x = to }
+            gfx.disk(x, middle, 6, gfx.Color(color))
+        }
+    }
+}
+
+// One of several texts with an arrow at each side.
+class Stepper extends ui.Choice {
+    constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
+        super(items)
+        this.place(x, y, width, height)
+    }
+    override fn activate() { this.adjust(1) }
+    override fn pointerClick(x: Float, y: Float) {
+        if x < this.x + this.width / 2 { this.adjust(-1) } else { this.adjust(1) }
+    }
+    override fn draw() {
+        this.surface(this.background())
+        let label = this.value()
+        this.caption(label, (this.width - this.theme.measure(label)) / 2)
+        let middle = this.y + this.height / 2
+        for side in [-1.0, 1.0] {
+            let x = this.x + this.width / 2 + side * (this.width / 2 - 9)
+            gfx.polygon([Vec2(x - side * 2, middle - 4), Vec2(x + side * 3, middle), Vec2(x - side * 2, middle + 4)], gfx.Color(this.theme.accent))
+        }
+    }
+}
+
+// Buttons in a row that stay down. Only one is down at a time, unless `several` is on.
+class ToggleGroup extends ui.Control {
+    var items: [String]
+    var several: Bool = false
+    var changed: events.Signal<Int> = events.Signal<Int>()
+    private var down: [Bool] = []
+    private var current: Int = 0
+    constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
+        super()
+        assert(items.length > 0, "a group needs buttons")
+        this.items = items
+        for item in items { this.down.push(false) }
+        this.place(x, y, width, height)
+        this.focusable = true
+    }
+    fn chosen(index: Int) -> Bool { return this.down[index] }
+    // The first button that is down, or -1.
+    fn selected() -> Int {
+        for i in 0..this.down.length { if this.down[i] { return i } }
+        return -1
+    }
+    fn choose(index: Int, on: Bool = true) {
+        if this.down[index] == on { return }
+        if on && !this.several { for i in 0..this.down.length { this.down[i] = false } }
+        this.down[index] = on
+        this.changed.emit(index)
+    }
+    override fn activate() { this.choose(this.current, !this.several || !this.down[this.current]) }
+    override fn adjust(step: Int) {
+        this.current = int(clamp(this.current + step, 0, this.items.length - 1))
+        if !this.several { this.choose(this.current) }
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        this.current = int(clamp((x - this.x) * this.items.length / max(1, this.width), 0, this.items.length - 1))
+        this.activate()
+    }
+    protected override fn staysInside() -> Bool { return true }
+    override fn draw() {
+        this.surface(this.theme.field)
+        let width = this.width / this.items.length
+        for i in 0..this.items.length {
+            let x = this.x + i * width
+            var color = this.theme.muted
+            if this.down[i] {
+                color = this.foreground()
+                gfx.roundedRect(x + 2, this.y + 2, width - 4, this.height - 4, max(0, this.theme.radius - 1),
+                                gfx.Color(this.theme.surface).mix(gfx.Color(this.theme.accent), 0.45))
+            }
+            let label = this.items[i]
+            this.theme.write(label, x + (width - this.theme.measure(label)) / 2, this.y + (this.height - this.theme.lineHeight()) / 2, color)
+            if this.focused && this.several && i == this.current { rect(x + 5, this.y + this.height - 4, width - 10, 1, this.theme.focus) }
+        }
+    }
+}
+
+private class Tag extends ui.Button {
+    constructor(label: String) { super(label, 0, 0, 0, 0) }
+    override fn measure() {
+        this.width = this.theme.measure(this.label) + 26
+        this.height = this.theme.lineHeight() + 8
+    }
+    override fn draw() {
+        this.surface(this.background())
+        this.caption(this.label, 8)
+        let x = this.x + this.width - 11
+        let y = this.y + this.height / 2
+        let color = gfx.Color(this.theme.muted)
+        gfx.thickLine(x - 2.5, y - 2.5, x + 2.5, y + 2.5, 1.2, color)
+        gfx.thickLine(x + 2.5, y - 2.5, x - 2.5, y + 2.5, 1.2, color)
+    }
+}
+// Words that the player adds with Enter or a comma and removes with a tap.
+class TagList extends ui.Container {
+    var changed: events.Signal<Int> = events.Signal<Int>()
+    // The most words. 0 sets no limit.
+    var most: Int = 0
+    var field: ui.TextInput = ui.TextInput(0, 0, 80, 18)
+    private var words: [String] = []
+    constructor(words: [String]) {
+        super()
+        this.wraps = true
+        this.spacing = 4
+        this.itemsY = ui.CENTER
+        this.field.placeholder = "Add"
+        for word in words { this.words.push(word) }
+        let list = this
+        this.field.submitted.connect(fn(text: String) { list.take(text) })
+        this.field.changed.connect(fn(text: String) { if strings.contains(text, ",") { list.take(text) } })
+        this.build()
+    }
+    fn values() -> [String] {
+        let copy: [String] = []
+        for word in this.words { copy.push(word) }
+        return copy
+    }
+    fn put(word: String) {
+        let text = strings.trim(word)
+        if text == "" || this.most > 0 && this.words.length >= this.most { return }
+        for old in this.words { if old == text { return } }
+        this.words.push(text)
+        this.build()
+        this.changed.emit(this.words.length)
+    }
+    fn drop(word: String) {
+        for i in 0..this.words.length {
+            if this.words[i] != word { continue }
+            this.words.remove(i)
+            this.build()
+            this.changed.emit(this.words.length)
+            return
+        }
+    }
+    private fn take(text: String) {
+        this.field.value = ""
+        for part in strings.split(text, ",") { this.put(part) }
+    }
+    private fn build() {
+        let writes = this.field.focused
+        var i = this.children.length
+        while i > 0 { i -= 1; if this.children[i] != this.field { this.remove(this.children[i]) } }
+        let list = this
+        let items: [ui.Control] = []
+        for word in this.words {
+            let tag = Tag(word)
+            tag.clicked.connect(fn(unused: Int) { list.drop(word) })
+            this.add(tag)
+            items.push(tag)
+        }
+        if this.children.length == items.length { this.add(this.field) }
+        items.push(this.field)
+        this.children = items
+        this.field.focused = writes
+        this.field.visible = this.most == 0 || this.words.length < this.most
+    }
+}
+
+// A month whose days the player picks.
+class Calendar extends ui.Control {
+    var value: time.DateTime
+    var changed: events.Signal<time.DateTime> = events.Signal<time.DateTime>()
+    var months: [String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                            "November", "December"]
+    // Short names, from Monday.
+    var days: [String] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    // Where a week starts: 0 for Monday or 6 for Sunday.
+    var first: Int = 0
+    var cell: Float = 22
+    private var year: Int
+    private var month: Int
+    constructor(value: time.DateTime, x: Float, y: Float) {
+        this.value = value
+        this.year = value.year
+        this.month = value.month
+        this.x = x
+        this.y = y
+        this.focusable = true
+    }
+    // Shows the month of this day and picks it.
+    fn pick(year: Int, month: Int, day: Int) {
+        this.year = year
+        this.month = month
+        if this.value.year == year && this.value.month == month && this.value.day == day { return }
+        this.value = time.DateTime(year, month, day)
+        this.changed.emit(this.value)
+    }
+    fn turn(by: Int) {
+        let index = this.year * 12 + this.month - 1 + by
+        this.year = index / 12
+        this.month = index % 12 + 1
+    }
+    private fn move(days: Int) {
+        let next = time.fromUnixMillis(time.toUnixMillis(time.DateTime(this.value.year, this.value.month, this.value.day)) + days * 86400000)
+        this.pick(next.year, next.month, next.day)
+    }
+    // Days before the first one in its week. time.weekday() counts from Sunday.
+    private fn before() -> Int { return (time.weekday(time.DateTime(this.year, this.month, 1)) + 13 - this.first) % 7 }
+    override fn measure() {
+        this.cell = max(this.cell, this.theme.lineHeight() + 8)
+        this.width = this.cell * 7 + 8
+        this.height = this.cell * 8 + 8
+    }
+    override fn adjust(step: Int) { this.move(step) }
+    override fn navigate(step: Int) -> Bool { this.move(step * 7); return true }
+    override fn update() {
+        if this.hovered { this.turn(-mouseWheelY()) }
+        if this.focused {
+            if pressed("pageup") || ui.padPressed("leftshoulder") { this.turn(-1) }
+            if pressed("pagedown") || ui.padPressed("rightshoulder") { this.turn(1) }
+        }
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        let column = int(floor((x - this.x - 4) / this.cell))
+        let row = int(floor((y - this.y - 4) / this.cell))
+        if row == 0 {
+            if column <= 0 { this.turn(-1) }
+            if column >= 6 { this.turn(1) }
+            return
+        }
+        let day = (row - 2) * 7 + column - this.before() + 1
+        if row >= 2 && column >= 0 && column < 7 && day >= 1 && day <= time.daysInMonth(this.year, this.month) {
+            this.pick(this.year, this.month, day)
+        }
+    }
+    protected override fn staysInside() -> Bool { return true }
+    private fn label(text: String, column: Float, row: Int, color: Int) {
+        this.theme.write(text, this.x + 4 + (column + 0.5) * this.cell - this.theme.measure(text) / 2,
+                         this.y + 4 + (row + 0.5) * this.cell - this.theme.lineHeight() / 2, color)
+    }
+    override fn draw() {
+        this.surface(this.theme.surface)
+        this.label("${this.months[this.month - 1]} ${this.year}", 3, 0, this.foreground())
+        this.label("<", 0, 0, this.theme.accent)
+        this.label(">", 6, 0, this.theme.accent)
+        for i in 0..7 { this.label(this.days[(i + this.first) % 7], i, 1, this.theme.muted) }
+        let before = this.before()
+        for day in 1..time.daysInMonth(this.year, this.month) + 1 {
+            let at = before + day - 1
+            let row = at / 7 + 2
+            let x = this.x + 4 + at % 7 * this.cell
+            let y = this.y + 4 + row * this.cell
+            var color = this.foreground()
+            if this.value.year == this.year && this.value.month == this.month && this.value.day == day {
+                gfx.roundedRect(x + 1, y + 1, this.cell - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.accent))
+                color = this.theme.field
+            } else if this.hovered && Box(x, y, this.cell, this.cell).contains(mouseX(), mouseY()) {
+                gfx.roundedRect(x + 1, y + 1, this.cell - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.hover))
+            }
+            this.label("${day}", at % 7, row, color)
+        }
+    }
+}
+// A day that opens a calendar.
+class DateField extends ui.Button {
+    var value: time.DateTime
+    var changed: events.Signal<time.DateTime> = events.Signal<time.DateTime>()
+    // Writes the day. Replace it for another order.
+    var write: fn(time.DateTime) -> String = fn(day: time.DateTime) -> String { return substring(time.format(day), 0, 10) }
+    // Changes the names in the calendar before it opens.
+    var prepare: fn(Calendar) = fn(calendar: Calendar) {}
+    constructor(value: time.DateTime, x: Float, y: Float, width: Float, height: Float) {
+        super("", x, y, width, height)
+        this.value = value
+    }
+    override fn activate() {
+        let calendar = Calendar(this.value, 0, 0)
+        let ready = this.prepare
+        ready(calendar)
+        let field = this
+        calendar.changed.connect(fn(day: time.DateTime) {
+            field.value = day
+            field.changed.emit(day)
+        })
+        this.popUp(calendar)
+    }
+    override fn draw() {
+        let write = this.write
+        this.label = write(this.value)
+        super.draw()
+    }
+}
+
+// A check returns what is wrong with a text, or "".
+fn required(message: String = "Fill this in") -> fn(String) -> String {
+    return fn(text: String) -> String { if strings.trim(text) == "" { return message } return "" }
+}
+// The other checks accept an empty text, so that a field can stay optional.
+fn matches(pattern: String, message: String) -> fn(String) -> String {
+    match regex.compile("^(?:" + pattern + ")\$") {
+        Ok(found) => { return fn(text: String) -> String { if text == "" || found.test(text) { return "" } return message } }
+        Err(problem) => { assert(false, problem) }
+    }
+    return fn(text: String) -> String { return message }
+}
+fn email(message: String = "This is not an email address") -> fn(String) -> String {
+    return matches("[^@ ]+@[^@ .]+([.][^@ .]+)+", message)
+}
+fn between(least: Float, most: Float, message: String = "") -> fn(String) -> String {
+    return fn(text: String) -> String {
+        if text == "" { return "" }
+        match strings.parseFloat(strings.trim(text)) {
+            Some(number) => { if number >= least && number <= most { return "" } }
+            None => { if message == "" { return "This is not a number" } }
+        }
+        if message != "" { return message }
+        return "Between ${least} and ${most}"
+    }
+}
+fn letters(least: Int, most: Int, message: String = "") -> fn(String) -> String {
+    return fn(text: String) -> String {
+        if text == "" || text.length >= least && text.length <= most { return "" }
+        if message != "" { return message }
+        return "Between ${least} and ${most} letters"
+    }
+}
+// A control in a form with its label and what is wrong with it.
+class Field extends ui.Control {
+    var label: ui.Label
+    var control: ui.Control
+    var problem: ui.Label = ui.Label("", 0, 0)
+    // 0 puts the label above the control.
+    var labelWidth: Float = 0
+    var read: fn() -> String
+    var checks: [fn(String) -> String]
+    constructor(label: String, control: ui.Control, read: fn() -> String, checks: [fn(String) -> String]) {
+        super()
+        this.label = ui.Label(label, 0, 0)
+        this.control = control
+        this.read = read
+        this.checks = checks
+        this.problem.style.foreground = 0xe5616e
+        this.add(this.label)
+        this.add(control)
+        this.add(this.problem)
+    }
+    fn check() -> Bool {
+        let read = this.read
+        let text = read()
+        this.problem.value = ""
+        for wrong in this.checks {
+            this.problem.value = wrong(text)
+            if this.problem.value != "" { return false }
+        }
+        return true
+    }
+    protected override fn innerRoom() -> Vec2 { return Vec2(max(0, this.roomWidth - this.labelWidth), 0) }
+    override fn measure() {
+        this.problem.visible = this.problem.value != ""
+        let line = this.theme.lineHeight() + 3
+        this.width = this.labelWidth + this.control.width
+        if this.labelWidth == 0 { this.width = max(this.width, this.label.width) }
+        this.height = this.control.height
+        if this.labelWidth == 0 { this.height += line }
+        if this.problem.visible { this.height += line }
+    }
+    override fn arrange() {
+        var top = this.y
+        let left = this.x + this.labelWidth
+        let line = this.theme.lineHeight() + 3
+        this.label.place(this.x, this.y, this.label.width, this.label.height)
+        if this.labelWidth == 0 { top += line } else { this.label.y = this.y + (this.control.height - this.label.height) / 2 }
+        this.control.fit(left, top, this.width - this.labelWidth, this.control.height, ui.STRETCH, ui.START)
+        this.problem.place(left, top + this.control.height + 3, this.problem.width, this.problem.height)
+    }
+    override fn draw() {
+        if !this.problem.visible { return }
+        let c = this.control
+        gfx.outline(c.x - 1, c.y - 1, c.width + 2, c.height + 2, 1, gfx.Color(this.problem.style.foreground), this.theme.radius + 1)
+    }
+}
+// Fields that are checked together. submit() sends `submitted`, or shows what is wrong and goes to the first problem.
+class Form extends ui.Column {
+    // The width of the labels beside the fields. 0 puts them above.
+    var labelWidth: Float = 0
+    var submitted: events.Signal<Int> = events.Signal<Int>()
+    private var fields: [Field] = []
+    private var tried: Bool = false
+    constructor(labelWidth: Float = 0) {
+        super(0, 0, 8)
+        this.labelWidth = labelWidth
+        this.itemsX = ui.STRETCH
+    }
+    fn field(label: String, control: ui.Control, read: fn() -> String, checks: [fn(String) -> String] = []) -> Field {
+        let field = Field(label, control, read, checks)
+        field.labelWidth = this.labelWidth
+        this.fields.push(field)
+        this.add(field)
+        return field
+    }
+    // A field for text. Enter submits the form.
+    fn input(label: String, checks: [fn(String) -> String] = [], value: String = "") -> ui.TextInput {
+        let form = this
+        let entry = ui.TextInput(0, 0, 160, 22)
+        entry.value = value
+        entry.submitted.connect(fn(text: String) { form.submit() })
+        this.field(label, entry, fn() -> String { return entry.value }, checks)
+        return entry
+    }
+    fn check() -> Bool {
+        this.tried = true
+        var fine = true
+        for field in this.fields {
+            if field.check() { continue }
+            if fine { field.control.takeFocus() }
+            fine = false
+        }
+        return fine
+    }
+    fn submit() -> Bool {
+        if !this.check() { return false }
+        this.submitted.emit(0)
+        return true
+    }
+    // Forgets the problems until the next submit().
+    fn reset() {
+        this.tried = false
+        for field in this.fields { field.problem.value = "" }
+    }
+    // Problems disappear while the player repairs them.
+    override fn update() { if this.tried { for field in this.fields { field.check() } } }
+}
+
+private class Pull {
+    var control: ui.Control
+    var run: fn()
+}
+// Names with the values of an object beside them, such as for a level editor. Each value is read again in every step.
+class PropertyGrid extends ui.Column {
+    var nameWidth: Float = 80
+    // Sent with the name of a value that the player changed.
+    var changed: events.Signal<String> = events.Signal<String>()
+    private var rows: [ui.Column] = []
+    private var pulls: [Pull] = []
+    constructor(nameWidth: Float = 80) {
+        super(0, 0, 3)
+        this.nameWidth = nameWidth
+        this.itemsX = ui.STRETCH
+    }
+    // What follows lies in a section with this title.
+    fn group(title: String, opened: Bool = true) -> windows.Section {
+        let rows = ui.Column(0, 0, 3)
+        rows.itemsX = ui.STRETCH
+        this.rows = [rows]
+        let section = windows.Section(title, rows, opened)
+        this.add(section)
+        return section
+    }
+    // Another control, with a function that shows the value again.
+    fn row(name: String, control: ui.Control, pull: fn()) {
+        let line = ui.Row(0, 0, 6)
+        line.itemsY = ui.CENTER
+        let label = ui.Label(name, 0, 0)
+        label.sizing.minWidth = this.nameWidth
+        control.sizing.grow = 1
+        line.add(label)
+        line.add(control)
+        this.pulls.push(Pull(control, pull))
+        if this.rows.length > 0 { this.rows[0].add(line) } else { this.add(line) }
+    }
+    fn number(name: String, get: fn() -> Float, set: fn(Float), least: Float = -1000000, most: Float = 1000000, step: Float = 1,
+              decimals: Int = 0) {
+        let grid = this
+        let field = widgets.NumberInput(0, 0, 80, 20)
+        field.minimum = least
+        field.maximum = most
+        field.step = step
+        field.decimals = decimals
+        field.changed.connect(fn(value: Float) { set(value); grid.changed.emit(name) })
+        this.row(name, field, fn() { field.value = get() })
+    }
+    fn text(name: String, get: fn() -> String, set: fn(String)) {
+        let grid = this
+        let field = ui.TextInput(0, 0, 80, 20)
+        field.changed.connect(fn(value: String) { set(value); grid.changed.emit(name) })
+        this.row(name, field, fn() { if !field.focused { field.value = get() } })
+    }
+    fn flag(name: String, get: fn() -> Bool, set: fn(Bool)) {
+        let grid = this
+        let field = ui.CheckBox("", 0, 0)
+        field.changed.connect(fn(value: Bool) { set(value); grid.changed.emit(name) })
+        this.row(name, field, fn() { field.checked = get() })
+    }
+    fn choice(name: String, items: [String], get: fn() -> Int, set: fn(Int)) {
+        let grid = this
+        let field = ui.Dropdown(items, 0, 0, 80, 20)
+        field.floating = true
+        field.changed.connect(fn(value: Int) { set(value); grid.changed.emit(name) })
+        this.row(name, field, fn() { field.selected = get() })
+    }
+    fn color(name: String, get: fn() -> Int, set: fn(Int)) {
+        let grid = this
+        let field = ColorField(get())
+        field.changed.connect(fn(value: Int) { set(value); grid.changed.emit(name) })
+        this.row(name, field, fn() { field.value = get() })
+    }
+    override fn update() { for pull in this.pulls { let run = pull.run; run() } }
+}
+// A color that opens a picker.
+class ColorField extends ui.Button {
+    var value: Int
+    var changed: events.Signal<Int> = events.Signal<Int>()
+    constructor(value: Int) { super("", 0, 0, 80, 20); this.value = value }
+    override fn activate() {
+        let picker = widgets.ColorPicker(this.value, 0, 0, 160, 130)
+        let field = this
+        picker.changed.connect(fn(color: Int) { field.value = color; field.changed.emit(color) })
+        this.popUp(picker)
+    }
+    override fn draw() {
+        this.surface(this.background())
+        gfx.roundedRect(this.x + 3, this.y + 3, this.width - 6, this.height - 6, max(0, this.theme.radius - 2), gfx.Color(this.value))
+    }
+}

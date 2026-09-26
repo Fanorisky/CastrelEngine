@@ -1,0 +1,62 @@
+0
+2 text=ab
+3
+4 text=c
+5
+6 enter
+7
+8 text=@a.io
+9 enter
+10
+13 mouse=20,8 mouse1
+14 mouse=40,8 mouse1
+15 mouse=40,8
+16 mouse=100,8 mouse1
+17 mouse=70,8 mouse1
+18 mouse=70,8
+19 left
+20
+21 mouse=42,8 mouse1
+22 mouse=100,8 mouse1
+23 mouse=100,8
+24 mouse=10,30 mouse1
+25 mouse=10,30
+27 mouse=90,30 mouse1
+28 mouse=90,30
+29 mouse=45,60 mouse1
+30 mouse=45,60
+32 mouse=75,60 mouse1
+33 mouse=75,60
+35 mouse=15,90 mouse1
+36 mouse=15,90
+38 mouse=45,90 mouse1
+39 mouse=45,90
+41 mouse=15,90 mouse1
+42 mouse=15,90
+44 mouse=160,25 mouse1
+45 mouse=160,25
+47 up
+48
+51 mouse=60,10 mouse1
+52 mouse=60,10
+53 text=fire
+54 enter
+55
+56 text=wind,
+57
+58 mouse=10,8 mouse1
+59 mouse=10,8
+63 mouse=37,57 mouse1
+64 mouse=37,57
+66 left
+67
+68 down
+69
+70 mouse=143,15 mouse1
+71 mouse=143,15
+72 mouse=103,57 mouse1
+73 mouse=103,57
+77 mouse=60,10 mouse1
+78 mouse=60,10
+80 mouse=60,28 mouse1
+81 mouse=60,28

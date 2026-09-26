@@ -26,7 +26,7 @@ private fn again(held: Float) -> Bool {
     return now < delta() || int(now / REPEAT_EVERY) != int((now - delta()) / REPEAT_EVERY)
 }
 private fn typed(key: String) -> Bool { return pressed(key) || again(input.heldFor(key)) }
-private fn padPressed(button: String) -> Bool {
+fn padPressed(button: String) -> Bool {
     for i in 0..gamepadCount() { if gamepadPressed(i, button) { return true } }
     return false
 }
@@ -271,6 +271,15 @@ class Control {
         }
         return false
     }
+    // Gives the keys to this control, or to the first one inside that takes them.
+    fn takeFocus() {
+        let order: [Control] = []
+        this.focusOrder(order, false)
+        if order.length > 0 { this.passFocus(order[0]) }
+    }
+    protected fn passFocus(control: Control) { if this.parent.length > 0 { this.parent[0].passFocus(control) } }
+    // Takes it out of the control around it, if there is one.
+    fn leave() { if this.parent.length > 0 { this.parent[0].remove(this) } }
     fn blur() {
         this.focused = false
         this.hovered = false
@@ -379,6 +388,10 @@ class Control {
     // Whether a drag that starts here belongs to this control and not to a list around it.
     fn holdsPointer() -> Bool { return false }
     fn scrolls() -> Bool { return false }
+    // Whether it reads all keys and buttons itself while it is in focus, so that none of them moves the focus.
+    fn takesKeys() -> Bool { return false }
+    // Whether it only takes a press that misses the controls on top of it.
+    fn backdrop() -> Bool { return false }
     // Whether a long press does something else than a short one.
     fn holds() -> Bool { return false }
     fn hold() {}
@@ -669,9 +682,18 @@ class Button extends Control {
 class ProgressBar extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: Float = 0
+    // Fills from the bottom.
+    var vertical: Bool = false
     constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
     override fn draw() {
         this.surface(this.theme.field)
+        if this.vertical {
+            let rise = this.height * clamp(this.value, 0, 1)
+            if rise > 0 {
+                gfx.roundedRect(this.x, this.y + this.height - rise, this.width, rise, this.theme.radius, gfx.Color(this.theme.accent))
+            }
+            return
+        }
         let fill = this.width * clamp(this.value, 0, 1)
         if fill > 0 {
             gfx.roundedRect(this.x, this.y, fill, this.height, this.theme.radius, gfx.Color(this.theme.accent))
@@ -713,6 +735,8 @@ class Slider extends Control {
     var maximum: Float = 1
     var value: Float = 0
     var step: Float = 0.05
+    // Rises from the bottom. Up and down move it then.
+    var vertical: Bool = false
     var changed: events.Signal<Float> = events.Signal<Float>()
     private var dragging: Bool = false
     constructor(x: Float, y: Float, width: Float) {
@@ -723,10 +747,19 @@ class Slider extends Control {
         let next = clamp(value, this.minimum, this.maximum)
         if next != this.value { this.value = next; this.changed.emit(next) }
     }
-    override fn adjust(step: Int) { this.setValue(this.value + step * this.step) }
+    override fn adjust(step: Int) { if !this.vertical { this.setValue(this.value + step * this.step) } }
+    override fn navigate(step: Int) -> Bool {
+        if !this.vertical || step < 0 && this.value >= this.maximum || step > 0 && this.value <= this.minimum { return false }
+        this.setValue(this.value - step * this.step)
+        return true
+    }
     override fn holdsPointer() -> Bool { return true }
     override fn pointerClick(x: Float, y: Float) {
         this.dragging = true
+        if this.vertical {
+            this.setValue(this.maximum - (y - this.y) / max(1, this.height) * (this.maximum - this.minimum))
+            return
+        }
         this.setValue(this.minimum + (x - this.x) / this.width * (this.maximum - this.minimum))
     }
     override fn update() {
@@ -736,6 +769,16 @@ class Slider extends Control {
     }
     override fn draw() {
         let amount = clamp((this.value - this.minimum) / (this.maximum - this.minimum), 0, 1)
+        if this.vertical {
+            let center = this.x + this.width * 0.5
+            let top = this.y + this.height * (1 - amount)
+            var knob = this.foreground()
+            if this.focused { knob = this.theme.focus }
+            rect(center - 2, this.y, 4, this.height, this.theme.field)
+            rect(center - 2, top, 4, this.height * amount, this.theme.accent)
+            gfx.disk(center, top, 6, gfx.Color(knob))
+            return
+        }
         let fill = this.width * amount
         let middle = this.y + this.height * 0.5
         rect(this.x, middle - 2, this.width, 4, this.theme.field)
@@ -890,13 +933,28 @@ class TextInput extends Control {
     override fn acceptsText() -> Bool { return true }
     // Scroll until the caret is visible and return its offset in the text.
     private fn scrollToCaret() -> Float {
+        this.sync()
         let cursorX = this.prefix(this.caret)
         let room = max(0, this.width - 14)
         this.scroll = clamp(this.scroll, max(0, cursorX - room), cursorX)
         this.scroll = min(this.scroll, max(0, this.theme.measure(this.value) - room))
         return cursorX
     }
+    // Shows the word that an input method still puts together at the cursor. Returns whether there is one.
+    protected fn drawComposing(x: Float, y: Float) -> Bool {
+        let word = input.composingText()
+        if !this.focused || word == "" { return false }
+        let width = this.theme.measure(word)
+        let height = this.theme.lineHeight()
+        rect(x, y - 1, width + 2, height + 3, this.theme.field)
+        this.theme.write(word, x + 1, y, this.foreground())
+        rect(x + 1, y + height + 1, width, 1, this.theme.accent)
+        let place = int(clamp(input.composingCursor(), 0, word.length))
+        rect(x + 1 + this.theme.measure(substring(word, 0, place)), y, 1, height, this.theme.accent)
+        return true
+    }
     protected fn edit(lines: Bool) {
+        if input.composingText() != "" { return }
         // AltGr counts as Ctrl on some systems and types characters.
         let ctrl = (down("ctrl") || down("left ctrl") || down("right ctrl") || down("left gui") ||
                     down("right gui")) && !down("right alt")
@@ -945,7 +1003,7 @@ class TextInput extends Control {
         if this.value != old { this.changed.emit(this.value) }
         input.textInputArea(this.x, this.y, this.width, this.height,
                             clamp(this.scrollToCaret() + 6 - this.scroll, 0, this.width))
-        if pressed("enter") { this.submitted.emit(this.value) }
+        if pressed("enter") && input.composingText() == "" { this.submitted.emit(this.value) }
     }
     override fn draw() {
         this.sync()
@@ -965,7 +1023,7 @@ class TextInput extends Control {
                 gfx.rectangle(x + start, y, finish - start, height, gfx.Color(this.theme.accent, 0.35))
             }
             this.theme.write(this.value, x, y, this.foreground())
-            if this.focused && frame() % 60 < 36 {
+            if !this.drawComposing(x + cursorX, y) && this.focused && frame() % 60 < 36 {
                 rect(x + cursorX + 1, y, 1, height, this.theme.accent)
             }
         }
@@ -1099,6 +1157,9 @@ class TextArea extends TextInput {
             this.rows()
             if this.value != old { this.wish = -1; this.changed.emit(this.value) }
             if ctrl && pressed("enter") { this.submitted.emit(this.value) }
+            // The game may have changed the text.
+            this.sync()
+            this.rows()
         }
         let height = this.rowHeight()
         let line = this.rowOf(this.caret) * height
@@ -1139,9 +1200,10 @@ class TextArea extends TextInput {
             }
             this.theme.write(substring(this.value, start, end - start), x, y, this.foreground())
         }
-        if this.focused && frame() % 60 < 36 {
-            rect(x + this.columnAt(this.caret) + 1, this.y + 5 + this.rowOf(this.caret) * height - this.top, 1,
-                 this.theme.lineHeight(), this.theme.accent)
+        let caretX = x + this.columnAt(this.caret)
+        let caretY = this.y + 5 + this.rowOf(this.caret) * height - this.top
+        if !this.drawComposing(caretX, caretY) && this.focused && frame() % 60 < 36 {
+            rect(caretX + 1, caretY, 1, this.theme.lineHeight(), this.theme.accent)
         }
         gfx.pop()
         let whole = this.starts.length * height
@@ -2000,6 +2062,8 @@ class Dialog extends Panel {
         this.visible = false
     }
     private var stage: Float = 0
+    // Whether it still disappears.
+    protected fn fading() -> Bool { return this.stage > 0 }
     override fn fadeStep() {
         if this.theme.motion <= 0 { this.stage = 0; return }
         let step = delta() / this.theme.motion
@@ -2316,14 +2380,20 @@ class FocusManager {
         this.aimX = this.pressX
         this.aimY = this.pressY
         var i = this.order.length
+        var behind: [Control] = []
         while i > 0 {
             i -= 1
-            if this.order[i].hovered { return [this.order[i]] }
+            if !this.order[i].hovered { continue }
+            behind = [this.order[i]]
+            if !this.order[i].backdrop() { return behind }
+            i += 1
+            break
         }
-        if size <= 0 { return [] }
+        if size <= 0 { return behind }
         var best = 1000000000.0
-        var found: [Control] = []
-        for control in this.order {
+        var found = behind
+        for index in i..this.order.length {
+            let control = this.order[index]
             let x = clamp(this.pressX, control.x, control.x + max(0, control.width - 0.01))
             let y = clamp(this.pressY, control.y, control.y + max(0, control.height - 0.01))
             let dx = abs(this.pressX - x)
@@ -2341,6 +2411,7 @@ class FocusManager {
         this.order.clear()
         root.focusOrder(this.order, true)
         if this.index() < 0 { this.clear() }
+        if this.focused() && this.current[0].takesKeys() { return }
         this.updatePushed()
         if this.cargo.length > 0 && this.carry(root) { return }
         if pressed("mouse1") {
@@ -2365,6 +2436,8 @@ class FocusManager {
         if this.cargo.length > 0 && !this.byKey { return }
         if this.waiting.length > 0 { this.finishTap(); return }
         if !this.navigation && !this.acceptsText() { return }
+        // The input method uses the keys.
+        if this.acceptsText() && input.composingText() != "" { return }
         let stick = this.stickStep()
         var step = 0
         if typed("up") || padTyped("dpad_up") || stick == "up" { step -= 1 }
@@ -2446,6 +2519,7 @@ class Root extends Control {
     // Shows a control above all others at a place, until the player taps elsewhere.
     fn open(panel: Control, x: Float, y: Float) { this.raisePopup(panel, Box(x, y, 0, 0), false) }
     fn close(panel: Control) { this.lowerPopup(panel) }
+    protected override fn passFocus(control: Control) { this.focus.focus(control) }
     fn popups() -> Int { return this.layers.length }
     override fn raisePopup(panel: Control, around: Box, beside: Bool) {
         this.lowerPopup(panel)
@@ -2527,7 +2601,8 @@ class Root extends Control {
             this.used = true
         }
         if !this.used || this.focus.dragged().length > 0 { this.focus.update(this) }
-        for child in this.children { child.fadeStep() }
+        var left = this.children.length
+        while left > 0 { left -= 1; if left < this.children.length { this.children[left].fadeStep() } }
         for i in 0..this.layers.length {
             if i >= this.layers.length { break }
             this.layers[i].stage += delta()

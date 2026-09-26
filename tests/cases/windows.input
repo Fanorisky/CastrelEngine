@@ -1,0 +1,69 @@
+0
+1 mouse=60,30 mouse1
+2 mouse=80,50 mouse1
+3 mouse=80,50
+5 mouse=198,138 mouse1
+6 mouse=228,158 mouse1
+7 mouse=228,158
+9 mouse=150,110 mouse1
+10 mouse=150,110
+12 mouse=182,50 mouse1
+13 mouse=182,50
+15 mouse=40,248 mouse1
+16 mouse=40,248
+18 mouse=60,50 mouse1
+19 mouse=60,50
+20 mouse=60,50 mouse1
+21 mouse=60,50
+23 mouse=370,10 mouse1
+24 mouse=370,10
+26 mouse=218,50 mouse1
+27 mouse=218,50
+30 mouse=218,50 mouse1
+31 mouse=218,50
+33 mouse=150,110 mouse1
+34 mouse=150,110
+36 escape
+37
+39 mouse=380,10 mouse1
+40 mouse=380,10
+42 mouse=120,70 mouse1
+43 mouse=-300,-60 mouse1
+44 mouse=300,200
+45 tab
+46
+47 enter
+48
+51 mouse=30,10 mouse1
+52 mouse=30,10
+54 mouse=30,10 enter
+55 mouse=30,10
+58 mouse=30,10 mouse1
+59 mouse=30,10
+61 escape
+62
+64 mouse=30,10 mouse1
+65 mouse=30,10
+67 mouse=315,155 mouse1
+68 mouse=315,155
+71 mouse=10,10 mouse1
+72 mouse=10,10
+74 mouse=10,48 mouse1
+75 mouse=10,48
+78 mouse=10,10 mouse1
+79 mouse=10,10
+80 mouse=60,10
+82 mouse=60,32 mouse1
+83 mouse=60,32
+91 mouse=150,10 mouse1
+92 mouse=150,10
+94 mouse=30,50 mouse1
+95 mouse=30,50
+97 mouse=30,168 mouse1
+98 mouse=30,168
+100 mouse=30,162 mouse1
+101 mouse=30,162
+104 mouse=350,50 mouse1
+105 mouse=350,50
+107 mouse=50,50 mouse1
+108 mouse=50,50
