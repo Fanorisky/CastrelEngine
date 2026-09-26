@@ -9,7 +9,10 @@ import game.graphics as gfx
 import game.sprites as sprites
 import game.ui as ui
 import game.ui.data as data
+import game.ui.forms as forms
+import game.ui.play as play
 import game.ui.widgets as widgets
+import game.ui.windows as windows
 import generator as generator
 import look as looks
 import markup as markup
@@ -18,6 +21,7 @@ import schema as schema
 import selector as selectors
 import strings
 import style as style
+import time
 import value as values
 
 private class Handler {
@@ -67,6 +71,22 @@ private class Shelf {
     var lists: [Kept<ui.List<Row>>] = []
     var trees: [Kept<data.Tree>] = []
     var tables: [Kept<data.Table>] = []
+    var windows: [Kept<windows.Window>] = []
+    var sideBars: [Kept<windows.SideBar>] = []
+    var sections: [Kept<windows.Section>] = []
+    var tabViews: [Kept<windows.TabView>] = []
+    var desks: [Kept<windows.Desk>] = []
+    var ranges: [Kept<forms.Range>] = []
+    var groups: [Kept<forms.ToggleGroup>] = []
+    var tagLists: [Kept<forms.TagList>] = []
+    var calendars: [Kept<forms.Calendar>] = []
+    var dates: [Kept<forms.DateField>] = []
+    var forms: [Kept<forms.Form>] = []
+    var fields: [Kept<forms.Field>] = []
+    var meters: [Kept<play.Meter>] = []
+    var cooldowns: [Kept<play.Cooldown>] = []
+    // Reads the control that was made last.
+    var last: [fn() -> String] = []
 }
 private fn kept<T>(items: [Kept<T>], id: String) -> [T] {
     for item in items { if item.id == id { return [item.control] } }
@@ -264,6 +284,20 @@ fn boxAt(page: Block, id: String) -> ui.Container { return one(page.kept().conta
 fn listAt(page: Block, id: String) -> ui.List<Row> { return one(page.kept().lists, id) }
 fn treeAt(page: Block, id: String) -> data.Tree { return one(page.kept().trees, id) }
 fn tableAt(page: Block, id: String) -> data.Table { return one(page.kept().tables, id) }
+fn windowAt(page: Block, id: String) -> windows.Window { return one(page.kept().windows, id) }
+fn sideBarAt(page: Block, id: String) -> windows.SideBar { return one(page.kept().sideBars, id) }
+fn sectionAt(page: Block, id: String) -> windows.Section { return one(page.kept().sections, id) }
+fn tabViewAt(page: Block, id: String) -> windows.TabView { return one(page.kept().tabViews, id) }
+fn deskAt(page: Block, id: String) -> windows.Desk { return one(page.kept().desks, id) }
+fn rangeAt(page: Block, id: String) -> forms.Range { return one(page.kept().ranges, id) }
+fn toggleGroupAt(page: Block, id: String) -> forms.ToggleGroup { return one(page.kept().groups, id) }
+fn tagListAt(page: Block, id: String) -> forms.TagList { return one(page.kept().tagLists, id) }
+fn calendarAt(page: Block, id: String) -> forms.Calendar { return one(page.kept().calendars, id) }
+fn dateAt(page: Block, id: String) -> forms.DateField { return one(page.kept().dates, id) }
+fn formAt(page: Block, id: String) -> forms.Form { return one(page.kept().forms, id) }
+fn fieldAt(page: Block, id: String) -> forms.Field { return one(page.kept().fields, id) }
+fn meterAt(page: Block, id: String) -> play.Meter { return one(page.kept().meters, id) }
+fn cooldownAt(page: Block, id: String) -> play.Cooldown { return one(page.kept().cooldowns, id) }
 fn controlAt(page: Block, id: String) -> ui.Control {
     for entry in page.kept().entries { if entry.id == id { return entry.control } }
     assert(false, "no control has the ID ${id}")
@@ -274,6 +308,7 @@ fn onRowClick(page: View, id: String, run: fn(Int)) { page.onClick(id, fn(row: S
 fn onNumber(page: View, id: String, run: fn(Float)) { page.onChange(id, fn(value: String) { run(parsed(value)) }) }
 fn onFlag(page: View, id: String, run: fn(Bool)) { page.onChange(id, fn(value: String) { run(value == "true") }) }
 fn onText(page: View, id: String, run: fn(String)) { page.onChange(id, run) }
+fn onRange(page: View, id: String, run: fn(Vec2)) { page.onChange(id, fn(value: String) { run(rangeOf(value)) }) }
 fn onIndex(page: View, id: String, run: fn(Int)) { page.onChange(id, fn(value: String) { run(int(parsed(value))) }) }
 fn onColor(page: View, id: String, run: fn(Int)) { page.onChange(id, fn(value: String) { run(tone(value)) }) }
 fn onNode(page: View, id: String, run: fn(data.TreeNode)) { page.onPick(id, run) }
@@ -332,6 +367,10 @@ class View extends Block {
     private var ports: [(String, Slot)] = []
     // Runs something after the player used the control.
     private var used: [fn(fn())] = []
+    // Puts an element into the control, if this takes more than add().
+    private var adds: [fn(ui.Control, markup.Element)] = []
+    // The form around the element.
+    private var form: [forms.Form] = []
     private var scope: Scope = Scope(Shelf())
     private var page: looks.Page = looks.Page(ui.Control())
     private var binder: [fn(Scope)] = []
@@ -595,11 +634,13 @@ class View extends Block {
         this.box = []
         this.ports = []
         this.used = []
+        this.adds = []
         let own: [looks.Node] = []
         let first = this.page.nodes.length
         match this.control(element, into, own) {
             Err(problem) => { return Err("line ${element.line}: ${problem}") }
             Ok(control) => {
+                let adds = this.adds
                 control.draggable = element.get("draggable") == "true"
                 let node = looks.Node(control, control, this.page)
                 node.tag = source.tag
@@ -608,7 +649,7 @@ class View extends Block {
                 node.state = place
                 node.box = this.box
                 for box in into.shelf.boxes { if box.control == control { node.checks.push(box.control) } }
-                for i in 0..source.names.length { if !schema.isContent(source.names[i]) { node.attribute(source.names[i], source.values[i]) } }
+                for i in 0..source.names.length { if !schema.isContent(source.names[i]) && !(source.tag == "window" && sizes(source.names[i])) { node.attribute(source.names[i], source.values[i]) } }
                 for i in first..this.page.nodes.length {
                     if this.page.nodes[i].above.length == 0 { this.page.nodes[i].above.push(node); node.children.push(this.page.nodes[i]) }
                 }
@@ -617,43 +658,43 @@ class View extends Block {
                 this.page.nodes.push(node)
                 for use in this.used { use(fn() { node.hear("click-sound") }) }
                 for code in source.codes { this.connect(code, node, into) }
-                if element.tag == "split" || element.tag == "list" { return Ok(control) }
+                if element.tag == "split" || element.tag == "list" || element.tag == "field" { return Ok(control) }
                 let each = source.code("each")
-                if each.length > 0 { return this.repeat(source, each[0].slot, control, into, own) }
-                match this.fillIn(source, control, into, own) { Ok(_) => { return Ok(control) }, Err(problem) => { return Err(problem) } }
+                if each.length > 0 { return this.repeat(source, each[0].slot, control, into, own, adds) }
+                match this.fillIn(source, control, into, own, adds) { Ok(_) => { return Ok(control) }, Err(problem) => { return Err(problem) } }
             }
         }
     }
     // Makes the elements inside.
-    private fn fillIn(source: markup.Element, control: ui.Control, into: Scope, own: [looks.Node]) -> core.Result<Bool, String> {
+    private fn fillIn(source: markup.Element, control: ui.Control, into: Scope, own: [looks.Node], adds: [fn(ui.Control, markup.Element)]) -> core.Result<Bool, String> {
         var count = 0
         for child in source.children { if child.tag != "item" { count += 1 } }
         var index = 0
         for child in source.children {
             if child.tag == "item" { continue }
             match this.make(child, into, own, bits(index, count)) {
-                Ok(made) => { control.add(made) }
+                Ok(made) => { if adds.length > 0 { let put = adds[0]; put(made, child) } else { control.add(made) } }
                 Err(problem) => { return Err(problem) }
             }
             index += 1
         }
         return Ok(true)
     }
-    private fn repeat(source: markup.Element, slot: Int, control: ui.Control, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+    private fn repeat(source: markup.Element, slot: Int, control: ui.Control, into: Scope, own: [looks.Node], adds: [fn(ui.Control, markup.Element)]) -> core.Result<ui.Control, String> {
         let view = this
         let node = own[0]
         let make = fn() -> Group {
             let scope = Scope(Shelf())
             let before = node.children.length
             let nodes: [looks.Node] = []
-            match view.fillIn(source, control, scope, [node]) { Ok(_) => {}, Err(problem) => assert(false, problem) }
+            match view.fillIn(source, control, scope, [node], adds) { Ok(_) => {}, Err(problem) => assert(false, problem) }
             for i in before..node.children.length { nodes.push(node.children[i]); node.children[i].prepare(true) }
             return Group(scope, nodes)
         }
         // Finds mistakes now and not with the first item.
         let nodes = this.page.nodes.length
         let trial = ui.Control()
-        match this.fillIn(source, trial, Scope(Shelf()), [node]) { Ok(_) => {}, Err(problem) => { return Err(problem) } }
+        match this.fillIn(source, trial, Scope(Shelf()), [node], []) { Ok(_) => {}, Err(problem) => { return Err(problem) } }
         while this.page.nodes.length > nodes { this.page.nodes.pop() }
         node.children.clear()
         into.put(slot, RowsSlot(make))
@@ -795,6 +836,7 @@ class View extends Block {
         if e.tag == "row" { box.columns = 2147483647 }
         if e.tag == "grid" { box.columns = int(max(1, number(e, "columns", 2))) }
         box.filled = e.tag == "panel"
+        if e.tag == "page" { box.itemsX = ui.STRETCH }
         box.stackBelow = number(e, "stack-below", 0)
         this.box = [box]
         shelf.containers.push(Kept<ui.Container>(id, box))
@@ -859,6 +901,7 @@ class View extends Block {
             button.held.connect(fn(unused: Int) { slot.go() })
             this.ports.push(("on-hold", slot))
         }
+        if e.get("submit") == "true" { for form in this.form { button.clicked.connect(fn(unused: Int) { form.submit() }) } }
         let written = [button.label]
         keep(shelf, id, button, fn() -> String {
             if button.label == written[0] { return KEEP }
@@ -873,6 +916,7 @@ class View extends Block {
         let height = length(e.get("height"))
         let bar = ui.ProgressBar(0, 0, sized(width, 100), sized(height, 8))
         bar.value = number(e, "value", 0)
+        bar.vertical = e.get("vertical") == "true"
         shelf.bars.push(Kept<ui.ProgressBar>(id, bar))
         this.ports.push(("value", NumberSlot(fn(value: Float) { bar.value = value })))
         keep(shelf, id, bar, fn() -> String { return "${bar.value}" }, fn(value: String) { bar.value = parsed(value) })
@@ -902,6 +946,8 @@ class View extends Block {
         let slider = ui.Slider(0, 0, sized(width, 100))
         shelf.sliders.push(Kept<ui.Slider>(id, slider))
         slider.minimum = number(e, "min", 0)
+        slider.vertical = e.get("vertical") == "true"
+        if slider.vertical { slider.width = sized(width, 16); slider.height = sized(length(e.get("height")), 100) }
         slider.maximum = number(e, "max", 1)
         slider.step = number(e, "step", 0.05)
         slider.value = number(e, "value", slider.minimum)
@@ -1032,6 +1078,287 @@ class View extends Block {
         keep(shelf, id, table, fn() -> String { return "" }, fn(value: String) {})
         return Ok(table)
     }
+    protected fn makeDesk(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let shelf = into.shelf
+        let desk = windows.Desk()
+        shelf.desks.push(Kept<windows.Desk>(e.get("id"), desk))
+        this.adds = [fn(child: ui.Control, element: markup.Element) {
+            for item in shelf.windows {
+                if item.control != child { continue }
+                let x = number(element, "x", -1)
+                let y = number(element, "y", -1)
+                let closed = element.get("open") == "false" || element.code("open").length > 0 || element.code("bind").length > 0
+                if closed { desk.keep(item.control, x, y) } else { desk.open(item.control, x, y) }
+                return
+            }
+            desk.add(child)
+        }]
+        keep(shelf, e.get("id"), desk, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(desk)
+    }
+    // Several elements keep what they show in a column of their own.
+    private fn column() -> ui.Column {
+        let body = ui.Column(0, 0, 0)
+        body.itemsX = ui.STRETCH
+        this.box = [body]
+        this.adds = [fn(child: ui.Control, element: markup.Element) { body.add(child) }]
+        return body
+    }
+    protected fn makeWindow(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let window = windows.Window(e.get("title"), this.column(), sized(length(e.get("width")), 200), sized(length(e.get("height")), 140))
+        window.closable = e.get("closable") != "false"
+        window.minimizable = e.get("minimizable") != "false"
+        window.maximizable = e.get("maximizable") != "false"
+        window.resizable = e.get("resizable") != "false"
+        window.movable = e.get("movable") != "false"
+        window.modal = e.get("modal") == "true"
+        into.shelf.windows.push(Kept<windows.Window>(id, window))
+        let show = fn(open: Bool) { if open && window.gone { window.open() } else if !open { window.close() } }
+        this.ports = [("title", TextSlot(fn(value: String) { window.title = value })), ("open", FlagSlot(show)),
+                      ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return !window.gone }, show)))]
+        this.used = [fn(run: fn()) { window.closed.connect(fn(unused: Bool) { run() }) }]
+        window.closed.connect(fn(unused: Bool) { view.changed(id, "false") })
+        keep(into.shelf, id, window, fn() -> String { return "${window.x} ${window.y} ${window.width} ${window.height} ${!window.gone}" }, fn(value: String) {
+            let last = strings.split(value, " ")
+            show(last[4] == "true")
+            window.place(parsed(last[0]), parsed(last[1]), parsed(last[2]), parsed(last[3]))
+        })
+        return Ok(window)
+    }
+    protected fn makeTabView(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let pages = windows.TabView(0, 0, sized(length(e.get("width")), 200), sized(length(e.get("height")), 120))
+        pages.tabs.selected = int(clamp(number(e, "value", 0), 0, e.children.length - 1))
+        into.shelf.tabViews.push(Kept<windows.TabView>(id, pages))
+        let count = e.children.length
+        let write = fn(value: Int) { pages.tabs.selected = int(clamp(value, 0, count - 1)) }
+        this.adds = [fn(child: ui.Control, element: markup.Element) { pages.page(element.get("title"), child) }]
+        this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
+                      ("bind", WholePair(Pair<Int>(fn() -> Int { return pages.tabs.selected }, write)))]
+        this.used = [fn(run: fn()) { pages.tabs.changed.connect(fn(unused: Int) { run() }) }]
+        pages.tabs.changed.connect(fn(value: Int) { view.changed(id, "${value}") })
+        keep(into.shelf, id, pages, fn() -> String { return "${pages.tabs.selected}" }, fn(value: String) { write(int(parsed(value))) })
+        return Ok(pages)
+    }
+    protected fn makeAccordion(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let shelf = into.shelf
+        let list = windows.Accordion(0, 0)
+        list.several = e.get("several") == "true"
+        this.adds = [fn(child: ui.Control, element: markup.Element) {
+            for item in shelf.sections { if item.control == child { list.adopt(item.control); return } }
+            list.add(child)
+        }]
+        keep(shelf, e.get("id"), list, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(list)
+    }
+    protected fn makeSection(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let section = windows.Section(e.get("title"), this.column(), e.get("open") == "true")
+        into.shelf.sections.push(Kept<windows.Section>(id, section))
+        let show = fn(open: Bool) { section.show(open) }
+        this.ports = [("title", TextSlot(fn(value: String) { section.title.label = value })), ("open", FlagSlot(show)),
+                      ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return section.opened }, show)))]
+        this.used = [fn(run: fn()) { section.changed.connect(fn(unused: Bool) { run() }) }]
+        section.changed.connect(fn(open: Bool) { view.changed(id, "${open}") })
+        keep(into.shelf, id, section, fn() -> String { return "${section.opened}" }, fn(value: String) { section.show(value == "true") })
+        return Ok(section)
+    }
+    protected fn makeSideBar(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let bar = windows.SideBar(e.get("side", "left"), number(e, "size", 160), this.column())
+        into.shelf.sideBars.push(Kept<windows.SideBar>(id, bar))
+        let show = fn(open: Bool) { if open { bar.show() } else { bar.close() } }
+        show(e.get("open") == "true")
+        this.ports = [("open", FlagSlot(show)), ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return bar.opened }, show)))]
+        this.used = [fn(run: fn()) { bar.closed.connect(fn(unused: Bool) { run() }) }]
+        bar.closed.connect(fn(unused: Bool) { view.changed(id, "false") })
+        keep(into.shelf, id, bar, fn() -> String { return "${bar.opened}" }, fn(value: String) { show(value == "true") })
+        return Ok(bar)
+    }
+    protected fn makeCard(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        var card: [ui.Container] = []
+        if e.tag == "card" { card = [forms.Card(e.get("title"))] } else { card = [forms.Frame(e.get("title"))] }
+        this.box = [card[0]]
+        into.shelf.containers.push(Kept<ui.Container>(id, card[0]))
+        keep(into.shelf, id, card[0], fn() -> String { return "" }, fn(value: String) {})
+        return Ok(card[0])
+    }
+    protected fn makeHeading(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let heading = forms.Heading(e.get("value", e.text))
+        into.shelf.labels.push(Kept<ui.Label>(e.get("id"), heading))
+        this.ports = [("value", TextSlot(fn(value: String) { heading.value = value }))]
+        keep(into.shelf, e.get("id"), heading, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(heading)
+    }
+    protected fn makeLink(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let link = forms.Link(e.get("value", e.text), e.get("url"))
+        into.shelf.buttons.push(Kept<ui.Button>(id, link))
+        if into == this.scope { link.clicked.connect(fn(unused: Int) { view.clicked(id, id) }) }
+        this.ports = [("value", TextSlot(fn(value: String) { link.label = value }))]
+        this.used = [fn(run: fn()) { link.clicked.connect(fn(unused: Int) { run() }) }]
+        keep(into.shelf, id, link, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(link)
+    }
+    protected fn makeRange(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let range = forms.Range(0, 0, sized(length(e.get("width")), 100))
+        range.minimum = number(e, "min", 0)
+        range.maximum = number(e, "max", 1)
+        range.step = number(e, "step", 0.05)
+        range.low = number(e, "low", range.minimum)
+        range.high = number(e, "high", range.maximum)
+        into.shelf.ranges.push(Kept<forms.Range>(id, range))
+        this.ports = [("low", NumberSlot(fn(value: Float) { range.low = value })), ("high", NumberSlot(fn(value: Float) { range.high = value }))]
+        this.used = [fn(run: fn()) { range.changed.connect(fn(unused: Vec2) { run() }) }]
+        range.changed.connect(fn(ends: Vec2) { view.changed(id, "${ends.x} ${ends.y}") })
+        keep(into.shelf, id, range, fn() -> String { return "${range.low} ${range.high}" }, fn(value: String) {
+            let ends = rangeOf(value)
+            range.set(ends.x, ends.y)
+        })
+        return Ok(range)
+    }
+    protected fn makeToggleGroup(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let items: [String] = []
+        for child in e.children { if child.tag == "item" { items.push(child.text) } }
+        if items.length == 0 { return Err("<${e.tag}> needs an <item>") }
+        let group = forms.ToggleGroup(items, 0, 0, sized(length(e.get("width")), 120), sized(length(e.get("height")), 22))
+        group.several = e.get("several") == "true"
+        let write = fn(value: Int) { for i in 0..items.length { if i == value { group.choose(i) } else if !group.several { group.choose(i, false) } } }
+        write(int(number(e, "value", -1)))
+        into.shelf.groups.push(Kept<forms.ToggleGroup>(id, group))
+        this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
+                      ("bind", WholePair(Pair<Int>(fn() -> Int { return group.selected() }, write)))]
+        this.used = [fn(run: fn()) { group.changed.connect(fn(unused: Int) { run() }) }]
+        group.changed.connect(fn(index: Int) { view.changed(id, "${index}") })
+        keep(into.shelf, id, group, fn() -> String {
+            var down = ""
+            for i in 0..items.length { if group.chosen(i) { down += "${i} " } }
+            return down
+        }, fn(value: String) { for i in 0..items.length { group.choose(i, strings.contains(" " + value, " ${i} ")) } })
+        return Ok(group)
+    }
+    protected fn makeTagList(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let tags = forms.TagList([])
+        tags.most = int(number(e, "most", 0))
+        let write = fn(value: String) {
+            for old in tags.values() { tags.drop(old) }
+            for word in strings.split(value, ",") { tags.put(word) }
+        }
+        write(e.get("value"))
+        this.box = [tags]
+        into.shelf.tagLists.push(Kept<forms.TagList>(id, tags))
+        this.ports = [("value", TextSlot(write))]
+        this.used = [fn(run: fn()) { tags.changed.connect(fn(unused: Int) { run() }) }]
+        tags.changed.connect(fn(count: Int) { view.changed(id, "${count}") })
+        keep(into.shelf, id, tags, fn() -> String { return strings.join(tags.values(), ",") }, write)
+        return Ok(tags)
+    }
+    protected fn makeCalendar(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let calendar = forms.Calendar(dayOf(e.get("value")), 0, 0)
+        into.shelf.calendars.push(Kept<forms.Calendar>(id, calendar))
+        let write = fn(value: String) { let day = dayOf(value); calendar.pick(day.year, day.month, day.day) }
+        this.ports = [("value", TextSlot(write)), ("bind", TextPair(Pair<String>(fn() -> String { return written(calendar.value) }, write)))]
+        this.used = [fn(run: fn()) { calendar.changed.connect(fn(unused: time.DateTime) { run() }) }]
+        calendar.changed.connect(fn(day: time.DateTime) { view.changed(id, written(day)) })
+        keep(into.shelf, id, calendar, fn() -> String { return written(calendar.value) }, write)
+        return Ok(calendar)
+    }
+    protected fn makeDate(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let field = forms.DateField(dayOf(e.get("value")), 0, 0, sized(length(e.get("width")), 90), sized(length(e.get("height")), 22))
+        into.shelf.dates.push(Kept<forms.DateField>(id, field))
+        let write = fn(value: String) { field.value = dayOf(value) }
+        this.ports = [("value", TextSlot(write)), ("bind", TextPair(Pair<String>(fn() -> String { return written(field.value) }, write)))]
+        this.used = [fn(run: fn()) { field.changed.connect(fn(unused: time.DateTime) { run() }) }]
+        field.changed.connect(fn(day: time.DateTime) { view.changed(id, written(day)) })
+        keep(into.shelf, id, field, fn() -> String { return written(field.value) }, write)
+        return Ok(field)
+    }
+    protected fn makeForm(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let shelf = into.shelf
+        let form = forms.Form(number(e, "label-width", 0))
+        this.form = [form]
+        this.box = [form]
+        shelf.forms.push(Kept<forms.Form>(id, form))
+        this.adds = [fn(child: ui.Control, element: markup.Element) {
+            for item in shelf.fields { if item.control == child { form.adopt(item.control); return } }
+            form.add(child)
+        }]
+        let slot = RunSlot()
+        form.submitted.connect(fn(unused: Int) { view.clicked(id, id); slot.go() })
+        this.ports = [("on-submit", slot)]
+        keep(shelf, id, form, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(form)
+    }
+    protected fn makeField(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        if e.children.length != 1 { return Err("<field> needs one element") }
+        let control = this.make(e.children[0], into, own, bits(0, 1))?
+        this.box = []
+        this.ports = []
+        this.used = []
+        this.adds = []
+        let message = e.get("message")
+        let checks: [fn(String) -> String] = []
+        if e.get("required") == "true" { if message == "" { checks.push(forms.required()) } else { checks.push(forms.required(message)) } }
+        if e.get("email") == "true" { if message == "" { checks.push(forms.email()) } else { checks.push(forms.email(message)) } }
+        if e.has("pattern") { if message == "" { checks.push(forms.matches(e.get("pattern"), "This does not fit")) } else { checks.push(forms.matches(e.get("pattern"), message)) } }
+        if e.has("least") || e.has("most") { checks.push(forms.letters(int(number(e, "least", 0)), int(number(e, "most", forms.LIMIT)), message)) }
+        if e.has("min") || e.has("max") { checks.push(forms.between(number(e, "min", -forms.LIMIT), number(e, "max", forms.LIMIT), message)) }
+        let field = forms.Field(e.get("label"), control, into.shelf.last[0], checks)
+        for form in this.form { for item in into.shelf.inputs { if item.control == control { item.control.submitted.connect(fn(unused: String) { form.submit() }) } } }
+        into.shelf.fields.push(Kept<forms.Field>(e.get("id"), field))
+        keep(into.shelf, e.get("id"), field, fn() -> String { return "" }, fn(value: String) {})
+        return Ok(field)
+    }
+    protected fn makeMeter(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let meter = play.Meter(0, 0, sized(length(e.get("width")), 100), sized(length(e.get("height")), 12))
+        meter.value = number(e, "value", 0)
+        meter.label = e.get("label")
+        into.shelf.meters.push(Kept<play.Meter>(id, meter))
+        this.ports = [("value", NumberSlot(fn(value: Float) { meter.value = value })), ("label", TextSlot(fn(value: String) { meter.label = value }))]
+        keep(into.shelf, id, meter, fn() -> String { return "${meter.value}" }, fn(value: String) { meter.value = parsed(value) })
+        return Ok(meter)
+    }
+    protected fn makeCooldown(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        let id = e.get("id")
+        let view = this
+        let size = sized(length(e.get("width")), 40)
+        let skill = play.Cooldown(e.get("value", e.text), 0, 0, size)
+        skill.height = sized(length(e.get("height")), size)
+        skill.sizing.maxWidth = size
+        skill.seconds = number(e, "seconds", 0)
+        skill.uses = int(number(e, "uses", -1))
+        if e.get("src") != "" { skill.icon = [region(texture(e.get("src")), e.get("part"))] }
+        into.shelf.cooldowns.push(Kept<play.Cooldown>(id, skill))
+        if into == this.scope { skill.clicked.connect(fn(unused: Int) { view.clicked(id, id) }) }
+        this.ports = [("value", TextSlot(fn(value: String) { skill.label = value }))]
+        this.used = [fn(run: fn()) { skill.clicked.connect(fn(unused: Int) { run() }) }]
+        keep(into.shelf, id, skill, fn() -> String { return "${skill.remaining()} ${skill.uses}" }, fn(value: String) {
+            let last = rangeOf(value)
+            if last.x > 0 { skill.start(last.x) }
+            skill.uses = int(last.y)
+        })
+        return Ok(skill)
+    }
     protected fn makeImage(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         let id = e.get("id")
         let shelf = into.shelf
@@ -1081,6 +1408,7 @@ private fn idOf(part: String) -> String {
 private const KEEP = "<unchanged>"
 
 private fn keep(shelf: Shelf, id: String, control: ui.Control, read: fn() -> String, write: fn(String)) {
+    shelf.last = [read]
     if id != "" { shelf.entries.push(Entry(id, control, read, write)) }
 }
 
@@ -1100,8 +1428,26 @@ private class TextButton extends ui.Button {
     override fn measure() { if this.own <= 0 { this.width = this.theme.measure(this.label) + 20 } }
 }
 
+private fn sizes(name: String) -> Bool { return name == "width" || name == "height" }
+private fn region(image: Int, part: String) -> sprites.Region {
+    let numbers = list(part)
+    if numbers.length != 4 { return sprites.full(image) }
+    return sprites.Region(image, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3]))
+}
+private fn rangeOf(value: String) -> Vec2 {
+    let ends = strings.split(value, " ")
+    return Vec2(parsed(ends[0]), parsed(ends[ends.length - 1]))
+}
+private fn dayOf(value: String) -> time.DateTime {
+    let parts = schema.dayOf(value)
+    if parts.length == 3 { return time.DateTime(parts[0], parts[1], parts[2]) }
+    let now = time.now()
+    return time.DateTime(now.year, now.month, now.day)
+}
+private fn written(day: time.DateTime) -> String { return substring(time.format(day), 0, 10) }
 private fn made(e: markup.Element, items: [String], width: Float, height: Float) -> ui.Choice {
     if e.tag == "tabs" { return ui.Tabs(items, 0, 0, width, height) }
+    if e.tag == "stepper" { return forms.Stepper(items, 0, 0, width, height) }
     if e.tag == "radio" { return widgets.Radio(items, 0, 0, max(1, number(e, "row-height", 20))) }
     let box = ui.Dropdown(items, 0, 0, width, height)
     box.floating = e.get("floating") == "true"
@@ -1162,6 +1508,27 @@ private class Everything extends View {
             "table" => this.makeTable(e, into, own)
             "image" => this.makeImage(e, into, own)
             "split" => this.makeSplit(e, into, own)
+            "desk" => this.makeDesk(e, into, own)
+            "window" => this.makeWindow(e, into, own)
+            "tab-view" => this.makeTabView(e, into, own)
+            "page" => this.makeBox(e, into, own)
+            "accordion" => this.makeAccordion(e, into, own)
+            "section" => this.makeSection(e, into, own)
+            "side-bar" => this.makeSideBar(e, into, own)
+            "card" => this.makeCard(e, into, own)
+            "frame" => this.makeCard(e, into, own)
+            "heading" => this.makeHeading(e, into, own)
+            "link" => this.makeLink(e, into, own)
+            "range" => this.makeRange(e, into, own)
+            "stepper" => this.makeChoice(e, into, own)
+            "toggle-group" => this.makeToggleGroup(e, into, own)
+            "tag-list" => this.makeTagList(e, into, own)
+            "calendar" => this.makeCalendar(e, into, own)
+            "date" => this.makeDate(e, into, own)
+            "form" => this.makeForm(e, into, own)
+            "field" => this.makeField(e, into, own)
+            "meter" => this.makeMeter(e, into, own)
+            "cooldown" => this.makeCooldown(e, into, own)
             "list" => this.makeList(e, into, own)
             _ => Err("unknown element <${tag}>")
         }

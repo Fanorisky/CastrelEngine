@@ -46,6 +46,23 @@ private class Writer {
             "list" => "listAt"
             "tree" => "treeAt"
             "table" => "tableAt"
+            "window" => "windowAt"
+            "side-bar" => "sideBarAt"
+            "section" => "sectionAt"
+            "tab-view" => "tabViewAt"
+            "desk" => "deskAt"
+            "range" => "rangeAt"
+            "stepper" => "choiceAt"
+            "toggle-group" => "toggleGroupAt"
+            "tag-list" => "tagListAt"
+            "calendar" => "calendarAt"
+            "date" => "dateAt"
+            "form" => "formAt"
+            "field" => "fieldAt"
+            "meter" => "meterAt"
+            "cooldown" => "cooldownAt"
+            "heading" => "labelAt"
+            "link" => "buttonAt"
             _ => match schema.isBox(e.tag) { true => "boxAt", false => "controlAt" }
         }
         this.shape += "${list}.${id}:${find} "
@@ -53,7 +70,7 @@ private class Writer {
             this.add(full + "Class", ", name, on", "setClass(whole(page), ${key}, name, on)")
             this.add(full + "Play", ", name", "playOn(whole(page), ${key}, name)")
         }
-        let kind = match schema.isBox(e.tag) && e.tag != "list" { true => "Box", false => schema.capital(schema.member(e.tag)) }
+        let kind = match schema.isBox(e.tag) && find == "boxAt" { true => "Box", false => schema.capital(schema.member(e.tag)) }
         // The kind behind the name keeps it apart from everything the engine has.
         this.add(full + kind, "", "${find}(${place}, ${key})")
         let on = "on" + schema.capital(full)
@@ -63,10 +80,14 @@ private class Writer {
             return
         }
         if e.tag == "button" { this.add(on, ", run", "onPress(whole(page), ${key}, run)") }
+        if strings.contains(" link cooldown form ", " ${e.tag} ") { this.add(on, ", run", "onPress(whole(page), ${key}, run)") }
+        if strings.contains(" window side-bar section ", " ${e.tag} ") { this.add(on, ", run", "onFlag(whole(page), ${key}, run)") }
+        if e.tag == "calendar" || e.tag == "date" { this.add(on, ", run", "onText(whole(page), ${key}, run)") }
+        if e.tag == "range" { this.add(on, ", run", "onRange(whole(page), ${key}, run)") }
         if e.tag == "slider" || e.tag == "number" { this.add(on, ", run", "onNumber(whole(page), ${key}, run)") }
         if e.tag == "checkbox" || e.tag == "switch" { this.add(on, ", run", "onFlag(whole(page), ${key}, run)") }
         if e.tag == "input" || e.tag == "area" { this.add(on, ", run", "onText(whole(page), ${key}, run)") }
-        if strings.contains(" tabs dropdown radio list table ", " ${e.tag} ") {
+        if strings.contains(" tabs dropdown radio list table stepper toggle-group tab-view tag-list ", " ${e.tag} ") {
             this.add(on, ", run", "onIndex(whole(page), ${key}, run)")
         }
         if e.tag == "color" { this.add(on, ", run", "onColor(whole(page), ${key}, run)") }
@@ -157,9 +178,9 @@ private class Binder {
         let piece = code.pieces[0]
         var kind = "Number"
         var type = "Float"
-        if strings.contains(" checkbox switch ", " ${e.tag} ") { kind = "Flag"; type = "Bool" }
-        if e.tag == "input" || e.tag == "area" { kind = "Text"; type = "String" }
-        if strings.contains(" tabs radio dropdown color list ", " ${e.tag} ") { kind = "Whole"; type = "Int" }
+        if strings.contains(" checkbox switch window side-bar section ", " ${e.tag} ") { kind = "Flag"; type = "Bool" }
+        if strings.contains(" input area calendar date ", " ${e.tag} ") { kind = "Text"; type = "String" }
+        if strings.contains(" tabs radio dropdown color list stepper toggle-group tab-view ", " ${e.tag} ") { kind = "Whole"; type = "Int" }
         var value = "value__"
         // Such a control only has whole numbers, so the variable may be one.
         let step = schema.number(e, "step", match e.tag { "number" => 1, _ => 0.05 })

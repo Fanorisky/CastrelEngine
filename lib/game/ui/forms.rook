@@ -356,7 +356,7 @@ class Calendar extends ui.Control {
         }
     }
     override fn pointerClick(x: Float, y: Float) {
-        let column = int(floor((x - this.x - 4) / this.cell))
+        let column = int(floor((x - this.x - 4) / this.across()))
         let row = int(floor((y - this.y - 4) / this.cell))
         if row == 0 {
             if column <= 0 { this.turn(-1) }
@@ -369,8 +369,10 @@ class Calendar extends ui.Control {
         }
     }
     protected override fn staysInside() -> Bool { return true }
+    // The days get as wide as the calendar allows.
+    private fn across() -> Float { return max(1, (this.width - 8) / 7) }
     private fn label(text: String, column: Float, row: Int, color: Int) {
-        this.theme.write(text, this.x + 4 + (column + 0.5) * this.cell - this.theme.measure(text) / 2,
+        this.theme.write(text, this.x + 4 + (column + 0.5) * this.across() - this.theme.measure(text) / 2,
                          this.y + 4 + (row + 0.5) * this.cell - this.theme.lineHeight() / 2, color)
     }
     override fn draw() {
@@ -383,14 +385,14 @@ class Calendar extends ui.Control {
         for day in 1..time.daysInMonth(this.year, this.month) + 1 {
             let at = before + day - 1
             let row = at / 7 + 2
-            let x = this.x + 4 + at % 7 * this.cell
+            let x = this.x + 4 + at % 7 * this.across()
             let y = this.y + 4 + row * this.cell
             var color = this.foreground()
             if this.value.year == this.year && this.value.month == this.month && this.value.day == day {
-                gfx.roundedRect(x + 1, y + 1, this.cell - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.accent))
+                gfx.roundedRect(x + 1, y + 1, this.across() - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.accent))
                 color = this.theme.field
-            } else if this.hovered && Box(x, y, this.cell, this.cell).contains(mouseX(), mouseY()) {
-                gfx.roundedRect(x + 1, y + 1, this.cell - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.hover))
+            } else if this.hovered && Box(x, y, this.across(), this.cell).contains(mouseX(), mouseY()) {
+                gfx.roundedRect(x + 1, y + 1, this.across() - 2, this.cell - 2, this.theme.radius, gfx.Color(this.theme.hover))
             }
             this.label("${day}", at % 7, row, color)
         }
@@ -441,6 +443,13 @@ fn matches(pattern: String, message: String) -> fn(String) -> String {
 fn email(message: String = "This is not an email address") -> fn(String) -> String {
     return matches("[^@ ]+@[^@ .]+([.][^@ .]+)+", message)
 }
+// LIMIT leaves an end open.
+const LIMIT = 1000000000
+private fn limits(least: Float, most: Float, unit: String) -> String {
+    if most >= LIMIT { return "At least ${least}${unit}" }
+    if least <= -LIMIT || unit != "" && least <= 0 { return "At most ${most}${unit}" }
+    return "Between ${least} and ${most}${unit}"
+}
 fn between(least: Float, most: Float, message: String = "") -> fn(String) -> String {
     return fn(text: String) -> String {
         if text == "" { return "" }
@@ -449,14 +458,14 @@ fn between(least: Float, most: Float, message: String = "") -> fn(String) -> Str
             None => { if message == "" { return "This is not a number" } }
         }
         if message != "" { return message }
-        return "Between ${least} and ${most}"
+        return limits(least, most, "")
     }
 }
-fn letters(least: Int, most: Int, message: String = "") -> fn(String) -> String {
+fn letters(least: Int, most: Int = 1000000000, message: String = "") -> fn(String) -> String {
     return fn(text: String) -> String {
         if text == "" || text.length >= least && text.length <= most { return "" }
         if message != "" { return message }
-        return "Between ${least} and ${most} letters"
+        return limits(least, most, " letters")
     }
 }
 // A control in a form with its label and what is wrong with it.
@@ -527,7 +536,10 @@ class Form extends ui.Column {
         this.itemsX = ui.STRETCH
     }
     fn field(label: String, control: ui.Control, read: fn() -> String, checks: [fn(String) -> String] = []) -> Field {
-        let field = Field(label, control, read, checks)
+        return this.adopt(Field(label, control, read, checks))
+    }
+    // Adds a field that exists already.
+    fn adopt(field: Field) -> Field {
         field.labelWidth = this.labelWidth
         this.fields.push(field)
         this.add(field)

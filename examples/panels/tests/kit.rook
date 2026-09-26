@@ -1,0 +1,3 @@
+import lib as panels
+
+@generate panels.page("kit.ui")

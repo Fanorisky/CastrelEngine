@@ -48,6 +48,8 @@ class Window extends ui.Control {
     var changed: events.Signal<Bool> = events.Signal<Bool>()
     // Closed windows leave their Desk in its next step.
     var gone: Bool = false
+    // Where open() shows it, which Desk.open() and Desk.keep() set.
+    var desk: [Desk] = []
     private var pane: widgets.Pane
     private var signs: [SignButton] = []
     private var before: Box = Box(0, 0, 0, 0)
@@ -74,6 +76,11 @@ class Window extends ui.Control {
         this.signs[0].clicked.connect(fn(unused: Int) { window.minimize() })
         this.signs[1].clicked.connect(fn(unused: Int) { window.toggle() })
         this.signs[2].clicked.connect(fn(unused: Int) { window.close() })
+    }
+    // Shows it in front, at its last place.
+    fn open() {
+        assert(this.desk.length > 0, "the window has no desk yet")
+        if this.gone { this.desk[0].open(this, this.x, this.y) } else { this.desk[0].front(this) }
     }
     // Returns whether it closed.
     fn close() -> Bool {
@@ -245,8 +252,17 @@ class Desk extends ui.Control {
     // Lies below the windows.
     override fn add(child: ui.Control) -> ui.Control { return this.back.add(child) }
     override fn remove(child: ui.Control) -> Bool { return this.back.remove(child) }
+    // Keeps a window closed until its open().
+    fn keep(window: Window, x: Float = -1, y: Float = -1) {
+        window.desk = [this]
+        window.x = x
+        window.y = y
+        window.gone = true
+        window.visible = false
+    }
     // Without a place, every window lies a little further than the last one.
     fn open(window: Window, x: Float = -1, y: Float = -1) -> Window {
+        window.desk = [this]
         window.gone = false
         window.minimized = false
         window.visible = true
@@ -665,7 +681,10 @@ class Accordion extends ui.Column {
         this.itemsX = ui.STRETCH
     }
     fn section(title: String, body: ui.Control, opened: Bool = false) -> Section {
-        let section = Section(title, body, opened)
+        return this.adopt(Section(title, body, opened))
+    }
+    // Adds a section that exists already.
+    fn adopt(section: Section) -> Section {
         let all = this
         section.changed.connect(fn(open: Bool) { if open { all.opened(section) } })
         this.sections.push(section)
@@ -688,6 +707,7 @@ class SideBar extends ui.Control {
     private var size: Float
     private var pane: widgets.Pane
     private var stage: Float = 0
+    private var stepped: Bool = false
     // The side is left, right, top or bottom. The size is its width, or its height at the top and the bottom.
     constructor(side: String, size: Float, content: ui.Control) {
         super()
@@ -711,7 +731,8 @@ class SideBar extends ui.Control {
         this.blur()
         this.closed.emit(true)
     }
-    override fn fadeStep() {
+    override fn fadeStep() { this.move(); this.stepped = true }
+    private fn move() {
         var step = 1.0
         if this.theme.motion > 0 { step = delta() / this.theme.motion / 1.5 }
         if this.opened { this.stage = min(1, this.stage + step) } else { this.stage = max(0, this.stage - step) }
@@ -722,6 +743,9 @@ class SideBar extends ui.Control {
         if this.opened { super.focusOrder(items, pointer) } else { this.blur() }
     }
     override fn update() {
+        // The root only calls fadeStep() of its own children.
+        if !this.stepped { this.move() }
+        this.stepped = false
         if !this.opened || this.popupCovers() { return }
         input.holdBack()
         if pressed("escape") { input.claim("escape") }

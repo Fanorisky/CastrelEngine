@@ -1417,6 +1417,8 @@ class Container extends Control {
                     if this.stacked || !single { ax = STRETCH }
                     if single { ay = STRETCH }
                 }
+                // Stretched controls fit into the column, even if they would like to be wider.
+                if single && ax == STRETCH && child.sizing.alignX == INHERIT && room.x > 0 { widths[i] = min(widths[i], room.x) }
                 if child.sizing.margin.length > 0 {
                     let m = child.sizing.margin[0]
                     child.fit(x + m.left, y + m.top, widths[i] - m.left - m.right, heights[line] - m.top - m.bottom, ax, ay)

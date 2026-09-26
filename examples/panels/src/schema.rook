@@ -2,7 +2,9 @@
 import core
 import markup as markup
 import motion as motions
+import regex
 import strings
+import time
 import value as values
 
 private const EVERYWHERE = " id class width height min-width max-width min-height max-height grow align-x align-y padding anchor fill color radius visible enabled draggable data tags " +
@@ -38,11 +40,11 @@ private fn own(tag: String) -> String {
         "scroll" => BOXES + " horizontal bounce snap "
         "space" => " "
         "label" => " value wrap "
-        "button" => " value "
-        "progress" => " value "
+        "button" => " value submit "
+        "progress" => " value vertical "
         "checkbox" => " value "
         "switch" => " value "
-        "slider" => " min max step value "
+        "slider" => " min max step value vertical "
         "number" => " min max step value decimals "
         "color" => " value "
         "input" => " value placeholder "
@@ -55,14 +57,37 @@ private fn own(tag: String) -> String {
         "tree" => " row-height "
         "table" => " row-height "
         "split" => " position vertical least "
+        "desk" => " "
+        "window" => BOXES + " title x y open closable minimizable maximizable resizable movable modal "
+        "tab-view" => " value "
+        "page" => BOXES + " title "
+        "accordion" => " several "
+        "section" => BOXES + " title open "
+        "side-bar" => BOXES + " side size open "
+        "card" => BOXES + " title "
+        "frame" => BOXES + " title "
+        "heading" => " value "
+        "link" => " value url "
+        "range" => " min max step low high "
+        "stepper" => " value "
+        "toggle-group" => " several value "
+        "tag-list" => " value most "
+        "calendar" => " value "
+        "date" => " value "
+        "form" => BOXES + " label-width "
+        "field" => " label required email pattern least most min max message "
+        "meter" => " value label "
+        "cooldown" => " value seconds uses src part "
         _ => "?"
     }
 }
-fn isBox(tag: String) -> Bool { return within(" column row grid panel scroll list ", tag) }
+fn isBox(tag: String) -> Bool { return within(" column row grid panel scroll list window page section side-bar card frame form ", tag) }
 // Attributes that decide what is made, not how it looks.
 fn isContent(name: String) -> Bool {
     return within(" id class value placeholder min max step columns src part wrap horizontal bounce snap decimals " +
-                  "row-height column-width floating position vertical least draggable right data tags ", name)
+                  "row-height column-width floating position vertical least draggable right data tags title x y open closable minimizable " +
+                  "maximizable resizable movable modal several side size url low high most label-width label required email pattern message " +
+                  "seconds uses submit ", name)
 }
 
 private fn isNumber(value: String) -> Bool { return match strings.parseFloat(value) { Some(_) => true, None => false } }
@@ -127,15 +152,21 @@ fn problemOf(tag: String, name: String, value: String) -> String {
     return ""
 }
 
+// Elements that only work inside of another one.
+private fn homeOf(tag: String) -> String {
+    return match tag { "window" => "desk", "page" => "tab-view", "field" => "form", _ => "" }
+}
 private fn typeOf(tag: String, name: String) -> String {
     if name == "value" {
         if within(" checkbox switch ", tag) { return "true or false" }
         if tag == "color" { return "a color such as #243047" }
-        if within(" slider number progress tabs radio dropdown ", tag) { return "a number" }
+        if within(" slider number progress tabs radio dropdown stepper toggle-group tab-view meter ", tag) { return "a number" }
+        if within(" calendar date ", tag) { return "a day such as 2026-12-29" }
         return ""
     }
-    if within(" wrap wraps visible enabled horizontal bounce floating vertical draggable right ", name) { return "true or false" }
-    if within(" min max step columns snap decimals row-height column-width position least ", name) { return "a number" }
+    if within(" wrap wraps visible enabled horizontal bounce floating vertical draggable right open closable minimizable maximizable " +
+              "resizable movable modal several required email submit ", name) { return "true or false" }
+    if within(" min max step columns snap decimals row-height column-width position least x y size low high most label-width seconds uses ", name) { return "a number" }
     return ""
 }
 
@@ -193,6 +224,7 @@ private class Checker {
             "true or false" => value == "true" || value == "false"
             "a number" => isNumber(value)
             "" => true
+            "a day such as 2026-12-29" => dayOf(value).length == 3
             _ => isColor(value)
         }
         if !fine { this.fail(place, "${name} has to be ${type}, not ${value}"); return }
@@ -200,9 +232,25 @@ private class Checker {
         let problem = problemOf(e.tag, name, value)
         if problem != "" && !custom { this.fail(place, problem) }
     }
-    fn element(e: markup.Element, scope: String, rows: Bool = false) {
+    fn element(e: markup.Element, scope: String, above: [String] = []) {
         this.file = e.file
         let at = (e.line, e.column)
+        let home = homeOf(e.tag)
+        var direct = ""
+        if above.length > 0 { direct = above[above.length - 1] }
+        var inForm = false
+        for tag in above { inForm = inForm || tag == "form" }
+        if home == "form" && !inForm || home != "" && home != "form" && direct != home { this.fail(at, "<${e.tag}> belongs into <${home}>") }
+        if direct == "tab-view" && e.tag != "page" { this.fail(at, "<tab-view> only has <page>") }
+        if e.has("submit") && !inForm { this.fail(at, "submit belongs into <form>") }
+        if e.tag == "field" && e.children.length != 1 { this.fail(at, "<field> needs one element") }
+        if e.tag == "field" && e.children.length == 1 && kindOf(e.children[0].tag, "bind") == "" { this.fail(at, "<${e.children[0].tag}> has no value that <field> can check") }
+        if e.tag == "tab-view" && e.children.length == 0 { this.fail(at, "<tab-view> needs a <page>") }
+        if e.has("side") && !within(" left right top bottom ", e.get("side")) { this.fail(at, "side has to be left, right, top or bottom") }
+        if e.has("pattern") { match regex.compile(e.get("pattern")) { Ok(_) => {}, Err(problem) => this.fail(at, "pattern: ${problem}") } }
+        let inside: [String] = []
+        for tag in above { inside.push(tag) }
+        inside.push(e.tag)
         if e.tag == "list" && scope != "" && e.code("each").length == 0 { this.fail(at, "a <list> cannot be inside of another") }
         if own(e.tag) == "?" && !within(this.custom, e.tag) {
             this.fail(at, match e.tag == "item" {
@@ -231,15 +279,15 @@ private class Checker {
         this.top = false
         for code in e.codes { this.code(e, code) }
         let each = e.code("each").length > 0
-        if e.text != "" && !within(" label button checkbox switch input area ", e.tag) && !within(this.custom, e.tag) {
+        if e.text != "" && !within(" label button checkbox switch input area heading link cooldown ", e.tag) && !within(this.custom, e.tag) {
             this.fail(e.textAt, "<${e.tag}> shows no text, put it into a <label>")
         }
         if e.tag == "image" && e.get("src") == "" && e.code("src").length == 0 { this.fail(at, "<image> needs src") }
-        if e.tag == "slider" && number(e, "max", 1) <= number(e, "min", 0) { this.fail(at, "min must be below max") }
+        if (e.tag == "slider" || e.tag == "range") && number(e, "max", 1) <= number(e, "min", 0) { this.fail(at, "min must be below max") }
         if e.tag == "split" && e.children.length != 2 { this.fail(at, "<split> needs two elements") }
         if e.tag == "list" && e.children.length != 1 { this.fail(at, "<list> needs one element, which is made for each row") }
         if (e.tag == "list" && !each || e.tag == "table" || e.tag == "tree") && e.get("id") == "" { this.fail(at, "<${e.tag}> needs an id") }
-        let choice = within(" tabs dropdown radio table ", e.tag)
+        let choice = within(" tabs dropdown radio table stepper toggle-group ", e.tag)
         if choice && e.children.length == 0 { this.fail(at, "<${e.tag}> needs an <item>") }
         var inner = scope
         // The controls of rows have no names, except those of a <list> with an ID.
@@ -253,7 +301,7 @@ private class Checker {
                         this.fail(child.places[i], "<item> has no ${child.names[i]}")
                     }
                 }
-            } else { this.element(child, inner); this.file = e.file }
+            } else { this.element(child, inner, inside); this.file = e.file }
         }
     }
 }
@@ -276,20 +324,33 @@ fn kindOf(tag: String, name: String) -> String {
             "color" => "both"
             "split" => "both"
             "list" => "both"
+            "stepper" => "both"
+            "toggle-group" => "both"
+            "tab-view" => "both"
+            "window" => "both"
+            "side-bar" => "both"
+            "section" => "both"
+            "calendar" => "both"
+            "date" => "both"
             _ => ""
         }
     }
-    if name == "on-click" { return match tag == "button" { true => "run", false => "" } }
+    if name == "on-click" { return match within(" button link cooldown ", tag) { true => "run", false => "" } }
     if name == "on-hold" { return match tag == "button" { true => "run", false => "" } }
-    if name == "on-change" { return match kindOf(tag, "bind") == "" && !within(" list table ", tag) { true => "", false => "run" } }
+    if name == "on-change" { return match kindOf(tag, "bind") == "" && !within(" list table range tag-list ", tag) { true => "", false => "run" } }
+    if name == "on-submit" { return match tag == "form" { true => "run", false => "" } }
     if name == "" || name == "value" {
-        if within(" label button input area ", tag) { return "text" }
+        if within(" label button input area heading link cooldown tag-list calendar date ", tag) { return "text" }
         if name == "" { return match within(" checkbox switch ", tag) { true => "text", false => "" } }
-        if within(" slider number progress ", tag) { return "number" }
+        if within(" slider number progress meter ", tag) { return "number" }
         if within(" checkbox switch ", tag) { return "flag" }
-        if within(" tabs radio dropdown color ", tag) { return "whole" }
+        if within(" tabs radio dropdown color stepper toggle-group tab-view ", tag) { return "whole" }
         return ""
     }
+    if name == "open" { return match within(" window side-bar section ", tag) { true => "flag", false => "" } }
+    if name == "title" { return match within(" window section ", tag) { true => "text", false => "" } }
+    if name == "label" { return match tag == "meter" { true => "text", false => "" } }
+    if (name == "low" || name == "high") && tag == "range" { return "number" }
     if name == "placeholder" { return match within(" input area ", tag) { true => "text", false => "" } }
     if name == "src" || name == "part" { return match tag == "image" { true => "text", false => "" } }
     if (name == "min" || name == "max" || name == "step") && within(" slider number ", tag) { return "number" }
@@ -311,6 +372,15 @@ fn eachOf(text: String) -> (String, String, String) {
             return (first, second, code)
         }
     }
+}
+// Year, month and day of a text such as 2026-12-29, or nothing.
+fn dayOf(text: String) -> [Int] {
+    let parts = strings.split(text, "-")
+    let result: [Int] = []
+    if parts.length != 3 { return result }
+    for part in parts { match strings.parseInt(part) { Some(value) => result.push(value), None => { return [] } } }
+    if result[1] < 1 || result[1] > 12 || result[2] < 1 || result[2] > time.daysInMonth(result[0], result[1]) { return [] }
+    return result
 }
 fn number(e: markup.Element, name: String, fallback: Float) -> Float {
     if !e.has(name) { return fallback }
@@ -378,6 +448,27 @@ fn makerOf(tag: String) -> String {
         "image" => "Image"
         "split" => "Split"
         "list" => "List"
+        "desk" => "Desk"
+        "window" => "Window"
+        "tab-view" => "TabView"
+        "page" => "Box"
+        "accordion" => "Accordion"
+        "section" => "Section"
+        "side-bar" => "SideBar"
+        "card" => "Card"
+        "frame" => "Card"
+        "heading" => "Heading"
+        "link" => "Link"
+        "range" => "Range"
+        "stepper" => "Choice"
+        "toggle-group" => "ToggleGroup"
+        "tag-list" => "TagList"
+        "calendar" => "Calendar"
+        "date" => "Date"
+        "form" => "Form"
+        "field" => "Field"
+        "meter" => "Meter"
+        "cooldown" => "Cooldown"
         _ => ""
     }
 }

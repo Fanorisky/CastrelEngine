@@ -46,7 +46,7 @@ def template():
     os.chdir("panels")
     assert "3 passed, 0 failed" in run(rook, "test", "tests/panels.rook").stdout
     assert "4 passed, 0 failed" in run(rook, "test", "tests/typed.rook").stdout
-    for name, count in (("rules", 5), ("live", 4), ("bind", 3)):
+    for name, count in (("rules", 5), ("live", 4), ("bind", 3), ("parts", 4)):
         assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
     page = Path("assets/settings.ui")
     page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))

@@ -1,0 +1,110 @@
+import game
+import game.ui as ui
+import kit as kit
+import lib as panels
+import markup as markup
+import regex
+import schema as schema
+
+class Data {
+    var name: String = "Ada"
+    var bag: Bool = false
+    var page: Int = 0
+    var weight: Float = 0.5
+    var level: Int = 1
+    var shots: Int = 0
+    var joined: Int = 0
+    var side: Bool = false
+    var mode: Int = 1
+    var day: String = "2026-12-29"
+}
+fn shown() -> (ui.Root, Data, kit.Page) {
+    window(480, 480, "Kit", 1)
+    let root = ui.Root()
+    root.place(0, 0, 480, 480)
+    let data = Data()
+    let page = kit.load()
+    kit.bind(page, data)
+    root.add(page)
+    root.update()
+    root.update()
+    return (root, data, page)
+}
+
+test "opens windows with the data of the program" {
+    let all = shown()
+    let root = all.0
+    let data = all.1
+    let page = all.2
+    let bag = kit.bagWindow(page)
+    assert(bag.gone && kit.deskDesk(page).windows().length == 1, "closed at first")
+    kit.showButton(page).activate()
+    root.update()
+    root.update()
+    assert(data.bag && !bag.gone && bag.active && bag.x == 40, "opens")
+    assert(bag.title == "Bag of Ada", bag.title)
+    assert(kit.weightMeter(page).value == 0.5 && kit.levelStepper(page).selected == 1, "shows values")
+    kit.pagesTabView(page).tabs.select(1)
+    kit.fireCooldown(page).activate()
+    kit.fireCooldown(page).activate()
+    root.update()
+    assert(data.page == 1 && data.shots == 1 && kit.fireCooldown(page).uses == 2, "uses a page")
+    bag.close()
+    root.update()
+    assert(!data.bag, "tells the program that it closed")
+}
+test "checks a form" {
+    let all = shown()
+    let page = all.2
+    kit.sendButton(page).activate()
+    assert(all.1.joined == 0 && kit.whoField(page).problem.value == "Fill this in", kit.whoField(page).problem.value)
+    kit.nameInput(page).value = "Bo"
+    assert(!kit.joinForm(page).submit() && kit.whoField(page).problem.value == "At least 3 letters", kit.whoField(page).problem.value)
+    kit.nameInput(page).value = "Bob"
+    kit.mailInput(page).value = "bob"
+    assert(!kit.joinForm(page).submit(), "bad address")
+    kit.mailInput(page).value = "bob@home.org"
+    kit.sendButton(page).activate()
+    assert(all.1.joined == 1, "submits")
+}
+test "binds the other parts" {
+    let all = shown()
+    let root = all.0
+    let data = all.1
+    let page = all.2
+    data.side = true
+    root.update()
+    assert(kit.sideSideBar(page).opened && kit.modeToggleGroup(page).selected() == 1, "opens the side bar")
+    kit.moreSection(page).show(true)
+    root.update()
+    assert(!kit.soundSection(page).opened, "closes the other section")
+    kit.modeToggleGroup(page).choose(0)
+    kit.dayCalendar(page).pick(2027, 2, 28)
+    kit.sideSideBar(page).close()
+    root.update()
+    assert(data.mode == 0 && data.day == "2027-02-28" && !data.side, "writes back")
+    assert(kit.wordsTagList(page).values().length == 2 && kit.untilDate(page).value.year == 2027, "reads values")
+    assert(kit.volumeSlider(page).vertical && kit.volumeSlider(page).height == 60, "stands")
+    let low = [0.0]
+    kit.onPrice(page, fn(ends: Vec2) { low[0] = ends.x })
+    kit.priceRange(page).set(3, 8)
+    assert(low[0] == 3, "sends both ends")
+}
+fn expect(text: String, wanted: String) {
+    let found = match markup.read(text) {
+        Err(problem) => problem
+        Ok(root) => match schema.check(root, "") { Err(problem) => problem, Ok(_) => "fine" }
+    }
+    assert(found == wanted, "${text}: ${found}")
+}
+test "knows where parts belong" {
+    expect("<row><window/></row>", "1:6: <window> belongs into <desk>")
+    expect("<tab-view><label/></tab-view>", "1:11: <tab-view> only has <page>")
+    expect("<row><field><input/></field></row>", "1:6: <field> belongs into <form>")
+    expect("<form><field/></form>", "1:7: <field> needs one element")
+    expect("<form><field><label/></field></form>", "1:7: <label> has no value that <field> can check")
+    expect("<button submit=\"true\"/>", "1:1: submit belongs into <form>")
+    expect("<side-bar side=\"up\"/>", "1:1: side has to be left, right, top or bottom")
+    expect("<calendar value=\"2026-02-30\"/>", "1:11: value has to be a day such as 2026-12-29, not 2026-02-30")
+    expect("<form><field pattern=\"(\"><input/></field></form>", "1:7: pattern: " + match regex.compile("(") { Err(problem) => problem, Ok(_) => "" })
+}

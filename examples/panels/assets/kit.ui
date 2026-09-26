@@ -1,0 +1,41 @@
+<panel width="100%" height="100%" data="game">
+  <desk id="desk">
+    <row anchor="0 0" spacing="6">
+      <button id="show" on-click="{game.bag = true}">Bag</button>
+      <link id="help" url="">Help</link>
+    </row>
+    <window id="bag" title="Bag of {game.name}" bind="{game.bag}" x="40" y="40" width="200" height="160" spacing="4">
+      <tab-view id="pages" bind="{game.page}" grow="1">
+        <page title="Items" spacing="4">
+          <meter id="weight" value="{game.weight}" label="Weight"/>
+          <range id="price" min="0" max="10" step="1" low="2" high="8"/>
+        </page>
+        <page title="Skills">
+          <cooldown id="fire" seconds="2" uses="3" on-click="{game.shots += 1}">Q</cooldown>
+          <stepper id="level" bind="{game.level}"><item>Low</item><item>High</item></stepper>
+        </page>
+      </tab-view>
+    </window>
+    <window id="account" title="Account" x="250" y="40" width="200" height="260" minimizable="false">
+      <form id="join" on-submit="{game.joined += 1}">
+        <heading>Join</heading>
+        <field id="who" label="Name" required="true" least="3"><input id="name"/></field>
+        <field label="Mail" email="true" message="No"><input id="mail"/></field>
+        <button id="send" submit="true">Send</button>
+      </form>
+    </window>
+  </desk>
+  <side-bar id="side" side="right" size="200" bind="{game.side}">
+    <accordion id="parts">
+      <section id="sound" title="Sound" open="true">
+        <slider id="volume" vertical="true" height="60" value="0.5"/>
+      </section>
+      <section id="more" title="More">
+        <toggle-group id="mode" bind="{game.mode}"><item>A</item><item>B</item></toggle-group>
+        <tag-list id="words" value="ice, fire" most="3"/>
+        <calendar id="day" bind="{game.day}"/>
+        <date id="until" value="2027-01-02"/>
+      </section>
+    </accordion>
+  </side-bar>
+</panel>
