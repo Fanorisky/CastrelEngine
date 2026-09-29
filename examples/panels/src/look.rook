@@ -71,6 +71,8 @@ class Node extends selectors.Subject {
     private var started: Bool = false
     private var typeface: String = ""
     private var present: Bool = true
+    // Its place in the file, for the inspector.
+    var place: String = ""
 
     constructor(control: ui.Control, source: ui.Control, page: Page) {
         super()
@@ -126,7 +128,7 @@ class Node extends selectors.Subject {
         this.refresh()
         if deep { for child in this.children { child.prepare(true) } }
     }
-    fn place(bits: Int) {
+    fn rank(bits: Int) {
         let next = (this.state & selectors.LIVE) | bits
         if next == this.state { return }
         this.state = next
@@ -186,6 +188,25 @@ class Node extends selectors.Subject {
             i += 1
         }
         this.started = true
+    }
+    // Every value that rules and attributes give: the property, the value, its place, and whether it wins.
+    fn explain() -> [(String, String, String, Bool)] {
+        let result: [(String, String, String, Bool)] = []
+        for strong in [false, true] {
+            for rule in this.rules {
+                if !rule.selector.fits(this) { continue }
+                for entry in rule.entries {
+                    if entry.important == strong { this.tell(result, entry.name, this.page.sheet.textOf(entry), "${entry.file}${entry.line}") }
+                }
+            }
+            if !strong { for i in 0..this.names.length { this.tell(result, this.names[i], this.texts[i], this.place) } }
+        }
+        return result
+    }
+    private fn tell(all: [(String, String, String, Bool)], name: String, text: String, place: String) {
+        if schema.isContent(name) { return }
+        for i in 0..all.length { if all[i].0 == name { all[i] = (name, all[i].1, all[i].2, false) } }
+        all.push((name, text, place, true))
     }
     private fn want(name: String, text: String, live: Bool) {
         if schema.isContent(name) { return }

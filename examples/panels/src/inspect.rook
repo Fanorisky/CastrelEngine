@@ -1,0 +1,156 @@
+// Shows which rules hold for the element under the pointer while a game runs with `rook run --watch`.
+import game
+import game.graphics as gfx
+import game.input as input
+import game.ui as ui
+import look as looks
+import selector as selectors
+import strings
+import value as values
+
+private class Line {
+    var left: String
+    var right: String
+    var color: Int
+    var struck: Bool = false
+    var swatch: Int = -1
+}
+
+// F12 follows the pointer, then holds the element, then ends. The wheel goes to the elements around it.
+class Inspector {
+    private var stage: Int = 0
+    private var level: Int = 0
+    private var node: [looks.Node] = []
+
+    fn step(page: looks.Page) {
+        if pressed("f12") { this.stage = (this.stage + 1) % 3; this.level = 0 }
+        if this.stage == 0 { this.node.clear(); return }
+        if this.stage == 2 && this.node.length > 0 {
+            // The page got new elements after a reload.
+            for item in page.nodes { if item == this.node[0] { return } }
+            for item in page.nodes {
+                if item.id == this.node[0].id && item.place == this.node[0].place { this.node = [item]; return }
+            }
+            this.stage = 1
+        }
+        var found = under(page)
+        if found.length == 0 { this.node.clear(); return }
+        this.level = int(max(0, this.level + mouseWheelY()))
+        var steps = this.level
+        while steps > 0 && found[0].above.length > 0 {
+            steps -= 1
+            found = page.nodeOf(found[0].above[found[0].above.length - 1])
+        }
+        this.level -= steps
+        this.node = found
+    }
+    // The text of the panel, for tests and tools.
+    fn report() -> String {
+        var text = ""
+        for node in this.node {
+            text = title(node) + "\n" + node.place + "\n"
+            for item in node.explain() {
+                var mark = ""
+                if !item.3 { mark = "- " }
+                text += "${mark}${item.0}: ${item.1} ${item.2}\n"
+            }
+        }
+        return text
+    }
+    fn draw(theme: ui.Theme) {
+        for node in this.node { if node.control.width > 0 { frames(node.control); this.panel(node, readable(node.page, theme)) } }
+    }
+    private fn panel(node: looks.Node, theme: ui.Theme) {
+        let c = node.control
+        let size = "${int(c.width + 0.5)} x ${int(c.height + 0.5)}  at ${int(c.x + 0.5)}, ${int(c.y + 0.5)}"
+        let lines = [Line(title(node), node.place, 0xffffff), Line(size, "", 0x9fb2c8)]
+        for item in node.explain() {
+            var swatch = -1
+            let v = values.read(item.1)
+            if item.3 && v.shape == "c" { swatch = v.rgb() }
+            var color = 0xd7e0ea
+            if !item.3 { color = 0x74808e }
+            lines.push(Line("${item.0}: ${item.1}", item.2, color, !item.3, swatch))
+        }
+        let step = theme.lineHeight() + 2
+        var wide = 0.0
+        for line in lines { wide = max(wide, theme.measure(line.left) + theme.measure(line.right) + step + 16) }
+        wide = min(wide, canvasWidth() - 8)
+        let most = int(max(2, (canvasHeight() - 16) / step))
+        while lines.length > most { lines.pop() }
+        let tall = lines.length * step + 8
+        var x = 4.0
+        if c.x + c.width / 2 < canvasWidth() / 2 { x = canvasWidth() - wide - 4 }
+        var y = canvasHeight() - tall - 4
+        if c.y + c.height / 2 > canvasHeight() / 2 { y = 4 }
+        gfx.roundedRect(x, y, wide, tall, 4, gfx.Color(0x10151d, 0.94))
+        gfx.push()
+        gfx.clip(x, y, wide, tall)
+        y += 4
+        for line in lines {
+            var left = x + 6
+            if line.swatch >= 0 { gfx.rectangle(left, y + 1, step - 4, step - 4, gfx.Color(line.swatch)); left += step }
+            theme.write(line.left, left, y, line.color)
+            if line.struck { gfx.rectangle(left, y + step / 2 - 1, theme.measure(line.left), 1, gfx.Color(line.color)) }
+            theme.write(line.right, x + wide - 6 - theme.measure(line.right), y, 0x6f86a0)
+            y += step
+        }
+        gfx.pop()
+    }
+}
+// The built-in font has few letters, so a font of the page is better.
+private fn readable(page: looks.Page, theme: ui.Theme) -> ui.Theme {
+    if theme.typeface.length > 0 { return theme }
+    for node in page.nodes {
+        let own = node.control.theme
+        if own.typeface.length > 0 && own.lineHeight() >= 10 && own.lineHeight() <= 20 { return own }
+    }
+    return theme
+}
+private fn title(node: looks.Node) -> String {
+    var text = node.tag
+    if node.id != "" { text += "#" + node.id }
+    for name in node.classes { text += "." + name }
+    for name in ["hover", "press", "focus", "disabled", "checked"] { if (node.state & selectors.stateOf(name)) != 0 { text += ":" + name } }
+    return text
+}
+// The margin, the control and its padding.
+private fn frames(c: ui.Control) {
+    for m in c.sizing.margin {
+        gfx.rectangle(c.x - m.left, c.y - m.top, c.width + m.left + m.right, m.top, gfx.Color(0xf0a050, 0.35))
+        gfx.rectangle(c.x - m.left, c.y + c.height, c.width + m.left + m.right, m.bottom, gfx.Color(0xf0a050, 0.35))
+        gfx.rectangle(c.x - m.left, c.y, m.left, c.height, gfx.Color(0xf0a050, 0.35))
+        gfx.rectangle(c.x + c.width, c.y, m.right, c.height, gfx.Color(0xf0a050, 0.35))
+    }
+    gfx.rectangle(c.x, c.y, c.width, c.height, gfx.Color(0x50a0ff, 0.18))
+    let p = c.style.padding
+    gfx.rectangle(c.x, c.y, c.width, p.top, gfx.Color(0x60d080, 0.35))
+    gfx.rectangle(c.x, c.y + c.height - p.bottom, c.width, p.bottom, gfx.Color(0x60d080, 0.35))
+    gfx.rectangle(c.x, c.y + p.top, p.left, c.height - p.top - p.bottom, gfx.Color(0x60d080, 0.35))
+    gfx.rectangle(c.x + c.width - p.right, c.y + p.top, p.right, c.height - p.top - p.bottom, gfx.Color(0x60d080, 0.35))
+    gfx.outline(c.x, c.y, c.width, c.height, 1, gfx.Color(0x50a0ff))
+}
+private fn under(page: looks.Page) -> [looks.Node] {
+    var i = page.nodes.length
+    while i > 0 {
+        i -= 1
+        if page.nodes[i].above.length > 0 { continue }
+        let found = below(page.nodes[i])
+        if found.length > 0 { return found }
+    }
+    return []
+}
+private fn below(node: looks.Node) -> [looks.Node] {
+    let c = node.control
+    if !c.visible { return [] }
+    let inside = Box(c.x, c.y, c.width, c.height).contains(mouseX(), mouseY())
+    if c.clipChildren && !inside { return [] }
+    var i = node.children.length
+    while i > 0 {
+        i -= 1
+        let found = below(node.children[i])
+        if found.length > 0 { return found }
+    }
+    if inside { return [node] }
+    return []
+}

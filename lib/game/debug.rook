@@ -7,10 +7,14 @@ extern fn castrelStats() -> [Int]
 extern fn castrelFrameMillis() -> Float
 extern fn castrelDriver() -> String
 extern fn castrelTextureMemory() -> Int
+extern fn castrelWatching() -> Bool
 extern fn castrelTune(kind: Int, name: String, value: Float, low: Float, high: Float) -> Float
 extern fn castrelCommand(name: String) -> Bool
 extern fn castrelCommandWords() -> String
 extern fn castrelCommandReply(text: String)
+
+// Whether the game runs with `rook run --watch`, for tools that a finished game does not have.
+fn watching() -> Bool { return castrelWatching() }
 
 // These return the value from the code, unless someone changed it in the panel of `rook run`.
 // F1 or a tap with three fingers opens it.

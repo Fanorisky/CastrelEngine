@@ -4,8 +4,10 @@ import markup as markup
 import meta
 import motion as motions
 import schema as schema
+import selector as selectors
 import strings
 import style as style
+import value as values
 
 private class Writer {
     var code: String = ""
@@ -266,7 +268,59 @@ fn writePage(files: [meta.File]) -> core.Result<String, String> {
     for name in sheet.classes() { code += constant("class", name, known) }
     for name in sheet.variableNames() { code += constant("style", name, known) }
     for frames in sheet.frames { code += constant("motion", frames.name, known) }
-    return Ok(code)
+    return Ok(code + unused(sheet, root))
+}
+// Warnings about rules that fit no element of the page. The program can still add classes.
+private fn unused(sheet: style.Sheet, root: markup.Element) -> String {
+    let places: [String] = []
+    let lines: [String] = []
+    let good: [String] = []
+    for rule in sheet.rules {
+        if rule.entries.length == 0 { continue }
+        let file = rule.entries[0].file
+        let place = "${file}${rule.line}:${rule.column}"
+        if could(rule.selector.parts, root, [], false) { good.push(place); continue }
+        let words: [String] = []
+        if could(rule.selector.parts, root, [], true) {
+            for part in rule.selector.parts { for name in part.classes { words.push(name); words.push("class" + schema.capital(schema.member(name))) } }
+        }
+        places.push(place)
+        lines.push(meta.warning(strings.replace(file, ":", ""), rule.line, rule.column, "this rule fits no element", words))
+    }
+    var code = ""
+    for i in 0..lines.length {
+        var fine = false
+        for place in good { fine = fine || place == places[i] }
+        if !fine { code += lines[i] }
+    }
+    return code
+}
+private fn could(parts: [selectors.Part], e: markup.Element, above: [markup.Element], loose: Bool) -> Bool {
+    if suits(parts, parts.length - 1, e, above, loose) { return true }
+    let around: [markup.Element] = []
+    for item in above { around.push(item) }
+    around.push(e)
+    for child in e.children { if child.tag != "item" && could(parts, child, around, loose) { return true } }
+    return false
+}
+private fn suits(parts: [selectors.Part], index: Int, e: markup.Element, above: [markup.Element], loose: Bool) -> Bool {
+    let part = parts[index]
+    if part.tag != "" && part.tag != "*" && part.tag != e.tag || part.id != "" && part.id != e.get("id") { return false }
+    let classes = values.split(e.get("class"))
+    for name in part.classes {
+        var found = loose || e.code("class").length > 0 || e.code("class:" + name).length > 0
+        for item in classes { found = found || item == name }
+        if !found { return false }
+    }
+    if index == 0 { return true }
+    let around: [markup.Element] = []
+    for item in above { around.push(item) }
+    while around.length > 0 {
+        let next = around.pop()
+        if suits(parts, index - 1, next, around, loose) { return true }
+        if part.direct { return false }
+    }
+    return false
 }
 private fn constant(kind: String, name: String, known: [String]) -> String {
     let own = kind + schema.capital(schema.member(name))

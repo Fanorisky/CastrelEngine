@@ -193,6 +193,7 @@ class TextFile {
 
     constructor(path: String) { this.path = path }
 
+    fn name() -> String { return this.path }
     private fn source() -> Int {
         if this.id == 0 { this.id = castrelText(this.path) }
         return this.id

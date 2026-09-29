@@ -599,6 +599,23 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
             game.kill()
     assert "done true" in Path("log").read_text(), Path("log").read_text()
 
+    # The inspector shows what holds, and unused rules get a warning.
+    Path("game/assets/menu.ui").write_text('<column class="menu">\n  <button id="play" class="big" width="80" fill="#102030">Play</button>\n</column>')
+    Path("game/assets/menu.style").write_text("button { fill: #ff0000; height: 30 }\n.menu > .big:hover { height: 40 }\n.unheard { height: 1 }\n.set { height: 2 }\nslider { height: 3 }\n")
+    Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui", "menu.style")\n')
+    Path("game/src/main.rook").write_text(code.replace("SHOW", """if this.steps == 9 { print(this.page.inspected()); quit() }
+        menu.playClass(this.page, menu.classSet(), false)""").replace("menu.musicSlider(this.page).value = 0.25", ""))
+    Path("input").write_text("2 mouse=20,10\n4 mouse=20,10 f12\n5 mouse=20,10\n")
+    checked = run(rook, "check", "game").stderr.replace("\\", "/")
+    assert checked.count("warning") == 2, checked
+    assert "menu.style:3:1: warning: this rule fits no element" in checked and "menu.style:5:1" in checked, checked
+    os.environ["ROOK_WATCH"] = "1"
+    text = run(rook, "run", "game", "--offline", "--headless", "--input", "input", "--frames", "20").stdout
+    del os.environ["ROOK_WATCH"]
+    assert text.startswith("button#play.big:hover\nmenu.ui:2\n- fill: #ff0000 menu.style:1\n- height: 30 menu.style:1\n"
+                           "height: 40 menu.style:2\n"), text
+    assert "\nwidth: 80 menu.ui:2\nfill: #102030 menu.ui:2\n" in text, text
+
 
 def ui_parts():
     for name in ("windows", "fields", "play"):

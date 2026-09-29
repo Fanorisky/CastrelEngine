@@ -4,6 +4,7 @@ import collections
 import core
 import game
 import game.assets as assets
+import game.debug as debug
 import game.events as events
 import game.graphics as gfx
 import game.sprites as sprites
@@ -14,6 +15,7 @@ import game.ui.play as play
 import game.ui.widgets as widgets
 import game.ui.windows as windows
 import generator as generator
+import inspect as inspect
 import look as looks
 import markup as markup
 import meta
@@ -196,7 +198,7 @@ private class RowsSlot extends Slot {
             for node in group.nodes { node.setPresent(i < count) }
             if i >= count { continue }
             group.scope.rank = i
-            for node in group.nodes { node.place(bits(i, count)) }
+            for node in group.nodes { node.rank(bits(i, count)) }
             fill(group.scope)
         }
     }
@@ -374,6 +376,8 @@ class View extends Block {
     private var scope: Scope = Scope(Shelf())
     private var page: looks.Page = looks.Page(ui.Control())
     private var binder: [fn(Scope)] = []
+    private var inspector: [inspect.Inspector] = []
+    private var asked: Bool = false
     private var binding: Bool = false
     private var faded: Bool = false
     // What the program changed, for the next version of the file.
@@ -508,6 +512,25 @@ class View extends Block {
     override fn update() {
         if !this.faded { this.page.advance(delta()) }
         this.faded = false
+        if !this.asked {
+            this.asked = true
+            if debug.watching() { this.inspector.push(inspect.Inspector()) }
+        }
+        for inspector in this.inspector { inspector.step(this.page) }
+    }
+    override fn drawTree() {
+        super.drawTree()
+        for inspector in this.inspector { inspector.draw(this.theme) }
+    }
+    private fn placeOf(e: markup.Element) -> String {
+        if e.file == "" { return "${this.file.name()}:${e.line}" }
+        for i in 0..this.pieces.length { if e.file == "template file ${i + 1}:" { return "${this.pieces[i].name()}:${e.line}" } }
+        return "${e.file}${e.line}"
+    }
+    /// What the inspector of `rook run --watch` shows now, or an empty text.
+    fn inspected() -> String {
+        for inspector in this.inspector { return inspector.report() }
+        return ""
     }
     /// Reads the files again if they changed. The root calls it.
     private fn versions() -> [Int] {
@@ -577,6 +600,7 @@ class View extends Block {
     private fn sheet() -> core.Result<style.Sheet, String> {
         let sheet = style.Sheet()
         for file in this.styles {
+            sheet.file = file.name() + ":"
             match sheet.read(this.textOf(file)) {
                 Ok(_) => {}
                 Err(problem) => { return Err("style: " + markup.shorter(problem)) }
@@ -648,6 +672,7 @@ class View extends Block {
                 node.classes = subject.classes
                 node.state = place
                 node.box = this.box
+                node.place = this.placeOf(source)
                 for box in into.shelf.boxes { if box.control == control { node.checks.push(box.control) } }
                 for i in 0..source.names.length { if !schema.isContent(source.names[i]) && !(source.tag == "window" && sizes(source.names[i])) { node.attribute(source.names[i], source.values[i]) } }
                 for i in first..this.page.nodes.length {
@@ -790,7 +815,7 @@ class View extends Block {
             rows.push(row)
             return row
         }, fn(row: Row, index: Int) {
-            for slot in slots { for node in row.content { node.place(bits(index, slot.list.count)) } slot.show(row) }
+            for slot in slots { for node in row.content { node.rank(bits(index, slot.list.count)) } slot.show(row) }
             for filler in view.fillers { if filler.id == id { filler.run(row, index) } }
         })
         list.columns = int(number(e, "columns", 1))
