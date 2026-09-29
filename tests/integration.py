@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import struct
@@ -42,22 +43,32 @@ def template():
     assert Path("window.png").read_bytes() == Path("offline.png").read_bytes()
     assert "Castrel Engine" in Path("sample/src/main.rook").read_text()
     assert "3 passed, 0 failed" in run(rook, "test", repo / "examples/runner").stdout
-    shutil.copytree(repo / "examples/panels", "panels")
-    os.chdir("panels")
-    assert "3 passed, 0 failed" in run(rook, "test", "tests/panels.rook").stdout
-    assert "4 passed, 0 failed" in run(rook, "test", "tests/typed.rook").stdout
-    for name, count in (("rules", 5), ("live", 4), ("bind", 3), ("parts", 4)):
-        assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
-    page = Path("assets/settings.ui")
-    page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
-    message = run(rook, "test", "tests/typed.rook", code=1).stderr
-    assert "settings.ui:6:28: error: <slider> has no valeu" in message, message
-    os.chdir("..")
     path = source("""
 test "first" { window(8, 8, "first", 1); present(); assert(frame() == 1, "tick") }
 test "second" { window(8, 8, "second", 1); assert(frame() == 0, "fresh VM") }
 """)
     assert "2 passed, 0 failed" in run(rook, "test", path).stdout
+
+
+def in_parallel(jobs):
+    with ThreadPoolExecutor(min(len(jobs), os.cpu_count())) as pool:
+        for job in [pool.submit(*job) for job in jobs]:
+            job.result()
+
+
+def page_package():
+    shutil.copytree(repo / "examples/panels", "panels")
+    os.chdir("panels")
+
+    def passes(name, count):
+        assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
+
+    counts = {"panels": 3, "typed": 4, "rules": 5, "live": 4, "bind": 3, "parts": 4}
+    in_parallel([(passes, name, count) for name, count in counts.items()])
+    page = Path("assets/settings.ui")
+    page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
+    message = run(rook, "test", "tests/typed.rook", code=1).stderr
+    assert "settings.ui:6:28: error: <slider> has no valeu" in message, message
 
 
 def input_api():
@@ -550,6 +561,7 @@ class Menu extends App {
     var root: ui.Root = ui.Root()
     var steps: Int = 0
     override fn init() {
+        print("start")
         this.root.add(this.page)
         menu.musicSlider(this.page).value = 0.25
     }
@@ -593,18 +605,45 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
             until(lambda: "menu.ui:3:3: error: unknown element <checkbx>" in Path("log").read_text())
             put("game/assets/menu.ui", second)
             put("game/src/main.rook", code.replace("SHOW", 'if menu.shakeCheckbox(this.page).checked '
-                '{ print("done ${this.steps > 100}"); quit() }'))
+                '{ print("done"); quit() }'))
             assert game.wait(60) == 0
         finally:
             game.kill()
-    assert "done true" in Path("log").read_text(), Path("log").read_text()
+    # The program never started again.
+    lines = Path("log").read_text().splitlines()
+    assert "done" in lines and lines.count("start") == 1, lines
 
-    # The inspector shows what holds, and unused rules get a warning.
+
+def page_inspect():
+    Path("game/assets").mkdir(parents=True)
+    shutil.copytree(repo / "examples/panels/src", "game/src")
+    os.rename("game/src/lib.rook", "game/src/panels.rook")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    code = """import fs
+import game
+import game.ui as ui
+import menu as menu
+class Menu extends App {
+    var page: menu.Page = menu.load()
+    var root: ui.Root = ui.Root()
+    var steps: Int = 0
+    override fn init() {
+        this.root.add(this.page)
+    }
+    override fn update(dt: Float) {
+        this.steps += 1
+        this.root.place(0, 0, 200, 100)
+        this.root.update()
+        SHOW
+    }
+}
+fn main() { run(Menu(), 200, 100, "Menu", 1) }
+"""
     Path("game/assets/menu.ui").write_text('<column class="menu">\n  <button id="play" class="big" width="80" fill="#102030">Play</button>\n</column>')
     Path("game/assets/menu.style").write_text("button { fill: #ff0000; height: 30 }\n.menu > .big:hover { height: 40 }\n.unheard { height: 1 }\n.set { height: 2 }\nslider { height: 3 }\n")
     Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui", "menu.style")\n')
     Path("game/src/main.rook").write_text(code.replace("SHOW", """if this.steps == 9 { print(this.page.inspected()); quit() }
-        menu.playClass(this.page, menu.classSet(), false)""").replace("menu.musicSlider(this.page).value = 0.25", ""))
+        menu.playClass(this.page, menu.classSet(), false)"""))
     Path("input").write_text("2 mouse=20,10\n4 mouse=20,10 f12\n5 mouse=20,10\n")
     checked = run(rook, "check", "game").stderr.replace("\\", "/")
     assert checked.count("warning") == 2, checked
@@ -618,13 +657,16 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
 
 
 def ui_parts():
-    for name in ("windows", "fields", "play"):
+    def part(name):
         case = repo / "tests/cases" / name
         run(rook, "build", case.with_suffix(".rook"), "--native", "-o", name)
         for cmd in ((rook, "run", case.with_suffix(".rook")), (f"./{name}",)):
             assert run(*cmd, "--headless", "--assets", repo / "examples/shared",
                        "--input", case.with_suffix(".input")).stdout == "ok\n"
-def page_data():
+    in_parallel([(part, "windows"), (part, "fields"), (part, "play")])
+
+
+def page_project():
     Path("game/assets").mkdir(parents=True)
     shutil.copytree(repo / "examples/panels/src", "game/src")
     os.rename("game/src/lib.rook", "game/src/panels.rook")
@@ -664,28 +706,40 @@ fn main() { run(Game(), 300, 200, "HUD", 1) }
 """
     show = 'fs.writeText("seen", "${hud.healthLabel(this.page).value} ${this.page.problem}")'
     put("game/src/main.rook", code.replace("SHOW", show))
+    return page, parts, code, put
+
+
+def page_errors():
+    page, parts, code, put = page_project()
 
     def check(path, old, new, message):
-        text = Path(path).read_text()
+        own = tempfile.mkdtemp(dir=".")
+        shutil.copytree("game", own + "/game")
+        text = Path(own, path).read_text()
         assert old in text, old
-        Path(path).write_text(text.replace(old, new))
-        result = run(rook, "check", "game/src/main.rook", "--offline", code=1).stderr.replace("\\", "/")
-        Path(path).write_text(text)
+        Path(own, path).write_text(text.replace(old, new))
+        result = run(rook, "check", own + "/game/src/main.rook", "--offline", code=1).stderr.replace("\\", "/")
         assert message in result, (message, result)
 
     extra = page % '  <stat id="gold" title="Gold" amount="{game.health * 2}"/>\n'
     put("game/assets/hud.ui", extra)
-    check("game/assets/hud.ui", "{game.health}", "{game.helth}", "hud.ui:2:57: error: Game has no field 'helth'")
-    check("game/assets/hud.ui", "{game.health * 2}", "{game.mood()}", "hud.ui:3:")
-    check("game/assets/hud.ui", "<stat", "<stats", "hud.ui:3:3: error: unknown element <stats>")
-    check("game/assets/hud.ui", ' title="Gold"', "", "hud.ui:3:3: error: <stat> needs title")
-    check("game/assets/hud.ui", 'class="{game.mood()}"', 'class="sadd"', "hud.ui:2:22: error: no rule is for the class sadd")
-    check("game/assets/hud.ui", "{game.health}", "{game.health", "hud.ui:2:51: error: a { is not closed")
-    check("game/assets/hud.ui", "{game.health}", "{game.health +}", "hud.ui:2:")
-    check("game/assets/parts.ui", "{amount}", "{amonut}", "parts.ui:2:35: error: unknown variable 'amonut'")
-    check("game/assets/hud.style", "$low }", "$lwo }", "hud.style:2:")
-    check("game/assets/hud.style", "#00ff00", "gren", "hud.style:3:")
-    put("game/assets/hud.ui", page % "")
+    in_parallel([
+        (check, "game/assets/hud.ui", "{game.health}", "{game.helth}", "hud.ui:2:57: error: Game has no field 'helth'"),
+        (check, "game/assets/hud.ui", "{game.health * 2}", "{game.mood()}", "hud.ui:3:"),
+        (check, "game/assets/hud.ui", "<stat", "<stats", "hud.ui:3:3: error: unknown element <stats>"),
+        (check, "game/assets/hud.ui", ' title="Gold"', "", "hud.ui:3:3: error: <stat> needs title"),
+        (check, "game/assets/hud.ui", 'class="{game.mood()}"', 'class="sadd"', "hud.ui:2:22: error: no rule is for the class sadd"),
+        (check, "game/assets/hud.ui", "{game.health}", "{game.health", "hud.ui:2:51: error: a { is not closed"),
+        (check, "game/assets/hud.ui", "{game.health}", "{game.health +}", "hud.ui:2:"),
+        (check, "game/assets/parts.ui", "{amount}", "{amonut}", "parts.ui:2:35: error: unknown variable 'amonut'"),
+        (check, "game/assets/hud.style", "$low }", "$lwo }", "hud.style:2:"),
+        (check, "game/assets/hud.style", "#00ff00", "gren", "hud.style:3:"),
+    ])
+
+
+def page_data():
+    page, parts, code, put = page_project()
+    extra = page % '  <stat id="gold" title="Gold" amount="{game.health * 2}"/>\n'
 
     def until(ready):
         limit = time.monotonic() + 60
