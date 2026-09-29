@@ -409,9 +409,9 @@ class Node extends selectors.Subject {
             let made = skin.Look()
             // Labels and pictures draw no area of their own.
             made.behind = this.box.length == 0 && strings.contains(" label image space ", " ${this.tag} ")
-            if made.behind || this.box.length > 0 && this.tag != "panel" { made.solid = 0 }
             this.look.push(made)
             this.control.skin.push(made)
+            this.solidity()
         }
         return this.look[0]
     }

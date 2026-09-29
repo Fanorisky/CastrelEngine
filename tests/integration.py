@@ -636,11 +636,14 @@ class Menu extends App {
         this.root.update()
         SHOW
     }
+    override fn draw() { this.root.draw() }
 }
 fn main() { run(Menu(), 200, 100, "Menu", 1) }
 """
     Path("game/assets/menu.ui").write_text('<column class="menu">\n  <button id="play" class="big" width="80" fill="#102030">Play</button>\n</column>')
-    Path("game/assets/menu.style").write_text("button { fill: #ff0000; height: 30 }\n.menu > .big:hover { height: 40 }\n.unheard { height: 1 }\n.set { height: 2 }\nslider { height: 3 }\n")
+    Path("game/assets/menu.style").write_text("button { fill: #ff0000; height: 30 }\n.menu > .big:hover { height: 40 }\n.unheard { height: 1 }\n.set { height: 2 }\nslider { height: 3 }\n"
+        ".menu { padding: 10; fill: #203040; font: \"inter.ttf\" 13 }\n")
+    shutil.copy(repo / "examples/skins/assets/inter.ttf", "game/assets/inter.ttf")
     Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui", "menu.style")\n')
     Path("game/src/main.rook").write_text(code.replace("SHOW", """if this.steps == 9 { print(this.page.inspected()); quit() }
         menu.playClass(this.page, menu.classSet(), false)"""))
@@ -654,6 +657,9 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     assert text.startswith("button#play.big:hover\nmenu.ui:2\n- fill: #ff0000 menu.style:1\n- height: 30 menu.style:1\n"
                            "height: 40 menu.style:2\n"), text
     assert "\nwidth: 80 menu.ui:2\nfill: #102030 menu.ui:2\n" in text, text
+    run(rook, "run", "game", "--offline", "--headless", "--frames", "4", "--screenshot", "menu.png")
+    color = Image.open("menu.png").convert("RGB").getpixel((4, 4))
+    assert color == (0x20, 0x30, 0x40), color
 
 
 def ui_parts():

@@ -33,7 +33,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(CASTREL_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 set(ROOK_SANITIZE ${CASTREL_SANITIZE})
 if(CASTREL_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_compile_options(-O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
