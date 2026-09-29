@@ -71,4 +71,6 @@ To hide part of an interface, set `visible` to `false` on a control. Its childre
 
 - [Controls](/guide/ui-controls) lists every control with its settings.
 - [Interfaces from files](/guide/ui-files) describes pages in a file that the compiler checks.
+- [Data in interfaces](/guide/ui-data) and [Style sheets](/guide/ui-styles) let a page follow the game and move.
+- [Windows, forms and game controls](/guide/ui-parts) shows the larger parts.
 - [Layout and themes](/guide/ui-layout) explains rows, columns, anchors, colors and fonts.

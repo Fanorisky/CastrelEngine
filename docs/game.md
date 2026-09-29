@@ -33,6 +33,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.motion` | How the player tilts and shakes a phone |
 | `game.touchpad` | On-screen buttons and analog sticks for touch screens |
 | `game.ui` | Themed controls, layouts, lists, trees, tables, drag and drop, menus, dialogs, and text editing |
+| `game.ui.windows`, `game.ui.forms`, `game.ui.play` | Windows, tab views and side bars, forms with checks and calendars, and meters, cooldowns, radial menus and key binding for games |
 | `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
 | `three.camera` | Perspective, orthographic, orbit, and free cameras |
 | `three.debug` | Renderer features, per-frame counters, and 2D and 3D debug drawing |

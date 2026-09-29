@@ -13,6 +13,19 @@
 - Built-in controls outside of the visible part of a list are not drawn.
 - `examples/panels` 1.1 checks interface files while compiling, with the line and column of a mistake, and gives
   every ID a typed name. It knows the new controls and styles for `:hover`, `:press`, `:focus` and `:disabled`.
+- `game.ui.windows` has windows that move and resize, message boxes, menu bars, tab views, accordions and side
+  bars. `game.ui.forms` has forms with checks, calendars, ranges, tags and property grids. `game.ui.play` has
+  meters, cooldowns, radial menus, key binding, hints that follow the device, and dialogue.
+- Controls can turn, scale, fade and move without changing the layout. `game.ui.skin` draws pictures with fixed
+  edges, gradients, borders and shadows behind them.
+- `examples/panels` 1.2 shows the data of the program in a page: `{game.health}`, `bind`, `if`, `each` and templates
+  with typed parameters. The compiler checks the code in the file. Style sheets have nested rules, variables, mixins,
+  arithmetic, `@media`, transitions, `@keyframes` and filters. F12 shows which rules hold while the game runs with
+  `--watch`, and the compiler warns about rules that fit no element.
+- `examples/skins` is a game screen with three looks that only differ in their style sheet.
+- Text fields show the unfinished words of input methods for Chinese, Japanese and Korean, and
+  `input.cursorShape()` changes the pointer.
+- Native games only contain the functions they use, so they build faster and get smaller.
 - Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
   Adaptive quality accounts for short and long refresh intervals that average out over a full window.
 - Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.

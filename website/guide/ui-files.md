@@ -7,7 +7,7 @@ rook add registry:panels
 ```
 
 ::: info
-Checking by the compiler, lists, trees and tables need version 1.1 of `panels` and the next version of Castrel.
+This page describes version 1.2 of `panels`, which needs Rook 0.5 and the next version of Castrel.
 :::
 
 ## Write the page
@@ -40,10 +40,9 @@ Checking by the compiler, lists, trees and tables need version 1.1 of `panels` a
 One module per page writes its type. `src/settings.rook`:
 
 ```text
-import panels
+import panels as panels
 
-@generate panels.page("settings.ui")
-@generate panels.styles("settings.style")
+@generate panels.page("settings.ui", "settings.style")
 ```
 
 `src/main.rook`:
@@ -55,7 +54,7 @@ import settings as settings
 
 class Game extends App {
     var root: ui.Root = ui.Root()
-    var page: settings.Page = settings.load([settings.settingsStyle])
+    var page: settings.Page = settings.load()
 
     override fn init() {
         settings.onClose(this.page, fn() { this.page.visible = false })
@@ -88,11 +87,17 @@ The compiler checks elements, attributes, values and IDs, and names the place:
 
 ```text
 assets/settings.ui:7:17: error: <slider> has no valeu
+assets/settings.ui:5:16: error: no rule is for the class lin
+assets/settings.style:4:1: warning: this rule fits no element
 ```
+
+The warning stays quiet when your program mentions the class, because it may add it later.
 
 Start the game with `rook run . --watch` and save one of the files. The controls are made again, and keep what the player entered. You can add an ID and use it in the program without a restart. If a file has a mistake, the game keeps the last version.
 
-A generator reads one file, so the names of classes are not compared between the page and its style sheet.
+### Look inside
+
+Press **F12** while the game runs with `--watch` and point at something. A panel shows the element with its size, its margin and padding, and every rule that holds, with the file and the line. Values that lost against a stronger rule are crossed out. The mouse wheel goes to the elements around it. Press F12 again to hold the element, and once more to finish. A finished game does not have this panel.
 
 ## Lists, trees and tables
 
@@ -128,7 +133,8 @@ bag.onItemsDrop(page, fn(index: Int) { print("drop ${index}") })
 | `value(id)`, `number(id)`, `checked(id)`, `set(id, value)` | Read and change values |
 | `find(id)` | The control itself, for example to hide it or give it the focus. A reload replaces it |
 | `built` | A signal for work that has to follow each reload |
-| `element(tag, make)` | Adds a tag for a control of your own. Name it for the compiler with `panels.page("hud.ui", "stars, hearts")` |
+| `element(tag, make)` | Adds a tag for a control of your own. Name it for the compiler on the first element of the file: `<column tags="stars, hearts">` |
+| `setClass(id, name, on)`, `play(id, name)`, `setVariable(name, value)`, `wear(styles)` | Change the look, see [Style sheets](/guide/ui-styles#change-the-look-from-the-program) |
 
 ## Elements
 
@@ -149,10 +155,25 @@ bag.onItemsDrop(page, fn(index: Int) { print("drop ${index}") })
 | `split` | Two elements, `position`, `least`, `vertical` |
 | `image` | `src`, and `part` with `x y width height` |
 | `space` | `width`, `height` or `grow` |
+| `heading`, `link` | The text goes inside. `url` for a link |
+| `card`, `frame` | A box with a `title` |
+| `tab-view` | A `<page title="...">` for each tab, and `value` as the number of the first one |
+| `accordion` | A `<section title="..." open="true">` for each part. `several` lets more than one stay open |
+| `desk` | Holds `<window>`, over its other elements. A window has `title`, `x`, `y`, `open`, `modal`, `closable`, `minimizable`, `maximizable`, `resizable` and `movable` |
+| `side-bar` | `side`, `size`, `open`. Write it last, so that it covers the page |
+| `form` | `label-width`, `on-submit`, and a `<field>` for each control. A button with `submit="true"` sends it |
+| `field` | One control, `label`, and what it needs: `required`, `email`, `pattern`, `least` and `most` letters, `min`, `max`, with your own `message` |
+| `range` | `min`, `max`, `step`, `low`, `high` |
+| `stepper`, `toggle-group` | An `<item>` for each choice, and `value`. `several` for a group |
+| `tag-list` | `value` with commas, `most` |
+| `calendar`, `date` | `value` such as `2026-12-29` |
+| `meter`, `cooldown` | See [Windows, forms and game controls](/guide/ui-parts#game-controls). `label` for a meter. `seconds`, `uses`, `src`, `part` for a cooldown |
+
+`slider` and `progress` stand upright with `vertical="true"`.
 
 ## Properties
 
-A property can stand in a style sheet or on an element. An element's own value wins, then rules for an `#id`, a `.class` and a type. A rule names one of these, or several with commas between them. `button:hover { fill: #48b090 }` sets the `fill` for a state: `:hover`, `:press`, `:focus` or `:disabled`.
+A property can stand in a style sheet or on an element, where it wins against all rules without `!important`. [Style sheets](/guide/ui-styles) explains rules and lists the properties for the look.
 
 | Property | Value |
 | --- | --- |
@@ -163,7 +184,8 @@ A property can stand in a style sheet or on an element. An element's own value w
 | `stack-below` | A row becomes a column when it is narrower |
 | `spacing`, `wraps`, `spread`, `items-x`, `items-y` | As in [Sizes that adapt](/guide/ui-layout#sizes-that-adapt) |
 | `align-x`, `align-y` | `start`, `center`, `end` or `stretch` |
-| `fill`, `color` | A color such as `#243047` |
-| `radius` | Roundness of corners |
+| `margin` | Room around it, written like `padding` |
 | `anchor` | Two or four numbers, as in [Anchors](/guide/ui-layout#anchors) |
 | `visible`, `enabled`, `draggable` | `true` or `false` |
+
+Continue with [data in interfaces](/guide/ui-data).
