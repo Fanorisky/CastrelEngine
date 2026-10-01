@@ -63,7 +63,7 @@ def page_package():
     def passes(name, count):
         assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
 
-    counts = {"panels": 3, "typed": 4, "rules": 5, "live": 4, "bind": 3, "parts": 4}
+    counts = {"panels": 3, "typed": 4, "rules": 5, "live": 4, "bind": 3, "parts": 5}
     in_parallel([(passes, name, count) for name, count in counts.items()])
     page = Path("assets/settings.ui")
     page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))

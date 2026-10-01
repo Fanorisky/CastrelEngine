@@ -2471,6 +2471,20 @@ private class Layer {
     var stage: Float = 0
 }
 
+// Backgrounds that end at the safe area continue to the edge of the canvas, below notches and system bars.
+fn bleed(box: Box) -> Box { return bleedTo(box, display.safeArea(), Box(0, 0, canvasWidth(), canvasHeight())) }
+fn bleedTo(box: Box, safe: Box, whole: Box) -> Box {
+    var left = box.x
+    var top = box.y
+    var right = box.x + box.w
+    var bottom = box.y + box.h
+    if abs(left - safe.x) < 1 { left = min(left, whole.x) }
+    if abs(top - safe.y) < 1 { top = min(top, whole.y) }
+    if abs(right - safe.x - safe.w) < 1 { right = max(right, whole.x + whole.w) }
+    if abs(bottom - safe.y - safe.h) < 1 { bottom = max(bottom, whole.y + whole.h) }
+    return Box(left, top, right - left, bottom - top)
+}
+
 class Root extends Control {
     var focus: FocusManager = FocusManager()
     private var typing: Bool = false
@@ -2491,6 +2505,13 @@ class Root extends Control {
         if this.filling == 2 {
             let area = display.safeArea()
             this.place(area.x, area.y, area.w, area.h)
+        }
+        if this.x != 0 || this.y != 0 {
+            // What takes a share of the room starts at its corner, which may be beside a notch.
+            for child in this.children {
+                let shares = child.sizing.partWidth > 0 || child.sizing.partHeight > 0
+                if shares && child.anchor.length == 0 && child.x == 0 && child.y == 0 { child.setAnchor(Anchor(0, 0)) }
+            }
         }
         this.layout(this.theme)
         this.positionChildren()

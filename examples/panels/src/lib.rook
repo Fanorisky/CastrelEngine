@@ -508,6 +508,9 @@ class View extends Block {
         this.page.update()
         super.layout(theme)
     }
+    override fn arrange() {
+        for child in this.children { if child.anchor.length == 0 { child.x = this.x; child.y = this.y } }
+    }
     override fn fadeStep() { this.page.advance(delta()); this.faded = true }
     override fn update() {
         if !this.faded { this.page.advance(delta()) }
@@ -1147,10 +1150,10 @@ class View extends Block {
                       ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return !window.gone }, show)))]
         this.used = [fn(run: fn()) { window.closed.connect(fn(unused: Bool) { run() }) }]
         window.closed.connect(fn(unused: Bool) { view.changed(id, "false") })
-        keep(into.shelf, id, window, fn() -> String { return "${window.x} ${window.y} ${window.width} ${window.fullHeight()} ${!window.gone} ${window.folded}" }, fn(value: String) {
+        keep(into.shelf, id, window, fn() -> String { return "${window.x - window.home.x} ${window.y - window.home.y} ${window.width} ${window.fullHeight()} ${!window.gone} ${window.folded}" }, fn(value: String) {
             let last = strings.split(value, " ")
             show(last[4] == "true")
-            window.place(parsed(last[0]), parsed(last[1]), parsed(last[2]), parsed(last[3]))
+            window.place(window.home.x + parsed(last[0]), window.home.y + parsed(last[1]), parsed(last[2]), parsed(last[3]))
             window.fold(last[5] == "true")
         })
         return Ok(window)

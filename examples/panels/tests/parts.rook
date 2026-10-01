@@ -59,6 +59,19 @@ test "opens windows with the data of the program" {
     root.update()
     assert(!data.bag, "tells the program that it closed")
 }
+test "starts where the root does" {
+    let all = shown()
+    assert(all.2.x == 0 && kit.deskDesk(all.2).x == 0, "at the corner")
+    all.0.place(30, 10, 440, 460)
+    all.0.update()
+    assert(all.2.x == 30 && all.2.y == 10 && all.2.width == 440 && kit.deskDesk(all.2).x == 30, "beside a notch")
+    let account = kit.deskDesk(all.2).windows()[0]
+    assert(account.x == 30 + 250 && account.y == 10 + 40, "windows follow the desk")
+    let bag = kit.bagWindow(all.2)
+    bag.open()
+    all.0.update()
+    assert(bag.x == 30 + 40 && bag.y == 10 + 40, "also when they open later")
+}
 test "checks a form" {
     let all = shown()
     let page = all.2

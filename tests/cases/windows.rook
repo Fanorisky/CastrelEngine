@@ -177,8 +177,15 @@ class Folding extends Scene {
     }
 }
 
+fn covers(box: Box, x: Float, y: Float, w: Float, h: Float) -> Bool { return box.x == x && box.y == y && box.w == w && box.h == h }
+
 fn main() {
     window(400, 260, "Windows", 1)
+    let safe = Box(10, 0, 340, 230)
+    let whole = Box(0, 0, 400, 260)
+    assert(covers(ui.bleedTo(safe, safe, whole), 0, 0, 400, 260), "reaches the edges")
+    assert(covers(ui.bleedTo(Box(200, 0, 150, 230), safe, whole), 200, 0, 200, 260), "keeps an edge inside")
+    assert(covers(ui.bleedTo(Box(20, 20, 50, 50), safe, whole), 20, 20, 50, 50), "keeps what lies inside")
     let scenes: [Scene] = [Floating(), Asking(), Bars(), Folding(), Parts()]
     let lengths = [50, 20, 20, 20, 30]
     for i in 0..scenes.length {

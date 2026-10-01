@@ -58,6 +58,8 @@ class Window extends ui.Control {
     var gone: Bool = false
     // Where open() shows it, which Desk.open() and Desk.keep() set.
     var desk: [Desk] = []
+    // The corner of the Desk that its place belongs to. It moves along with it.
+    var home: Vec2 = Vec2()
     private var pane: widgets.Pane
     private var signs: [SignButton] = []
     private var before: Box = Box(0, 0, 0, 0)
@@ -102,7 +104,17 @@ class Window extends ui.Control {
     // Shows it in front, at its last place.
     fn open() {
         assert(this.desk.length > 0, "the window has no desk yet")
-        if this.gone { this.desk[0].open(this, this.x, this.y) } else { this.desk[0].front(this) }
+        if this.gone { this.follow(this.desk[0]); this.desk[0].open(this, this.x, this.y) } else { this.desk[0].front(this) }
+    }
+    fn follow(desk: Desk) {
+        let by = Vec2(desk.x - this.home.x, desk.y - this.home.y)
+        this.home = Vec2(desk.x, desk.y)
+        this.x += by.x
+        this.y += by.y
+        this.before.x += by.x
+        this.before.y += by.y
+        this.origin.x += by.x
+        this.origin.y += by.y
     }
     // Returns whether it closed.
     fn close() -> Bool {
@@ -290,6 +302,7 @@ class Desk extends ui.Control {
     // Keeps a window closed until its open().
     fn keep(window: Window, x: Float = -1, y: Float = -1) {
         window.desk = [this]
+        window.home = Vec2(this.x, this.y)
         window.x = x
         window.y = y
         window.gone = true
@@ -298,6 +311,7 @@ class Desk extends ui.Control {
     // Without a place, every window lies a little further than the last one.
     fn open(window: Window, x: Float = -1, y: Float = -1) -> Window {
         window.desk = [this]
+        window.home = Vec2(this.x, this.y)
         window.gone = false
         window.minimized = false
         window.visible = true
@@ -409,6 +423,7 @@ class Desk extends ui.Control {
             this.list[0].place(this.x, this.y + height, this.width, this.list[0].height)
         }
         for window in this.items {
+            window.follow(this)
             if window.maximized { window.place(this.x, this.y, this.width, height); continue }
             // A part of the title always stays in reach.
             window.x = clamp(window.x, this.x - window.width + 40, this.x + this.width - 40)
@@ -420,7 +435,10 @@ class Desk extends ui.Control {
         if !this.visible { return }
         for child in this.children {
             for window in this.active() {
-                if window == child { gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0, 0.4)) }
+                if window == child {
+                    let all = ui.bleed(this.bounds())
+                    gfx.rectangle(all.x, all.y, all.w, all.h, gfx.Color(0, 0.4))
+                }
             }
             child.drawTree()
         }
@@ -834,12 +852,19 @@ class SideBar extends ui.Control {
         if !this.opened || this.popupCovers() { return }
         input.holdBack()
         if pressed("escape") { input.claim("escape") }
-        let away = pressed("mouse1") && this.stage > 0 && !this.pane.hit(mouseX(), mouseY())
+        let away = pressed("mouse1") && this.stage > 0 && !this.area(ui.bleed(this.bounds())).contains(mouseX(), mouseY())
         if away || pressed("back") || !this.cancels() && (pressed("escape") || ui.padPressed("b")) { this.close() }
     }
     private fn divide() {
         let left = 1 - this.stage
-        let away = -left * left * (this.size + 8)
+        let all = ui.bleed(this.bounds())
+        let beyond = match this.side {
+            "left" => this.x - all.x
+            "right" => all.x + all.w - this.x - this.width
+            "top" => this.y - all.y
+            _ => all.y + all.h - this.y - this.height
+        }
+        let away = -left * left * (this.size + 8 + beyond)
         if this.side == "left" { this.pane.place(this.x + away, this.y, this.size, this.height) }
         if this.side == "right" { this.pane.place(this.x + this.width - this.size - away, this.y, this.size, this.height) }
         if this.side == "top" { this.pane.place(this.x, this.y + away, this.width, this.size) }
@@ -848,9 +873,21 @@ class SideBar extends ui.Control {
     override fn layout(theme: ui.Theme) { this.divide(); super.layout(theme) }
     override fn arrange() { this.divide() }
     override fn draw() {
-        gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0, this.shade * this.stage))
+        let all = ui.bleed(this.bounds())
+        gfx.rectangle(all.x, all.y, all.w, all.h, gfx.Color(0, this.shade * this.stage))
         var fill = this.theme.surface
         if this.style.fill >= 0 { fill = this.style.fill }
-        gfx.rectangle(this.pane.x, this.pane.y, this.pane.width, this.pane.height, gfx.Color(fill))
+        let bar = this.area(all)
+        gfx.rectangle(bar.x, bar.y, bar.w, bar.h, gfx.Color(fill))
+    }
+    // The bar with its part outside of the safe area.
+    private fn area(all: Box) -> Box {
+        let pane = this.pane
+        return match this.side {
+            "left" => Box(all.x, all.y, max(0, pane.x + pane.width - all.x), all.h)
+            "right" => Box(pane.x, all.y, max(0, all.x + all.w - pane.x), all.h)
+            "top" => Box(all.x, all.y, all.w, max(0, pane.y + pane.height - all.y))
+            _ => Box(all.x, pane.y, all.w, max(0, all.y + all.h - pane.y))
+        }
     }
 }

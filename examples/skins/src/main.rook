@@ -131,6 +131,7 @@ class Skins extends App {
 
     override fn init() {
         gfx.scaleMode("expand")
+        gfx.sharp()
         this.bag = [
             Item("Steel sword", 0, 0, "Light, sharp and well balanced. It has seen many battles.", 1, true),
             Item("Ember blade", 1, 2, "Still warm from the forge. It never cools down."),

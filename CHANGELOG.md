@@ -23,6 +23,7 @@
   arithmetic, `@media`, transitions, `@keyframes` and filters. F12 shows which rules hold while the game runs with
   `--watch` and a tree of the page, and the compiler warns about rules that fit no element.
 - `examples/skins` is a game screen with three looks that only differ in their style sheet.
+- Pages and windows start beside a notch, and side bars and shades continue below it.
 - Text fields show the unfinished words of input methods for Chinese, Japanese and Korean, and
   `input.cursorShape()` changes the pointer.
 - Native games only contain the functions they use, so they build faster and get smaller.
