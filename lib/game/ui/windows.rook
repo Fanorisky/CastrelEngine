@@ -3,12 +3,13 @@ import game
 import game.events as events
 import game.graphics as gfx
 import game.input as input
+import game.sprites as sprites
 import game.ui as ui
 import game.ui.widgets as widgets
 
 const EDGE = 5
 
-private enum Sign { Close, Minimize, Maximize, Restore }
+private enum Sign { Close, Minimize, Maximize, Restore, Fold, Unfold }
 private class SignButton extends ui.Button {
     var sign: Sign
     constructor(sign: Sign) { super("", 0, 0, 0, 0); this.sign = sign }
@@ -21,6 +22,8 @@ private class SignButton extends ui.Button {
             Close => { gfx.thickLine(x, y, x + 6, y + 6, 1.3, color); gfx.thickLine(x + 6, y, x, y + 6, 1.3, color) }
             Minimize => { gfx.rectangle(x, y + 5, 7, 1.3, color) }
             Maximize => { gfx.outline(x, y, 7, 7, 1.2, color) }
+            Fold => { gfx.lines([Vec2(x, y + 5), Vec2(x + 3.5, y + 1.5), Vec2(x + 7, y + 5)], 1.3, color) }
+            Unfold => { gfx.lines([Vec2(x, y + 1.5), Vec2(x + 3.5, y + 5), Vec2(x + 7, y + 1.5)], 1.3, color) }
             Restore => { gfx.outline(x, y + 2, 5, 5, 1.2, color); gfx.lines([Vec2(x + 2, y + 0.6), Vec2(x + 6.4, y + 0.6), Vec2(x + 6.4, y + 5)], 1.2, color) }
         }
     }
@@ -34,6 +37,11 @@ class Window extends ui.Control {
     var maximizable: Bool = true
     var resizable: Bool = true
     var movable: Bool = true
+    // Adds a button that leaves only the title.
+    var foldable: Bool = false
+    var folded: Bool = false
+    // Shown before the title.
+    var icon: [sprites.Region] = []
     // The smallest width and height.
     var least: Vec2 = Vec2(110, 60)
     var titleHeight: Float = 20
@@ -44,7 +52,7 @@ class Window extends ui.Control {
     // Asked before it closes. Return false to keep it open.
     var mayClose: fn() -> Bool = fn() -> Bool { return true }
     var closed: events.Signal<Bool> = events.Signal<Bool>()
-    // Sent after it was moved, resized, minimized, maximized or restored.
+    // Sent after it was moved, resized, minimized, maximized, folded or restored.
     var changed: events.Signal<Bool> = events.Signal<Bool>()
     // Closed windows leave their Desk in its next step.
     var gone: Bool = false
@@ -53,6 +61,7 @@ class Window extends ui.Control {
     private var pane: widgets.Pane
     private var signs: [SignButton] = []
     private var before: Box = Box(0, 0, 0, 0)
+    private var unfolded: Float = 0
     // 0 for nothing, 1 to move it and 2 to resize it in a direction.
     private var drag: Int = 0
     private var direction: Vec2 = Vec2()
@@ -68,7 +77,7 @@ class Window extends ui.Control {
         this.height = height
         this.add(this.pane)
         let window = this
-        for sign in [Sign.Minimize, Sign.Maximize, Sign.Close] {
+        for sign in [Sign.Minimize, Sign.Maximize, Sign.Close, Sign.Fold] {
             let button = SignButton(sign)
             this.signs.push(button)
             this.add(button)
@@ -76,7 +85,20 @@ class Window extends ui.Control {
         this.signs[0].clicked.connect(fn(unused: Int) { window.minimize() })
         this.signs[1].clicked.connect(fn(unused: Int) { window.toggle() })
         this.signs[2].clicked.connect(fn(unused: Int) { window.close() })
+        this.signs[3].clicked.connect(fn(unused: Int) { window.fold(!window.folded) })
     }
+    // Leaves only the title, or shows the content again.
+    fn fold(folded: Bool) {
+        if this.folded == folded || this.gone { return }
+        if this.maximized { this.restore() }
+        this.folded = folded
+        this.drag = 0
+        if folded { this.unfolded = this.height; this.pane.blur() } else { this.height = this.unfolded }
+        this.divide()
+        this.changed.emit(true)
+    }
+    // The height with its content, also while it is folded.
+    fn fullHeight() -> Float { return match this.folded { true => this.unfolded, false => this.height } }
     // Shows it in front, at its last place.
     fn open() {
         assert(this.desk.length > 0, "the window has no desk yet")
@@ -101,6 +123,7 @@ class Window extends ui.Control {
         this.changed.emit(true)
     }
     fn maximize() {
+        this.fold(false)
         this.minimized = false
         this.visible = true
         if !this.maximized { this.before = this.bounds(); this.maximized = true }
@@ -130,6 +153,7 @@ class Window extends ui.Control {
         // Corners reach further than the sides.
         let far = EDGE * 2.5
         if x < this.x + EDGE { edge.x = -1 } else if x >= this.x + this.width - EDGE { edge.x = 1 }
+        if this.folded { return edge }
         if y < this.y + EDGE { edge.y = -1 } else if y >= this.y + this.height - EDGE { edge.y = 1 }
         if edge.y != 0 && edge.x == 0 {
             if x < this.x + far { edge.x = -1 } else if x >= this.x + this.width - far { edge.x = 1 }
@@ -183,15 +207,19 @@ class Window extends ui.Control {
         if this.direction.y < 0 { this.height = max(this.least.y, from.h - by.y); this.y = from.y + from.h - this.height }
     }
     private fn divide() {
+        if this.folded { this.height = this.titleHeight + 1 }
+        this.pane.visible = !this.folded
         this.signs[0].visible = this.minimizable
+        this.signs[3].visible = this.foldable
+        this.signs[3].sign = match this.folded { true => Sign.Unfold, false => Sign.Fold }
         this.signs[1].visible = this.maximizable
         this.signs[2].visible = this.closable
         this.signs[1].sign = Sign.Maximize
         if this.maximized { this.signs[1].sign = Sign.Restore }
         var right = this.x + this.width - 4
         let size = this.titleHeight - 6
-        for i in 0..3 {
-            let sign = this.signs[2 - i]
+        for i in [2, 1, 0, 3] {
+            let sign = this.signs[i]
             if !sign.visible { continue }
             right -= size + 2
             sign.place(right, this.y + 3, size + 2, size)
@@ -215,12 +243,19 @@ class Window extends ui.Control {
         let line = this.y + this.titleHeight
         var edge = this.theme.hover
         if this.active { edge = this.theme.accent }
-        rect(this.x + 6, line, this.width - 12, 1, edge)
+        if !this.folded { rect(this.x + 6, line, this.width - 12, 1, edge) }
         var room = this.width - 14
+        var left = this.x + 8
+        for region in this.icon {
+            let size = this.titleHeight - 6
+            region.stretch(left, this.y + 3, size, size, gfx.Color())
+            left += size + 5
+            room -= size + 5
+        }
         for sign in this.signs { if sign.visible { room -= sign.width } }
         gfx.push()
-        gfx.clip(this.x + 8, this.y, max(0, room), this.titleHeight)
-        this.theme.write(this.title, this.x + 8, this.y + (this.titleHeight - this.theme.lineHeight()) / 2, color)
+        gfx.clip(left, this.y, max(0, room), this.titleHeight)
+        this.theme.write(this.title, left, this.y + (this.titleHeight - this.theme.lineHeight()) / 2, color)
         gfx.pop()
     }
 }
@@ -580,18 +615,57 @@ class MenuBar extends ui.Row {
     }
 }
 
+// Tabs with a cross on those that the player may close.
+private class Heads extends ui.Tabs {
+    var crosses: [Bool] = []
+    var shut: events.Signal<Int> = events.Signal<Int>()
+    constructor() { super([""], 0, 0, 0, 0) }
+    fn crossed(index: Int) -> Bool { return index < this.crosses.length && this.crosses[index] }
+    override fn pointerClick(x: Float, y: Float) {
+        let wide = this.width / this.items.length
+        let index = int(clamp((x - this.x) / wide, 0, this.items.length - 1))
+        if this.crossed(index) && x >= this.x + (index + 1) * wide - 18 { this.shut.emit(index) } else { this.select(index) }
+    }
+    override fn update() {
+        super.update()
+        if this.focused && pressed("delete") && this.crossed(this.selected) { this.shut.emit(this.selected) }
+    }
+    override fn draw() {
+        super.draw()
+        let wide = this.width / this.items.length
+        for i in 0..this.items.length {
+            if !this.crossed(i) { continue }
+            let x = this.x + (i + 1) * wide - 13
+            let y = floor(this.y + this.height / 2) - 3
+            var color = gfx.Color(this.theme.muted)
+            if this.hovered && mouseX() >= x - 5 && mouseX() < x + 13 { color = gfx.Color(this.foreground()) }
+            gfx.thickLine(x, y, x + 6, y + 6, 1.3, color)
+            gfx.thickLine(x + 6, y, x, y + 6, 1.3, color)
+        }
+    }
+}
 // Pages with a title for each, of which one is visible.
 class TabView extends ui.Control {
     var headerHeight: Float = 22
-    var tabs: ui.Tabs = ui.Tabs([""], 0, 0, 0, 0)
+    var tabs: ui.Tabs
+    // Asked before the player closes a page. Return false to keep it.
+    var mayClose: fn(Int) -> Bool = fn(index: Int) -> Bool { return true }
+    // Sent with the title of a page that the player closed.
+    var closed: events.Signal<String> = events.Signal<String>()
+    private var heads: Heads = Heads()
     private var pages: [widgets.Pane] = []
     constructor(x: Float, y: Float, width: Float, height: Float) {
         super()
+        this.tabs = this.heads
         this.place(x, y, width, height)
         this.add(this.tabs)
+        let view = this
+        this.heads.shut.connect(fn(index: Int) { view.close(index) })
     }
-    fn page(title: String, content: ui.Control) {
+    // The player can close a page with its cross, or with Delete while the tabs have the focus.
+    fn page(title: String, content: ui.Control, closable: Bool = false) {
         if this.pages.length == 0 { this.tabs.items = [] }
+        this.heads.crosses.push(closable)
         this.tabs.items.push(title)
         let pane = widgets.Pane(content)
         pane.inset = 6
@@ -599,7 +673,17 @@ class TabView extends ui.Control {
         this.add(pane)
     }
     fn count() -> Int { return this.pages.length }
+    // Returns whether it closed.
+    fn close(index: Int) -> Bool {
+        let ask = this.mayClose
+        if !ask(index) { return false }
+        let title = this.tabs.items[index]
+        this.drop(index)
+        this.closed.emit(title)
+        return true
+    }
     fn drop(index: Int) {
+        this.heads.crosses.remove(index)
         this.remove(this.pages[index])
         this.pages.remove(index)
         this.tabs.items.remove(index)

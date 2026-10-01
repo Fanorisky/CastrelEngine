@@ -4,13 +4,13 @@
       <button id="show" on-click="{game.bag = true}">Bag</button>
       <link id="help" url="">Help</link>
     </row>
-    <window id="bag" title="Bag of {game.name}" bind="{game.bag}" x="40" y="40" width="200" height="160" spacing="4">
+    <window id="bag" title="Bag of {game.name}" bind="{game.bag}" x="40" y="40" width="200" height="160" spacing="4" foldable="true">
       <tab-view id="pages" bind="{game.page}" grow="1">
         <page title="Items" spacing="4">
           <meter id="weight" value="{game.weight}" label="Weight"/>
           <range id="price" min="0" max="10" step="1" low="2" high="8"/>
         </page>
-        <page title="Skills">
+        <page title="Skills" closable="true">
           <cooldown id="fire" seconds="2" uses="3" on-click="{game.shots += 1}">Q</cooldown>
           <stepper id="level" bind="{game.level}"><item>Low</item><item>High</item></stepper>
         </page>

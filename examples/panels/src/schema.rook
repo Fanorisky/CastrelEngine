@@ -58,9 +58,9 @@ private fn own(tag: String) -> String {
         "table" => " row-height "
         "split" => " position vertical least "
         "desk" => " "
-        "window" => BOXES + " title x y open closable minimizable maximizable resizable movable modal "
+        "window" => BOXES + " title x y open closable minimizable maximizable resizable movable modal foldable icon "
         "tab-view" => " value "
-        "page" => BOXES + " title "
+        "page" => BOXES + " title closable "
         "accordion" => " several "
         "section" => BOXES + " title open "
         "side-bar" => BOXES + " side size open "
@@ -87,7 +87,7 @@ fn isContent(name: String) -> Bool {
     return within(" id class value placeholder min max step columns src part wrap horizontal bounce snap decimals " +
                   "row-height column-width floating position vertical least draggable right data tags title x y open closable minimizable " +
                   "maximizable resizable movable modal several side size url low high most label-width label required email pattern message " +
-                  "seconds uses submit ", name)
+                  "seconds uses submit foldable icon ", name)
 }
 
 private fn isNumber(value: String) -> Bool { return match strings.parseFloat(value) { Some(_) => true, None => false } }
@@ -165,7 +165,7 @@ private fn typeOf(tag: String, name: String) -> String {
         return ""
     }
     if within(" wrap wraps visible enabled horizontal bounce floating vertical draggable right open closable minimizable maximizable " +
-              "resizable movable modal several required email submit ", name) { return "true or false" }
+              "resizable movable modal several required email submit foldable ", name) { return "true or false" }
     if within(" min max step columns snap decimals row-height column-width position least x y size low high most label-width seconds uses ", name) { return "a number" }
     return ""
 }

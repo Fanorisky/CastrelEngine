@@ -97,7 +97,7 @@ Start the game with `rook run . --watch` and save one of the files. The controls
 
 ### Look inside
 
-Press **F12** while the game runs with `--watch` and point at something. A panel shows the element with its size, its margin and padding, and every rule that holds, with the file and the line. Values that lost against a stronger rule are crossed out. The mouse wheel goes to the elements around it. Press F12 again to hold the element, and once more to finish. A finished game does not have this panel.
+Press **F12** while the game runs with `--watch` and point at something. A panel shows the element with its size, its margin and padding, and every rule that holds, with the file and the line. Values that lost against a stronger rule are crossed out. The mouse wheel goes to the elements around it. Press F12 again to hold the element. Then a tree of the page appears, where Page Up and Page Down go to the element before or after. Press it once more to finish. A finished game does not have this panel.
 
 ## Lists, trees and tables
 
@@ -157,9 +157,9 @@ bag.onItemsDrop(page, fn(index: Int) { print("drop ${index}") })
 | `space` | `width`, `height` or `grow` |
 | `heading`, `link` | The text goes inside. `url` for a link |
 | `card`, `frame` | A box with a `title` |
-| `tab-view` | A `<page title="...">` for each tab, and `value` as the number of the first one |
+| `tab-view` | A `<page title="...">` for each tab, which gets a cross with `closable="true"`, and `value` as the number of the first one |
 | `accordion` | A `<section title="..." open="true">` for each part. `several` lets more than one stay open |
-| `desk` | Holds `<window>`, over its other elements. A window has `title`, `x`, `y`, `open`, `modal`, `closable`, `minimizable`, `maximizable`, `resizable` and `movable` |
+| `desk` | Holds `<window>`, over its other elements. A window has `title`, `x`, `y`, `open`, `modal`, `closable`, `minimizable`, `maximizable`, `resizable`, `movable`, `foldable` and `icon` |
 | `side-bar` | `side`, `size`, `open`. Write it last, so that it covers the page |
 | `form` | `label-width`, `on-submit`, and a `<field>` for each control. A button with `submit="true"` sends it |
 | `field` | One control, `label`, and what it needs: `required`, `email`, `pattern`, `least` and `most` letters, `min`, `max`, with your own `message` |

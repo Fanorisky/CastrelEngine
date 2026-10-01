@@ -529,7 +529,7 @@ class View extends Block {
     }
     /// What the inspector of `rook run --watch` shows now, or an empty text.
     fn inspected() -> String {
-        for inspector in this.inspector { return inspector.report() }
+        for inspector in this.inspector { return inspector.report() + strings.join(inspector.tree(), "\n") }
         return ""
     }
     /// Reads the files again if they changed. The root calls it.
@@ -1139,16 +1139,19 @@ class View extends Block {
         window.resizable = e.get("resizable") != "false"
         window.movable = e.get("movable") != "false"
         window.modal = e.get("modal") == "true"
+        window.foldable = e.get("foldable") == "true"
+        if e.get("icon") != "" { window.icon = [sprites.full(texture(e.get("icon")))] }
         into.shelf.windows.push(Kept<windows.Window>(id, window))
         let show = fn(open: Bool) { if open && window.gone { window.open() } else if !open { window.close() } }
         this.ports = [("title", TextSlot(fn(value: String) { window.title = value })), ("open", FlagSlot(show)),
                       ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return !window.gone }, show)))]
         this.used = [fn(run: fn()) { window.closed.connect(fn(unused: Bool) { run() }) }]
         window.closed.connect(fn(unused: Bool) { view.changed(id, "false") })
-        keep(into.shelf, id, window, fn() -> String { return "${window.x} ${window.y} ${window.width} ${window.height} ${!window.gone}" }, fn(value: String) {
+        keep(into.shelf, id, window, fn() -> String { return "${window.x} ${window.y} ${window.width} ${window.fullHeight()} ${!window.gone} ${window.folded}" }, fn(value: String) {
             let last = strings.split(value, " ")
             show(last[4] == "true")
             window.place(parsed(last[0]), parsed(last[1]), parsed(last[2]), parsed(last[3]))
+            window.fold(last[5] == "true")
         })
         return Ok(window)
     }
@@ -1158,9 +1161,8 @@ class View extends Block {
         let pages = windows.TabView(0, 0, sized(length(e.get("width")), 200), sized(length(e.get("height")), 120))
         pages.tabs.selected = int(clamp(number(e, "value", 0), 0, e.children.length - 1))
         into.shelf.tabViews.push(Kept<windows.TabView>(id, pages))
-        let count = e.children.length
-        let write = fn(value: Int) { pages.tabs.selected = int(clamp(value, 0, count - 1)) }
-        this.adds = [fn(child: ui.Control, element: markup.Element) { pages.page(element.get("title"), child) }]
+        let write = fn(value: Int) { pages.tabs.selected = int(clamp(value, 0, pages.tabs.items.length - 1)) }
+        this.adds = [fn(child: ui.Control, element: markup.Element) { pages.page(element.get("title"), child, element.get("closable") == "true") }]
         this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
                       ("bind", WholePair(Pair<Int>(fn() -> Int { return pages.tabs.selected }, write)))]
         this.used = [fn(run: fn()) { pages.tabs.changed.connect(fn(unused: Int) { run() }) }]

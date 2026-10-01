@@ -657,6 +657,12 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     assert text.startswith("button#play.big:hover\nmenu.ui:2\n- fill: #ff0000 menu.style:1\n- height: 30 menu.style:1\n"
                            "height: 40 menu.style:2\n"), text
     assert "\nwidth: 80 menu.ui:2\nfill: #102030 menu.ui:2\n" in text, text
+    assert text.endswith("\n  column.menu\n>   button#play.big:hover\n"), text
+    Path("input").write_text("2 mouse=20,10\n4 mouse=20,10 f12\n5 mouse=20,10\n6 mouse=20,10 f12\n7 mouse=20,10 pageup\n8\n")
+    os.environ["ROOK_WATCH"] = "1"
+    text = run(rook, "run", "game", "--offline", "--headless", "--input", "input", "--frames", "20").stdout
+    del os.environ["ROOK_WATCH"]
+    assert text.startswith("column.menu\n") and text.endswith("\n> column.menu\n    button#play.big:hover\n"), text
     run(rook, "run", "game", "--offline", "--headless", "--frames", "4", "--screenshot", "menu.png")
     color = Image.open("menu.png").convert("RGB").getpixel((4, 4))
     assert color == (0x20, 0x30, 0x40), color

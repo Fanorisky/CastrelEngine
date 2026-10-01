@@ -1,4 +1,5 @@
 import game
+import game.sprites as sprites
 import game.ui as ui
 import game.ui.widgets as widgets
 import game.ui.windows as windows
@@ -67,6 +68,40 @@ class Floating extends Scene {
         if tick == 41 { check(tick, this.log.take() == "under ", "lies on other controls") }
         if tick == 44 { check(tick, b.x == -120 && b.y == 0, "keeps the title in reach") }
         if tick == 49 { check(tick, this.log.take() == "b ", "a key reaches the content") }
+    }
+}
+
+class Parts extends Scene {
+    var desk: windows.Desk = windows.Desk()
+    var box: windows.Window
+    var view: windows.TabView = windows.TabView(200, 0, 180, 80)
+    var keep: [Bool] = [true]
+    constructor() {
+        super()
+        let log = this.log
+        let keep = this.keep
+        this.box = windows.Window("Box", button("in", log), 160, 100)
+        this.box.foldable = true
+        this.box.icon = [sprites.full(texture("castrel.png"))]
+        this.desk.open(this.box, 10, 40)
+        for name in ["One", "Two", "Three"] { this.view.page(name, button(name, log), name != "One") }
+        this.view.mayClose = fn(index: Int) -> Bool { return !keep[0] }
+        this.view.closed.connect(fn(title: String) { log.add("shut " + title) })
+        this.desk.add(this.view)
+        this.root.add(this.desk)
+    }
+    override fn step(tick: Int) {
+        let box = this.box
+        if tick == 3 { check(tick, box.folded && box.height == box.titleHeight + 1 && box.fullHeight() == 100, "folds") }
+        if tick == 6 { check(tick, this.log.take() == "", "hides the content") }
+        if tick == 9 { check(tick, !box.folded && box.height == 100, "unfolds") }
+        if tick == 10 { box.fold(true); box.maximize(); check(tick, !box.folded && box.maximized, "unfolds to fill the desk"); box.restore() }
+        if tick == 11 { check(tick, box.height == 100, "gets its height back") }
+        if tick == 14 { check(tick, this.view.count() == 3 && this.view.tabs.selected == 0, "asks before it closes a page"); this.keep[0] = false }
+        if tick == 17 { check(tick, this.view.count() == 2 && this.log.take() == "shut Two " && this.view.tabs.items[1] == "Three", "closes a page") }
+        if tick == 20 { check(tick, this.view.count() == 2 && this.view.tabs.selected == 0, "keeps a page without a cross") }
+        if tick == 23 { check(tick, this.view.tabs.selected == 1, "selects") }
+        if tick == 25 { check(tick, this.view.count() == 1 && this.log.take() == "shut Three " && this.view.tabs.selected == 0, "Delete closes it") }
     }
 }
 
@@ -144,8 +179,8 @@ class Folding extends Scene {
 
 fn main() {
     window(400, 260, "Windows", 1)
-    let scenes: [Scene] = [Floating(), Asking(), Bars(), Folding()]
-    let lengths = [50, 20, 20, 20]
+    let scenes: [Scene] = [Floating(), Asking(), Bars(), Folding(), Parts()]
+    let lengths = [50, 20, 20, 20, 30]
     for i in 0..scenes.length {
         for tick in 0..lengths[i] {
             scenes[i].root.update()

@@ -47,7 +47,9 @@ class Tools extends App {
 fn main() { run(Tools(), 480, 270, "Tools", 2) }
 ```
 
-`window.modal` keeps the player in one window. `mayClose` can return `false` to keep it open.
+`window.modal` keeps the player in one window. `mayClose` can return `false` to keep it open. `foldable` adds a button that leaves only the title, and `icon` takes a region of a picture.
+
+A `TabView` has pages. The player can close those that are added with `true` at the end, as in `view.page("Notes", body, true)`. It has `mayClose` and `closed` too.
 
 ## Forms
 
