@@ -666,6 +666,12 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     run(rook, "run", "game", "--offline", "--headless", "--frames", "4", "--screenshot", "menu.png")
     color = Image.open("menu.png").convert("RGB").getpixel((4, 4))
     assert color == (0x20, 0x30, 0x40), color
+    Path("game/assets/menu.ui").write_text('<desk><window id="play" class="menu" x="0" y="0" width="200" height="100"><meter label="Life"/></window></desk>')
+    Path("game/src/main.rook").write_text(code.replace("SHOW", 'assert(menu.playWindow(this.page).title == "", "")'))
+    run(rook, "run", "game", "--offline", "--headless", "--frames", "4", "--screenshot", "menu.png")
+    image = Image.open("menu.png").convert("RGB")
+    assert image.getpixel((100, 80)) == (0x20, 0x30, 0x40), image.getpixel((100, 80))
+    assert image.getpixel((150, 43)) != (0x20, 0x30, 0x40), "the meter has room for its words"
 
 
 def ui_parts():

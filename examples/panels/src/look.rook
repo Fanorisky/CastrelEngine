@@ -415,8 +415,13 @@ class Node extends selectors.Subject {
         }
         return this.look[0]
     }
+    // A window or a section draws its area itself, around the box with its elements.
+    private fn wholly(part: ui.Container) -> Bool {
+        let own: ui.Control = part
+        return own == this.control
+    }
     private fn area() -> skin.Look {
-        for part in this.box { part.filled = true }
+        for part in this.box { part.filled = this.wholly(part) }
         return this.skinned()
     }
 
@@ -522,7 +527,7 @@ class Node extends selectors.Subject {
         if strings.contains(" tabs radio dropdown input area number slider progress ", " ${this.tag} ") && (!none || this.look.length > 0) {
             this.skinned().field = color
         }
-        for part in this.box { part.filled = !none || this.look.length > 0 || this.tag == "panel" }
+        for part in this.box { part.filled = this.wholly(part) && (!none || this.look.length > 0 || this.tag == "panel") }
         if this.look.length > 0 || !none && (v.alpha() < 1 || this.box.length == 0 && strings.contains(" label image space ", " ${this.tag} ")) {
             this.skinned()
             this.solidity()

@@ -30,6 +30,10 @@ class Meter extends ui.ProgressBar {
     private var wait: Float = 0
     private var last: Float = 0
     constructor(x: Float, y: Float, width: Float, height: Float) { super(x, y, width, height) }
+    override fn measure() {
+        super.measure()
+        if this.label != "" { this.height = max(this.height, this.theme.lineHeight() + 2) }
+    }
     override fn update() {
         let now = clamp(this.value, 0, 1)
         if this.shown < now { this.shown = now }

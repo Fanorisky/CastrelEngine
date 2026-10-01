@@ -746,6 +746,7 @@ class Section extends ui.Control {
         this.title.place(this.x, this.y, this.width, this.top())
         this.body.fit(this.x + 8, this.y + this.top() + 6, this.width - 16, this.body.height, ui.STRETCH, ui.START)
     }
+    override fn draw() { if this.style.fill >= 0 || this.skin.length > 0 { this.surface(this.style.fill) } }
     override fn drawTree() {
         super.drawTree()
         if !this.visible { return }
