@@ -80,10 +80,11 @@ web runtime builds browser games with `rook build --target web`. See
 
 ### Windows
 
-Build from source in an MSYS2 MinGW-w64 shell. Install GCC, CMake, Ninja,
+Build from source in the UCRT64 shell of MSYS2. Install GCC, CMake, Ninja,
 SDL3, libpng, libjpeg-turbo, FreeType, libsndfile, pkgconf, nlohmann-json,
 and Python. The Windows CI job uses that toolchain. The resulting `rook.exe`
-and `castlevm.exe` use the MinGW runtime.
+and `castlevm.exe` use the C runtime that comes with
+Windows 10 and later.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \

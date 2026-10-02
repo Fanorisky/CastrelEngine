@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# mingw64 does not publish nlohmann-json, so install the headers before configuring.
+# These headers do not come with the packages above, so install them before configuring.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 curl --retry 3 -fsSL -o "$work/json.tar.xz" https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz

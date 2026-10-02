@@ -63,7 +63,7 @@ rook doctor web
 sudo apt install build-essential libgl-dev libpng-dev libfreetype-dev libsndfile1-dev
 ```
 
-On Windows, install the packages from the next section and run `rook bundle` in the MSYS2 MINGW64 terminal.
+On Windows, install the packages from the next section and run `rook bundle` in the MSYS2 UCRT64 terminal.
 
 ## Build from source
 
@@ -93,7 +93,7 @@ The last line lasts until you close the terminal. Add it to your shell profile w
 
 ### Windows
 
-Use [MSYS2](https://www.msys2.org/) and its MINGW64 terminal. Install the packages listed under [Windows](https://github.com/Fanorisky/CastrelEngine/blob/main/README.md#windows) in the README, clone the repository as above, and select GCC when configuring.
+Use [MSYS2](https://www.msys2.org/) and its UCRT64 terminal. Install the packages listed under [Windows](https://github.com/Fanorisky/CastrelEngine/blob/main/README.md#windows) in the README, clone the repository as above, and select GCC when configuring.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \

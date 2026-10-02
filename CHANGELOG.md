@@ -28,6 +28,8 @@
   keeps Android from moving the picture.
 - Text fields keep the order of deleting and typing, so corrections of on-screen keyboards arrive complete. Games with
   their own fields read `input.typedParts()`.
+- The Windows SDK is built with the UCRT64 environment of MSYS2, since MINGW64 is going away. `rook bundle` needs its
+  terminal and compiler too.
 - A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
   several times faster.
 - Pages and windows start beside a notch, and side bars and shades continue below it.

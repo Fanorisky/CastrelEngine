@@ -30,12 +30,12 @@ while read -r library; do
     package=$(pacman -Qqo "$library")
     folder=$(pacman -Qlq "$package" | grep '/share/licenses/[^/]*/$' || true)
     case $package:$folder in
-        *-lame:) mkdir -p "$licenses/lame" && cp /mingw64/share/licenses/libsndfile/COPYING "$licenses/lame/" ;;
+        *-lame:) mkdir -p "$licenses/lame" && cp "$MINGW_PREFIX/share/licenses/libsndfile/COPYING" "$licenses/lame/" ;;
         *-libvorbis:) mkdir -p "$licenses/libvorbis" && cp tools/licenses/libvorbis.txt "$licenses/libvorbis/COPYING" ;;
         *:) echo "No license files for $package" >&2; exit 1 ;;
         *) cp -R "$folder" "$licenses/" ;;
     esac
-done < <(ldd "$prefix"/bin/*.exe | sed -n 's/.* => \(\/mingw64\/bin\/[^ ]*\) .*/\1/p' | sort -u)
+done < <(ldd "$prefix"/bin/*.exe | sed -n "s|.* => \($MINGW_PREFIX/bin/[^ ]*\) .*|\1|p" | sort -u)
 cd "$temp"
 zip -qr9 "$name.zip" "$name"
 sha256sum --text "$name.zip" > "castrel-$version-windows-SHA256SUMS.txt"
