@@ -157,6 +157,9 @@ class Input {
     bool enteredBackground();
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
+    // The same text with \r where Backspace went down. Input methods replace a word that way at once.
+    std::string edits;
+    void type(std::string_view more);
     // What an input method still puts together, and where its cursor stands in letters.
     std::string composing;
     int composingAt = 0;

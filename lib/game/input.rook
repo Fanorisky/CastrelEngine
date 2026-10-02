@@ -1,6 +1,7 @@
 namespace game.input
 import game
 import game.sprites as sprites
+import strings
 
 extern fn castrelMouseDX() -> Int
 extern fn castrelMouseDY() -> Int
@@ -8,6 +9,7 @@ extern fn castrelCursor(visible: Bool, relative: Bool)
 extern fn castrelCursorImage(image: Int, x: Int, y: Int, width: Int, height: Int, pointX: Int, pointY: Int,
                              scale: Int)
 extern fn castrelTextInput() -> String
+extern fn castrelTextEdits() -> String
 extern fn castrelTextComposing() -> String
 extern fn castrelTextComposingAt() -> Int
 extern fn castrelPressedSource() -> String
@@ -48,6 +50,9 @@ fn cursorImage(region: sprites.Region, pointX: Int = 0, pointY: Int = 0, scale: 
 fn cursorShape(name: String) { castrelCursorShape(name) }
 fn cursorDefault() { castrelCursorImage(0, 0, 0, 0, 0, 0, 0, 1) }
 fn typedText() -> String { return castrelTextInput() }
+// The same text, cut where Backspace went down. Delete a character before every part but the first.
+// On-screen keyboards correct a word by deleting and typing in one step.
+fn typedParts() -> [String] { return strings.split(castrelTextEdits(), "\r") }
 // The word that an input method still puts together, such as for Japanese, and where its cursor stands.
 fn composingText() -> String { return castrelTextComposing() }
 fn composingCursor() -> Int { return castrelTextComposingAt() }

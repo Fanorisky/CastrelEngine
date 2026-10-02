@@ -958,6 +958,13 @@ class TextInput extends Control {
         rect(x + 1 + this.theme.measure(substring(word, 0, place)), y, 1, height, this.theme.accent)
         return true
     }
+    // Deletes the selection, or one character beside the cursor. Returns whether nothing was selected.
+    private fn erase(direction: Int) -> Bool {
+        let single = this.caret == this.mark
+        if single { this.mark = fonts.boundary(this.value, this.caret, direction) }
+        this.replaceSelection("")
+        return single
+    }
     protected fn edit(lines: Bool) {
         if input.composingText() != "" { return }
         // AltGr counts as Ctrl on some systems and types characters.
@@ -977,18 +984,14 @@ class TextInput extends Control {
             if lines { this.replaceSelection(pasted) }
             else { this.replaceSelection(strings.replace(pasted, "\n", " ")) }
         }
-        let back = typed("backspace")
-        if back || typed("delete") {
-            if this.caret == this.mark {
-                var direction = 1
-                if back { direction = -1 }
-                this.mark = fonts.boundary(this.value, this.caret, direction)
-                change = 2
-            }
-            this.replaceSelection("")
-        }
-        let entered = input.typedText()
-        if entered.length > 0 && !ctrl {
+        var parts = input.typedParts()
+        // A key that is held repeats without going down again.
+        if parts.length == 1 && typed("backspace") { parts = ["", parts[0]] }
+        if typed("delete") && this.erase(1) { change = 2 }
+        for i in 0..parts.length {
+            if i > 0 && this.erase(-1) { change = 2 }
+            let entered = parts[i]
+            if entered.length == 0 || ctrl { continue }
             // Every word is a step of its own.
             if this.caret == this.mark && entered != " " { change = 1 }
             this.replaceSelection(entered)

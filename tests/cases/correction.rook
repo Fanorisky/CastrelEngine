@@ -1,0 +1,21 @@
+import game.ui as ui
+
+// On-screen keyboards delete and type several characters in one step.
+fn main() {
+    window(160, 44, "Correction", 1)
+    let root = ui.Root()
+    let field = ui.TextInput(3, 5, 150, 26)
+    root.add(field)
+    root.focus.focus(field)
+    let wanted = ["say teh", "say the ", "say thx", "say th", "say ", "say the "]
+    for value in wanted {
+        root.update()
+        assert(field.value == value && field.cursor() == value.length, "step ${frame()}: '${field.value}'")
+        clear(0)
+        root.draw()
+        present()
+    }
+    field.undo()
+    assert(field.value != "say the ", "undo")
+    print("ok")
+}

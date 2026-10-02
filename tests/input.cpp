@@ -10,6 +10,31 @@ void check(bool result, const char* message) {
     if (!result) throw std::runtime_error(std::string(message) + ": " + SDL_GetError());
 }
 
+// An input method corrects "teh" with keys and text in one step.
+void testCorrection(SDL_Window* window) {
+    rook::Input input({});
+    bool live = true;
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    for (int i = 0; i < 2; ++i)
+        for (const bool down : {true, false}) {
+            SDL_Event e{};
+            e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            e.key.key = SDLK_BACKSPACE;
+            e.key.scancode = SDL_SCANCODE_BACKSPACE;
+            e.key.down = down;
+            check(SDL_PushEvent(&e), "push a key");
+        }
+    SDL_Event e{};
+    e.type = SDL_EVENT_TEXT_INPUT;
+    e.text.text = "he";
+    check(SDL_PushEvent(&e), "push a text");
+    input.poll(window, 100, 100, 0, live);
+    check(input.edits == "\r\rhe" && input.text == "he", "deletes twice before it types");
+    input.poll(window, 100, 100, 1, live);
+    check(input.edits.empty(), "and only once");
+}
+
 void testRelativeMouseAccumulation(SDL_Window* window) {
     rook::Input input({});
     bool live = true;
@@ -503,6 +528,7 @@ int main() {
         check(!input.count() && input.button(0, "a", Edge::Release), "release on disconnect");
     }
     testRelativeMouseAccumulation(window);
+    testCorrection(window);
     testWheel(window);
     testKeys(window);
     testNames();

@@ -93,7 +93,7 @@ The same file always gives the same result, as long as your random numbers come 
 | `message=ads:reward` | A message from an [Android bridge](/guide/android-java), with `%XX` for special characters |
 | `wheelup`, `wheeldown` | One step of the wheel |
 | `pad0_a`, `pad0_leftx=0.8` | Buttons and sticks of a gamepad |
-| `text=Hi%20there` | Typed text, with `%XX` for special characters |
+| `text=Hi%20there` | Typed text, with `%XX` for special characters. `%08` is a Backspace |
 | `compose=ni` | A word that an input method still puts together |
 | `keyboard=80` | The on-screen keyboard covers this many units at the bottom |
 | `resize=800,600` | A new window size |

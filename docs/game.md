@@ -60,7 +60,7 @@ Import a module through an alias, for example `import game.input as input`. Exis
 
 The 2D renderer accepts nested transforms, rectangular clipping, opacity and alpha, additive and multiply blends, rounded rectangles, thick lines, polygons, rotated or flipped sprites, and nine slice images. `TileLayer.draw(view)` limits work to the visible tile region and reports how many cells it drew. `Camera2D` offers smooth following, zoom, coordinate conversion, and shake.
 
-`game.text` supports TTF and OTF fonts. `measure` reports dimensions, while `drawBox` takes a top-left position, optional wrap width, and left, center, or right alignment. UTF-8 input comes from `typedText()` and `TextInput` handles caret movement, selection, deletion, and cursor display.
+`game.text` supports TTF and OTF fonts. `measure` reports dimensions, while `drawBox` takes a top-left position, optional wrap width, and left, center, or right alignment. UTF-8 input comes from `typedText()`, or from `typedParts()` with a cut at every Backspace, and `TextInput` handles caret movement, selection, deletion, and cursor display.
 
 ### Assets, audio, and saves
 

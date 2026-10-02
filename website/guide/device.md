@@ -4,7 +4,7 @@
 
 Keys tell you which button was pressed. For names and chat, use typed text, which respects the keyboard layout and supports every script.
 
-The easiest way is a [`TextInput`](/guide/ui-controls#text-input) from the user interface. It handles the cursor, selection and the on-screen keyboard. To build your own field, read `typedText()` in each step.
+The easiest way is a [`TextInput`](/guide/ui-controls#text-input) from the user interface. It handles the cursor, selection and the on-screen keyboard. To build your own field, read `typedParts()` in each step. It cuts the text where Backspace was pressed, because phones correct a word by deleting and typing at once.
 
 ```rook
 import game
@@ -22,8 +22,11 @@ class NameEntry extends App {
     }
 
     override fn update(dt: Float) {
-        this.name = this.name + input.typedText()
-        if pressed("backspace") { this.name = fonts.backspace(this.name) }
+        let parts = input.typedParts()
+        for i in 0..parts.length {
+            if i > 0 { this.name = fonts.backspace(this.name) }
+            this.name += parts[i]
+        }
         if this.name.length > 12 { this.name = substring(this.name, 0, 12) }
     }
 

@@ -2,6 +2,7 @@
 EXT(castrelMouseDX, "", CV_INT, cv_int(g.input.dx))
 EXT(castrelMouseDY, "", CV_INT, cv_int(g.input.dy))
 EXT(castrelTextInput, "", CV_STRING, cv_string(c, g.panel.blocksText() ? "" : g.input.text.c_str()))
+EXT(castrelTextEdits, "", CV_STRING, cv_string(c, g.panel.blocksText() ? "" : g.input.edits.c_str()))
 EXT(castrelTextComposing, "", CV_STRING, cv_string(c, g.panel.blocksText() ? "" : g.input.composing.c_str()))
 EXT(castrelTextComposingAt, "", CV_INT, cv_int(g.input.composingAt))
 EXT(castrelPressedSource, "", CV_STRING, cv_string(c, g.input.pressedSource().c_str()))

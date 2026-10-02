@@ -396,6 +396,7 @@ void Input::event(const SDL_Event& e) {
             const bool down = e.type == SDL_EVENT_KEY_DOWN;
             const auto name = keyName(SDL_GetKeyName(e.key.key));
             key(name, down);
+            if (down && name == "backspace") edits += '\r';
             const std::string place = SDL_GetScancodeName(e.key.scancode);
             if (!place.empty()) key("key." + keyName(place), down);
             for (const std::string both : {"shift", "ctrl", "alt"})
@@ -441,7 +442,7 @@ void Input::event(const SDL_Event& e) {
         break;
     }
     case SDL_EVENT_TEXT_INPUT:
-        if (!paused) text += e.text.text;
+        if (!paused) type(e.text.text);
         composing.clear();
         break;
     case SDL_EVENT_TEXT_EDITING:
@@ -482,6 +483,11 @@ void Input::event(const SDL_Event& e) {
         break;
     }
 }
+void Input::type(std::string_view more) {
+    text += more;
+    for (const char c : more)
+        if (c != '\r') edits += c;
+}
 void Input::clearPresses() {
     hit.clear();
     pressed.clear();
@@ -489,6 +495,7 @@ void Input::clearPresses() {
         t.pressed = false;
     dx = dy = wheelX = wheelY = 0;
     text.clear();
+    edits.clear();
     dropped.clear();
 }
 void Input::applyBack() {
@@ -647,7 +654,15 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             }
             t.position = point;
         }
-        text = s.text;
+        text.clear();
+        edits = hit.contains("backspace") ? "\r" : "";
+        // A replay also spells Backspace as %08, for several in one step.
+        for (size_t from = 0; from <= s.text.size();) {
+            const auto to = std::min(s.text.find('\b', from), s.text.size());
+            if (from) edits += '\r';
+            type(std::string_view(s.text).substr(from, to - from));
+            from = to + 1;
+        }
         keyboard = s.keyboard;
         composing = s.composing;
         composingAt = int(SDL_utf8strlen(composing.c_str()));
