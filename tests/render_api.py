@@ -272,7 +272,7 @@ def tones():
             assert stats["draws"] < 60, stats
             # SDL 3.4 darkens translucent images on a transparent surface, so only OpenGL is exact.
             for x, y in itertools.product(range(16), range(16)):
-                for left, top in ((10, 10), (8, 80), (284, 80)):
+                for left, top in ((10, 10), (8, 80), (296, 80)):
                     pixel = image.getpixel((left + x, top + y))
                     assert all(abs(a - b) <= 2 for a, b in zip(pixel, wanted(x, y))), (x, y, pixel, wanted(x, y))
 
