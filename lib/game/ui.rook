@@ -381,6 +381,11 @@ class Control {
             else { this.children[i].blur() }
         }
     }
+    fn collectHovered(items: [Control]) {
+        if !this.visible || !this.enabled { return }
+        if this.hovered { items.push(this) }
+        for child in this.children { child.collectHovered(items) }
+    }
     fn reveal(child: Control) {
         if this.parent.length > 0 { this.parent[0].reveal(child) }
     }
@@ -2116,6 +2121,14 @@ class FocusManager {
     private var keyed: [Control] = []
     private var pushing: [Control] = []
     private var pushedByKey: Bool = false
+    // What lay under the pointer when it went down. Nothing else is hovered until it goes up.
+    private var under: [Control] = []
+    private var holding: Bool = false
+    // A finger that went up leaves the pointer where it was, but touches nothing.
+    private var lifted: Bool = false
+    private var touching: Bool = false
+    private var lastX: Float = 0
+    private var lastY: Float = 0
     // What the pointer may start to drag, what is dragged, and what would receive it.
     private var grip: [Control] = []
     private var cargo: [Control] = []
@@ -2409,9 +2422,29 @@ class FocusManager {
         }
         return found
     }
+    private fn updateHover(root: Control) {
+        let fresh = pressed("mouse1")
+        let held = down("mouse1")
+        if fresh { this.holding = true } else if !held { this.holding = false }
+        if touch.count() > 0 { this.lifted = true; this.touching = true }
+        else if this.touching { this.touching = false }
+        else if fresh || mouseX() != this.lastX || mouseY() != this.lastY { this.lifted = false }
+        this.lastX = mouseX()
+        this.lastY = mouseY()
+        if fresh || this.cargo.length > 0 { root.focusOrder(this.order, true) }
+        else if this.holding {
+            root.focusOrder(this.order, false)
+            for control in this.under {
+                control.hovered = control.visible && control.enabled && control.showsPoint(mouseX(), mouseY()) &&
+                                  control.hit(mouseX(), mouseY())
+            }
+        } else { root.focusOrder(this.order, !this.lifted || touch.count() > 0) }
+        if fresh { this.under.clear(); root.collectHovered(this.under) }
+        else if !held { this.under.clear() }
+    }
     fn update(root: Control) {
         this.order.clear()
-        root.focusOrder(this.order, true)
+        this.updateHover(root)
         if this.index() < 0 { this.clear() }
         if this.focused() && this.current[0].takesKeys() { return }
         this.updatePushed()
@@ -2575,6 +2608,10 @@ class Root extends Control {
         if this.layers.length == 0 { super.focusOrder(items, pointer); return }
         for child in this.children { child.blur() }
         for layer in this.layers { layer.panel.focusOrder(items, pointer) }
+    }
+    override fn collectHovered(items: [Control]) {
+        if this.layers.length == 0 { super.collectHovered(items); return }
+        for layer in this.layers { layer.panel.collectHovered(items) }
     }
     override fn findUnder(receives: Bool) -> [Control] {
         var i = this.layers.length

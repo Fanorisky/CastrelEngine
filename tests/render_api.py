@@ -245,6 +245,29 @@ def filters():
                                   status=1).stderr, message
 
 
+def tones():
+    folder = Path("tones-assets")
+    folder.mkdir()
+    ramp = Image.new("RGBA", (16, 16))
+    ramp.paste((255, 255, 255, 255), (0, 0, 8, 16))
+    ramp.save(folder / "half.png")
+    warm = Image.new("RGBA", (16, 16))
+    warm.putdata([(255, x * 15, y * 9, 255 - x * 6) for y in range(16) for x in range(16)])
+    warm.save(folder / "warm.png")
+    pictures = []
+    for renderer, image, stats in compare("tones", folder):
+        pictures.append(image)
+        left, right = image.crop((0, 0, 160, 70)), image.crop((160, 0, 320, 70))
+        worst = max(max(pixel) for pixel in ImageChops.difference(left, right).getdata())
+        assert worst <= 2, (renderer, worst)
+        assert len(set(left.getdata())) > 100, renderer
+        if renderer == "gl":
+            # Pictures with the same filters share one call.
+            assert stats["draws"] < 60, stats
+    worst = max(max(pixel) for pixel in ImageChops.difference(*pictures).getdata())
+    assert worst <= 4, worst
+
+
 def sharp():
     for renderer, image, _ in compare("sharp", Path.cwd()):
         zoom = image.width // 320
@@ -353,7 +376,7 @@ def controls():
 
 if __name__ == "__main__":
     halves = {"basics": (canvas, batches, resources, shapes, controls),
-              "effects": (letters, filters, sprays, forms, sharp)}
+              "effects": (letters, filters, tones, sprays, forms, sharp)}
     with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
         os.chdir(directory)
         for test in halves[half]:

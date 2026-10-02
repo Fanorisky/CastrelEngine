@@ -1,0 +1,29 @@
+import game.ui as ui
+
+fn main() {
+    window(100, 100, "Hover", 1)
+    let root = ui.Root()
+    root.width = 100
+    root.height = 100
+    let volume = ui.Slider(0, 0, 100)
+    let other = ui.Button("other", 0, 40, 100, 20)
+    root.add(volume)
+    root.add(other)
+    for tick in 0..30 {
+        root.update()
+        if tick == 1 { assert(volume.hovered, "a finger hovers what it touches") }
+        if tick == 3 { assert(!other.hovered && !other.pushed && volume.value > 0.7, "a held slider keeps the finger") }
+        if tick == 5 { assert(!other.hovered && !volume.hovered, "nothing is hovered without a finger") }
+        if tick == 8 { assert(other.hovered && other.pushed, "a press") }
+        if tick == 9 { assert(!other.hovered && !other.pushed && !volume.hovered, "slides off") }
+        if tick == 10 { assert(other.hovered && other.pushed, "and comes back") }
+        if tick == 13 { assert(other.hovered, "a mouse hovers") }
+        if tick == 15 { assert(volume.hovered && !other.hovered, "a held mouse") }
+        if tick == 16 { assert(!other.hovered, "stays with the slider") }
+        if tick == 17 { assert(other.hovered, "until it is released") }
+        clear(0x101522)
+        root.draw()
+        present()
+    }
+    print("ok")
+}

@@ -68,6 +68,22 @@ void main() {
     result = color;
     result.a *= smoothstep(edge - soft, edge + soft, distance);
 )glsl" CASTREL_MIX;
+constexpr auto toneFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
+in vec2 texcoord;
+in mediump vec4 color;
+uniform sampler2D atlas;
+uniform int count;
+uniform float opacity;
+uniform mat4 turns[4];
+uniform vec4 moves[4];
+out vec4 result;
+void main() {
+    vec4 texel = texture(atlas, texcoord);
+    result = texcoord.x < -0.5 ? color : texel * color;
+    for (int i = 0; i < count; ++i)
+        if (result.a > 0.0) result = clamp(turns[i] * result + moves[i], 0.0, 1.0);
+    result.a *= opacity;
+)glsl" CASTREL_MIX;
 constexpr auto tileVertex = CASTREL_GLSL_HEADER R"glsl(
 uniform vec2 scale;
 uniform vec2 origin;
@@ -347,6 +363,15 @@ Device::TileProgram::TileProgram(const char* vertex, const char* fragment)
 Device::LetterProgram::LetterProgram()
     : program(vertexSource, letterFragment), scale(program.uniform("scale")),
       edge(program.uniform("edge")), mixing(program.uniform("mixing")) {
+    program.use();
+    glUniform1i(program.uniform("atlas"), 0);
+}
+
+Device::ToneProgram::ToneProgram()
+    : program(vertexSource, toneFragment), scale(program.uniform("scale")),
+      count(program.uniform("count")), opacity(program.uniform("opacity")),
+      turns(program.uniform("turns")), moves(program.uniform("moves")),
+      mixing(program.uniform("mixing")) {
     program.use();
     glUniform1i(program.uniform("atlas"), 0);
 }
@@ -721,12 +746,21 @@ void Device::flush() {
             glUniform2f(letterProgram->scale, 2.f / width, 2.f / height);
             glUniform1f(letterProgram->edge, command.edge);
             glUniform1i(letterProgram->mixing, mixingOf(command.blend));
+        } else if (command.tone) {
+            const auto& tone = tones[command.tone - 1];
+            state.use(toneProgram->program);
+            glUniform2f(toneProgram->scale, 2.f / width, 2.f / height);
+            glUniform1i(toneProgram->count, tone.count);
+            glUniform1f(toneProgram->opacity, tone.opacity);
+            glUniformMatrix4fv(toneProgram->turns, tone.count, GL_FALSE, tone.turns[0].data());
+            glUniform4fv(toneProgram->moves, tone.count, tone.moves[0].data());
+            glUniform1i(toneProgram->mixing, mixingOf(command.blend));
         } else {
             state.use(basic);
             if (std::exchange(mixing, mixingOf(command.blend)) != mixing)
                 glUniform1i(mixUniform, mixing);
         }
-        if (!command.shader && !command.edge && spatial != int(command.spatial)) {
+        if (!command.shader && !command.edge && !command.tone && spatial != int(command.spatial)) {
             spatial = command.spatial;
             glUniform1i(modeUniform, spatial);
         }
@@ -741,6 +775,7 @@ void Device::flush() {
     state.toggle(GL_SCISSOR_TEST, false);
     batch.clear();
     commands.clear();
+    tones.clear();
 }
 
 bool Device::draws(int64_t shader) const {
@@ -752,25 +787,26 @@ bool Device::pending(GLuint id) const {
 }
 
 void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, int64_t shader,
-                     bool ownValues, float edge) {
+                     bool ownValues, float edge, size_t tone) {
     if (batch.size() >= capacity) flush();
     if (!commands.empty()) {
         auto& last = commands.back();
         if (last.spatial == perspective && last.blend == mode &&
-            SDL_RectsEqual(&last.clip, &bounds) && last.shader == shader && last.edge == edge &&
+            SDL_RectsEqual(&last.clip, &bounds) && last.shader == shader && last.edge == edge && last.tone == tone &&
             // A shader reads the image even where a shape has none.
             (shader ? last.image == image : !image || !last.image || last.image == image)) {
             if (image) last.image = image;
             return;
         }
     }
-    commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues, edge});
+    commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues, edge, tone});
 }
 
 void Device::clear(uint32_t rgb, float alpha) {
     // A full clear supersedes unsubmitted work and resets the 3D depth test.
     batch.clear();
     commands.clear();
+    tones.clear();
     if (own)
         for (auto& values : own->values)
             values.clear();
@@ -849,13 +885,22 @@ std::span<Device::Vertex> Device::quads(size_t count, int64_t handle, int mode,
     return {batch.add(6 * count), 6 * count};
 }
 
-void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip, float edge) {
+void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip, float edge,
+                  const Tone* tone) {
     if (batch.size() >= capacity) activate();
     if (edge > 0 && !letterProgram) {
         letterProgram.emplace();
         state.forget();
     }
-    prepare(false, handle ? texture(handle) : 0, mode, clip, 0, false, edge);
+    if (tone && !toneProgram) {
+        toneProgram.emplace();
+        state.forget();
+    }
+    // A full batch empties the list of tones too.
+    const auto image = handle ? texture(handle) : 0;
+    if (tone && batch.size() >= capacity) flush();
+    if (tone && (tones.empty() || tones.back() != *tone)) tones.push_back(*tone);
+    prepare(false, image, mode, clip, 0, false, edge, tone ? tones.size() : 0);
     const float u0 = handle ? q.u0 : solid, u1 = handle ? q.u1 : solid;
     const auto [a, b, c, d] = q.corners;
     auto* out = batch.add(6);

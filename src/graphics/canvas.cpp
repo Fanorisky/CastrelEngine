@@ -99,6 +99,7 @@ void Canvas::limit(int64_t side) {
 
 int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     if (replace) image(replace);
+    settle();
     Sprite sprite;
     sprite.light = bitmap.light;
     auto w = bitmap.width, h = bitmap.height;
@@ -139,6 +140,7 @@ void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
         bitmap.pixels.size() != size_t(dest.width) * dest.height * 4 || area.x < 0 || area.y < 0 ||
         area.w <= 0 || area.h <= 0 || area.x > dest.width - area.w || area.y > dest.height - area.h)
         throw std::runtime_error("invalid texture update region");
+    settle();
     int pitch = dest.width * 4;
     int offset = area.y * pitch + area.x * 4;
     auto* data = bitmap.pixels.data() + offset;
@@ -160,6 +162,7 @@ void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
 
 void Canvas::release(int64_t handle) {
     image(handle);
+    settle();
     if (gpu) {
         gpu->activate();
         gpu->release(handle);
@@ -185,11 +188,19 @@ void Canvas::group(std::span<const double> filters) {
     const auto records = filter::parse(filters);
     for (const auto& r : records)
         if (r.kind == filter::Displace || r.kind == filter::Picture) image(int64_t(r.values[0]));
-    Group next{stack.size(), state, {filters.begin(), filters.end()}};
+    Group next;
+    next.depth = stack.size();
+    next.outer = state;
+    next.filters.assign(filters.begin(), filters.end());
     if (gpu) {
         gpu->activate();
-        if (!layers) layers = std::make_unique<Layers>(*gpu);
-        layers->begin();
+        next.waits = !records.empty() && records.size() <= size_t(Tone::most) &&
+                     std::ranges::all_of(records, [](const auto& r) { return r.kind == filter::Colors; });
+        if (!next.waits) {
+            settle();
+            if (!layers) layers = std::make_unique<Layers>(*gpu);
+            layers->begin();
+        }
     } else {
         next.below = SDL_GetRenderTarget(renderer);
         next.texture.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
@@ -203,6 +214,16 @@ void Canvas::group(std::span<const double> filters) {
     state.opacity = 1;
     state.blend = 1;
 }
+void Canvas::settle() {
+    for (auto& g : groups) {
+        if (!std::exchange(g.waits, false)) continue;
+        gpu->activate();
+        if (!layers) layers = std::make_unique<Layers>(*gpu);
+        layers->begin();
+        if (g.held) gpu->quad(g.held->quad, g.held->image, 1, g.held->clip);
+        g.held.reset();
+    }
+}
 Canvas::Surface Canvas::read(const SDL_Rect& area) const {
     Surface raw{SDL_RenderReadPixels(renderer, &area), SDL_DestroySurface};
     check(raw != nullptr);
@@ -215,6 +236,25 @@ void Canvas::finishGroup() {
     groups.pop_back();
     const auto records = filter::parse(group.filters);
     const State outer = group.outer, own = state;
+    if (group.waits) {
+        if (!group.held) return;
+        Tone tone{int(records.size()), float(outer.opacity)};
+        for (size_t i = 0; i < records.size(); ++i) {
+            const auto& v = records[i].values;
+            for (size_t row = 0; row < 4; ++row) {
+                for (size_t column = 0; column < 4; ++column)
+                    tone.turns[i][column * 4 + row] = float(v[row * 5 + column]);
+                tone.moves[i][row] = float(v[row * 5 + 4]);
+            }
+        }
+        const auto& [quad, picture, clip] = *group.held;
+        if (!groups.empty()) {
+            settle();
+            for (const auto& p : quad.corners)
+                touch(p.x, p.y);
+        }
+        return gpu->quad(quad, picture, outer.blend, clip, 0, &tone);
+    }
     // Masks are part of the picture that filters work on, without a clip or a color.
     const auto shape = [&](const filter::Record& r) {
         state = {};
@@ -362,6 +402,7 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
     if (vertices.empty() || !state.clip.w || !state.clip.h) return;
     ++calls;
     triangleCount += vertices.size() / 3;
+    settle();
     if (!groups.empty())
         for (const auto& v : vertices)
             touch(v.position.x, v.position.y);
@@ -418,7 +459,16 @@ void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alp
         quad.corners[i] = {coordinate(p.x - cameraX), coordinate(p.y - cameraY)};
         if (!groups.empty()) touch(quad.corners[i].x, quad.corners[i].y);
     }
-    if (state.clip.w && state.clip.h) gpu->quad(quad, handle, state.blend, state.clip, edgeOfLetters);
+    if (!state.clip.w || !state.clip.h) return;
+    if (!groups.empty() && groups.back().waits) {
+        auto& g = groups.back();
+        if (!g.held && state.blend == 1 && !edgeOfLetters) {
+            g.held = {quad, handle, state.clip};
+            return;
+        }
+        settle();
+    }
+    gpu->quad(quad, handle, state.blend, state.clip, edgeOfLetters);
 }
 
 void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb, double alpha) {
@@ -575,6 +625,7 @@ void Canvas::sprites(int64_t handle, std::span<const double> items,
         return;
     }
     if (!state.clip.w || !state.clip.h) return;
+    settle();
     const auto t = state.transform;
     constexpr size_t portion = 4096 * spriteStride;
     for (size_t from = 0; from < items.size(); from += portion) {

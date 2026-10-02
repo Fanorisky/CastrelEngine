@@ -1,0 +1,12 @@
+0
+1 touch0=20,10 mouse=20,10 mouse1
+3 touch0=80,50 mouse=80,50 mouse1
+4 mouse=81,50
+8 touch0=50,50 mouse=50,50 mouse1
+9 touch0=50,80 mouse=50,80 mouse1
+10 touch0=50,50 mouse=50,50 mouse1
+11 mouse=50,50
+13 mouse=51,50
+15 mouse=20,10 mouse1
+16 mouse=20,50 mouse1
+17 mouse=20,50

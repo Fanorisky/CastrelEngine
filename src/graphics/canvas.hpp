@@ -81,8 +81,18 @@ class Canvas {
         double left = 1e30, top = 1e30, right = -1e30, bottom = -1e30;
         SoftwareTexture texture{nullptr, SDL_DestroyTexture};
         SDL_Texture* below = nullptr;
+        // A single image under color filters needs no picture of its own, so wait for a second shape.
+        bool waits = false;
+        struct Held {
+            castrel::Quad quad;
+            int64_t image;
+            SDL_Rect clip;
+        };
+        std::optional<Held> held;
     };
     std::vector<Group> groups;
+    // Opens the pictures of all groups that still wait.
+    void settle();
     std::unique_ptr<Layers> layers;
     void finishGroup();
     void blendGroup(filter::Pixels&, const State& outer);
@@ -130,6 +140,7 @@ class Canvas {
     bool grouped() const { return !groups.empty(); }
     void touchAll() {
         if (groups.empty()) return;
+        settle();
         touch(0, 0);
         touch(width, height);
     }

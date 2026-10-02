@@ -195,6 +195,15 @@ struct Quad {
     std::array<uint8_t, 4> color;
 };
 class Shading;
+// Color matrices that one shape goes through on its own, and how much of the result is seen.
+struct Tone {
+    static constexpr int most = 4;
+    int count = 0;
+    float opacity = 1;
+    std::array<std::array<float, 16>, most> turns{};
+    std::array<std::array<float, 4>, most> moves{};
+    bool operator==(const Tone&) const = default;
+};
 class Device {
   public:
     struct Vertex {
@@ -215,7 +224,16 @@ class Device {
         bool own = false;
         // Where the outline of letters lies in an image of distances, or zero.
         float edge = 0;
+        // The place in `tones` plus one, or zero.
+        size_t tone = 0;
     };
+    std::vector<Tone> tones;
+    struct ToneProgram {
+        Program program;
+        GLint scale, count, opacity, turns, moves, mixing;
+        ToneProgram();
+    };
+    std::optional<ToneProgram> toneProgram;
     struct LetterProgram {
         Program program;
         GLint scale, edge, mixing;
@@ -309,7 +327,8 @@ class Device {
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
-                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false, float edge = 0);
+                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false, float edge = 0,
+                 size_t tone = 0);
     static void describe();
     void initialize();
     void allocate();
@@ -388,7 +407,8 @@ class Device {
     void release(int64_t handle);
     // Needs no active context. The caller fills six vertices for each shape.
     std::span<Vertex> quads(size_t count, int64_t handle, int mode, const SDL_Rect& clip);
-    void quad(const Quad&, int64_t handle, int mode, const SDL_Rect& clip, float edge = 0);
+    void quad(const Quad&, int64_t handle, int mode, const SDL_Rect& clip, float edge = 0,
+              const Tone* tone = nullptr);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip,
                   int64_t shader = 0);
     TileWindow& tileWindow(const void* map);

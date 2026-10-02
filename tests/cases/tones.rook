@@ -1,0 +1,36 @@
+import game
+import game.filters as filters
+import game.graphics as gfx
+import game.sprites as sprites
+
+// The left half draws each picture alone, and the right half together with a shape that nobody sees.
+fn both(run: fn()) {
+    for side in 0..2 {
+        gfx.transform(side * 160, 0, 0, 1, 1)
+        run()
+        if side == 1 { gfx.rectangle(4, 4, 1, 1, gfx.Color(0xffffff, 0)) }
+        filters.end()
+        gfx.pop()
+    }
+}
+
+fn main() {
+    window(320, 120, "Tones", 1)
+    let half = texture("half.png")
+    let warm = texture("warm.png")
+    let look = [filters.saturation(0.55), filters.tint(gfx.Color(0x8fe8ff), 0.25)]
+    while running() {
+        clear(0x203040)
+        both(fn() { filters.begin(look); sprites.Region(warm, 0, 0, 16, 16).draw(10, 10) })
+        both(fn() { filters.begin(look); gfx.rectangle(40, 10, 16, 16, gfx.Color(0xff8040, 0.6)) })
+        both(fn() { gfx.opacity(0.5); filters.begin([filters.brightness(1.8), filters.invert()]); sprites.Region(warm, 0, 0, 16, 16).draw(70, 10) })
+        both(fn() { gfx.blend(gfx.ADD); filters.begin(look); sprites.Region(warm, 0, 0, 16, 16).draw(100, 10) })
+        both(fn() { filters.begin(look); gfx.rectangle(10, 40, 16, 16, gfx.Color(0xff0000)); sprites.Region(half, 0, 0, 16, 16).draw(18, 44) })
+        both(fn() { filters.begin([filters.shadow(5, 5, 0, gfx.Color(0xffffff))]); filters.begin(look); sprites.Region(warm, 0, 0, 16, 16).draw(40, 40); filters.end() })
+        both(fn() { filters.begin([filters.invert()]); sprites.Region(warm, 0, 0, 16, 16).draw(70, 40); filters.begin(look); sprites.Region(warm, 0, 0, 16, 16).draw(78, 44); filters.end() })
+        both(fn() { filters.begin(look) })
+        for i in 0..24 { filters.begin(look); sprites.Region(warm, 0, 0, 16, 16).draw(8 + i * 12, 80); filters.end() }
+        present()
+    }
+    print("ok")
+}
