@@ -4,6 +4,8 @@ import game
 extern fn castrelFullscreen() -> Bool
 extern fn castrelSetFullscreen(on: Bool) -> Bool
 extern fn castrelSafeArea() -> [Float]
+extern fn castrelKeyboardArea() -> [Float]
+extern fn castrelKeyboardPan(on: Bool)
 extern fn castrelSetWindowSize(width: Int, height: Int) -> Bool
 extern fn castrelVsync() -> Bool
 extern fn castrelSetVsync(on: Bool) -> Bool
@@ -19,6 +21,15 @@ fn safeArea() -> Box {
     let area = castrelSafeArea()
     return Box(area[0], area[1], area[2], area[3])
 }
+
+// The part of the canvas that is covered by an on-screen keyboard. Its height is 0 while the keyboard is closed.
+fn keyboardArea() -> Box {
+    let area = castrelKeyboardArea()
+    return Box(area[0], area[1], area[2], area[3])
+}
+// Android moves the whole picture up when the keyboard would cover the text field. Turn this off
+// to make room with keyboardArea() instead.
+fn keyboardPan(on: Bool) { castrelKeyboardPan(on) }
 
 // The window as of the start of this frame, in window units rather than canvas pixels.
 fn windowWidth() -> Int { return castrelWindowWidth() }

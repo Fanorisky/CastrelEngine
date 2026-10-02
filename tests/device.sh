@@ -35,6 +35,11 @@ expect() {
 check true
 adb logcat -d | grep -F "OpenGL renderer:"
 adb logcat -d | grep -F "device kernels: gpu=true"
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell input tap 300 100
+expect "device keyboard: open"
+adb shell input keyevent BACK
+expect "device keyboard: closed"
 pid=$(adb shell pidof org.castrel.device)
 adb logcat -c
 adb shell input keyevent HOME

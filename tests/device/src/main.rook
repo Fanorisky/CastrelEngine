@@ -1,5 +1,6 @@
 import game
 import game.display as display
+import game.input as input
 import game.save as save
 import game.shader as shader
 import game.system as system
@@ -37,11 +38,20 @@ fn main() {
     window(320, 180, "Device", 1)
     var reported = false
     var away = false
+    var covered = 0.0
+    display.keyboardPan(false)
     while running() {
         // Games save their progress here, so it must run before the game stops.
         if away != castrelUnfocused() {
             away = !away
             if away { print("device paused") } else { print("device resumed") }
+        }
+        if pressed("mouse1") { if input.textInputActive() { input.stopTextInput() } else { input.startTextInput() } }
+        let keyboard = display.keyboardArea()
+        if keyboard.h != covered {
+            covered = keyboard.h
+            assert(keyboard.y + keyboard.h == canvasHeight() && covered < canvasHeight(), "the keyboard is at the bottom")
+            if covered > 0 { print("device keyboard: open") } else { print("device keyboard: closed") }
         }
         clear(0x102030)
         rect(10, 10, 20, 12, 0xffaa00)

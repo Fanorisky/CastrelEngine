@@ -116,6 +116,41 @@ class Hud extends App {
 fn main() { run(Hud(), 320, 180, "HUD", 3) }
 ```
 
+## Make room for the keyboard
+
+Android moves the whole picture up when the keyboard would cover a text field. A button below the field can still be covered. To place things yourself, turn this off with `display.keyboardPan(false)` and read `display.keyboardArea()` in every frame. Its height is 0 while the keyboard is closed.
+
+```rook
+import game
+import game.display as display
+import game.ui as ui
+
+class Chat extends App {
+    var root: ui.Root = ui.Root()
+    var line: ui.TextInput = ui.TextInput(0, 0, 240, 24)
+    var send: ui.Button = ui.Button("Send", 0, 0, 64, 24)
+
+    override fn init() {
+        display.keyboardPan(false)
+        this.root.add(this.line)
+        this.root.add(this.send)
+    }
+
+    override fn update(dt: Float) {
+        let top = display.keyboardArea().y - 30
+        this.line.place(6, top, 240, 24)
+        this.send.place(250, top, 64, 24)
+        this.root.update()
+    }
+
+    override fn draw() { clear(0x171633); this.root.draw() }
+}
+
+fn main() { run(Chat(), 320, 180, "Chat", 3) }
+```
+
+On a computer and in a browser the area is always empty. In tests, `keyboard=80` in an [input file](/guide/testing) opens a keyboard of that height.
+
 ## Take a screenshot
 
 `display.screenshot(path)` saves the canvas as a PNG without bars. Call it at the end of `draw`. In `update` it would save the previous frame. It returns `false` if the file cannot be written.

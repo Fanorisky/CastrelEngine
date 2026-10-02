@@ -34,6 +34,7 @@ class Input {
         std::map<int, SDL_Point> touches;
         std::optional<std::array<double, 3>> pull;
         std::vector<std::pair<std::string, std::string>> messages;
+        int keyboard = 0;
     };
     struct Device {
         SDL_JoystickID id;
@@ -159,6 +160,8 @@ class Input {
     // What an input method still puts together, and where its cursor stands in letters.
     std::string composing;
     int composingAt = 0;
+    // How much of the canvas the on-screen keyboard of a replay covers.
+    int keyboard = 0;
     // A key, mouse button or "gamepad.NAME" that went down in this step, or nothing.
     std::string pressedSource() const;
     std::vector<std::string> dropped;

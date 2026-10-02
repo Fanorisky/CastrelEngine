@@ -133,7 +133,9 @@ void Input::parse(Snapshot& s, std::string token) {
             pull[i] = number(rest.substr(0, comma), -16., 16.);
             if (i < 2) rest.remove_prefix(comma + 1);
         }
-    } else if (key.starts_with("resize="))
+    } else if (key.starts_with("keyboard="))
+        s.keyboard = number(key.substr(9), 0, 8192);
+    else if (key.starts_with("resize="))
         s.resize = pair(key.substr(7), 1);
     else if (key == "focus=lost")
         s.pause = true;
@@ -646,6 +648,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             t.position = point;
         }
         text = s.text;
+        keyboard = s.keyboard;
         composing = s.composing;
         composingAt = int(SDL_utf8strlen(composing.c_str()));
         dropped = s.dropped;

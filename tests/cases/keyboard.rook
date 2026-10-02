@@ -1,0 +1,14 @@
+import game.display as display
+
+fn main() {
+    window(320, 180, "Keyboard", 1)
+    display.keyboardPan(false)
+    let heights = [0, 80, 80, 0]
+    for height in heights {
+        let area = display.keyboardArea()
+        assert(area.x == 0 && area.w == 320 && area.h == height && area.y == 180 - height, "keyboard ${frame()}: ${area.h}")
+        clear(0)
+        present()
+    }
+    print("ok")
+}

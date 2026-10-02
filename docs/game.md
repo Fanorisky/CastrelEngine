@@ -292,6 +292,8 @@ The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()`
 | `setFullscreen(on)`, `toggleFullscreen()` | Enter or leave borderless fullscreen on the current display. Return `false` when the system refuses |
 | `fullscreen()` | True while the window is fullscreen |
 | `safeArea()` | Returns the `Box` of the canvas that is clear of notches, rounded corners and system bars |
+| `keyboardArea()` | Returns the `Box` of the canvas that an on-screen keyboard covers on Android. Its height is 0 while the keyboard is closed and on other systems |
+| `keyboardPan(on)` | Whether Android moves the picture so that the keyboard does not cover the text field. On by default |
 | `windowWidth()`, `windowHeight()` | The window size at the start of the frame, in window units |
 | `setWindowSize(width, height)` | Resize the window to 1–8192 units per side. The canvas follows the [scale mode](#window-scaling). In fullscreen the size applies on leaving. Returns `false` when the system keeps another size |
 | `setVsync(on)`, `vsync()` | Present on the display's refresh. `targetFPS` still limits the frame rate. `setVsync` returns `false` when the driver refuses |

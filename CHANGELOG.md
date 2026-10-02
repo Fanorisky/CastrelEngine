@@ -24,6 +24,8 @@
   `--watch` and a tree of the page, and the compiler warns about rules that fit no element.
 - `examples/skins` is a game screen with three looks that only differ in their style sheet.
 - While a mouse button or finger is held, only what it first touched is hovered, and a finger that went up hovers nothing.
+- `display.keyboardArea()` tells how much of the canvas the keyboard of Android covers, and `display.keyboardPan(false)`
+  keeps Android from moving the picture.
 - A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
   several times faster.
 - Pages and windows start beside a notch, and side bars and shades continue below it.

@@ -4,6 +4,7 @@
 #include "assets.hpp"
 #include "audio.hpp"
 #include "bridge.hpp"
+#include "keyboard.hpp"
 #include "castrel/frame.h"
 #include "device.hpp"
 #include "documents.hpp"
@@ -935,6 +936,9 @@ struct Game final : Platform {
             count -= input.touches[i].held && panel.blocksTouch(i);
         return count;
     }
+#ifdef __ANDROID__
+    ScreenKeyboard keyboard;
+#endif
     Bridges bridges{input.messages, opts.headless || !opts.input.empty()};
     std::string bridgeText;
     bool nextMessage(const char* bridge) {
@@ -1113,6 +1117,26 @@ struct Game final : Platform {
         if (!SDL_SetWindowFullscreen(win.get(), on)) return false;
         SDL_SyncWindow(win.get());
         return fullscreen() == on;
+    }
+    // What the on-screen keyboard covers, without a height while it is closed.
+    CvValue keyboardArea(CvContext* ctx) {
+        float top = float(height);
+        if (opts.headless || !opts.input.empty()) top -= float(std::min(input.keyboard, height));
+#ifdef __ANDROID__
+        else if (const int covered = keyboard.height(); covered > 0) {
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(win.get(), &w, &h);
+            top = std::clamp(toCanvas(0, float(h - covered), width, height, w, h, input.scaleMode).y, 0.f, top);
+        }
+#endif
+        const CvValue values[]{cv_float(0), cv_float(top), cv_float(width), cv_float(float(height) - top)};
+        return cv_array(ctx, 4, values);
+    }
+    void keyboardPan([[maybe_unused]] bool on) {
+        requireScreen();
+#ifdef __ANDROID__
+        if (opts.input.empty()) keyboard.pan(on);
+#endif
     }
     CvValue safeArea(CvContext* ctx) const {
         SDL_Rect area;

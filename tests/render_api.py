@@ -1,5 +1,6 @@
 """Check the Rook, bytecode and both native paths against the same input on each backend."""
 import io
+import itertools
 import os
 from pathlib import Path
 import re
@@ -254,9 +255,14 @@ def tones():
     warm = Image.new("RGBA", (16, 16))
     warm.putdata([(255, x * 15, y * 9, 255 - x * 6) for y in range(16) for x in range(16)])
     warm.save(folder / "warm.png")
-    pictures = []
+    def wanted(x, y):
+        color, alpha = [1, x * 15 / 255, y * 9 / 255], (255 - x * 6) / 255
+        gray = sum(c * part for c, part in zip(color, (0.299, 0.587, 0.114)))
+        color = [min(1, gray * 0.45 + c * 0.55) for c in color]
+        color = [c * 0.75 + tint / 255 * 0.25 for c, tint in zip(color, (0x8f, 0xe8, 0xff))]
+        return [c * 255 * alpha + below * (1 - alpha) for c, below in zip(color, (0x20, 0x30, 0x40))]
+
     for renderer, image, stats in compare("tones", folder):
-        pictures.append(image)
         left, right = image.crop((0, 0, 160, 70)), image.crop((160, 0, 320, 70))
         worst = max(max(pixel) for pixel in ImageChops.difference(left, right).getdata())
         assert worst <= 2, (renderer, worst)
@@ -264,8 +270,11 @@ def tones():
         if renderer == "gl":
             # Pictures with the same filters share one call.
             assert stats["draws"] < 60, stats
-    worst = max(max(pixel) for pixel in ImageChops.difference(*pictures).getdata())
-    assert worst <= 4, worst
+            # SDL 3.4 darkens translucent images on a transparent surface, so only OpenGL is exact.
+            for x, y in itertools.product(range(16), range(16)):
+                for left, top in ((10, 10), (8, 80), (284, 80)):
+                    pixel = image.getpixel((left + x, top + y))
+                    assert all(abs(a - b) <= 2 for a, b in zip(pixel, wanted(x, y))), (x, y, pixel, wanted(x, y))
 
 
 def sharp():
