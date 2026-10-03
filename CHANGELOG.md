@@ -1,51 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,
   split views, context menus, switches, radio buttons, number fields, a color picker, short notes and labels with
   colors and links. The larger ones are in `game.ui.data` and `game.ui.widgets`, next to
   `darkTheme()` and `lightTheme()`.
-- Controls can be dragged and dropped with a mouse, finger, keyboard or gamepad. They show when they are pressed,
-  and `theme.touchSize` lets taps close to a small control count.
-- Lists scroll sideways, bounce and snap to pages. `root.fill()` keeps an interface clear of notches, `stackBelow`
-  turns rows into columns, and menus and dropdowns can float above everything else.
-- Built-in controls outside of the visible part of a list are not drawn.
-- `examples/panels` 1.1 checks interface files while compiling, with the line and column of a mistake, and gives
-  every ID a typed name. It knows the new controls and styles for `:hover`, `:press`, `:focus` and `:disabled`.
 - `game.ui.windows` has windows that move, resize and fold, message boxes, menu bars, tab views, accordions and side
   bars. `game.ui.forms` has forms with checks, calendars, ranges, tags and property grids. `game.ui.play` has
   meters, cooldowns, radial menus, key binding, hints that follow the device, and dialogue.
+- Controls can be dragged and dropped with a mouse, finger, keyboard or gamepad. They show when they are pressed,
+  and `theme.touchSize` lets taps close to a small control count.
 - Controls can turn, scale, fade and move without changing the layout. `game.ui.skin` draws pictures with fixed
   edges, gradients, borders and shadows behind them.
-- `examples/panels` 1.2 shows the data of the program in a page: `{game.health}`, `bind`, `if`, `each` and templates
-  with typed parameters. The compiler checks the code in the file. Style sheets have nested rules, variables, mixins,
-  arithmetic, `@media`, transitions, `@keyframes` and filters. F12 shows which rules hold while the game runs with
-  `--watch` and a tree of the page, and the compiler warns about rules that fit no element.
+- Lists scroll sideways, bounce and snap to pages. `root.fill()` keeps an interface clear of notches, `stackBelow`
+  turns rows into columns, and menus and dropdowns can float above everything else.
+- `examples/panels` 1.2 checks interface files while compiling, with the line and column of a mistake, and gives every
+  ID a typed name. A page shows the data of the program: `{game.health}`, `bind`, `if`, `each` and templates with
+  typed parameters. The compiler checks the code in the file. Style sheets have states such as `:hover` and `:press`,
+  nested rules, variables, mixins, arithmetic, `@media`, transitions, `@keyframes` and filters. F12 shows which rules
+  hold while the game runs with `--watch` and a tree of the page, and the compiler warns about rules that fit no
+  element.
 - `examples/skins` is a game screen with three looks that only differ in their style sheet.
-- While a mouse button or finger is held, only what it first touched is hovered, and a finger that went up hovers nothing.
-- `display.keyboardArea()` tells how much of the canvas the keyboard of Android covers, and `display.keyboardPan(false)`
-  keeps Android from moving the picture.
-- Text fields keep the order of deleting and typing, so corrections of on-screen keyboards arrive complete. Games with
-  their own fields read `input.typedParts()`.
-- The Windows SDK is built with the UCRT64 environment of MSYS2, since MINGW64 is going away. `rook bundle` needs its
-  terminal and compiler too.
-- A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
-  several times faster.
-- Pages and windows start beside a notch, and side bars and shades continue below it.
 - Text fields show the unfinished words of input methods for Chinese, Japanese and Korean, and
   `input.cursorShape()` changes the pointer.
+- Text fields keep the order of deleting and typing, so corrections of on-screen keyboards arrive complete. Games with
+  their own fields read `input.typedParts()`.
+- `display.keyboardArea()` tells how much of the canvas the keyboard of Android covers, and `display.keyboardPan(false)`
+  keeps Android from moving the picture.
+- Pages and windows start beside a notch, and side bars and shades continue below it.
+- While a mouse button or finger is held, only what it first touched is hovered, and a finger that went up hovers nothing.
+- Built-in controls outside of the visible part of a list are not drawn.
+- A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
+  several times faster.
 - Native games only contain the functions they use, so they build faster and get smaller.
+- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
 - Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
   Adaptive quality accounts for short and long refresh intervals that average out over a full window.
-- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
+- The Windows SDK is built with the UCRT64 environment of MSYS2, since MINGW64 is going away. `rook bundle` needs its
+  terminal and compiler too.
 - The Collisions sample limits how many pixels it draws on dense screens. Sprites plays the full run
   animation, and Render Passes uses a shader to display all four pictures without reading pixels back.
 - Masks show their object again on the web when `gfx.antialias()` is on.
 - The software renderer puts pictures at part pixels on the same pixel as OpenGL.
 - The knight of `examples/spritebake` holds its sword in front of the body.
-
-## 0.5.0
 
 - `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
   quarter of the graphics memory or less, also inside GLB models. Android and the web get the format of
