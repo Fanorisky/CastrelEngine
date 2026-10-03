@@ -126,10 +126,11 @@ fn main() {
     touch = repo / "tests/cases/touch.rook"
     run(rook, "build", touch, "-o", "touch.rbc")
     run(rook, "build", touch, "--native", "-o", "touch-app")
-    for name in ("scroll_drag", "hover", "keyboard", "correction", "controls", "lists"):
+    for name in ("scroll_drag", "hover", "keyboard", "correction", "code", "controls", "lists"):
         case = repo / "tests/cases" / name
         assert run(rook, "run", case.with_suffix(".rook"), "--headless",
                    "--input", case.with_suffix(".input")).stdout == "ok\n"
+    assert run(rook, "run", repo / "tests/cases/document.rook", "--headless").stdout == "ok\n"
     case = repo / "tests/cases/parts"
     run(rook, "build", case.with_suffix(".rook"), "--native", "-o", "parts-app")
     for cmd in ((rook, "run", case.with_suffix(".rook")), ("./parts-app",)):

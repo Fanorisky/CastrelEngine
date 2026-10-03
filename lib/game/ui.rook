@@ -25,7 +25,8 @@ private fn again(held: Float) -> Bool {
     if now < 0 { return false }
     return now < delta() || int(now / REPEAT_EVERY) != int((now - delta()) / REPEAT_EVERY)
 }
-private fn typed(key: String) -> Bool { return pressed(key) || again(input.heldFor(key)) }
+// Whether a key went down, or acts again because it is held.
+fn typed(key: String) -> Bool { return pressed(key) || again(input.heldFor(key)) }
 fn padPressed(button: String) -> Bool {
     for i in 0..gamepadCount() { if gamepadPressed(i, button) { return true } }
     return false
@@ -395,6 +396,8 @@ class Control {
     fn scrolls() -> Bool { return false }
     // Whether it reads all keys and buttons itself while it is in focus, so that none of them moves the focus.
     fn takesKeys() -> Bool { return false }
+    // Whether it uses the keys that move the focus itself. The pointer still takes the focus away.
+    fn keepsFocus() -> Bool { return false }
     // Whether it only takes a press that misses the controls on top of it.
     fn backdrop() -> Bool { return false }
     // Whether a long press does something else than a short one.
@@ -2474,6 +2477,7 @@ class FocusManager {
         if this.cargo.length > 0 && !this.byKey { return }
         if this.waiting.length > 0 { this.finishTap(); return }
         if !this.navigation && !this.acceptsText() { return }
+        if this.focused() && this.current[0].keepsFocus() { return }
         // The input method uses the keys.
         if this.acceptsText() && input.composingText() != "" { return }
         let stick = this.stickStep()

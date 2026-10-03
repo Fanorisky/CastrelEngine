@@ -1,0 +1,28 @@
+import game
+import game.math as gmath
+
+/* A small ship that turns towards the pointer
+   and leaves a trail of sparks. */
+class Ship {
+    var place: Vec2
+    var speed: Float = 140.5
+    private var angle: Float = 0
+    private var sparks: [Spark] = []
+
+    fn update(dt: Float) {
+        let wanted = atan2(mouseY() - this.place.y, mouseX() - this.place.x)
+        this.angle = gmath.turnTowards(this.angle, wanted, 4 * dt)
+        if down("mouse1") {
+            this.place.x += cos(this.angle) * this.speed * dt
+            this.place.y += sin(this.angle) * this.speed * dt
+            this.sparks.push(Spark(this.place, 0.6)) // behind the ship
+        }
+        for spark in this.sparks { spark.age += dt }
+        while this.sparks.length > 0 && this.sparks[0].age > this.sparks[0].life { this.sparks.remove(0) }
+    }
+
+    fn draw() {
+        for spark in this.sparks { circle(spark.place.x, spark.place.y, 3 - spark.age * 5, 0xffd27a) }
+        text("speed ${int(this.speed)} at \"${int(this.place.x)}\"", 8, 8, 0xeaf0ff, 1)
+    }
+}

@@ -1,0 +1,80 @@
+// A code editor for long files, with the time that a change takes.
+import game
+import game.assets as assets
+import game.display as display
+import game.graphics as gfx
+import game.text as fonts
+import game.ui as ui
+import game.ui.code as code
+import strings
+import time
+
+class Editor extends App {
+    private var root: ui.Root = ui.Root()
+    private var area: code.CodeArea = code.CodeArea(code.Document())
+    private var files: [code.Document] = []
+    private var tabs: [ui.Button] = []
+    private var frames: Int = 0
+    private var since: Int = 0
+    private var fps: Int = 0
+    private var last: Float = 0
+    private var worst: Float = 0
+
+    private fn open(name: String, content: String) {
+        let index = this.files.length
+        this.files.push(code.Document(content, code.languageOf(name)))
+        let tab = ui.Button(name, 0, 0, 96, 24)
+        tab.clicked.connect(fn(unused: Int) { this.show(index) })
+        this.tabs.push(tab)
+        this.root.add(tab)
+    }
+    private fn show(index: Int) {
+        this.area.document = this.files[index]
+        this.area.showCursor()
+        for i in 0..this.tabs.length { this.tabs[i].marked = i == index }
+        this.worst = 0
+    }
+    override fn init() {
+        gfx.scaleMode("expand")
+        gfx.sharp()
+        display.keyboardPan(false)
+        this.root.theme.useFont(fonts.load("jetbrains-mono.ttf", 12))
+        let ship = assets.TextFile("ship.rook.txt").read()
+        let lines = strings.split(strings.trimEnd(ship) + "\n", "\n")
+        let long: [String] = []
+        while long.length < 5000 { for line in lines { if long.length < 5000 { long.push(line) } } }
+        this.open("long.rook", strings.join(long, "\n"))
+        this.open("ship.rook", ship)
+        this.open("data.json", "{\n  \"name\": \"editor\",\n  \"lines\": [1, 2.5, true],\n  \"empty\": null\n}\n")
+        this.root.add(this.area)
+        this.show(0)
+    }
+    override fn update(dt: Float) {
+        let safe = display.safeArea()
+        for i in 0..this.tabs.length { this.tabs[i].place(safe.x + 4 + i * 100, safe.y + 3, 96, 24) }
+        this.area.place(safe.x, safe.y + 30, safe.w, safe.h - 30)
+        let version = this.area.document.version
+        let start = time.monotonicMillis()
+        this.root.update()
+        if this.area.document.version != version {
+            this.last = time.monotonicMillis() - start
+            this.worst = max(this.worst, this.last)
+        }
+    }
+    override fn draw() {
+        clear(0x141b26)
+        this.root.draw()
+        this.frames += 1
+        let now = time.monotonicMillis()
+        if now - this.since >= 500 {
+            this.fps = int(this.frames * 1000.0 / (now - this.since) + 0.5)
+            this.frames = 0
+            this.since = now
+        }
+        let safe = display.safeArea()
+        this.root.theme.write("${this.fps} fps  change ${int(this.last)} ms, worst ${int(this.worst)}  line ${this.area.document.caret.line + 1}/${this.area.document.lineCount()}",
+                              safe.x + 312, safe.y + 8, 0x9fb0c8)
+    }
+}
+
+fn main() { run(Editor(), 720, 360, "Editor", 2) }

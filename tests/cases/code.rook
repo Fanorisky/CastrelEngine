@@ -1,0 +1,49 @@
+import game.system as system
+import game.ui as ui
+import game.ui.code as code
+
+fn main() {
+    window(320, 160, "Code", 1)
+    let root = ui.Root()
+    let area = code.CodeArea(code.Document("fn a() {\n    b()\n}\n", code.rook()), 0, 0, 320, 160)
+    root.add(area)
+    area.goTo(1, 6)
+    root.focus.focus(area)
+    var changes = 0
+    area.changed.connect(fn(document: code.Document) { changes += 1 })
+    let wanted = [
+        "fn a() {\n    b(\"\")\n}\n",
+        "fn a() {\n    b(\"x\")\n}\n",
+        "fn a() {\n    b(\"x\")\n}\n",
+        "fn a() {\n    b(\"x\")\n}\n",
+        "fn a() {\n    b(\"x\") {\n        \n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        teh\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        // the\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\n",
+        "",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\n",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\né😀",
+        "fn a() {\n    b(\"x\") {\n        the\n    }\n}\né"
+    ]
+    for step in 0..40 {
+        root.update()
+        if step % 2 == 0 && step / 2 < wanted.length {
+            assert(area.document.text() == wanted[step / 2], "step ${step}: '${area.document.text()}'")
+        }
+        if step == 6 { area.document.select(code.Place(1, 10), code.Place(1, 10)); area.document.insert(" ") }
+        if step == 17 { area.document.selectAll() }
+        if step == 19 { assert(area.document.line(2) == "            the" && area.document.line(5) == "", "indent") }
+        if step == 31 { assert(area.document.caret == code.Place(1, 0), "click: ${area.document.caret.line}") }
+        if step == 33 { assert(area.document.selection() == "    b", "drag: '${area.document.selection()}'") }
+        if step == 35 { assert(area.document.caret == code.Place(5, 1) && !area.document.selected(), "end of the text") }
+        if step == 37 { assert(area.document.caret == code.Place(4, 1), "up") }
+        clear(0)
+        root.draw()
+        present()
+    }
+    assert(changes == 14, "changes: ${changes}")
+    print("ok")
+}

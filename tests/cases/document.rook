@@ -1,0 +1,85 @@
+import game.ui.code as code
+import strings
+import time
+
+private fn listed(values: [Int]) -> String {
+    let parts: [String] = []
+    for value in values { parts.push(str(value)) }
+    return strings.join(parts, " ")
+}
+private fn colors(document: code.Document) -> String {
+    let parts: [String] = []
+    while document.color(1000) {}
+    for i in 0..document.lineCount() { parts.push(listed(document.runs(i))) }
+    return strings.join(parts, ";")
+}
+private fn offset(text: String, place: code.Place) -> Int {
+    let lines = strings.split(text, "\n")
+    var at = place.column
+    for i in 0..place.line { at += lines[i].length + 1 }
+    return at
+}
+fn main() {
+    window(160, 90, "Document", 1)
+    let language = code.rook()
+    let runs: [Int] = []
+    assert(language.paint("let a = \"x\${f(1)}y\" // no", 0, runs) == 0, "state")
+    assert(listed(runs) == "0 4 4 0 8 2 12 6 13 0 14 3 15 0 16 2 20 1", "runs: ${listed(runs)}")
+    assert(language.paint("a /* b /* c */", 0, []) == 1 && language.paint("*/ x", 1, []) == 0, "nested comments")
+
+    let first = code.Document("one\r\ntwo é😀\r\n", code.rook())
+    assert(first.lineCount() == 3 && first.text() == "one\r\ntwo é😀\r\n", "line ends")
+    first.select(code.Place(1, 9), code.Place(1, 9))
+    first.erase(-1)
+    assert(first.line(1) == "two é", "emoji: ${first.line(1)}")
+    first.insert("a", 1); first.insert("b", 1)
+    first.pause()
+    first.insert("c", 1)
+    first.undo()
+    assert(first.line(1) == "two éab", "undo a letter")
+    first.undo()
+    assert(first.line(1) == "two é", "undo a word")
+    first.undo()
+    assert(first.line(1) == "two é😀" && !first.undo(), "undo everything")
+    first.redo(); first.redo(); first.redo()
+    assert(first.text() == "one\r\ntwo éabc\r\n" && !first.redo(), "redo: ${first.text()}")
+    first.select(code.Place(0, 0), code.Place(0, 0))
+    assert(first.stepWord(first.stepWord(code.Place(1, 0), 1), -1) == code.Place(1, 0), "words")
+
+    // A letter in a long text only colors its own line again.
+    let long = code.Document(strings.repeat("let a = 1\n", 5000), language)
+    assert(long.color(4999) && !long.color(10), "a part at a time")
+    long.replace(code.Place(2000, 9), code.Place(2000, 9), "2")
+    assert(!long.color(1), "one line")
+    long.replace(code.Place(2000, 0), code.Place(2000, 0), "/*")
+    assert(long.color(100), "everything below")
+
+    // Random changes against a plain text.
+    var chance = 7
+    let pick = fn(count: Int) -> Int { chance = (chance * 1103515245 + 12345) % 2147483648; return chance / 65536 % count }
+    let pieces = ["x", "", "\n", "/*", "*/", "\"", "let q = 5\n", "// é\nfn go() {\n}\n", "\${", "😀"]
+    var text = strings.repeat("fn main() { let a = \"b\" } // c\n", 40)
+    let document = code.Document(text, language)
+    let start = text
+    document.color(17)
+    for i in 0..600 {
+        let end = document.end()
+        var from = document.fit(code.Place(pick(end.line + 1), pick(31)))
+        var to = document.fit(code.Place(from.line + pick(3), pick(31)))
+        if to.isBefore(from) { let old = from; from = to; to = old }
+        let piece = pieces[pick(pieces.length)]
+        let a = offset(text, from)
+        let b = offset(text, to)
+        text = substring(text, 0, a) + piece + substring(text, b, text.length - b)
+        document.replace(from, to, piece, pick(3))
+        assert(document.text() == text, "change ${i}")
+        document.color(pick(13))
+        if i % 25 == 0 { assert(colors(document) == colors(code.Document(text, language)), "colors after change ${i}") }
+    }
+    while document.undo() { document.color(3) }
+    assert(document.text() == start, "undo everything")
+    assert(colors(document) == colors(code.Document(start, language)), "colors after undo")
+    while document.redo() {}
+    assert(document.text() == text, "redo everything")
+    print("ok")
+}

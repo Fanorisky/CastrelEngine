@@ -1,0 +1,37 @@
+0 text="
+1
+2 text=x
+3
+4 text="
+5
+6
+7 text={
+8 enter
+9
+10 text=teh
+11
+12 text=%08%08he
+13
+14 ctrl /
+15
+16 ctrl /
+17
+18
+19 tab
+20 ctrl z
+21
+22 ctrl a delete
+23
+24 ctrl z
+25 ctrl end
+26 text=é😀
+27
+28 backspace
+29
+31 mouse=34,15 mouse1
+33 mouse=64,15 mouse1
+34 mouse=64,15
+35 ctrl end
+36 mouse=64,15
+37 up
+38 mouse=64,15

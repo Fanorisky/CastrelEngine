@@ -1,0 +1,992 @@
+namespace game.ui.code
+import game
+import game.display as display
+import game.events as events
+import game.graphics as gfx
+import game.input as input
+import game.system as system
+import game.text as fonts
+import game.touch as touch
+import game.ui as ui
+import bytes
+import collections
+import strings
+
+// A place between two characters. Lines and columns count from 0.
+struct Place {
+    var line: Int = 0
+    var column: Int = 0
+    operator ==(other: Place) -> Bool { return this.line == other.line && this.column == other.column }
+    fn isBefore(other: Place) -> Bool {
+        return this.line < other.line || this.line == other.line && this.column < other.column
+    }
+}
+
+// What a piece of code is, for its color.
+const PLAIN = 0
+const COMMENT = 1
+const TEXT = 2
+const NUMBER = 3
+const KEYWORD = 4
+const TYPE = 5
+const CALL = 6
+const NOTE = 7
+
+private fn isDigit(c: Int) -> Bool { return c >= 48 && c <= 57 }
+private fn isLetter(c: Int) -> Bool { return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95 || c > 127 }
+private fn isSpace(c: Int) -> Bool { return c == 32 || c == 9 }
+private fn same(points: [Int], at: Int, part: [Int]) -> Bool {
+    if part.length == 0 || at + part.length > points.length { return false }
+    for i in 0..part.length { if points[at + i] != part[i] { return false } }
+    return true
+}
+
+// Finds the colors of a line. The number that goes in is what the line before gave back, or 0 for the first line.
+class Language {
+    /// What starts a comment until the end of the line.
+    var comment: String = ""
+    /// How far a block is indented.
+    var indent: Int = 4
+    /// Puts the start and the kind of every piece into `runs`.
+    fn paint(line: String, state: Int, runs: [Int]) -> Int { return 0 }
+}
+
+// Languages with words, numbers, texts in double quotes and comments with slashes.
+class Words extends Language {
+    private var words: collections.Map<String, Bool> = collections.Map<String, Bool>()
+    private var blocks: Bool = false
+    private var keys: Bool = false
+    private var slashes: [Int] = []
+    constructor(words: String, comment: String = "//", blocks: Bool = true, keys: Bool = false) {
+        for word in strings.split(words, " ") { this.words.set(word, true) }
+        this.comment = comment
+        this.slashes = strings.codePoints(comment)
+        this.blocks = blocks
+        // A text before a colon is the name of a value.
+        this.keys = keys
+    }
+    private fn run(runs: [Int], at: Int, kind: Int) {
+        if runs.length > 0 && runs[runs.length - 1] == kind { return }
+        runs.push(at)
+        runs.push(kind)
+    }
+    // The state is the depth of block comments.
+    override fn paint(line: String, state: Int, runs: [Int]) -> Int {
+        let points = strings.codePoints(line)
+        let length = points.length
+        var depth = state
+        var at = 0
+        // How many braces are open in each ${...} around.
+        let splices: [Int] = []
+        while at < length {
+            let c = points[at]
+            let next = match at + 1 < length { true => points[at + 1], false => 0 }
+            if depth > 0 {
+                this.run(runs, at, COMMENT)
+                if c == 42 && next == 47 { depth -= 1; at += 2 }
+                else if c == 47 && next == 42 { depth += 1; at += 2 }
+                else { at += 1 }
+                continue
+            }
+            if isSpace(c) { at += 1; continue }
+            if same(points, at, this.slashes) { this.run(runs, at, COMMENT); return 0 }
+            if this.blocks && c == 47 && next == 42 { this.run(runs, at, COMMENT); depth = 1; at += 2; continue }
+            let resumes = c == 125 && splices.length > 0 && splices[splices.length - 1] == 0
+            if c == 34 || resumes {
+                let start = at
+                if resumes { splices.pop() }
+                this.run(runs, at, TEXT)
+                at += 1
+                while at < length {
+                    if points[at] == 92 { at += 2; continue }
+                    if points[at] == 34 { at += 1; break }
+                    if this.blocks && points[at] == 36 && at + 1 < length && points[at + 1] == 123 { splices.push(0); at += 2; break }
+                    at += 1
+                }
+                if this.keys {
+                    var after = at
+                    while after < length && isSpace(points[after]) { after += 1 }
+                    if after < length && points[after] == 58 && runs[runs.length - 2] == start { runs[runs.length - 1] = CALL }
+                }
+                continue
+            }
+            if isDigit(c) {
+                this.run(runs, at, NUMBER)
+                at += 1
+                while at < length && (isDigit(points[at]) || isLetter(points[at]) ||
+                                      points[at] == 46 && at + 1 < length && isDigit(points[at + 1])) { at += 1 }
+                continue
+            }
+            if isLetter(c) || c == 64 && isLetter(next) {
+                let start = at
+                at += 1
+                while at < length && (isLetter(points[at]) || isDigit(points[at])) { at += 1 }
+                var kind = PLAIN
+                if c == 64 { kind = NOTE }
+                else if this.words.contains(substring(line, start, at - start)) { kind = KEYWORD }
+                else if c >= 65 && c <= 90 { kind = TYPE }
+                else if at < length && points[at] == 40 { kind = CALL }
+                this.run(runs, start, kind)
+                continue
+            }
+            if splices.length > 0 {
+                if c == 123 { splices[splices.length - 1] += 1 }
+                if c == 125 { splices[splices.length - 1] -= 1 }
+            }
+            this.run(runs, at, PLAIN)
+            at += 1
+        }
+        return depth
+    }
+}
+
+private const COMMON = "as extends implements struct enum interface trait fn const let var return if else for in while match break continue true false test"
+fn rook() -> Language {
+    return Words(COMMON + " import namespace class constructor operator coroutine comptime macro extern private protected public async await yield override static this super")
+}
+fn rksl() -> Language {
+    return Words(COMMON + " shader kernel module import uniform varying shared buffer option instance workgroup vertex fragment compute discard mut")
+}
+fn json() -> Language {
+    let result = Words("true false null", "", false, true)
+    result.indent = 2
+    return result
+}
+fn plain() -> Language { return Language() }
+// The language for the name of a file.
+fn languageOf(path: String) -> Language {
+    if strings.endsWith(path, ".rook") { return rook() }
+    if strings.endsWith(path, ".rksl") { return rksl() }
+    if strings.endsWith(path, ".json") { return json() }
+    return plain()
+}
+
+// The colors of a line, and the state before and after it.
+private class Paint {
+    var before: Int
+    var after: Int
+    var runs: [Int]
+}
+private struct Change {
+    var start: Place
+    var removed: String
+    var added: String
+}
+private class Step {
+    var kind: Int
+    var caret: Place
+    var mark: Place
+    var changes: [Change] = []
+}
+
+private const UNDO_LIMIT = 2000
+
+private fn splice<T>(list: [T], at: Int, count: Int, items: [T]) {
+    let more = items.length - count
+    if more > 0 {
+        for i in 0..more { list.push(items[0]) }
+        var i = list.length - 1
+        while i >= at + items.length { list[i] = list[i - more]; i -= 1 }
+    } else if more < 0 {
+        for i in at + items.length..list.length + more { list[i] = list[i - more] }
+        for i in 0..-more { list.pop() }
+    }
+    for i in 0..items.length { list[at + i] = items[i] }
+}
+
+// A text of any length with its cursor, history and colors. Changes only cost as much as the lines they touch.
+class Document {
+    /// Counts the changes.
+    var version: Int = 0
+    var language: Language
+    /// The cursor, and the other end of the selection.
+    var caret: Place = Place()
+    var mark: Place = Place()
+    private var lines: [String] = [""]
+    private var ending: String = "\n"
+    private var past: [Step] = []
+    private var future: [Step] = []
+    // Changes of the same kind in a row are undone at once.
+    private var joins: Bool = false
+    private var paints: [Paint] = []
+    private var blank: Paint = Paint(-1, 0, [])
+    // Lines before `front` and from `tail` to `done` have colors that fit together.
+    private var front: Int = 0
+    private var tail: Int = 0
+    private var done: Int = 0
+
+    constructor(text: String = "", language: Language = Language()) {
+        this.language = language
+        this.load(text)
+    }
+    /// Replaces everything and forgets the history.
+    fn load(text: String) {
+        this.ending = "\n"
+        if strings.contains(text, "\r\n") { this.ending = "\r\n" }
+        this.lines = strings.split(this.unified(text), "\n")
+        this.past.clear()
+        this.future.clear()
+        this.caret = Place()
+        this.mark = Place()
+        this.version += 1
+        this.repaint()
+    }
+    private fn unified(text: String) -> String {
+        if !strings.contains(text, "\r") { return text }
+        return strings.replace(strings.replace(text, "\r\n", "\n"), "\r", "\n")
+    }
+    /// Everything, with the line ends that the text came with.
+    fn text() -> String { return strings.join(this.lines, this.ending) }
+    fn lineCount() -> Int { return this.lines.length }
+    fn line(index: Int) -> String { return this.lines[index] }
+    fn end() -> Place { return Place(this.lines.length - 1, this.lines[this.lines.length - 1].length) }
+    /// The nearest place that exists.
+    fn fit(place: Place) -> Place {
+        let line = int(clamp(place.line, 0, this.lines.length - 1))
+        return Place(line, fonts.boundary(this.lines[line], int(clamp(place.column, 0, this.lines[line].length)), 0))
+    }
+    /// The place one character further, or back.
+    fn step(place: Place, direction: Int) -> Place {
+        let length = this.lines[place.line].length
+        if direction < 0 && place.column == 0 {
+            if place.line == 0 { return place }
+            return Place(place.line - 1, this.lines[place.line - 1].length)
+        }
+        if direction > 0 && place.column >= length {
+            if place.line == this.lines.length - 1 { return place }
+            return Place(place.line + 1, 0)
+        }
+        return Place(place.line, fonts.boundary(this.lines[place.line], place.column, direction))
+    }
+    private fn sort(line: Int, column: Int) -> Int {
+        let c = strings.codePoints(substring(this.lines[line], column, 1))[0]
+        if isSpace(c) { return 0 }
+        if isLetter(c) || isDigit(c) { return 1 }
+        return 2
+    }
+    /// The start of the next word, or of the one before.
+    fn stepWord(place: Place, direction: Int) -> Place {
+        let length = this.lines[place.line].length
+        if direction < 0 && place.column == 0 || direction > 0 && place.column >= length { return this.step(place, direction) }
+        var at = place.column
+        if direction > 0 {
+            let kind = this.sort(place.line, at)
+            while at < length && this.sort(place.line, at) == kind { at += 1 }
+            while at < length && this.sort(place.line, at) == 0 { at += 1 }
+        } else {
+            while at > 0 && this.sort(place.line, at - 1) == 0 { at -= 1 }
+            if at > 0 {
+                let kind = this.sort(place.line, at - 1)
+                while at > 0 && this.sort(place.line, at - 1) == kind { at -= 1 }
+            }
+        }
+        return this.fit(Place(place.line, at))
+    }
+    /// Selects the word at a place.
+    fn selectWord(place: Place) {
+        let length = this.lines[place.line].length
+        var from = place.column
+        var to = place.column
+        if length > 0 {
+            let kind = this.sort(place.line, int(min(from, length - 1)))
+            while from > 0 && this.sort(place.line, from - 1) == kind { from -= 1 }
+            while to < length && this.sort(place.line, to) == kind { to += 1 }
+        }
+        this.select(Place(place.line, from), Place(place.line, to))
+    }
+    fn select(mark: Place, caret: Place) {
+        this.mark = this.fit(mark)
+        this.caret = this.fit(caret)
+        this.joins = false
+    }
+    fn selectAll() { this.select(Place(), this.end()) }
+    fn selected() -> Bool { return !(this.caret == this.mark) }
+    fn first() -> Place { if this.caret.isBefore(this.mark) { return this.caret } return this.mark }
+    fn last() -> Place { if this.caret.isBefore(this.mark) { return this.mark } return this.caret }
+    fn textBetween(from: Place, to: Place) -> String {
+        let start = this.lines[from.line]
+        if from.line == to.line { return substring(start, from.column, to.column - from.column) }
+        let parts = [substring(start, from.column, start.length - from.column)]
+        for i in from.line + 1..to.line { parts.push(this.lines[i]) }
+        parts.push(substring(this.lines[to.line], 0, to.column))
+        return strings.join(parts, "\n")
+    }
+    fn selection() -> String { return this.textBetween(this.first(), this.last()) }
+
+    // Changes the lines without the history.
+    private fn swap(from: Place, to: Place, text: String) -> Place {
+        let head = substring(this.lines[from.line], 0, from.column)
+        let end = this.lines[to.line]
+        let rest = substring(end, to.column, end.length - to.column)
+        let items = strings.split(text, "\n")
+        let last = items.length - 1
+        var place = Place(from.line + last, items[last].length)
+        if last == 0 { place.column += head.length }
+        items[0] = head + items[0]
+        items[last] += rest
+        let count = to.line - from.line + 1
+        let empty: [Paint] = []
+        for i in 0..items.length { empty.push(this.blank) }
+        splice<String>(this.lines, from.line, count, items)
+        splice<Paint>(this.paints, from.line, count, empty)
+        let more = items.length - count
+        let clean = this.front >= this.done
+        this.front = int(min(this.front, from.line))
+        if this.done > to.line {
+            if clean { this.tail = 0 } else if this.tail > to.line { this.tail += more }
+            this.tail = int(max(this.tail, from.line + items.length))
+            this.done += more
+        } else {
+            this.done = int(min(this.done, from.line))
+            this.tail = int(min(this.tail, this.done))
+        }
+        this.version += 1
+        return place
+    }
+    /// Puts a text in place of another, and the cursor behind it. Changes with the same kind other than 0 that
+    /// follow each other are undone at once.
+    fn replace(from: Place, to: Place, text: String, kind: Int = 0) -> Place {
+        let start = this.fit(from)
+        let end = this.fit(to)
+        let added = this.unified(text)
+        let removed = this.textBetween(start, end)
+        if removed == added { this.caret = end; this.mark = end; return end }
+        if !this.joins || kind == 0 || this.past.length == 0 || this.past[this.past.length - 1].kind != kind {
+            this.past.push(Step(kind, this.caret, this.mark))
+            if this.past.length > UNDO_LIMIT { this.past.remove(0) }
+        }
+        this.past[this.past.length - 1].changes.push(Change(start, removed, added))
+        this.future.clear()
+        this.joins = true
+        this.caret = this.swap(start, end, added)
+        this.mark = this.caret
+        return this.caret
+    }
+    /// Puts a text in place of the selection.
+    fn insert(text: String, kind: Int = 0) -> Place { return this.replace(this.first(), this.last(), text, kind) }
+    /// Deletes the selection, or one character beside the cursor.
+    fn erase(direction: Int) {
+        if this.selected() { this.insert(""); return }
+        let other = this.step(this.caret, direction)
+        if other.isBefore(this.caret) { this.replace(other, this.caret, "", 2) }
+        else if !(other == this.caret) { this.replace(this.caret, other, "", 2) }
+    }
+    /// The next change starts a new step of the history.
+    fn pause() { this.joins = false }
+    fn undo() -> Bool {
+        if this.past.length == 0 { return false }
+        let step = this.past.pop()
+        var i = step.changes.length
+        while i > 0 {
+            i -= 1
+            let change = step.changes[i]
+            this.swap(change.start, this.after(change.start, change.added), change.removed)
+        }
+        this.future.push(step)
+        this.caret = step.caret
+        this.mark = step.mark
+        this.joins = false
+        return true
+    }
+    fn redo() -> Bool {
+        if this.future.length == 0 { return false }
+        let step = this.future.pop()
+        for change in step.changes {
+            this.caret = this.swap(change.start, this.after(change.start, change.removed), change.added)
+        }
+        this.mark = this.caret
+        this.past.push(step)
+        this.joins = false
+        return true
+    }
+    private fn after(start: Place, text: String) -> Place {
+        let parts = strings.split(text, "\n")
+        let last = parts[parts.length - 1].length
+        if parts.length == 1 { return Place(start.line, start.column + last) }
+        return Place(start.line + parts.length - 1, last)
+    }
+
+    /// Finds all colors again, such as after a change of the language.
+    fn repaint() {
+        this.paints = []
+        for i in 0..this.lines.length { this.paints.push(this.blank) }
+        this.front = 0
+        this.tail = 0
+        this.done = 0
+    }
+    /// Colors up to this many lines. Returns whether some are left.
+    fn color(most: Int) -> Bool {
+        var left = most
+        while this.front < this.lines.length {
+            let before = match this.front > 0 { true => this.paints[this.front - 1].after, false => 0 }
+            if this.front >= this.tail && this.front < this.done && this.paints[this.front].before == before {
+                this.front = this.done
+                this.tail = this.done
+                continue
+            }
+            if left <= 0 { return true }
+            left -= 1
+            let runs: [Int] = []
+            let after = this.language.paint(this.lines[this.front], before, runs)
+            this.paints[this.front] = Paint(before, after, runs)
+            this.front += 1
+            if this.front > this.done { this.done = this.front }
+            if this.front > this.tail { this.tail = this.front }
+        }
+        return false
+    }
+    /// The start and the kind of every piece of a line. It is empty until the line has colors.
+    fn runs(line: Int) -> [Int] { return this.paints[line].runs }
+}
+
+// Something to know about a part of a line, such as a mistake. It is underlined.
+class Mark {
+    var line: Int
+    var from: Int
+    var to: Int
+    var message: String
+    var color: Int = 0xff6b6b
+}
+
+private const SLACK = 6
+private const PAIRS = "()[]{}\"\""
+
+// An editor for code. Only the lines on the screen are drawn, and `document` can be exchanged at any time.
+class CodeArea extends ui.Control {
+    var document: Document
+    /// The colors of PLAIN, COMMENT, TEXT, NUMBER, KEYWORD, TYPE, CALL and NOTE.
+    var colors: [Int] = [0xe6e1f0, 0xa393bd, 0xffd27a, 0x7fd6c2, 0xff9a6b, 0xa9c1ff, 0xe3b8ff, 0xff9a6b]
+    /// A font whose characters are all as wide. Without one, the font of the theme.
+    var typeface: [fonts.Font] = []
+    /// Free room between the lines.
+    var spacing: Float = 4
+    var numbers: Bool = true
+    var readOnly: Bool = false
+    var marks: [Mark] = []
+    var changed: events.Signal<Document> = events.Signal<Document>()
+    private var scrollX: Float = 0
+    private var scrollY: Float = 0
+    private var speedX: Float = 0
+    private var speedY: Float = 0
+    // The widest line that was drawn so far.
+    private var widest: Float = 0
+    private var shown: Place = Place(-1, 0)
+    private var seen: Int = -1
+    // The place that the cursor keeps while it moves up and down, or -1.
+    private var wish: Float = -1
+    private var selecting: Bool = false
+    // A finger went down. It either taps or scrolls.
+    private var waiting: Bool = false
+    private var panning: Bool = false
+    private var sideways: Bool = false
+    private var fromX: Float = 0
+    private var fromY: Float = 0
+    private var clock: Float = 0
+    private var clicked: Float = -1
+    private var advance: Float = 0
+    private var row: Float = 0
+
+    constructor(document: Document, x: Float = 0, y: Float = 0, width: Float = 0, height: Float = 0) {
+        this.document = document
+        this.place(x, y, width, height)
+        this.focusable = true
+    }
+    protected override fn staysInside() -> Bool { return true }
+    override fn holdsPointer() -> Bool { return true }
+    override fn keepsFocus() -> Bool { return true }
+    // The keyboard opens after a tap and not while a finger scrolls.
+    override fn acceptsText() -> Bool { return !this.readOnly && (!this.waiting && !this.panning || input.textInputActive()) }
+
+    private fn font() -> [fonts.Font] {
+        if this.typeface.length > 0 { return this.typeface }
+        return this.theme.typeface
+    }
+    private fn raw(text: String) -> Float {
+        for font in this.font() { return font.width(text) }
+        return text.length * 6
+    }
+    private fn prepare() {
+        this.advance = this.raw("0")
+        if this.raw("iW") != this.advance * 2 { this.advance = 0 }
+        this.row = this.spacing + 7
+        for font in this.font() { this.row = ceil(font.height("M", 0) + this.spacing) }
+    }
+    private fn flat(text: String) -> String {
+        if !strings.contains(text, "\t") { return text }
+        return strings.replace(text, "\t", "    ")
+    }
+    // Whether all characters are as wide as the others.
+    private fn simple(text: String) -> Bool {
+        if this.advance <= 0 || strings.contains(text, "\t") { return false }
+        match bytes.encodeUtf8(text) { Ok(data) => { return data.length == text.length }, Err(_) => { return false } }
+    }
+    private fn measured(text: String) -> Float {
+        if this.simple(text) { return text.length * this.advance }
+        return this.raw(this.flat(text))
+    }
+    /// The width of the line numbers.
+    fn gutter() -> Float {
+        if !this.numbers { return 6 }
+        return ceil(this.raw("0") * max(3, str(this.document.lineCount()).length)) + 16
+    }
+    // The part that the keyboard of a phone leaves free.
+    private fn room() -> Float {
+        let keys = display.keyboardArea()
+        if keys.h <= 0 { return this.height }
+        return clamp(keys.y - this.y, this.row, this.height)
+    }
+    private fn limitY() -> Float { return max(0, this.document.lineCount() * this.row + this.room() * 0.5 - this.room()) }
+    private fn limitX() -> Float { return max(0, this.widest + 24 + this.gutter() - this.width) }
+    private fn columnAt(line: Int, column: Int) -> Float { return this.measured(substring(this.document.line(line), 0, column)) }
+    private fn columnOf(line: Int, x: Float) -> Int {
+        let text = this.document.line(line)
+        if this.simple(text) { return int(clamp(floor(x / this.advance + 0.5), 0, text.length)) }
+        var low = 0
+        var high = text.length
+        while low < high {
+            let middle = int(max(low, fonts.boundary(text, (low + high) / 2, 0)))
+            let after = int(max(middle + 1, fonts.boundary(text, middle, 1)))
+            if x < (this.columnAt(line, middle) + this.columnAt(line, after)) * 0.5 { high = middle } else { low = after }
+        }
+        return low
+    }
+    /// The place in the document at a point of the canvas.
+    fn placeAt(x: Float, y: Float) -> Place {
+        if this.row <= 0 { this.prepare() }
+        let line = int(clamp(floor((y - this.y + this.scrollY) / this.row), 0, this.document.lineCount() - 1))
+        return Place(line, this.columnOf(line, x - this.x - this.gutter() + this.scrollX))
+    }
+    /// Where a place is drawn, with the height of its line.
+    fn boxAt(place: Place) -> Box {
+        if this.row <= 0 { this.prepare() }
+        return Box(this.x + this.gutter() + this.columnAt(place.line, place.column) - this.scrollX,
+                   this.y + place.line * this.row - this.scrollY, 1, this.row)
+    }
+    /// Scrolls until the cursor is visible.
+    fn showCursor() { this.shown = Place(-1, 0) }
+    fn goTo(line: Int, column: Int = 0) {
+        this.document.select(Place(line, column), Place(line, column))
+        this.wish = -1
+        this.showCursor()
+    }
+
+    private fn put(place: Place, extend: Bool) {
+        this.document.select(match extend { true => this.document.mark, false => place }, place)
+    }
+    private fn shift() -> Bool { return down("shift") || down("left shift") || down("right shift") }
+    override fn pointerClick(x: Float, y: Float) {
+        this.speedX = 0
+        this.speedY = 0
+        this.fromX = x
+        this.fromY = y
+        if touch.count() > 0 { this.waiting = true; return }
+        this.tap(x, y)
+        this.selecting = true
+    }
+    private fn tap(x: Float, y: Float) {
+        let place = this.placeAt(x, y)
+        this.wish = -1
+        if this.clicked >= 0 && this.clock - this.clicked < 0.4 && place == this.document.caret {
+            this.document.selectWord(place)
+            this.clicked = -1
+            return
+        }
+        this.clicked = this.clock
+        this.put(place, this.shift())
+    }
+    private fn pan() {
+        let x = mouseX()
+        let y = mouseY()
+        if this.waiting {
+            if !down("mouse1") { this.waiting = false; this.tap(this.fromX, this.fromY); return }
+            if abs(x - this.fromX) <= SLACK && abs(y - this.fromY) <= SLACK { return }
+            this.waiting = false
+            this.panning = true
+            this.sideways = abs(x - this.fromX) > abs(y - this.fromY)
+            this.fromX = x
+            this.fromY = y
+            return
+        }
+        if this.panning && down("mouse1") {
+            var stepX = this.fromX - x
+            var stepY = this.fromY - y
+            if this.sideways { stepY = 0 } else { stepX = 0 }
+            this.scrollX += stepX
+            this.scrollY += stepY
+            this.speedX = this.speedX * 0.4 + stepX * 0.6
+            this.speedY = this.speedY * 0.4 + stepY * 0.6
+            this.fromX = x
+            this.fromY = y
+            return
+        }
+        this.panning = false
+        this.scrollX += this.speedX
+        this.scrollY += this.speedY
+        this.speedX *= 0.95
+        this.speedY *= 0.95
+        if abs(this.speedX) < 0.1 { this.speedX = 0 }
+        if abs(this.speedY) < 0.1 { this.speedY = 0 }
+    }
+
+    private fn vertical(step: Int) {
+        let caret = this.document.caret
+        if this.wish < 0 { this.wish = this.columnAt(caret.line, caret.column) }
+        let line = caret.line + step
+        if line < 0 { this.put(Place(), this.shift()); return }
+        if line >= this.document.lineCount() { this.put(this.document.end(), this.shift()); return }
+        this.put(Place(line, this.columnOf(line, this.wish)), this.shift())
+    }
+    private fn across(direction: Int, words: Bool) {
+        let document = this.document
+        this.wish = -1
+        if document.selected() && !this.shift() {
+            this.put(match direction < 0 { true => document.first(), false => document.last() }, false)
+            return
+        }
+        this.put(match words { true => document.stepWord(document.caret, direction), false => document.step(document.caret, direction) },
+                 this.shift())
+    }
+    private fn leading(line: Int) -> Int {
+        let text = this.document.line(line)
+        return text.length - strings.trimStart(text).length
+    }
+    private fn move(ctrl: Bool) {
+        let document = this.document
+        if ui.typed("left") { this.across(-1, ctrl) }
+        if ui.typed("right") { this.across(1, ctrl) }
+        if ui.typed("up") { this.vertical(-1) }
+        if ui.typed("down") { this.vertical(1) }
+        let page = int(max(1, floor(this.room() / this.row) - 1))
+        if ui.typed("pageup") { this.vertical(-int(min(page, max(1, document.caret.line)))) }
+        if ui.typed("pagedown") { this.vertical(int(min(page, max(1, document.lineCount() - 1 - document.caret.line)))) }
+        if pressed("home") {
+            this.wish = -1
+            // The start of the code first, and then the start of the line.
+            var column = this.leading(document.caret.line)
+            if document.caret.column == column { column = 0 }
+            this.put(match ctrl { true => Place(), false => Place(document.caret.line, column) }, this.shift())
+        }
+        if pressed("end") {
+            this.wish = -1
+            this.put(match ctrl { true => document.end(), false => Place(document.caret.line, document.line(document.caret.line).length) },
+                     this.shift())
+        }
+    }
+    private fn before() -> String {
+        let caret = this.document.first()
+        if caret.column == 0 { return "" }
+        return substring(this.document.line(caret.line), caret.column - 1, 1)
+    }
+    private fn behind() -> String {
+        let caret = this.document.last()
+        let line = this.document.line(caret.line)
+        if caret.column >= line.length { return "" }
+        return substring(line, caret.column, 1)
+    }
+    private fn closerOf(open: String) -> String {
+        for i in 0..PAIRS.length / 2 { if substring(PAIRS, i * 2, 1) == open { return substring(PAIRS, i * 2 + 1, 1) } }
+        return ""
+    }
+    private fn enter() {
+        let document = this.document
+        let caret = document.first()
+        let line = document.line(caret.line)
+        let kept = substring(line, 0, int(min(caret.column, this.leading(caret.line))))
+        let open = this.before()
+        if open != "" && open != "\"" && this.closerOf(open) != "" {
+            let deeper = "\n" + kept + strings.repeat(" ", document.language.indent)
+            if this.behind() == this.closerOf(open) {
+                document.insert(deeper + "\n" + kept)
+                let inside = Place(caret.line + 1, deeper.length - 1)
+                document.select(inside, inside)
+            } else { document.insert(deeper) }
+        } else { document.insert("\n" + kept) }
+    }
+    private fn backspace() {
+        let document = this.document
+        let caret = document.caret
+        if !document.selected() && caret.column > 0 {
+            let open = this.before()
+            if open != "" && this.closerOf(open) == this.behind() && this.behind() != "" {
+                document.replace(Place(caret.line, caret.column - 1), Place(caret.line, caret.column + 1), "")
+                return
+            }
+            let indent = document.language.indent
+            if caret.column <= this.leading(caret.line) && caret.column % indent == 0 &&
+               substring(document.line(caret.line), caret.column - indent, indent) == strings.repeat(" ", indent) {
+                document.replace(Place(caret.line, caret.column - indent), caret, "", 2)
+                return
+            }
+        }
+        document.erase(-1)
+    }
+    private fn write(text: String) {
+        let document = this.document
+        if text.length == 1 {
+            let close = this.closerOf(text)
+            let next = this.behind()
+            let closes = text == ")" || text == "]" || text == "}" || text == "\""
+            if closes && !document.selected() {
+                if next == text {
+                    let after = document.step(document.caret, 1)
+                    document.select(after, after)
+                    return
+                }
+                let caret = document.caret
+                let indent = document.language.indent
+                if text != "\"" && caret.column >= indent && caret.column == document.line(caret.line).length &&
+                   caret.column == this.leading(caret.line) {
+                    document.replace(Place(caret.line, caret.column - indent), caret, text)
+                    return
+                }
+            }
+            if close != "" {
+                if document.selected() {
+                    let from = document.first()
+                    let to = document.last()
+                    document.insert(text + document.selection() + close)
+                    var end = to.column
+                    if from.line == to.line { end += 1 }
+                    document.select(Place(from.line, from.column + 1), Place(to.line, end))
+                    return
+                }
+                let quote = text == "\""
+                let free = next == "" || next == " " || next == ")" || next == "]" || next == "}" || next == ","
+                let last = strings.codePoints(this.before() + " ")[0]
+                if free && !(quote && (isLetter(last) || isDigit(last) || last == 34)) {
+                    document.insert(text + close)
+                    let inside = document.step(document.caret, -1)
+                    document.select(inside, inside)
+                    return
+                }
+            }
+        }
+        document.insert(text, match text == " " { true => 0, false => 1 })
+    }
+    // Changes the start of every selected line. Everything is undone at once.
+    private fn eachLine(run: fn(Int)) {
+        let document = this.document
+        let mark = document.mark
+        let caret = document.caret
+        let from = document.first()
+        let to = document.last()
+        var end = to.line
+        if end > from.line && to.column == 0 { end -= 1 }
+        let sizes: [Int] = []
+        for line in from.line..end + 1 { sizes.push(document.line(line).length) }
+        document.pause()
+        for line in from.line..end + 1 { run(line) }
+        let moved = fn(place: Place) -> Place {
+            if place.line < from.line || place.line > end { return place }
+            return Place(place.line, int(max(0, place.column + document.line(place.line).length - sizes[place.line - from.line])))
+        }
+        document.select(moved(mark), moved(caret))
+    }
+    /// Moves the selected lines to the right, or to the left.
+    fn indent(direction: Int) {
+        let document = this.document
+        let size = document.language.indent
+        if direction > 0 && !document.selected() {
+            document.insert(strings.repeat(" ", size - document.caret.column % size), 1)
+            return
+        }
+        this.eachLine(fn(line: Int) {
+            if direction > 0 {
+                if document.line(line).length > 0 { document.replace(Place(line, 0), Place(line, 0), strings.repeat(" ", size), 3) }
+            } else {
+                let count = int(min(size, this.leading(line)))
+                if count > 0 { document.replace(Place(line, 0), Place(line, count), "", 3) }
+            }
+        })
+    }
+    /// Makes comments of the selected lines, or code again.
+    fn toggleComment() {
+        let document = this.document
+        let sign = document.language.comment
+        if sign == "" { return }
+        var least = 1000000
+        var all = true
+        for line in document.first().line..document.last().line + 1 {
+            let text = strings.trimStart(document.line(line))
+            if text == "" { continue }
+            least = int(min(least, this.leading(line)))
+            if !strings.startsWith(text, sign) { all = false }
+        }
+        this.eachLine(fn(line: Int) {
+            if strings.trimStart(document.line(line)) == "" { return }
+            if !all { document.replace(Place(line, least), Place(line, least), sign + " ", 4); return }
+            let at = this.leading(line)
+            var count = sign.length
+            if substring(document.line(line) + " ", at + count, 1) == " " && at + count < document.line(line).length { count += 1 }
+            document.replace(Place(line, at), Place(line, at + count), "", 4)
+        })
+    }
+    fn copy() { if this.document.selected() { system.setClipboard(this.document.selection()) } }
+    fn cut() { if this.document.selected() { this.copy(); this.document.insert("") } }
+    fn paste() { this.document.insert(system.clipboard()) }
+
+    private fn edit(ctrl: Bool) {
+        let document = this.document
+        if ctrl && pressed("a") { document.selectAll() }
+        if ctrl && pressed("c") { this.copy() }
+        if this.readOnly { return }
+        if ctrl && ui.typed("z") { if this.shift() { document.redo() } else { document.undo() } return }
+        if ctrl && ui.typed("y") { document.redo(); return }
+        if ctrl && pressed("x") { this.cut() }
+        if ctrl && ui.typed("v") { this.paste() }
+        if ctrl && pressed("/") { this.toggleComment() }
+        var parts = input.typedParts()
+        if parts.length == 1 && ui.typed("backspace") { parts = ["", parts[0]] }
+        if ui.typed("delete") { document.erase(1) }
+        for i in 0..parts.length {
+            if i > 0 { this.backspace() }
+            if parts[i] != "" && !ctrl { this.write(parts[i]) }
+        }
+        if ui.typed("enter") { this.enter() }
+        if ui.typed("tab") { this.indent(match this.shift() { true => -1, false => 1 }) }
+    }
+    override fn update() {
+        this.prepare()
+        this.clock += delta()
+        this.document.color(60)
+        this.pan()
+        if this.hovered && touch.count() == 0 {
+            if this.shift() { this.scrollX -= mouseWheelY() * this.row * 3 } else { this.scrollY -= mouseWheelY() * this.row * 3 }
+            this.scrollX += mouseWheelX() * this.row * 3
+        }
+        let version = this.document.version
+        if this.focused {
+            if !down("mouse1") { this.selecting = false }
+            if this.selecting { this.put(this.placeAt(mouseX(), mouseY()), true) }
+            if input.composingText() == "" {
+                // AltGr counts as Ctrl on some systems and types characters.
+                let ctrl = (down("ctrl") || down("left ctrl") || down("right ctrl") || down("left gui") || down("right gui")) &&
+                           !down("right alt")
+                this.move(ctrl)
+                this.edit(ctrl)
+            }
+        } else { this.selecting = false }
+        if this.document.version != version { this.wish = -1; this.changed.emit(this.document) }
+        this.document.color(200)
+        this.follow()
+        if this.focused {
+            let box = this.boxAt(this.document.caret)
+            input.textInputArea(this.x, box.y, this.width, this.row, clamp(box.x - this.x, 0, this.width))
+        }
+    }
+    private fn follow() {
+        let caret = this.document.caret
+        let keys = int(display.keyboardArea().h)
+        if !(caret == this.shown) || keys != this.seen {
+            this.shown = caret
+            if this.focused || keys == this.seen {
+                let top = caret.line * this.row
+                this.scrollY = clamp(this.scrollY, top + this.row * 2 - this.room(), max(0, top - this.row))
+                let x = this.columnAt(caret.line, caret.column)
+                let room = this.width - this.gutter() - 24
+                this.widest = max(this.widest, x)
+                this.scrollX = clamp(this.scrollX, x - room, max(0, x - 24))
+            }
+            this.seen = keys
+        }
+        this.scrollY = clamp(this.scrollY, 0, this.limitY())
+        this.scrollX = clamp(this.scrollX, 0, this.limitX())
+    }
+    private fn letters(value: String, x: Float, y: Float, color: Int) {
+        for font in this.font() { font.draw(value, x, y, gfx.Color(color)); return }
+        text(value, x, y, color, 1)
+    }
+    private fn drawLine(index: Int, x: Float, y: Float) {
+        let line = this.document.line(index)
+        if line == "" { return }
+        let runs = this.document.runs(index)
+        if runs.length == 0 { this.letters(this.flat(line), x, y, this.colors[PLAIN]); return }
+        let simple = this.simple(line)
+        // The part of the line on the screen.
+        let left = this.x + this.gutter()
+        let right = this.x + this.width
+        var at = x
+        var i = 0
+        while i < runs.length && at < right {
+            let start = runs[i]
+            let end = match i + 2 < runs.length { true => runs[i + 2], false => line.length }
+            let piece = substring(line, start, end - start)
+            var width = 0.0
+            if simple { at = x + start * this.advance; width = piece.length * this.advance }
+            else { width = this.raw(this.flat(piece)) }
+            if at + width > left && at < right { this.letters(this.flat(strings.trimEnd(piece)), at, y, this.colors[runs[i + 1]]) }
+            at += width
+            i += 2
+        }
+        this.widest = max(this.widest, this.measured(line))
+    }
+    private fn drawMarks(index: Int, x: Float, y: Float) {
+        for mark in this.marks {
+            if mark.line != index { continue }
+            let length = this.document.line(index).length
+            let from = this.columnAt(index, int(clamp(mark.from, 0, length)))
+            let to = this.columnAt(index, int(clamp(mark.to, 0, length)))
+            rect(x + from, y + this.row - 2, max(4, to - from), 1, mark.color)
+        }
+    }
+    private fn drawComposing(x: Float, y: Float) -> Bool {
+        let word = input.composingText()
+        if !this.focused || word == "" { return false }
+        let width = this.raw(word)
+        rect(x, y, width + 2, this.row, this.theme.field)
+        this.letters(word, x + 1, y + this.spacing / 2, this.colors[PLAIN])
+        rect(x + 1, y + this.row - 2, width, 1, this.theme.accent)
+        rect(x + 1 + this.raw(substring(word, 0, int(clamp(input.composingCursor(), 0, word.length)))), y, 1, this.row, this.theme.accent)
+        return true
+    }
+    override fn draw() {
+        this.prepare()
+        let document = this.document
+        this.surface(this.theme.field)
+        let gutter = this.gutter()
+        let left = this.x + gutter
+        let x = left - this.scrollX
+        let from = int(max(0, floor(this.scrollY / this.row)))
+        let to = int(min(document.lineCount(), ceil((this.scrollY + this.height) / this.row)))
+        let first = document.first()
+        let last = document.last()
+        let caret = document.caret
+        gfx.push()
+        gfx.clip(this.x, this.y, this.width, this.height)
+        if this.focused && !document.selected() {
+            gfx.rectangle(this.x, this.y + caret.line * this.row - this.scrollY, this.width, this.row, gfx.Color(this.theme.surface, 0.6))
+        }
+        gfx.push()
+        gfx.clip(left - 2, this.y, max(0, this.width - gutter + 2), this.height)
+        for line in from..to {
+            let y = this.y + line * this.row - this.scrollY
+            if document.selected() && line >= first.line && line <= last.line {
+                let a = match line == first.line { true => this.columnAt(line, first.column), false => 0.0 }
+                let b = match line == last.line { true => this.columnAt(line, last.column), false => this.measured(document.line(line)) + 4 }
+                gfx.rectangle(x + a, y, max(0, b - a), this.row, gfx.Color(this.theme.accent, 0.3))
+            }
+            this.drawLine(line, x, y + this.spacing / 2)
+            if this.marks.length > 0 { this.drawMarks(line, x, y) }
+        }
+        let place = this.boxAt(caret)
+        if !this.drawComposing(place.x, place.y) && this.focused && frame() % 60 < 36 {
+            rect(place.x, place.y, 1, this.row, this.theme.accent)
+        }
+        gfx.pop()
+        if this.numbers {
+            for line in from..to {
+                let label = str(line + 1)
+                let y = this.y + line * this.row - this.scrollY + this.spacing / 2
+                let color = match line == caret.line { true => this.theme.foreground, false => this.theme.muted }
+                this.letters(label, left - 10 - this.raw(label), y, color)
+            }
+        }
+        let whole = this.limitY() + this.height
+        if this.limitY() > 0 {
+            let length = max(12, this.height * this.height / whole)
+            gfx.roundedRect(this.x + this.width - 4, this.y + (this.height - length) * this.scrollY / this.limitY(), 3, length, 1,
+                            gfx.Color(this.theme.muted, 0.7))
+        }
+        gfx.pop()
+    }
+}
