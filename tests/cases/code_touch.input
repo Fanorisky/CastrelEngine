@@ -1,0 +1,19 @@
+0
+1 touch0=100,120 mouse=100,120 mouse1
+2 touch0=100,102 mouse=100,102 mouse1
+3 touch0=100,85 mouse=100,85 mouse1
+4 touch0=100,67 mouse=100,67 mouse1
+5 touch0=100,50 mouse=100,50 mouse1
+6 mouse=100,50
+13 touch0=100,60 mouse=100,60 mouse1
+14 mouse=100,60
+18 touch0=100,130 mouse=100,130 mouse1
+19 touch0=100,107 mouse=100,107 mouse1
+20 touch0=100,85 mouse=100,85 mouse1
+21 touch0=100,62 mouse=100,62 mouse1
+22 touch0=100,40 mouse=100,40 mouse1
+23 mouse=100,40
+30 keyboard=80 mouse=100,40
+32 mouse=100,40
+36 touch0=100,50 mouse=100,50 mouse1
+37 mouse=100,50

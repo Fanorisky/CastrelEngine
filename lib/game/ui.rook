@@ -391,6 +391,8 @@ class Control {
         if this.parent.length > 0 { this.parent[0].reveal(child) }
     }
     fn acceptsText() -> Bool { return false }
+    // Whether the last touch scrolled or still may, so that the on-screen keyboard stays open or closed as it is.
+    fn leavesKeyboard() -> Bool { return false }
     // Whether a drag that starts here belongs to this control and not to a list around it.
     fn holdsPointer() -> Bool { return false }
     fn scrolls() -> Bool { return false }
@@ -2647,6 +2649,7 @@ class Root extends Control {
     private fn updateTextInput() {
         if this.focus.acceptsText() {
             if this.typingRevision == this.focus.revision() { return }
+            for control in this.focus.holder() { if control.leavesKeyboard() { return } }
             this.typingRevision = this.focus.revision()
             if !input.textInputActive() { this.typing = true }
             input.startTextInput()

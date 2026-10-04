@@ -1,0 +1,29 @@
+import game.input as input
+import game.ui as ui
+import game.ui.code as code
+import strings
+
+// A finger that scrolls leaves the on-screen keyboard as it is. A tap opens it.
+fn main() {
+    window(320, 160, "Code", 1)
+    let root = ui.Root()
+    let area = code.CodeArea(code.Document(strings.repeat("let a = 1\n", 200), code.rook()), 0, 0, 320, 160)
+    root.add(area)
+    input.stopTextInput()
+    for step in 0..40 {
+        root.update()
+        let top = area.placeAt(100, 1).line
+        if step == 12 { assert(top > 3 && !input.textInputActive(), "scrolled to ${top}, keyboard ${input.textInputActive()}") }
+        if step == 15 {
+            assert(input.textInputActive() && area.document.caret.line == area.placeAt(100, 60).line, "tap")
+            input.stopTextInput()
+        }
+        if step == 28 { assert(top > 8 && !input.textInputActive(), "closed, and scrolled to ${top}") }
+        if step == 33 { assert(top > 8 && !input.textInputActive(), "the end of a keyboard moves nothing: ${top}") }
+        if step == 38 { assert(input.textInputActive(), "tapped again") }
+        clear(0)
+        root.draw()
+        present()
+    }
+    print("ok")
+}
