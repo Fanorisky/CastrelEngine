@@ -14,7 +14,7 @@ extern fn castrelTextComposing() -> String
 extern fn castrelTextComposingAt() -> Int
 extern fn castrelPressedSource() -> String
 extern fn castrelCursorShape(name: String)
-extern fn castrelTextStart()
+extern fn castrelTextStart(kind: Int)
 extern fn castrelTextStop()
 extern fn castrelTextActive() -> Bool
 extern fn castrelTextArea(x: Float, y: Float, width: Float, height: Float, cursor: Float)
@@ -58,8 +58,14 @@ fn composingText() -> String { return castrelTextComposing() }
 fn composingCursor() -> Int { return castrelTextComposingAt() }
 // What went down in this step: a key, a mouse button or a button such as "gamepad.a". Fits InputMap.bind().
 fn pressedSource() -> String { return castrelPressedSource() }
+// What an on-screen keyboard is for. CODE asks for one that does not correct words, though some do it anyway.
+const TEXT = 0
+const CODE = 1
+const NUMBER = 2
+const EMAIL = 3
+const PASSWORD = 4
 // Text input starts with the window unless that would open an on-screen keyboard.
-fn startTextInput() { castrelTextStart() }
+fn startTextInput(kind: Int = TEXT) { castrelTextStart(kind) }
 fn stopTextInput() { castrelTextStop() }
 fn textInputActive() -> Bool { return castrelTextActive() }
 // Logical area being edited, with the cursor offset from its left edge.

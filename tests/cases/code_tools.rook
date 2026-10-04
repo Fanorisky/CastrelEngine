@@ -1,0 +1,30 @@
+import game.system as system
+import game.ui as ui
+import game.ui.code as code
+
+// A long press, the handles and tools of the selection, the keys for symbols and suggestions.
+fn main() {
+    window(320, 160, "Code", 1)
+    let root = ui.Root()
+    let area = code.CodeArea(code.Document("one two\nthree four\n", code.rook()), 0, 0, 320, 160)
+    root.add(area)
+    system.setClipboard("")
+    for step in 0..90 {
+        root.update()
+        let document = area.document
+        if step == 36 { assert(document.selection() == "three", "long press: '${document.selection()}'") }
+        if step == 44 { assert(document.selection() == "three four", "handle: '${document.selection()}'") }
+        if step == 48 { assert(system.clipboard() == "three four", "copy: '${system.clipboard()}'") }
+        if step == 52 { assert(!document.selected() && document.caret == code.Place(0, 7), "tap") }
+        if step == 56 { assert(document.text() == "one two{}\nthree four\n" && root.focus.focused(), "symbol: ${document.text()}") }
+        if step == 60 { assert(document.text() == "one two\nthree four\n", "undo") }
+        if step == 61 { area.suggest([code.Suggestion("twelve"), code.Suggestion("twenty", "number")]) }
+        if step == 66 { assert(document.line(0) == "one twenty" && !area.suggesting(), "suggestion: ${document.line(0)}") }
+        if step == 68 { area.suggest([code.Suggestion("twig")]) }
+        if step == 70 { assert(!area.suggesting() && document.line(0) == "one twenty", "escape") }
+        clear(0)
+        root.draw()
+        present()
+    }
+    print("ok")
+}

@@ -371,6 +371,14 @@ def resources():
             assert stats["uploads"] < 6, "glyphs should share pages"
 
 
+def editor():
+    replay = repo / "tests/cases/code.input"
+    for _, image, _ in compare("code", Path.cwd(), ("--input", replay), frames=40):
+        assert image.getpixel((30, 5)) == (24, 34, 54)
+        keyword = [image.getpixel((x, y)) for x in range(34, 46) for y in range(1, 11)]
+        assert (255, 154, 107) in keyword, "a keyword has its color"
+
+
 def controls():
     replay = repo / "tests/cases/edit.input"
     for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
@@ -384,7 +392,7 @@ def controls():
 
 
 if __name__ == "__main__":
-    halves = {"basics": (canvas, batches, resources, shapes, controls),
+    halves = {"basics": (canvas, batches, resources, shapes, controls, editor),
               "effects": (letters, filters, tones, sprays, forms, sharp)}
     with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
         os.chdir(directory)

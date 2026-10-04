@@ -1,0 +1,24 @@
+0
+1 touch0=45,15 mouse=45,15 mouse1
+35 mouse=45,15
+38 touch0=69,28 mouse=69,28 mouse1
+39 touch0=80,28 mouse=80,28 mouse1
+40 touch0=96,28 mouse=96,28 mouse1
+42 touch0=96,28 mouse=96,28 mouse1
+43 mouse=96,28
+46 touch0=69,54 mouse=69,54 mouse1
+47 mouse=69,54
+50 touch0=200,5 mouse=200,5 mouse1
+51 mouse=200,5
+53 mouse=200,5 keyboard=80
+54 touch0=100,35 mouse=100,35 mouse1 keyboard=80
+55 mouse=100,35 keyboard=80
+57 touch0=20,35 mouse=20,35 mouse1 keyboard=80
+58 mouse=20,35 keyboard=80
+60 mouse=20,35
+63 mouse=20,35 down
+64 mouse=20,35
+65 mouse=20,35 enter
+66 mouse=20,35
+69 mouse=20,35 escape
+70 mouse=20,35

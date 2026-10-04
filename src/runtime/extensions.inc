@@ -7,7 +7,7 @@ EXT(castrelTextComposing, "", CV_STRING, cv_string(c, g.panel.blocksText() ? "" 
 EXT(castrelTextComposingAt, "", CV_INT, cv_int(g.input.composingAt))
 EXT(castrelPressedSource, "", CV_STRING, cv_string(c, g.input.pressedSource().c_str()))
 EXT(castrelCursorShape, "s", CV_VOID, (g.cursorShape(cv_chars(a[0])), cv_void()))
-EXT(castrelTextStart, "", CV_VOID, (g.input.textInput(true), cv_void()))
+EXT(castrelTextStart, "i", CV_VOID, (g.input.textInput(true, a[0].i), cv_void()))
 EXT(castrelTextStop, "", CV_VOID, (g.input.textInput(false), cv_void()))
 EXT(castrelTextActive, "", CV_BOOL, cv_bool(g.input.textActive()))
 EXT(castrelTextArea, "fffff", CV_VOID, (g.input.textArea({float(a[0].f),float(a[1].f),float(a[2].f),float(a[3].f)},float(a[4].f),g.width,g.height), cv_void()))

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `game.ui.code` has an editor for code. A change in a file with thousands of lines only costs as much as the lines it
+  touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
+  has handles for the selection and keys for symbols. `examples/editor` shows it.
+- `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
+
 ## 0.5.0
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,

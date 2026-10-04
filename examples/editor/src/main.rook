@@ -1,8 +1,11 @@
 // A code editor for long files, with the time that a change takes.
 import game
 import game.assets as assets
+import collections
 import game.display as display
 import game.graphics as gfx
+import game.input as input
+import game.save as save
 import game.text as fonts
 import game.ui as ui
 import game.ui.code as code
@@ -13,7 +16,19 @@ class Editor extends App {
     private var root: ui.Root = ui.Root()
     private var area: code.CodeArea = code.CodeArea(code.Document())
     private var files: [code.Document] = []
+    private var names: [String] = []
     private var tabs: [ui.Button] = []
+    private var current: Int = 0
+    // The version of every file that is stored.
+    private var stored: [Int] = []
+    private var storage: [save.SaveData] = []
+    private var wanted: ui.TextInput = ui.TextInput(0, 0, 150, 24)
+    private var other: ui.TextInput = ui.TextInput(0, 0, 150, 24)
+    private var bar: [ui.Control] = []
+    private var searching: Bool = false
+    private var finder: ui.Button = ui.Button("Find", 0, 0, 60, 24)
+    private var saver: ui.Button = ui.Button("Save", 0, 0, 60, 24)
+    private var note: String = ""
     private var frames: Int = 0
     private var since: Int = 0
     private var fps: Int = 0
@@ -22,23 +37,71 @@ class Editor extends App {
 
     private fn open(name: String, content: String) {
         let index = this.files.length
-        this.files.push(code.Document(content, code.languageOf(name)))
+        let document = code.Document(this.storage[0].getString(name, content), code.languageOf(name))
+        this.files.push(document)
+        this.names.push(name)
+        this.stored.push(document.version)
         let tab = ui.Button(name, 0, 0, 96, 24)
         tab.clicked.connect(fn(unused: Int) { this.show(index) })
         this.tabs.push(tab)
         this.root.add(tab)
     }
     private fn show(index: Int) {
+        this.current = index
         this.area.document = this.files[index]
         this.area.showCursor()
         for i in 0..this.tabs.length { this.tabs[i].marked = i == index }
         this.worst = 0
+    }
+    private fn store() {
+        this.storage[0].setString(this.names[this.current], this.area.document.text())
+        this.note = "could not save"
+        if this.storage[0].save() { this.note = "saved"; this.stored[this.current] = this.area.document.version }
+    }
+    private fn search(open: Bool) {
+        this.searching = open
+        for control in this.bar { control.visible = open }
+        if open { this.root.focus.focus(this.wanted); this.wanted.selectAll() } else { this.root.focus.focus(this.area) }
+    }
+    private fn next() {
+        this.note = ""
+        if this.area.document.findNext(this.wanted.value) { this.area.showCursor() } else { this.note = "not found" }
+    }
+    // Words that start like the one before the cursor, from the lines around it.
+    private fn complete(document: code.Document) {
+        let start = document.wordStart()
+        let word = document.textBetween(start, document.caret)
+        if word.length < 2 { return }
+        let seen = collections.Map<String, Bool>()
+        seen.set(word, true)
+        let found: [code.Suggestion] = []
+        for line in int(max(0, start.line - 60))..int(min(document.lineCount(), start.line + 60)) {
+            let runs = document.runs(line)
+            let text = document.line(line)
+            var i = 0
+            while i < runs.length {
+                let kind = runs[i + 1]
+                let from = runs[i]
+                let end = match i + 2 < runs.length { true => runs[i + 2], false => text.length }
+                i += 2
+                if kind == code.COMMENT || kind == code.TEXT || kind == code.NUMBER { continue }
+                for piece in strings.split(strings.replace(strings.replace(substring(text, from, end - from), ".", " "), "(", " "), " ") {
+                    if piece.length <= word.length || !strings.startsWith(piece, word) || seen.contains(piece) { continue }
+                    seen.set(piece, true)
+                    found.push(code.Suggestion(strings.replace(strings.replace(piece, ":", ""), ")", "")))
+                    if found.length == 20 { this.area.suggest(found); return }
+                }
+            }
+        }
+        this.area.suggest(found)
     }
     override fn init() {
         gfx.scaleMode("expand")
         gfx.sharp()
         display.keyboardPan(false)
         this.root.theme.useFont(fonts.load("jetbrains-mono.ttf", 12))
+        this.storage = [save.SaveData("castrel-editor", "files")]
+        this.storage[0].load()
         let ship = assets.TextFile("ship.rook.txt").read()
         let lines = strings.split(strings.trimEnd(ship) + "\n", "\n")
         let long: [String] = []
@@ -47,12 +110,46 @@ class Editor extends App {
         this.open("ship.rook", ship)
         this.open("data.json", "{\n  \"name\": \"editor\",\n  \"lines\": [1, 2.5, true],\n  \"empty\": null\n}\n")
         this.root.add(this.area)
+        this.area.changed.connect(fn(document: code.Document) { this.note = ""; this.complete(document) })
+        this.finder.clicked.connect(fn(unused: Int) { this.search(!this.searching) })
+        this.saver.clicked.connect(fn(unused: Int) { this.store() })
+        this.root.add(this.finder)
+        this.root.add(this.saver)
+        this.wanted.placeholder = "Find"
+        this.other.placeholder = "Replace with"
+        this.wanted.keyboard = input.CODE
+        this.other.keyboard = input.CODE
+        this.wanted.submitted.connect(fn(value: String) { this.next() })
+        let next = ui.Button("Next", 0, 0, 60, 24)
+        next.clicked.connect(fn(unused: Int) { this.next() })
+        let all = ui.Button("Replace all", 0, 0, 100, 24)
+        all.clicked.connect(fn(unused: Int) {
+            this.note = "${this.area.document.replaceAll(this.wanted.value, this.other.value)} replaced"
+        })
+        this.bar = [this.wanted, next, this.other, all]
+        for control in this.bar { control.visible = false; this.root.add(control) }
         this.show(0)
     }
     override fn update(dt: Float) {
         let safe = display.safeArea()
-        for i in 0..this.tabs.length { this.tabs[i].place(safe.x + 4 + i * 100, safe.y + 3, 96, 24) }
-        this.area.place(safe.x, safe.y + 30, safe.w, safe.h - 30)
+        for i in 0..this.tabs.length {
+            this.tabs[i].label = this.names[i]
+            if this.files[i].version != this.stored[i] { this.tabs[i].label += "*" }
+            this.tabs[i].place(safe.x + 4 + i * 100, safe.y + 3, 96, 24)
+        }
+        this.finder.place(safe.x + safe.w - 128, safe.y + 3, 60, 24)
+        this.saver.place(safe.x + safe.w - 64, safe.y + 3, 60, 24)
+        var top = safe.y + 30
+        if this.searching {
+            var x = safe.x + 4
+            for control in this.bar { control.place(x, top, control.width, 24); x += control.width + 4 }
+            top += 28
+        }
+        this.area.place(safe.x, top, safe.w, safe.y + safe.h - top)
+        let ctrl = down("left ctrl") || down("right ctrl") || down("ctrl") || down("left gui")
+        if ctrl && pressed("f") { this.search(true) }
+        if ctrl && pressed("s") { this.store() }
+        if this.searching && pressed("escape") { this.search(false) }
         let version = this.area.document.version
         let start = time.monotonicMillis()
         this.root.update()
@@ -72,7 +169,7 @@ class Editor extends App {
             this.since = now
         }
         let safe = display.safeArea()
-        this.root.theme.write("${this.fps} fps  change ${int(this.last)} ms, worst ${int(this.worst)}  line ${this.area.document.caret.line + 1}/${this.area.document.lineCount()}",
+        this.root.theme.write("${this.fps} fps  ${int(this.last)}/${int(this.worst)} ms  ${this.area.document.caret.line + 1}/${this.area.document.lineCount()}  ${this.note}",
                               safe.x + 312, safe.y + 8, 0x9fb0c8)
     }
 }

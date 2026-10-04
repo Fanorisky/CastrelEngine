@@ -53,6 +53,7 @@ export const guide = [
     { text: 'Controls', link: '/guide/ui-controls' },
     { text: 'Layout and themes', link: '/guide/ui-layout' },
     { text: 'Windows, forms and game controls', link: '/guide/ui-parts' },
+    { text: 'Code editor', link: '/guide/ui-code' },
     { text: 'Interfaces from files', link: '/guide/ui-files' },
     { text: 'Data in interfaces', link: '/guide/ui-data' },
     { text: 'Style sheets', link: '/guide/ui-styles' },

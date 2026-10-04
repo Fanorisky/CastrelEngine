@@ -773,9 +773,25 @@ void Input::attach(SDL_Window* window) {
     // it would cover the game with an on-screen keyboard.
     if (!SDL_HasScreenKeyboardSupport() || SDL_HasKeyboard()) SDL_StartTextInput(window);
 }
-void Input::textInput(bool active) {
+void Input::textInput(bool active, int64_t kind) {
     textRequested = active;
-    if (textWindow && !(active ? SDL_StartTextInput(textWindow) : SDL_StopTextInput(textWindow)))
+    if (!textWindow) return;
+    const auto start = [&] {
+        constexpr std::array types{SDL_TEXTINPUT_TYPE_TEXT, SDL_TEXTINPUT_TYPE_TEXT, SDL_TEXTINPUT_TYPE_NUMBER,
+                                   SDL_TEXTINPUT_TYPE_TEXT_EMAIL, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN};
+        const auto index = size_t(std::clamp<int64_t>(kind, 0, types.size() - 1));
+        if (!index) return SDL_StartTextInput(textWindow);
+        const auto options = SDL_CreateProperties();
+        SDL_SetNumberProperty(options, SDL_PROP_TEXTINPUT_TYPE_NUMBER, types[index]);
+        SDL_SetNumberProperty(options, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+        SDL_SetBooleanProperty(options, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+        // Several lines of a visible password without suggestions. Some keyboards ignore the last part alone.
+        if (index == 1) SDL_SetNumberProperty(options, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER, 0x1 | 0x90 | 0x20000 | 0x80000);
+        const bool started = SDL_StartTextInputWithProperties(textWindow, options);
+        SDL_DestroyProperties(options);
+        return started;
+    };
+    if (!(active ? start() : SDL_StopTextInput(textWindow)))
         throw std::runtime_error(std::string("SDL: ") + SDL_GetError());
 }
 bool Input::textActive() const {

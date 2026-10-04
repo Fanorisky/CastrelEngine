@@ -4,7 +4,7 @@
 
 Keys tell you which button was pressed. For names and chat, use typed text, which respects the keyboard layout and supports every script.
 
-The easiest way is a [`TextInput`](/guide/ui-controls#text-input) from the user interface. It handles the cursor, selection and the on-screen keyboard. To build your own field, read `typedParts()` in each step. It cuts the text where Backspace was pressed, because phones correct a word by deleting and typing at once.
+The easiest way is a [`TextInput`](/guide/ui-controls#text-input) from the user interface. It handles the cursor, selection and the on-screen keyboard. Set its `keyboard` to `input.NUMBER`, `input.EMAIL` or `input.PASSWORD` for a fitting keyboard on phones. To build your own field, read `typedParts()` in each step. It cuts the text where Backspace was pressed, because phones correct a word by deleting and typing at once.
 
 ```rook
 import game

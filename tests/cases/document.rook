@@ -54,6 +54,17 @@ fn main() {
     long.replace(code.Place(2000, 0), code.Place(2000, 0), "/*")
     assert(long.color(100), "everything below")
 
+    let words = code.Document("one Two\nthree two", language)
+    assert(words.findNext("two") && words.first() == code.Place(0, 4) && words.selection() == "Two", "find")
+    assert(words.findNext("two") && words.first() == code.Place(1, 6), "next")
+    assert(words.findNext("two") && words.first() == code.Place(0, 4), "around")
+    assert(words.find("two", code.Place(), true)[0] == code.Place(1, 6) && !words.findNext("four"), "case")
+    assert(words.replaceAll("two", "twotwo") == 2 && words.text() == "one twotwo\nthree twotwo", "replace all")
+    words.undo()
+    assert(words.text() == "one Two\nthree two" && !words.undo(), "undo all of them")
+    words.select(code.Place(1, 9), code.Place(1, 9))
+    assert(words.wordStart() == code.Place(1, 6), "word")
+
     // Random changes against a plain text.
     var chance = 7
     let pick = fn(count: Int) -> Int { chance = (chance * 1103515245 + 12345) % 2147483648; return chance / 65536 % count }
