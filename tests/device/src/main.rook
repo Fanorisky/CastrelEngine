@@ -39,6 +39,7 @@ fn main() {
     var reported = false
     var away = false
     var covered = 0.0
+    var room = Box(-1, 0, 0, 0)
     display.keyboardPan(false)
     while running() {
         // Games save their progress here, so it must run before the game stops.
@@ -47,6 +48,11 @@ fn main() {
             if away { print("device paused") } else { print("device resumed") }
         }
         if pressed("mouse1") { if input.textInputActive() { input.stopTextInput() } else { input.startTextInput() } }
+        let safe = display.safeArea()
+        if reported && !away && !(safe == room) {
+            room = safe
+            print("device room: ${safe.x} ${safe.y} ${safe.w} ${safe.h}")
+        }
         let keyboard = display.keyboardArea()
         if keyboard.h != covered {
             covered = keyboard.h

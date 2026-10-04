@@ -40,6 +40,13 @@ adb shell input tap 300 100
 expect "device keyboard: open"
 adb shell input keyevent BACK
 expect "device keyboard: closed"
+# The bars that a swipe brings back lie over the game for a moment. They must not move its buttons.
+adb shell input swipe 1000 2 1000 400 200
+sleep 1
+adb exec-out screencap -p > "${2:-$work}/bars.png"
+sleep 6
+adb logcat -d | grep -F "device room:"
+[[ $(adb logcat -d | grep -cF "device room:") == 1 ]]
 pid=$(adb shell pidof org.castrel.device)
 adb logcat -c
 adb shell input keyevent HOME

@@ -55,10 +55,10 @@ jobs:
             "-DCASTREL_ANDROID_RUNTIME=$PWD/android-runtime"
           cmake --build build
           cmake --install build --prefix "$RUNNER_TEMP/castrel" --strip
-      - name: Check the tools and pack Platformer
+      - name: Check the tools and pack Chess
         run: |
           "$ROOK" doctor android
-          "$ROOK" build examples/platformer --target android -o platformer.apk
+          "$ROOK" build examples/chess --target android -o chess.apk
           "$ROOK" build examples/bridge --target android -o bridge.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -68,9 +68,9 @@ jobs:
         run: |
           curl -sSfLo "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar
           echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
-          cp -r examples/platformer "$RUNNER_TEMP/store"
+          cp -r examples/chess "$RUNNER_TEMP/store"
           jq '.platforms.android = {"id": "com.example.store", "versionCode": 2}' \
-            examples/platformer/rook.json > "$RUNNER_TEMP/store/rook.json"
+            examples/chess/rook.json > "$RUNNER_TEMP/store/rook.json"
           keytool -genkeypair -keystore "$RUNNER_TEMP/store.jks" -alias store -storepass temporary \
             -keyalg RSA -keysize 2048 -validity 1 -dname CN=Store
           export CASTREL_ANDROID_KEYSTORE=$RUNNER_TEMP/store.jks CASTREL_ANDROID_KEY_ALIAS=store \
@@ -111,25 +111,24 @@ jobs:
           ANDROID_SERIAL: emulator-5554
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          "$ROOK" run examples/form --target android -- --no-logs
+          "$ROOK" run examples/chess --target android -- --no-logs
           # Android relaunches a new app once its package broadcasts arrive, late after a first boot.
           timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
-          python3 android/check.py --out check --cycles 2 --timeout 120
-          "$ROOK" run examples/platformer --target android -- --no-logs
+          mkdir -p check
           sleep 10
-          adb exec-out screencap -p > check/platformer.png
-          adb shell pidof org.castrel.platformer
+          adb exec-out screencap -p > check/chess.png
+          adb shell pidof org.castrel.chess
           # A game that failed keeps its process alive behind an error dialog.
-          adb logcat -d > platformer.log
-          grep -q "launching Rook bytecode" platformer.log
-          if grep "CastrelAndroid: fatal error\|runtime error: " platformer.log; then exit 1; fi
+          adb logcat -d > chess.log
+          grep -q "launching Rook bytecode" chess.log
+          if grep "CastrelAndroid: fatal error\|runtime error: " chess.log; then exit 1; fi
           java -jar "$RUNNER_TEMP/bundletool.jar" install-apks --apks "$RUNNER_TEMP/store.apks"
           adb logcat -c
           adb shell am start -n com.example.store/org.libsdl.app.SDLActivity
           sleep 10
           adb shell pidof com.example.store
           adb logcat -d | grep "launching Rook bytecode"
-          tests/device.sh "$ROOK"
+          tests/device.sh "$ROOK" check
           tests/bridge.sh "$ROOK"
           tests/watch.sh "$ROOK"
           tests/native.sh "$ROOK"
