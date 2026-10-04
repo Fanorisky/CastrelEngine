@@ -1,13 +1,14 @@
 #pragma once
 #ifdef __ANDROID__
 #include <SDL3/SDL.h>
+#include <array>
 #include <jni.h>
 
 namespace rook {
-// The on-screen keyboard, see CastrelKeyboard.java.
+// The on-screen keyboard and the camera, see CastrelKeyboard.java.
 class ScreenKeyboard {
     jclass type = nullptr;
-    jmethodID heightOf = nullptr, panOf = nullptr;
+    jmethodID heightOf = nullptr, panOf = nullptr, cutoutOf = nullptr;
 
     template <typename Run> void with(Run run) {
         auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
@@ -27,6 +28,7 @@ class ScreenKeyboard {
                 if (!env->ExceptionCheck() && found) {
                     heightOf = env->GetStaticMethodID(found, "height", "(Landroid/app/Activity;)I");
                     panOf = env->GetStaticMethodID(found, "pan", "(Landroid/app/Activity;Z)V");
+                    cutoutOf = env->GetStaticMethodID(found, "cutout", "(Landroid/app/Activity;)[I");
                     if (!env->ExceptionCheck()) type = static_cast<jclass>(env->NewGlobalRef(found));
                 }
             }
@@ -52,6 +54,15 @@ class ScreenKeyboard {
         int result = 0;
         with([&](JNIEnv* env, jobject activity) {
             result = env->CallStaticIntMethod(type, heightOf, activity);
+        });
+        return result;
+    }
+    // What the camera takes from the left, top, right and bottom, in pixels.
+    std::array<jint, 4> cutout() {
+        std::array<jint, 4> result{};
+        with([&](JNIEnv* env, jobject activity) {
+            auto sides = static_cast<jintArray>(env->CallStaticObjectMethod(type, cutoutOf, activity));
+            if (!env->ExceptionCheck() && sides) env->GetIntArrayRegion(sides, 0, 4, result.data());
         });
         return result;
     }

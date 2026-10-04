@@ -98,7 +98,7 @@ fn main() { run(Game(), 320, 180, "Display", 3) }
 
 ## Keep clear of the notch
 
-`display.safeArea()` returns the part of the canvas that is not covered by a camera notch, rounded corners or system bars. Draw the background across the whole canvas, and place text and buttons inside the safe area.
+`display.safeArea()` returns the part of the canvas that is clear of the camera notch, and of the system bars outside fullscreen. Hidden bars take no room. Draw the background across the whole canvas, and place text and buttons inside the safe area.
 
 ```rook
 import game

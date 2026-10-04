@@ -1138,12 +1138,22 @@ struct Game final : Platform {
         if (opts.input.empty()) keyboard.pan(on);
 #endif
     }
-    CvValue safeArea(CvContext* ctx) const {
+    CvValue safeArea(CvContext* ctx) {
         SDL_Rect area;
         SDL_FPoint from{0, 0}, to{float(width), float(height)};
         bool known = !opts.headless && SDL_GetWindowSafeArea(win.get(), &area);
 #ifdef __EMSCRIPTEN__
         if (known) castrelWebSafeArea(&area);
+#endif
+#ifdef __ANDROID__
+        if (known && fullscreen()) {
+            int w = 0, h = 0;
+            SDL_GetWindowSize(win.get(), &w, &h);
+            const auto sides = keyboard.cutout();
+            auto inWindow = [&](int pixels) { return int(std::ceil(float(pixels) / input.density)); };
+            area = {inWindow(sides[0]), inWindow(sides[1]), w - inWindow(sides[0]) - inWindow(sides[2]),
+                    h - inWindow(sides[1]) - inWindow(sides[3])};
+        }
 #endif
         if (known && area.w > 0 && area.h > 0) {
             // The window may have changed since the last poll.

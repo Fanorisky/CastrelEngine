@@ -6,6 +6,7 @@
   touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
   has handles for the selection and keys for symbols. `examples/editor` shows it.
 - `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
+- `display.safeArea()` no longer leaves room for the hidden system bars of Android, only for the camera.
 
 ## 0.5.0
 
