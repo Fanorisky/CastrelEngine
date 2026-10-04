@@ -1135,7 +1135,10 @@ struct Game final : Platform {
     void keyboardPan([[maybe_unused]] bool on) {
         requireScreen();
 #ifdef __ANDROID__
-        if (opts.input.empty()) keyboard.pan(on);
+        if (opts.input.empty()) {
+            keyboard.pan(on);
+            input.pans = on;
+        }
 #endif
     }
     CvValue safeArea(CvContext* ctx) {

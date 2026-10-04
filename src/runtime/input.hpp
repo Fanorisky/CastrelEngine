@@ -124,6 +124,8 @@ class Input {
     void remap(SDL_Window* window, int width, int height);
     void textInput(bool active, int64_t kind = 0);
     bool textActive() const;
+    // Android moves the picture until this area is above the keyboard.
+    bool pans = true;
     void textArea(SDL_FRect area, float cursor, int width, int height);
     // Messages for game.android. A replay knows the names of its bridges from the start.
     std::map<std::string, std::deque<std::string>> messages;

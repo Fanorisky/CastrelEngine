@@ -36,8 +36,24 @@ check true
 adb logcat -d | grep -F "OpenGL renderer:"
 adb logcat -d | grep -F "device kernels: gpu=true"
 adb shell settings put secure show_ime_with_hard_keyboard 1
+adb exec-out screencap -p > "${2:-$work}/closed.png"
 adb shell input tap 300 100
 expect "device keyboard: open"
+sleep 2
+adb exec-out screencap -p > "${2:-$work}/open.png"
+python3 - "${2:-$work}" <<'EOF'
+import sys
+from PIL import Image
+
+def block(name):
+    image = Image.open(f"{sys.argv[1]}/{name}.png").convert("RGB")
+    return [(x, y) for y in range(0, image.height // 3, 2) for x in range(0, image.width, 2)
+            if max(abs(a - b) for a, b in zip(image.getpixel((x, y)), (255, 170, 0))) < 10][:1]
+
+before, after = block("closed"), block("open")
+print("device picture:", before, after)
+assert before and before == after, "the keyboard moved the picture"
+EOF
 adb shell input keyevent BACK
 expect "device keyboard: closed"
 # Hidden bars take no room, and those that a swipe brings back lie over the game for a moment.

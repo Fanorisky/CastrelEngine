@@ -803,7 +803,8 @@ void Input::textArea(SDL_FRect area, float cursor, int width, int height) {
     const auto from = toWindow(area.x, area.y, width, height);
     const auto to = toWindow(area.x + area.w, area.y + area.h, width, height);
     const auto caret = toWindow(area.x + cursor, area.y, width, height);
-    const SDL_Rect rect{pixel(from.x), pixel(from.y), pixel(to.x - from.x), pixel(to.y - from.y)};
+    // Some phones ignore the request not to move it, but never do it for the upper edge.
+    const SDL_Rect rect{pixel(from.x), pans ? pixel(from.y) : 0, pixel(to.x - from.x), pixel(to.y - from.y)};
     SDL_SetTextInputArea(textWindow, &rect, pixel(caret.x - from.x));
 }
 
