@@ -1,14 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- `game.ui.code` has an editor for code. A change in a file with thousands of lines only costs as much as the lines it
-  touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
-  has handles for the selection and keys for symbols. `examples/editor` shows it.
-- `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
-- `display.safeArea()` no longer leaves room for the hidden system bars of Android, only for the camera.
-- `display.keyboardPan(false)` also keeps the picture still on phones that moved it anyway.
-
 ## 0.5.0
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,
@@ -53,6 +44,12 @@
 - Masks show their object again on the web when `gfx.antialias()` is on.
 - The software renderer puts pictures at part pixels on the same pixel as OpenGL.
 - The knight of `examples/spritebake` holds its sword in front of the body.
+- `game.ui.code` has an editor for code. A change in a file with thousands of lines only costs as much as the lines it
+  touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
+  has handles for the selection and keys for symbols. `examples/editor` shows it.
+- `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
+- `display.safeArea()` no longer leaves room for the hidden system bars of Android, only for the camera.
+- `display.keyboardPan(false)` also keeps the picture still on phones that moved it anyway.
 
 - `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
   quarter of the graphics memory or less, also inside GLB models. Android and the web get the format of
