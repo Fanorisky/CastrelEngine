@@ -375,7 +375,7 @@ void testText(SDL_Window* window) {
     input.textInput(true);
     check(SDL_TextInputActive(window) && input.textActive(), "restart text input");
     bool live = true;
-    input.scaleMode = rook::ScaleMode::Stretch;
+    input.scaling = rook::ScaleMode::Stretch;
     input.poll(window, 50, 200, 0, live);
     input.textArea({5, 20, 10, 40}, 5, 50, 200);
     SDL_Rect area;
@@ -383,7 +383,7 @@ void testText(SDL_Window* window) {
     check(SDL_GetTextInputArea(window, &area, &cursor), "text area");
     check(area.x == 10 && area.y == 10 && area.w == 20 && area.h == 20 && cursor == 10,
           "text area in window coordinates");
-    input.scaleMode = rook::ScaleMode::Fit;
+    input.scaling = rook::ScaleMode::Fit;
     input.textArea({4, 20, 8, 40}, 4, 50, 200);
     check(SDL_GetTextInputArea(window, &area, &cursor), "letterboxed text area");
     check(area.x == 39 && area.y == 10 && area.w == 4 && area.h == 20 && cursor == 2,
@@ -411,7 +411,7 @@ void testText(SDL_Window* window) {
 
 void testTouch(SDL_Window* window) {
     rook::Input input({});
-    input.scaleMode = rook::ScaleMode::Stretch;
+    input.scaling = rook::ScaleMode::Stretch;
     input.start();
     input.attach(window);
     bool live = true;

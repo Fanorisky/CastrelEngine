@@ -1313,7 +1313,7 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
 #ifdef __EMSCRIPTEN__
 // The browser scales the page anyway. A canvas that fills it can stay small, which saves phones
 // from filling the whole screen twice. Bars and a shrunk picture need the pixels of the window.
-static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height, int wide,
+static void fitPage(int& w, int& h, rook::Scaling mode, int width, int height, int wide,
                     int high) {
     const auto view = rook::viewport(width, height, w, h, mode);
     if (view.w > wide && view.h > high && w - view.w <= 2 && h - view.h <= 2) w = wide, h = high;
@@ -1327,7 +1327,7 @@ static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height,
 }
 #endif
 
-void Device::present(bool visible, rook::ScaleMode mode) {
+void Device::present(bool visible, rook::Scaling mode) {
     flush();
     step();
     // Forget maps that are no longer drawn.

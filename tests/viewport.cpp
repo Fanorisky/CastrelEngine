@@ -12,7 +12,7 @@ void check(bool result, const std::string& message) {
     if (!result) throw std::runtime_error(message + ": " + SDL_GetError());
 }
 
-void place(SDL_Point canvas, SDL_Point output, ScaleMode mode, SDL_Rect expected) {
+void place(SDL_Point canvas, SDL_Point output, rook::Scaling mode, SDL_Rect expected) {
     const auto r = viewport(canvas.x, canvas.y, output.x, output.y, mode);
     check(SDL_RectsEqual(&r, &expected), "viewport " + std::to_string(r.x) + "," +
                                              std::to_string(r.y) + " " + std::to_string(r.w) + "x" +
@@ -56,6 +56,19 @@ void testMath() {
             if (size.x < 4096 && size.y < 4096)
                 place(size, {w, h}, ScaleMode::Expand, {0, 0, w, h});
         }
+    auto window = [](SDL_Point output, double unit, SDL_Point expected, SDL_Point view) {
+        const auto size = rook::windowCanvas(output.x, output.y, unit);
+        check(size.x == expected.x && size.y == expected.y,
+              "window " + std::to_string(size.x) + "x" + std::to_string(size.y));
+        place(size, output, {ScaleMode::Window, unit}, {0, 0, view.x, view.y});
+        const auto at = toCanvas(float(100 * unit), float(40 * unit), size.x, size.y, output.x,
+                                 output.y, {ScaleMode::Window, unit});
+        check(std::abs(at.x - 100) < 0.1 && std::abs(at.y - 40) < 0.1, "window pointer");
+    };
+    window({1807, 910}, 1, {1807, 910}, {1807, 910});
+    window({1807, 910}, 2, {904, 455}, {1808, 910});
+    window({1920, 1080}, 1.25, {1536, 864}, {1920, 1080});
+    window({1544, 720}, 1.5, {1030, 480}, {1545, 720});
     const auto capped = rook::expandedCanvas(4000, 4000, 8000, 1000);
     check(capped.x == 4096 && capped.y == 4000, "canvas limit");
     place({4096, 4000}, {8000, 1000}, ScaleMode::Expand, {3488, 0, 1024, 1000});
@@ -198,7 +211,7 @@ void testMouse() {
     bool live = true;
     uint64_t tick = 0;
     for (auto mode : modes) {
-        input.scaleMode = mode;
+        input.scaling = mode;
         SDL_WarpMouseInWindow(window.get(), 70, 3);
         input.poll(window.get(), canvasSize.x, canvasSize.y, tick++, live);
         float x = 0, y = 0;

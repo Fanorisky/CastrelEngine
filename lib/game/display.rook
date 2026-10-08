@@ -8,6 +8,7 @@ extern fn castrelKeyboardArea() -> [Float]
 extern fn castrelKeyboardPan(on: Bool)
 extern fn castrelSetWindowSize(width: Int, height: Int) -> Bool
 extern fn castrelVsync() -> Bool
+extern fn castrelRest(seconds: Float)
 extern fn castrelSetVsync(on: Bool) -> Bool
 extern fn castrelScreenshot(path: String) -> Bool
 
@@ -38,6 +39,9 @@ fn windowHeight() -> Int { return castrelWindowHeight() }
 fn setWindowSize(width: Int, height: Int) -> Bool { return castrelSetWindowSize(width, height) }
 
 fn vsync() -> Bool { return castrelVsync() }
+// Lets the next frame wait up to this many seconds for input. Tools call it in every step in
+// which nothing moves, so that they use little power.
+fn rest(seconds: Float) { castrelRest(seconds) }
 // Returns false when the display driver refuses.
 fn setVsync(on: Bool) -> Bool { return castrelSetVsync(on) }
 

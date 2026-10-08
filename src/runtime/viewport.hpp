@@ -1,18 +1,26 @@
 #pragma once
 #include <SDL3/SDL_rect.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
 namespace rook {
-enum class ScaleMode { Fit, Integer, Stretch, Expand };
+enum class ScaleMode { Fit, Integer, Stretch, Expand, Window };
+struct Scaling {
+    ScaleMode mode = ScaleMode::Fit;
+    // Output pixels for one unit of the canvas in Window mode.
+    double unit = 1;
+    constexpr Scaling(ScaleMode mode = ScaleMode::Fit, double unit = 1) : mode(mode), unit(unit) {}
+};
 
 inline std::optional<ScaleMode> scaleModeNamed(std::string_view name) {
     if (name == "fit") return ScaleMode::Fit;
     if (name == "integer") return ScaleMode::Integer;
     if (name == "stretch") return ScaleMode::Stretch;
     if (name == "expand") return ScaleMode::Expand;
+    if (name == "window") return ScaleMode::Window;
     return std::nullopt;
 }
 
@@ -26,9 +34,21 @@ inline SDL_Point expandedCanvas(int baseW, int baseH, int outputW, int outputH) 
     return {int(cw), int(std::clamp((2 * cw * oh + ow) / (2 * ow), ch, std::max(ch, limit)))};
 }
 
+// As many units as the output holds, with a cut one at the far edges.
+inline SDL_Point windowCanvas(int outputW, int outputH, double unit) {
+    auto units = [&](int size) {
+        return std::clamp(int(std::ceil(std::max(1, size) / unit - 1e-6)), 1, 4096);
+    };
+    return {units(outputW), units(outputH)};
+}
+
 // Where the canvas lands in an output, with the origin at the top left.
 // Integer mode falls back to Fit when the canvas is larger than the output.
-inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, ScaleMode mode) {
+inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, Scaling scaling) {
+    if (scaling.mode == ScaleMode::Window)
+        return {0, 0, int(std::lround(canvasW * scaling.unit)),
+                int(std::lround(canvasH * scaling.unit))};
+    const auto mode = scaling.mode;
     const int64_t cw = std::max(1, canvasW), ch = std::max(1, canvasH);
     const int64_t ow = std::max(1, outputW), oh = std::max(1, outputH);
     int64_t w = ow, h = oh;
@@ -54,8 +74,8 @@ inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, Sca
 // 0..canvas on purpose, so round down rather than towards zero. The window
 // size must match the presented output: integer zoom depends on its units.
 inline SDL_FPoint toCanvas(float x, float y, int canvasW, int canvasH, int windowW, int windowH,
-                           ScaleMode mode) {
-    const auto view = viewport(canvasW, canvasH, windowW, windowH, mode);
+                           Scaling scaling) {
+    const auto view = viewport(canvasW, canvasH, windowW, windowH, scaling);
     return {float((double(x) - view.x) * canvasW / view.w),
             float((double(y) - view.y) * canvasH / view.h)};
 }

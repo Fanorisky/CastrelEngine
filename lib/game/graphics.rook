@@ -16,6 +16,7 @@ extern fn castrelImageHeight(handle: Int) -> Int
 extern fn castrelScaleMode(mode: String)
 extern fn castrelRestored() -> Bool
 extern fn castrelSharpness() -> Float
+extern fn castrelWindowZoom(zoom: Float)
 extern fn castrelPathHas(commands: [Float], x: Float, y: Float) -> Bool
 extern fn castrelPath(commands: [Float], thickness: Float, rgb: Int, alpha: Float, paint: [Float])
 
@@ -93,8 +94,10 @@ fn opacity(alpha: Float) { castrelOpacity(alpha) }
 // True for one frame after the device discarded the graphics, as Android can do in the
 // background. Images come back by themselves, but render targets are empty then.
 fn restored() -> Bool { return castrelRestored() }
-// Place the canvas in the window: "fit" (default), "integer", "stretch" or "expand".
+// Place the canvas in the window: "fit" (default), "integer", "stretch", "expand" or "window".
 fn scaleMode(mode: String) { castrelScaleMode(mode) }
+// How large everything is in the "window" mode, from 0.5 to 4. 1 is the size that the display asks for.
+fn windowZoom(zoom: Float) { castrelWindowZoom(zoom) }
 // Draws with the pixels of the screen, up to `limit` for each unit of the canvas. Coordinates stay
 // the same. Needs a graphics card. A limit of 1 returns to the pixels of the canvas.
 fn sharp(limit: Float = 16) { castrelSharpen(limit, 0) }

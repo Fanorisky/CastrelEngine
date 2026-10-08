@@ -34,7 +34,7 @@ class Presenter {
         release();
         return false;
     }
-    bool render(SDL_Surface* canvas, ScaleMode mode) {
+    bool render(SDL_Surface* canvas, Scaling mode) {
         auto* target = renderer.get();
         int w = 0, h = 0;
         if (!SDL_GetRenderOutputSize(target, &w, &h)) return false;
@@ -46,7 +46,7 @@ class Presenter {
                SDL_RenderTexture(target, texture.get(), nullptr, &area) &&
                SDL_RenderPresent(target);
     }
-    static bool blit(SDL_Window* window, SDL_Surface* canvas, ScaleMode mode) {
+    static bool blit(SDL_Window* window, SDL_Surface* canvas, Scaling mode) {
         auto* screen = SDL_GetWindowSurface(window);
         if (!screen) return false;
         const auto view = viewport(canvas->w, canvas->h, screen->w, screen->h, mode);
@@ -80,7 +80,7 @@ class Presenter {
         vsync = on;
         return true;
     }
-    bool present(SDL_Window* window, SDL_Surface* canvas, ScaleMode mode) {
+    bool present(SDL_Window* window, SDL_Surface* canvas, Scaling mode) {
         if (texture && (texture->w != canvas->w || texture->h != canvas->h)) release();
         if (accelerated && !renderer && !unavailable) unavailable = !create(window, canvas);
         return renderer ? render(canvas, mode) : blit(window, canvas, mode);

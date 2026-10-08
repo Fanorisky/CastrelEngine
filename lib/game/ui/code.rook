@@ -1248,7 +1248,7 @@ class CodeArea extends ui.Control {
             if this.marks.length > 0 { this.drawMarks(line, x, y) }
         }
         let place = this.boxAt(caret)
-        if !this.drawComposing(place.x, place.y) && this.focused && frame() % 60 < 36 {
+        if !this.drawComposing(place.x, place.y) && this.focused && this.clock - floor(this.clock) < 0.6 {
             rect(place.x, place.y, 1, this.row, this.theme.accent)
         }
         gfx.pop()

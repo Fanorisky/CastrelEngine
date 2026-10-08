@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
+  in it larger or smaller. `display.rest()` lets tools wait for input while nothing moves.
+
 ## 0.5.0
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,

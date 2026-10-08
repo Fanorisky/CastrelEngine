@@ -151,8 +151,10 @@ class Input {
     int windowWidth = 0, windowHeight = 0;
     // Output pixels per window unit.
     float density = 1;
-    ScaleMode scaleMode = ScaleMode::Fit;
-    // The canvas for the current window. Only Expand changes the base size.
+    Scaling scaling;
+    // What the display asks for, and the choice of the game on top of it.
+    double displayScale = 1, zoom = 1;
+    // The canvas for the current window. Only Expand and Window change the base size.
     SDL_Point canvasFor(int baseW, int baseH) const;
     bool suspended() const { return backgrounded; }
     // Handles a move to the background that polling has not seen yet.

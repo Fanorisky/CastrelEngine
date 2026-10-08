@@ -1036,15 +1036,24 @@ struct Game final : Platform {
     static bool rotates() { return SDL_GetHintBoolean("CASTREL_ANDROID_ROTATES", false); }
     void scaleMode(std::string_view name) {
         const auto mode = scaleModeNamed(name);
-        if (!mode) throw std::runtime_error("expected scale mode fit, integer, stretch or expand");
+        if (!mode) throw std::runtime_error("expected scale mode fit, integer, stretch, expand or window");
         if (!width) throw std::runtime_error("call window() before using the game API");
-        const auto previousMode = std::exchange(input.scaleMode, *mode);
+        const auto previousMode = std::exchange(input.scaling.mode, *mode);
         try {
             fitCanvas();
         } catch (...) {
-            input.scaleMode = previousMode;
+            input.scaling.mode = previousMode;
             throw;
         }
+        input.remap(opts.headless ? nullptr : win.get(), width, height);
+    }
+    void windowZoom(double zoom) {
+        requireScreen();
+        if (!(zoom >= 0.5 && zoom <= 4)) throw std::runtime_error("the zoom must be 0.5 to 4");
+        input.zoom = zoom;
+        input.scaling.unit = input.displayScale * zoom;
+        if (input.scaling.mode != ScaleMode::Window) return;
+        fitCanvas();
         input.remap(opts.headless ? nullptr : win.get(), width, height);
     }
     void createCanvas(int w, int h, Surface& surface, Renderer& software) {
@@ -1056,13 +1065,15 @@ struct Game final : Platform {
     }
     // How many pixels one unit of the canvas may take, and samples for each pixel.
     double sharpness = 1;
+    // Milliseconds that the next frame may wait for input.
+    int resting = 0;
     int wantedSamples = 1, madeSamples = 1;
     SDL_Point finePixels(SDL_Point size) {
         if (sharpness <= 1 || !gpu) return size;
         int w = size.x * scale, h = size.y * scale;
         if (!opts.headless) {
             SDL_GetWindowSizeInPixels(win.get(), &w, &h);
-            const auto view = viewport(size.x, size.y, w, h, input.scaleMode);
+            const auto view = viewport(size.x, size.y, w, h, input.scaling);
             w = view.w;
             h = view.h;
         }
@@ -1126,7 +1137,7 @@ struct Game final : Platform {
         else if (const int covered = keyboard.height(); covered > 0) {
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(win.get(), &w, &h);
-            top = std::clamp(toCanvas(0, float(h - covered), width, height, w, h, input.scaleMode).y, 0.f, top);
+            top = std::clamp(toCanvas(0, float(h - covered), width, height, w, h, input.scaling).y, 0.f, top);
         }
 #endif
         const CvValue values[]{cv_float(0), cv_float(top), cv_float(width), cv_float(float(height) - top)};
@@ -1165,7 +1176,7 @@ struct Game final : Platform {
             const float scale = input.density;
             auto map = [&](int x, int y) {
                 return toCanvas(x * scale, y * scale, width, height, int(std::lround(w * scale)),
-                                int(std::lround(h * scale)), input.scaleMode);
+                                int(std::lround(h * scale)), input.scaling);
             };
             const auto a = map(area.x, area.y), b = map(area.x + area.w, area.y + area.h);
             from = {std::clamp(a.x, 0.f, to.x), std::clamp(a.y, 0.f, to.y)};
@@ -1702,7 +1713,7 @@ struct Game final : Platform {
                 leaving = input.enteredBackground() && gpu->detach();
             }
 #endif
-            gpu->present(!opts.headless && !gpu->detached(), input.scaleMode);
+            gpu->present(!opts.headless && !gpu->detached(), input.scaling);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
@@ -1711,7 +1722,7 @@ struct Game final : Platform {
                     sdlCheck(presenter.reset(win.get()));
                     input.surfaceReset = false;
                 }
-                if (presenter.present(win.get(), canvas.get(), input.scaleMode)) {
+                if (presenter.present(win.get(), canvas.get(), input.scaling)) {
                     missedPresents = 0;
                 } else {
                     // Android can replace the surface between blit and present.
@@ -1724,7 +1735,7 @@ struct Game final : Platform {
                 }
             }
 #else
-            if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaleMode));
+            if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaling));
 #endif
         }
 #ifdef __EMSCRIPTEN__
@@ -1736,6 +1747,8 @@ struct Game final : Platform {
         presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double, std::milli>(time)));
 #else
+        if (const int wait = std::exchange(resting, 0); wait && win && opts.input.empty())
+            SDL_WaitEventTimeout(nullptr, wait);
         if (!opts.headless && targetFPS > 0) {
             const std::chrono::nanoseconds period(1000000000 / targetFPS);
             // A second clock next to the display's would make frames miss their refresh.

@@ -440,7 +440,7 @@ class Device {
     bool draws(int64_t shader) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);
-    void present(bool visible, rook::ScaleMode mode);
+    void present(bool visible, rook::Scaling mode);
     std::vector<uint8_t> pixels();
     std::vector<uint8_t> pixels(int64_t image, int w, int h);
 };

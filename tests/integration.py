@@ -270,7 +270,7 @@ fn main() {
         struct.pack(">II", w, h) for w, h in ((640, 360), (800, 360), (640, 360))] * 2
     assert Path(shots[0]).read_bytes() == Path(shots[3]).read_bytes()
     assert Path(shots[0]).read_bytes() == Path(shots[2]).read_bytes()
-    for mode in ("fit", "integer", "stretch", "expand", "zoom"):
+    for mode in ("fit", "integer", "stretch", "expand", "window", "zoom"):
         path = source('import game.graphics as graphics\n'
                       f'fn main() {{ window(8,8,"",1); graphics.scaleMode("{mode}"); present() }}')
         result = run(rook, "run", path, "--headless", code=int(mode == "zoom"))

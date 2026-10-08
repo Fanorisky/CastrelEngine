@@ -590,6 +590,8 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
                 windowHeight = h;
             }
             if (const float d = SDL_GetWindowPixelDensity(window); d > 0) density = d;
+            if (const float d = SDL_GetWindowDisplayScale(window); d > 0) displayScale = d;
+            scaling.unit = displayScale * zoom;
             const auto [width, height] = canvasFor(baseW, baseH);
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
@@ -700,17 +702,21 @@ void Input::remap(SDL_Window* window, int width, int height) {
     }
 }
 SDL_Point Input::canvasFor(int baseW, int baseH) const {
-    if (scaleMode != ScaleMode::Expand || !windowWidth) return {baseW, baseH};
+    if (!windowWidth) return {baseW, baseH};
+    if (scaling.mode == ScaleMode::Window)
+        return windowCanvas(int(std::lround(windowWidth * density)),
+                            int(std::lround(windowHeight * density)), scaling.unit);
+    if (scaling.mode != ScaleMode::Expand) return {baseW, baseH};
     return expandedCanvas(baseW, baseH, windowWidth, windowHeight);
 }
 SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) const {
     return rook::toCanvas(windowX * density, windowY * density, width, height,
                           int(std::lround(windowWidth * density)),
-                          int(std::lround(windowHeight * density)), scaleMode);
+                          int(std::lround(windowHeight * density)), scaling);
 }
 SDL_FPoint Input::toWindow(float canvasX, float canvasY, int width, int height) const {
     const auto view = viewport(width, height, int(std::lround(windowWidth * density)),
-                               int(std::lround(windowHeight * density)), scaleMode);
+                               int(std::lround(windowHeight * density)), scaling);
     return {float((view.x + double(canvasX) * view.w / std::max(1, width)) / density),
             float((view.y + double(canvasY) * view.h / std::max(1, height)) / density)};
 }
