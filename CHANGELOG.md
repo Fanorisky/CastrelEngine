@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
-  in it larger or smaller. `display.rest()` lets tools wait for input while nothing moves.
+  in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
 
 ## 0.5.0
 

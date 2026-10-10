@@ -1071,7 +1071,10 @@ struct Game final : Platform {
     SDL_Point finePixels(SDL_Point size) {
         if (sharpness <= 1 || !gpu) return size;
         int w = size.x * scale, h = size.y * scale;
-        if (!opts.headless) {
+        if (opts.headless && input.scaling.mode == ScaleMode::Window) {
+            w = int(std::lround(w * input.zoom));
+            h = int(std::lround(h * input.zoom));
+        } else if (!opts.headless) {
             SDL_GetWindowSizeInPixels(win.get(), &w, &h);
             const auto view = viewport(size.x, size.y, w, h, input.scaling);
             w = view.w;
@@ -1096,6 +1099,7 @@ struct Game final : Platform {
         fitCanvas();
     }
     void fitCanvas() {
+        drawing.aligned = input.scaling.mode == ScaleMode::Window;
         const auto size = input.canvasFor(baseWidth, baseHeight);
         const auto fine = finePixels(size);
         if (size.x == width && size.y == height &&

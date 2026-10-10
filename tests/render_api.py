@@ -311,6 +311,31 @@ def sharp():
             "--screenshot", "off.png")
         pictures.append(Path("off.png").read_bytes())
     assert pictures[0] == pictures[1]
+    # A canvas as large as the window puts letters on whole pixels, so the same letter always looks the same.
+    Path("letters.rook").write_text("""import game
+import game.graphics as gfx
+import game.text as fonts
+fn main() {
+    window(400, 80, "test", 1)
+    gfx.scaleMode("window")
+    gfx.windowZoom(1.5)
+    gfx.sharp()
+    let font = fonts.load("font.ttf", 13)
+    clear(0)
+    for i in 0..8 { font.draw("e", 10 + i * 20.3, 12, gfx.Color(0xffffff)) }
+    present()
+}
+""")
+    shutil.copy(repo / "examples/editor/assets/jetbrains-mono.ttf", "font.ttf")
+    run(rook, "run", "letters.rook", "--headless", "--renderer", "gl", "--frames", 1, "--assets", ".",
+        "--screenshot", "letters.png")
+    image = Image.open("letters.png").convert("L")
+    looks = set()
+    for i in range(8):
+        left = round((10 + i * 20.3) * 1.5) - 8
+        cell = image.crop((left, 0, left + 30, image.height))
+        looks.add(cell.crop(cell.getbbox()).tobytes())
+    assert len(looks) == 1, len(looks)
 
 
 def sprays():

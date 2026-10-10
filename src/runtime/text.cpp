@@ -408,8 +408,11 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     const auto fineSize = ready || fields ? size
                           : scalable      ? std::clamp<int64_t>(std::llround(double(size) * density), 1, 256)
                                           : std::clamp<int64_t>(std::llround(double(size) * density), size, 256);
-    const double shrink = ready || fields ? scale : double(size) / double(fineSize);
     const bool refined = !ready && !fields && (scalable || fineSize != size);
+    const bool aligned = refined && !scalable && canvas.alignsLetters();
+    const double shrink = ready || fields ? scale
+                          : aligned       ? 1 / density
+                                          : double(size) / double(fineSize);
     if (draw) {
         if (refined) {
             FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(fineSize));
@@ -482,9 +485,15 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
                 pen += font.kern(prev, g.index) * scale + (i == start ? 0 : spacing.letters);
                 if (visible >= 0 && items[i].place >= visible) break;
                 const auto& picture = refined ? *items[i].fine : g;
-                if (picture.w && picture.h)
-                    placed.push_back({&picture, pen + picture.bearingX * shrink,
-                                      base - picture.bearingY * shrink});
+                if (picture.w && picture.h) {
+                    double left = pen + picture.bearingX * shrink, top = base - picture.bearingY * shrink;
+                    if (aligned) {
+                        const auto start = canvas.onPixel(left, top);
+                        left = start.x;
+                        top = start.y;
+                    }
+                    placed.push_back({&picture, left, top});
+                }
                 pen += g.advance * scale;
                 prev = g.index;
             }

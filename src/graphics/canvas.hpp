@@ -169,6 +169,18 @@ class Canvas {
     int64_t shader() const { return state.shader; }
     // Pixels for each unit of the canvas.
     double density() const { return gpu ? gpu->density() : 1; }
+    // Letters take whole pixels of the window, for canvases as large as the window.
+    bool aligned = false;
+    bool alignsLetters() const {
+        const auto& t = state.transform;
+        return aligned && gpu && t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
+    }
+    // The nearest place that starts a pixel.
+    Point2 onPixel(double x, double y) const {
+        const auto& t = state.transform;
+        const double across = double(gpu->wide) / gpu->width, down = double(gpu->high) / gpu->height;
+        return {std::round((x + t.x) * across) / across - t.x, std::round((y + t.y) * down) / down - t.y};
+    }
     void quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle = 0,
               float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0);
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
