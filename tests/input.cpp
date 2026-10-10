@@ -33,6 +33,21 @@ void testCorrection(SDL_Window* window) {
     check(input.edits == "\r\rhe" && input.text == "he", "deletes twice before it types");
     input.poll(window, 100, 100, 1, live);
     check(input.edits.empty(), "and only once");
+    check(SDL_PushEvent(&e), "push a text");
+    SDL_Event enter{};
+    enter.type = SDL_EVENT_KEY_DOWN;
+    enter.key.key = SDLK_RETURN;
+    enter.key.scancode = SDL_SCANCODE_RETURN;
+    enter.key.down = true;
+    check(SDL_PushEvent(&enter), "push Enter");
+    enter.type = SDL_EVENT_KEY_UP;
+    enter.key.down = false;
+    check(SDL_PushEvent(&enter), "release Enter");
+    e.text.text = "y";
+    check(SDL_PushEvent(&e), "push another text");
+    input.poll(window, 100, 100, 2, live);
+    check(input.typed(true) == "he\ny" && input.typed(false) == "hey" && input.text == "hey",
+          "Enter keeps its place");
 }
 
 void testRelativeMouseAccumulation(SDL_Window* window) {
@@ -229,6 +244,40 @@ void testKeys(SDL_Window* window) {
     press(SDLK_RSHIFT, SDL_SCANCODE_RSHIFT, false);
     poll();
     check(input.up.contains("shift") && !input.keys.contains("shift"), "both released");
+    press(SDLK_LCTRL, SDL_SCANCODE_LCTRL, true);
+    press(SDLK_S, SDL_SCANCODE_S, true);
+    press(SDLK_S, SDL_SCANCODE_S, false);
+    press(SDLK_LCTRL, SDL_SCANCODE_LCTRL, false);
+    poll();
+    check(input.hit.contains("s") && !input.keys.contains("ctrl") && input.modifier("ctrl") && !input.modifier("shift"),
+          "a shortcut within one frame");
+    input.clearEdges();
+    check(!input.modifier("ctrl"), "modifiers of an old frame");
+    auto write = [&](const char* text) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_TEXT_INPUT;
+        e.text.text = text;
+        check(SDL_PushEvent(&e), "push a text");
+    };
+    press(SDLK_LCTRL, SDL_SCANCODE_LCTRL, true);
+    write("1");
+    press(SDLK_LCTRL, SDL_SCANCODE_LCTRL, false);
+    write("a");
+    poll();
+    check(input.modifier("ctrl") && input.typed(false) == "a" && input.text == "1a", "letters after a shortcut");
+    input.clearEdges();
+    SDL_Event sticky{};
+    sticky.type = SDL_EVENT_KEY_DOWN;
+    sticky.key.key = SDLK_S;
+    sticky.key.scancode = SDL_SCANCODE_S;
+    sticky.key.mod = SDL_KMOD_LCTRL;
+    sticky.key.down = true;
+    check(SDL_PushEvent(&sticky), "push a sticky shortcut");
+    poll();
+    check(input.modifier("ctrl"), "a modifier without its key");
+    press(SDLK_S, SDL_SCANCODE_S, false);
+    poll();
+    input.clearEdges();
     for (auto& [name, plain] : std::map<std::string, std::string>{
              {"pointer", "mouse1"}, {"Mouse.Left", "mouse1"}, {"mouse.middle", "mouse2"},
              {"mouse.right", "mouse3"}, {"key.W", "key.w"}, {"key.Return", "key.enter"}})

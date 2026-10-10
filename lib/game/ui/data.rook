@@ -2,6 +2,7 @@ namespace game.ui.data
 import game
 import game.events as events
 import game.graphics as gfx
+import game.input as input
 import game.ui as ui
 import collections
 import strings
@@ -198,7 +199,7 @@ class TableHeader extends ui.Control {
     override fn activate() { this.chosen.emit(this.current) }
     // Shift changes the width of the column instead.
     override fn adjust(step: Int) {
-        if down("shift") || down("left shift") || down("right shift") { this.resize(this.current, step * 8) }
+        if input.modifier("shift") { this.resize(this.current, step * 8) }
         else { this.current = int(clamp(this.current + step, 0, this.columns.length - 1)) }
     }
     override fn draw() {

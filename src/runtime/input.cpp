@@ -318,9 +318,26 @@ void Input::key(const std::string& name, bool down) {
             hit.insert(name);
             since[name] = step;
         }
+        for (const char* modifier : modifiers)
+            if (holds(modifier)) modified.insert(modifier);
         note(name);
     } else if (keys.erase(name))
         up.insert(name);
+}
+bool Input::holds(const std::string& modifier) const {
+    return keys.contains(modifier) || keys.contains("left " + modifier) || keys.contains("right " + modifier);
+}
+bool Input::modifier(const std::string& name) const {
+    if (std::ranges::find(modifiers, name) == std::end(modifiers))
+        throw std::runtime_error("expected modifier shift, ctrl, alt or gui");
+    return holds(name) || modified.contains(name);
+}
+std::string Input::typed(bool enter) const {
+    std::string result;
+    for (const char c : edits)
+        if (c != '\v') result += c;
+        else if (enter) result += '\n';
+    return result;
 }
 uint64_t Input::heldSteps(const std::string& name) const {
     const auto it = since.find(name);
@@ -396,7 +413,13 @@ void Input::event(const SDL_Event& e) {
             const bool down = e.type == SDL_EVENT_KEY_DOWN;
             const auto name = keyName(SDL_GetKeyName(e.key.key));
             key(name, down);
+            // Sticky keys and on-screen keyboards set modifiers without pressing them.
+            if (down)
+                for (const auto& [flag, held] : {std::pair{SDL_KMOD_SHIFT, "shift"}, {SDL_KMOD_CTRL, "ctrl"},
+                                                 {SDL_KMOD_ALT, "alt"}, {SDL_KMOD_GUI, "gui"}})
+                    if (e.key.mod & flag) modified.insert(held);
             if (down && name == "backspace") edits += '\r';
+            if (down && name == "enter") edits += '\v';
             const std::string place = SDL_GetScancodeName(e.key.scancode);
             if (!place.empty()) key("key." + keyName(place), down);
             for (const std::string both : {"shift", "ctrl", "alt"})
@@ -485,11 +508,14 @@ void Input::event(const SDL_Event& e) {
 }
 void Input::type(std::string_view more) {
     text += more;
+    // What a shortcut types is not for text fields. AltGr counts as Ctrl on some systems.
+    if ((holds("ctrl") || holds("gui")) && !keys.contains("right alt")) return;
     for (const char c : more)
-        if (c != '\r') edits += c;
+        if (c != '\r' && c != '\v') edits += c;
 }
 void Input::clearPresses() {
     hit.clear();
+    modified.clear();
     pressed.clear();
     for (auto& t : touches)
         t.pressed = false;
@@ -665,6 +691,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             type(std::string_view(s.text).substr(from, to - from));
             from = to + 1;
         }
+        if (hit.contains("enter")) edits += '\v';
         keyboard = s.keyboard;
         composing = s.composing;
         composingAt = int(SDL_utf8strlen(composing.c_str()));

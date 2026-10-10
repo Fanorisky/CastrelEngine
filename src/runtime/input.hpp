@@ -144,6 +144,13 @@ class Input {
     }
     bool rumble(int64_t index, double low, double high, double seconds);
     Keys keys, hit, up;
+    // Modifiers that were down when a key of this frame went down, even if both are up again.
+    Keys modified;
+    static constexpr const char* modifiers[] = {"shift", "ctrl", "alt", "gui"};
+    bool holds(const std::string& modifier) const;
+    bool modifier(const std::string& name) const;
+    // The edits, with "\n" where Enter went down or without it.
+    std::string typed(bool enter) const;
     // Presses that a dialog used in this step.
     Keys claimed;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
