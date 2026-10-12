@@ -6,6 +6,8 @@
   in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
 - `input.modifier("ctrl")` also sees shortcuts whose keys are up again before the next frame. Text fields and the
   code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
+- `rook debug` stops where a game fails, shows what its objects hold, and lets an editor drive it. Finished games take
+  words on the command line without `--`.
 
 ## 0.5.0
 
