@@ -923,6 +923,10 @@ class TextInput extends Control {
     }
     override fn adjust(step: Int) {
         this.sync()
+        if (input.modifier("ctrl") || input.modifier("gui")) && !down("right alt") {
+            this.move(this.wordFrom(this.caret, step))
+            return
+        }
         if this.mark != this.caret && !this.extend() {
             if step < 0 { this.move(this.selectionStart()) }
             else { this.move(this.selectionEnd()) }
@@ -969,10 +973,26 @@ class TextInput extends Control {
         rect(x + 1 + this.theme.measure(substring(word, 0, place)), y, 1, height, this.theme.accent)
         return true
     }
-    // Deletes the selection, or one character beside the cursor. Returns whether nothing was selected.
-    private fn erase(direction: Int) -> Bool {
+    // The next edge of a word.
+    protected fn wordFrom(offset: Int, direction: Int) -> Int {
+        let inside = fn(at: Int) -> Bool {
+            let c = strings.codePoints(substring(this.value, at, 1))[0]
+            return c == 95 || c > 127 || c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        }
+        var at = offset
+        if direction > 0 {
+            while at < this.value.length && !inside(at) { at += 1 }
+            while at < this.value.length && inside(at) { at += 1 }
+        } else {
+            while at > 0 && !inside(at - 1) { at -= 1 }
+            while at > 0 && inside(at - 1) { at -= 1 }
+        }
+        return fonts.boundary(this.value, at, 0)
+    }
+    // Deletes the selection, or one character or word beside the cursor. Returns whether nothing was selected.
+    private fn erase(direction: Int, word: Bool = false) -> Bool {
         let single = this.caret == this.mark
-        if single { this.mark = fonts.boundary(this.value, this.caret, direction) }
+        if single { this.mark = match word { true => this.wordFrom(this.caret, direction), false => fonts.boundary(this.value, this.caret, direction) } }
         this.replaceSelection("")
         return single
     }
@@ -999,9 +1019,9 @@ class TextInput extends Control {
         var parts = input.typedParts(breaks)
         // A key that is held repeats without going down again.
         if parts.length == 1 && typed("backspace") { parts = ["", parts[0]] }
-        if typed("delete") && this.erase(1) { change = 2 }
+        if typed("delete") && this.erase(1, ctrl) { change = 2 }
         for i in 0..parts.length {
-            if i > 0 && this.erase(-1) { change = 2 }
+            if i > 0 && this.erase(-1, ctrl) { change = 2 }
             let entered = parts[i]
             if entered.length == 0 { continue }
             // Every word is a step of its own.
@@ -1009,7 +1029,7 @@ class TextInput extends Control {
             if strings.contains(entered, "\n") { change = 0 }
             this.replaceSelection(entered)
         }
-        if lines && !ctrl && !breaks && typed("enter") { this.replaceSelection("\n"); change = 0 }
+        if lines && !ctrl && (!breaks && typed("enter") || typed("keypad enter")) { this.replaceSelection("\n"); change = 0 }
         if this.value != before.value { this.remember(before, change) }
     }
     override fn update() {
@@ -1024,7 +1044,7 @@ class TextInput extends Control {
         if this.value != old { this.changed.emit(this.value) }
         input.textInputArea(this.x, this.y, this.width, this.height,
                             clamp(this.scrollToCaret() + 6 - this.scroll, 0, this.width))
-        if pressed("enter") && input.composingText() == "" { this.submitted.emit(this.value) }
+        if (pressed("enter") || pressed("keypad enter")) && input.composingText() == "" { this.submitted.emit(this.value) }
     }
     override fn draw() {
         this.sync()
@@ -1177,7 +1197,7 @@ class TextArea extends TextInput {
             this.edit(true)
             this.rows()
             if this.value != old { this.wish = -1; this.changed.emit(this.value) }
-            if ctrl && pressed("enter") { this.submitted.emit(this.value) }
+            if ctrl && (pressed("enter") || pressed("keypad enter")) { this.submitted.emit(this.value) }
             // The game may have changed the text.
             this.sync()
             this.rows()
@@ -2315,7 +2335,7 @@ class FocusManager {
     }
     // Returns whether a menu was opened.
     private fn updateMenu(root: Control) -> Bool {
-        if pressed("mouse2") {
+        if pressed("mouse3") {
             for control in root.menuUnder() { this.ask(control, mouseX(), mouseY()); return true }
         }
         if this.asking.length > 0 {
@@ -2647,7 +2667,7 @@ class Root extends Control {
         if this.focus.dragged().length > 0 { return false }
         let top = this.layers[this.layers.length - 1].panel
         if pressed("escape") || pressed("back") || padPressed("b") { this.lowerPopup(top); return true }
-        if !pressed("mouse1") && !pressed("mouse2") { return false }
+        if !pressed("mouse1") && !pressed("mouse3") { return false }
         for layer in this.layers { if layer.panel.hit(mouseX(), mouseY()) { return false } }
         this.lowerPopup(this.layers[0].panel)
         return true

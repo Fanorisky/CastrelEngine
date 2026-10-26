@@ -53,6 +53,25 @@ Lines and columns count from 0. `text()` returns everything with the line ends t
 
 `findNext("speed")` selects the next match and starts over at the end. `replaceAll("speed", "pace")` returns how many it replaced, and one `undo()` takes all of them back.
 
+## Keys
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+C, Ctrl+X | Copy or cut the selection, or the line without one |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Undo and redo |
+| Alt+Up, Alt+Down | Move lines. Shift copies them |
+| Ctrl+Shift+K | Delete lines |
+| Ctrl+Enter, Ctrl+Shift+Enter | New line below or above |
+| Ctrl+Left, Ctrl+Right | Go by words. Shift selects them |
+| Ctrl+Backspace, Ctrl+Delete | Delete a word |
+| Ctrl+D | Select the word, then the next match |
+| Ctrl+L | Select lines |
+| Tab, Ctrl+], Ctrl+[ | Move code to the right or left |
+| Ctrl+/ | Turn lines into comments and back |
+| Ctrl+Up, Ctrl+Down | Scroll |
+
+The editor has methods for the same actions, such as `moveLines(1)` and `deleteLines()`, for menus and buttons.
+
 ## Languages
 
 `rook()`, `rksl()`, `json()` and `plain()` are ready to use, and `languageOf()` chooses by the name of a file. `Words` describes others.

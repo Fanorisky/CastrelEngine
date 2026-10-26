@@ -1,0 +1,47 @@
+import game.system as system
+import game.ui as ui
+import game.ui.code as code
+
+fn main() {
+    window(320, 160, "Keys", 1)
+    let root = ui.Root()
+    let area = code.CodeArea(code.Document("one\ntwo\nthree", code.rook()), 0, 0, 320, 160)
+    root.add(area)
+    area.goTo(1, 1)
+    root.focus.focus(area)
+    let wanted = [
+        ("two\none\nthree", 0, 1), ("one\ntwo\nthree", 1, 1), ("one\ntwo\ntwo\nthree", 2, 1), ("one\ntwo\ntwo\ntwo\nthree", 2, 1),
+        ("one\ntwo\ntwo\nthree", 2, 1), ("one\ntwo\ntwo\n\nthree", 3, 0), ("one\ntwo\ntwo\n\n\nthree", 3, 0), ("one\ntwo\ntwo\n\nthree", 3, 0),
+        ("one\ntwo\ntwo\nthree", 3, 0), ("one\ntwo\ntwo\n    three", 3, 4), ("one\ntwo\ntwo\nthree", 3, 0), ("one\ntwo\ntwo\n", 3, 0),
+        ("one\ntwo\ntwo", 2, 3), ("one\ntwo\n", 2, 0), ("one\ntwo", 1, 3), ("one\ntwo\n", 2, 0), ("one\ntwo\n", 2, 0), ("one\ntwo\n", 0, 0), ("one\ntwo\n", 0, 0)
+    ]
+    for step in 0..wanted.length * 2 {
+        root.update()
+        if step % 2 == 0 {
+            let item = wanted[step / 2]
+            let caret = area.document.caret
+            assert(area.document.text() == item.0, "text ${step}: '${area.document.text()}'")
+            assert(caret.line == item.1 && caret.column == item.2, "cursor ${step}: ${caret.line} ${caret.column}")
+        }
+        clear(0)
+        root.draw()
+        present()
+    }
+    area.document.load("ab cd ab\nx")
+    area.selectNext()
+    assert(area.document.selection() == "ab" && area.document.first().column == 0, "word")
+    area.selectNext()
+    assert(area.document.first().column == 6, "next match")
+    area.goTo(0, 4)
+    area.copy()
+    assert(system.clipboard() == "ab cd ab\n", "copied line")
+    area.paste()
+    assert(area.document.text() == "ab cd ab\nab cd ab\nx" && area.document.caret == code.Place(1, 4), "pasted line")
+    area.cut()
+    area.goTo(1, 0)
+    area.cut()
+    assert(area.document.text() == "ab cd ab", "cut lines: '${area.document.text()}'")
+    area.selectLines()
+    assert(area.document.selection() == "ab cd ab", "last line")
+    print("ok")
+}

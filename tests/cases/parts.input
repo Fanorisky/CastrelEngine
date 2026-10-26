@@ -38,10 +38,10 @@
 49 mouse=199,50 mouse1
 50 mouse=199,50
 52
-53 mouse=50,50 mouse2
+53 mouse=50,50 mouse3
 54
 55 enter
-56 mouse=20,20 mouse2
+56 mouse=20,20 mouse3
 57 mouse=20,20
 58 down
 59
@@ -51,7 +51,7 @@
 63
 64 enter
 65
-67 mouse=20,20 mouse2
+67 mouse=20,20 mouse3
 68 mouse=30,90
 70 escape
 71

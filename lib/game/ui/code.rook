@@ -544,6 +544,8 @@ class CodeArea extends ui.Control {
     private var tools: [Box] = []
     // The key of the symbols that is held.
     private var key: String = ""
+    // The line that was copied without a selection.
+    private var lineCopy: String = ""
     private var clock: Float = 0
     private var clicked: Float = -1
     private var advance: Float = 0
@@ -752,6 +754,7 @@ class CodeArea extends ui.Control {
         this.document.select(match extend { true => this.document.mark, false => place }, place)
     }
     private fn shift() -> Bool { return input.modifier("shift") }
+    private fn alt() -> Bool { return input.modifier("alt") && !down("right alt") }
     override fn pointerClick(x: Float, y: Float) {
         this.speedX = 0
         this.speedY = 0
@@ -871,11 +874,18 @@ class CodeArea extends ui.Control {
     }
     private fn move(ctrl: Bool) {
         let document = this.document
+        // The window may use these for itself.
+        if this.alt() { return }
+        if ctrl && (ui.typed("up") || ui.typed("down")) {
+            this.scrollY += match down("up") || pressed("up") { true => -this.row, false => this.row }
+            return
+        }
         if ui.typed("left") { this.across(-1, ctrl) }
         if ui.typed("right") { this.across(1, ctrl) }
         if ui.typed("up") { this.vertical(-1) }
         if ui.typed("down") { this.vertical(1) }
         let page = int(max(1, floor(this.room() / this.row) - 1))
+        if ctrl && (down("pageup") || down("pagedown")) { return }
         if ui.typed("pageup") { this.vertical(-int(min(page, max(1, document.caret.line)))) }
         if ui.typed("pagedown") { this.vertical(int(min(page, max(1, document.lineCount() - 1 - document.caret.line)))) }
         if pressed("home") {
@@ -1009,6 +1019,12 @@ class CodeArea extends ui.Control {
             document.insert(strings.repeat(" ", size - document.caret.column % size), 1)
             return
         }
+        this.indentLines(direction)
+    }
+    /// Moves whole lines to the right, or to the left.
+    fn indentLines(direction: Int) {
+        let document = this.document
+        let size = document.language.indent
         this.eachLine(fn(line: Int) {
             if direction > 0 {
                 if document.line(line).length > 0 { document.replace(Place(line, 0), Place(line, 0), strings.repeat(" ", size), 3) }
@@ -1040,35 +1056,149 @@ class CodeArea extends ui.Control {
             document.replace(Place(line, at), Place(line, at + count), "", 4)
         })
     }
-    fn copy() { if this.document.selected() { system.setClipboard(this.document.selection()) } }
-    fn cut() { if this.document.selected() { this.copy(); this.document.insert("") } }
-    fn paste() { this.document.insert(system.clipboard()) }
+    // The first and the last line that the selection touches.
+    private fn span() -> (Int, Int) {
+        let from = this.document.first()
+        let to = this.document.last()
+        if to.line > from.line && to.column == 0 { return (from.line, to.line - 1) }
+        return (from.line, to.line)
+    }
+    private fn wholeLines(from: Int, to: Int) -> String {
+        return this.document.textBetween(Place(from, 0), Place(to, this.document.line(to).length))
+    }
+    private fn shiftSelection(mark: Place, caret: Place, by: Int) {
+        this.document.select(Place(mark.line + by, mark.column), Place(caret.line + by, caret.column))
+    }
+    /// Copies the selection, or the whole line without one.
+    fn copy() {
+        if this.document.selected() { this.lineCopy = ""; system.setClipboard(this.document.selection()); return }
+        this.lineCopy = this.document.line(this.document.caret.line) + "\n"
+        system.setClipboard(this.lineCopy)
+    }
+    fn cut() {
+        let whole = !this.document.selected()
+        this.copy()
+        if whole { this.deleteLines() } else { this.document.insert("") }
+    }
+    /// A line that was copied without a selection goes above the current one.
+    fn paste() {
+        let text = system.clipboard()
+        if text == "" || text != this.lineCopy || this.document.selected() { this.document.insert(text); return }
+        let caret = this.document.caret
+        this.document.replace(Place(caret.line, 0), Place(caret.line, 0), text)
+        this.shiftSelection(caret, caret, 1)
+    }
+    /// Moves the selected lines up with -1, or down with 1.
+    fn moveLines(direction: Int) {
+        let document = this.document
+        let (from, to) = this.span()
+        if direction < 0 && from == 0 || direction > 0 && to == document.lineCount() - 1 { return }
+        let mark = document.mark
+        let caret = document.caret
+        let block = this.wholeLines(from, to)
+        document.pause()
+        if direction < 0 {
+            document.replace(Place(from - 1, 0), Place(to, document.line(to).length), block + "\n" + document.line(from - 1))
+        } else {
+            document.replace(Place(from, 0), Place(to + 1, document.line(to + 1).length), document.line(to + 1) + "\n" + block)
+        }
+        this.shiftSelection(mark, caret, direction)
+    }
+    /// Copies the selected lines above them with -1, or below them with 1. The copy is selected.
+    fn copyLines(direction: Int) {
+        let document = this.document
+        let (from, to) = this.span()
+        let mark = document.mark
+        let caret = document.caret
+        document.pause()
+        let end = Place(to, document.line(to).length)
+        document.replace(end, end, "\n" + this.wholeLines(from, to))
+        this.shiftSelection(mark, caret, match direction > 0 { true => to - from + 1, false => 0 })
+    }
+    fn deleteLines() {
+        let document = this.document
+        let (from, to) = this.span()
+        let column = document.caret.column
+        var start = Place(from, 0)
+        var end = Place(to + 1, 0)
+        if to == document.lineCount() - 1 {
+            end = Place(to, document.line(to).length)
+            if from > 0 { start = Place(from - 1, document.line(from - 1).length) }
+        }
+        document.pause()
+        document.replace(start, end, "")
+        document.select(Place(from, column), Place(from, column))
+    }
+    /// Selects whole lines, and one more every time.
+    fn selectLines() {
+        let last = this.document.last().line
+        let end = match last == this.document.lineCount() - 1 { true => this.document.end(), false => Place(last + 1, 0) }
+        this.document.select(Place(this.document.first().line, 0), end)
+    }
+    /// Starts a new line below the current one with 1, or above it with -1.
+    fn openLine(direction: Int) {
+        let document = this.document
+        let line = document.caret.line
+        document.pause()
+        if direction > 0 {
+            let end = Place(line, document.line(line).length)
+            document.select(end, end)
+            this.enter()
+            return
+        }
+        let kept = substring(document.line(line), 0, this.leading(line))
+        document.replace(Place(line, 0), Place(line, 0), kept + "\n")
+        document.select(Place(line, kept.length), Place(line, kept.length))
+    }
+    /// Selects the word at the cursor, and then the next place with the same text.
+    fn selectNext() {
+        if !this.document.selected() { this.document.selectWord(this.document.caret); return }
+        _ = this.document.findNext(this.document.selection(), true)
+    }
+    private fn eraseWord(direction: Int) {
+        let document = this.document
+        if document.selected() { document.insert(""); return }
+        let other = document.stepWord(document.caret, direction)
+        if other.isBefore(document.caret) { document.replace(other, document.caret, "") } else { document.replace(document.caret, other, "") }
+    }
 
     private fn edit(ctrl: Bool) {
         let document = this.document
+        let shift = this.shift()
         if ctrl && pressed("a") { document.selectAll() }
-        if ctrl && pressed("c") { this.copy() }
+        if ctrl && (pressed("c") && !shift || pressed("insert")) { this.copy() }
+        if ctrl && ui.typed("l") { this.selectLines() }
+        if ctrl && ui.typed("d") { this.selectNext() }
         if this.readOnly { return }
-        if ctrl && ui.typed("z") { if this.shift() { document.redo() } else { document.undo() } return }
+        if ctrl && ui.typed("z") { if shift { document.redo() } else { document.undo() } return }
         if ctrl && ui.typed("y") { document.redo(); return }
-        if ctrl && pressed("x") { this.cut() }
-        if ctrl && ui.typed("v") { this.paste() }
-        if ctrl && pressed("/") { this.toggleComment() }
+        if ctrl && pressed("x") || shift && pressed("delete") { this.cut(); return }
+        if ctrl && ui.typed("v") || shift && !ctrl && ui.typed("insert") { this.paste() }
+        if ctrl && (pressed("/") || pressed("keypad /")) { this.toggleComment() }
+        if ctrl && shift && ui.typed("k") { this.deleteLines() }
+        if ctrl && ui.typed("]") { this.indentLines(1) }
+        if ctrl && ui.typed("[") { this.indentLines(-1) }
+        if ctrl && ui.typed("enter") { this.openLine(match shift { true => -1, false => 1 }) }
+        if this.alt() {
+            for pair in [("up", -1), ("down", 1)] { if ui.typed(pair.0) { if shift { this.copyLines(pair.1) } else { this.moveLines(pair.1) } } }
+        }
         let breaks = !ctrl && pressed("enter")
         var parts = input.typedParts(breaks)
         if parts.length == 1 && ui.typed("backspace") { parts = ["", parts[0]] }
-        if ui.typed("delete") { document.erase(1) }
+        if ui.typed("delete") { if ctrl { this.eraseWord(1) } else { document.erase(1) } }
         for i in 0..parts.length {
-            if i > 0 { this.backspace() }
+            if i > 0 { if ctrl { this.eraseWord(-1) } else { this.backspace() } }
             let rows = strings.split(parts[i], "\n")
             for row in 0..rows.length {
                 if row > 0 { this.enter() }
                 if rows[row] != "" { this.write(rows[row]) }
             }
         }
-        if !breaks && ui.typed("enter") { this.enter() }
-        if ui.typed("tab") { this.indent(match this.shift() { true => -1, false => 1 }) }
+        if !breaks && !ctrl && ui.typed("enter") || ui.typed("keypad enter") { this.enter() }
+        if !ctrl && !this.alt() && ui.typed("tab") { this.indent(match shift { true => -1, false => 1 }) }
     }
+    /// The right button of the mouse went down. Other editors may show a menu of their own.
+    protected fn rightClick(x: Float, y: Float) { this.showTools(x, y) }
     override fn update() {
         this.prepare()
         this.clock += delta()
@@ -1079,10 +1209,10 @@ class CodeArea extends ui.Control {
             this.scrollX += mouseWheelX() * this.row * 3
         }
         let version = this.document.version
-        if pressed("mouse2") && this.hovered {
+        if pressed("mouse3") && this.hovered {
             if !this.document.selected() { let place = this.placeAt(mouseX(), mouseY()); this.document.select(place, place) }
             this.shown = this.document.caret
-            this.showTools(mouseX(), mouseY())
+            this.rightClick(mouseX(), mouseY())
         }
         if this.focused {
             if !down("mouse1") { this.selecting = false }
@@ -1090,7 +1220,7 @@ class CodeArea extends ui.Control {
             if input.composingText() == "" {
                 // AltGr counts as Ctrl on some systems and types characters.
                 let ctrl = (input.modifier("ctrl") || input.modifier("gui")) && !down("right alt")
-                if !this.choose() {
+                if ctrl || this.alt() || !this.choose() {
                     let caret = this.document.caret
                     this.move(ctrl)
                     if !(this.document.caret == caret) { this.suggestions = []; this.tools = [] }

@@ -8,6 +8,10 @@
   code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
 - `rook debug` stops where a game fails, shows what its objects hold, and lets an editor drive it. Finished games take
   words on the command line without `--`. A game under such an editor goes on while the editor has the focus.
+- The code editor knows more keys: copying, cutting, moving, repeating and deleting lines, new lines above and below,
+  deleting words, selecting lines and the next match, and scrolling. Text fields move by words and delete them, too.
+  Ctrl+Tab no longer moves the code, and Enter of the number pad works.
+- The right button of the mouse opens context menus. It was the middle one before.
 
 ## 0.5.0
 

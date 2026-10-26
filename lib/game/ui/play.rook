@@ -251,8 +251,8 @@ fn sourceLabel(source: String) -> String {
     }
     return match source {
         "mouse1" => "Left mouse"
-        "mouse2" => "Right mouse"
-        "mouse3" => "Middle mouse"
+        "mouse2" => "Middle mouse"
+        "mouse3" => "Right mouse"
         "escape" => "Esc"
         "return" => "Enter"
         _ => capital(source)
