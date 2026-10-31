@@ -43,5 +43,7 @@ fn main() {
     assert(area.document.text() == "ab cd ab", "cut lines: '${area.document.text()}'")
     area.selectLines()
     assert(area.document.selection() == "ab cd ab", "last line")
+    let end = area.boxAt(code.Place(0, 8))
+    assert(area.boxAt(code.Place(0, 90)).x == end.x && area.boxAt(code.Place(40, 3)).y > end.y, "places that are gone")
     print("ok")
 }

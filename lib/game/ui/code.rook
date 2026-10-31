@@ -736,10 +736,14 @@ class CodeArea extends ui.Control {
         let line = int(clamp(floor((y - this.y + this.scrollY) / this.row), 0, this.document.lineCount() - 1))
         return Place(line, this.columnOf(line, x - this.x - this.gutter() + this.scrollX))
     }
-    /// Where a place is drawn, with the height of its line.
+    /// Where a place is drawn, with the height of its line. A column after the end of the line counts as its end.
     fn boxAt(place: Place) -> Box {
         if this.row <= 0 { this.prepare() }
-        return Box(this.x + this.gutter() + this.columnAt(place.line, place.column) - this.scrollX,
+        var column = 0.0
+        if place.line >= 0 && place.line < this.document.lineCount() {
+            column = this.columnAt(place.line, int(clamp(place.column, 0, this.document.line(place.line).length)))
+        }
+        return Box(this.x + this.gutter() + column - this.scrollX,
                    this.y + place.line * this.row - this.scrollY, 1, this.row)
     }
     /// Scrolls until the cursor is visible.
