@@ -152,12 +152,128 @@ fn json() -> Language {
     result.indent = 2
     return result
 }
+// Elements in angle brackets, with code between { and }.
+private class Markup extends Language {
+    constructor() { this.comment = "" }
+    // 1 in a comment, 2 in a tag, 3 in a value in quotes and 4 in code between tags.
+    override fn paint(line: String, state: Int, runs: [Int]) -> Int {
+        let points = strings.codePoints(line)
+        var now = state
+        var at = 0
+        let run = fn(kind: Int) { if runs.length == 0 || runs[runs.length - 1] != kind { runs.push(at); runs.push(kind) } }
+        let ahead = fn(text: String) -> Bool { return same(points, at, strings.codePoints(text)) }
+        while at < points.length {
+            let c = points[at]
+            if now == 0 && ahead("<!--") { now = 1 }
+            if now == 1 {
+                run(COMMENT)
+                if ahead("-->") { at += 3; now = 0 } else { at += 1 }
+                continue
+            }
+            if now == 0 && c == 60 {
+                run(PLAIN)
+                at += 1
+                if at < points.length && points[at] == 47 { at += 1 }
+                run(KEYWORD)
+                while at < points.length && (isLetter(points[at]) || isDigit(points[at]) || points[at] == 45) { at += 1 }
+                now = 2
+            } else if now == 0 || now == 4 {
+                if c == 123 { now = 4 }
+                run(match now { 4 => TYPE, _ => PLAIN })
+                if c == 125 { now = 0 }
+                at += 1
+            } else if now == 3 {
+                run(TEXT)
+                at += 1
+                if c == 34 { now = 2 }
+            } else {
+                if c == 62 { now = 0 } else if c == 34 { now = 3 }
+                run(match now { 3 => TEXT, _ => match isLetter(c) || c == 58 || c == 45 { true => CALL, false => PLAIN } })
+                at += 1
+            }
+        }
+        return now
+    }
+}
+fn markup() -> Language { return Markup() }
+// Rules with properties between { and }.
+private class Rules extends Language {
+    constructor() { this.comment = "" }
+    // One in a comment, plus two for every open block.
+    override fn paint(line: String, state: Int, runs: [Int]) -> Int {
+        let points = strings.codePoints(line)
+        var hidden = state % 2 == 1
+        var depth = state / 2
+        var at = 0
+        // Whether what comes next is a selector, and whether it is the value of a property.
+        var head = depth == 0
+        var value = false
+        var fresh = true
+        let run = fn(kind: Int) { if runs.length == 0 || runs[runs.length - 1] != kind { runs.push(at); runs.push(kind) } }
+        while at < points.length {
+            let c = points[at]
+            let next = match at + 1 < points.length { true => points[at + 1], false => 0 }
+            if !hidden && c == 47 && next == 42 { hidden = true; run(COMMENT); at += 2; continue }
+            if hidden {
+                run(COMMENT)
+                if c == 42 && next == 47 { hidden = false; at += 2 } else { at += 1 }
+                continue
+            }
+            if fresh && !isSpace(c) {
+                fresh = false
+                value = false
+                head = depth == 0 && c != 36
+                for i in at..points.length { if points[i] == 59 || points[i] == 125 { break } if points[i] == 123 { head = true; break } }
+            }
+            if c == 123 || c == 125 || c == 59 {
+                if c == 123 { depth += 1 } else if c == 125 { depth = int(max(0, depth - 1)) }
+                run(PLAIN)
+                fresh = true
+                at += 1
+                continue
+            }
+            if c == 34 {
+                run(TEXT)
+                at += 1
+                while at < points.length && points[at] != 34 { at += 1 }
+                at += 1
+                continue
+            }
+            let word = isLetter(c) || c == 36 || c == 64 || c == 35 || c == 46 && !isDigit(next)
+            if word || isDigit(c) || c == 45 && isDigit(next) || c == 46 {
+                let start = at
+                at += 1
+                while at < points.length && (isLetter(points[at]) || isDigit(points[at]) || points[at] == 45 || points[at] == 46 && isDigit(points[at + 1 - match at + 1 < points.length { true => 0, false => 1 }]) || points[at] == 37) { at += 1 }
+                let kind = match true {
+                    _ if c == 36 => NOTE
+                    _ if c == 64 => KEYWORD
+                    _ if head => match c == 46 || c == 35 { true => TYPE, false => KEYWORD }
+                    _ if !value => CALL
+                    _ if c == 35 || !word => NUMBER
+                    _ => PLAIN
+                }
+                let stop = at
+                at = start
+                run(kind)
+                at = stop
+                continue
+            }
+            if c == 58 && !head { value = true }
+            run(match head && c == 58 { true => NOTE, false => PLAIN })
+            at += 1
+        }
+        return depth * 2 + match hidden { true => 1, false => 0 }
+    }
+}
+fn rules() -> Language { return Rules() }
 fn plain() -> Language { return Language() }
 // The language for the name of a file.
 fn languageOf(path: String) -> Language {
     if strings.endsWith(path, ".rook") { return rook() }
     if strings.endsWith(path, ".rksl") { return rksl() }
     if strings.endsWith(path, ".json") { return json() }
+    if strings.endsWith(path, ".ui") { return markup() }
+    if strings.endsWith(path, ".style") { return rules() }
     return plain()
 }
 
@@ -179,7 +295,7 @@ private class Step {
     var changes: [Change] = []
 }
 
-private const UNDO_LIMIT = 2000
+private const UNDO_LIMIT = 20000
 
 private fn splice<T>(list: [T], at: Int, count: Int, items: [T]) {
     let more = items.length - count
@@ -412,6 +528,8 @@ class Document {
     }
     /// The next change starts a new step of the history.
     fn pause() { this.joins = false }
+    /// How many steps can be undone.
+    fn steps() -> Int { return this.past.length }
     fn undo() -> Bool {
         if this.past.length == 0 { return false }
         let step = this.past.pop()

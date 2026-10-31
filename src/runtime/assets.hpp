@@ -18,6 +18,8 @@ class Assets {
     ~Assets();
     std::filesystem::path resolve(const std::filesystem::path& relative) const;
     const std::filesystem::path& root() const;
+    // Files of the folder are assets with the name and a colon before their path.
+    void mount(const std::string& name, const std::filesystem::path& folder);
     std::string readText(const std::string& path) const;
     // The text of a permanent asset, and a number that grows when its file changes.
     const std::string& text(int64_t handle) const;

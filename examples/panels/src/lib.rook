@@ -2,6 +2,7 @@
 //! while the game runs with `rook run --watch`.
 import collections
 import core
+public import design as design
 import game
 import game.assets as assets
 import game.debug as debug
@@ -16,9 +17,11 @@ import game.ui.widgets as widgets
 import game.ui.windows as windows
 import generator as generator
 import inspect as inspect
+import json
 import look as looks
 import markup as markup
 import meta
+import sample as samples
 import schema as schema
 import selector as selectors
 import strings
@@ -47,7 +50,7 @@ private class Picker {
     var run: fn(data.TreeNode)
 }
 // A control with an ID, as text for its value and with its signals.
-private class Entry {
+private class Held {
     var id: String
     var control: ui.Control
     var read: fn() -> String
@@ -59,7 +62,7 @@ private class Kept<T> {
 }
 // The controls of a page or a row by their IDs.
 private class Shelf {
-    var entries: [Entry] = []
+    var entries: [Held] = []
     var buttons: [Kept<ui.Button>] = []
     var labels: [Kept<ui.Label>] = []
     var sliders: [Kept<ui.Slider>] = []
@@ -101,7 +104,7 @@ private fn one<T>(items: [Kept<T>], id: String) -> T {
 }
 
 // A place in the file with code. The generated page calls it with the value of the program.
-private class Slot {
+class Slot {
     fn text(value: String) {}
     fn flag(value: Bool) {}
     fn number(value: Float) {}
@@ -112,6 +115,8 @@ private class Slot {
     fn bothFlag(value: Bool, set: fn(Bool)) {}
     fn bothNumber(value: Float, set: fn(Float)) {}
     fn bothWhole(value: Int, set: fn(Int)) {}
+    // A value for a page without its program. An unknown one is empty.
+    fn sample(value: [String]) {}
 }
 private class TextSlot extends Slot {
     var show: fn(String)
@@ -121,6 +126,7 @@ private class TextSlot extends Slot {
         this.last = [value]
         this.show(value)
     }
+    override fn sample(value: [String]) { for text in value { this.text(text) } }
 }
 private class FlagSlot extends Slot {
     var show: fn(Bool)
@@ -129,6 +135,7 @@ private class FlagSlot extends Slot {
         let now = match value { true => 1, false => 0 }
         if this.last != now { this.last = now; this.show(value) }
     }
+    override fn sample(value: [String]) { for text in value { this.flag(text == "true") } }
 }
 private class NumberSlot extends Slot {
     var show: fn(Float)
@@ -141,6 +148,7 @@ private class NumberSlot extends Slot {
         this.show(value)
     }
     override fn whole(value: Int) { this.number(value) }
+    override fn sample(value: [String]) { for text in value { this.number(parsed(text)) } }
 }
 private class RunSlot extends Slot {
     private var action: [fn()] = []
@@ -153,6 +161,11 @@ private class Pair<T> {
     var write: fn(T)
     private var variable: [T] = []
     private var shown: [T] = []
+    fn force(value: T) {
+        if this.variable.length > 0 && this.variable[0] == value { return }
+        this.variable = [value]
+        this.write(value)
+    }
     fn meet(value: T, set: fn(T)) {
         if this.variable.length == 0 || this.variable[0] != value {
             this.write(value)
@@ -170,18 +183,22 @@ private class Pair<T> {
 private class TextPair extends Slot {
     var pair: Pair<String>
     override fn bothText(value: String, set: fn(String)) { this.pair.meet(value, set) }
+    override fn sample(value: [String]) { for text in value { this.pair.force(text) } }
 }
 private class FlagPair extends Slot {
     var pair: Pair<Bool>
     override fn bothFlag(value: Bool, set: fn(Bool)) { this.pair.meet(value, set) }
+    override fn sample(value: [String]) { for text in value { this.pair.force(text == "true") } }
 }
 private class NumberPair extends Slot {
     var pair: Pair<Float>
     override fn bothNumber(value: Float, set: fn(Float)) { this.pair.meet(value, set) }
+    override fn sample(value: [String]) { for text in value { this.pair.force(parsed(text)) } }
 }
 private class WholePair extends Slot {
     var pair: Pair<Int>
     override fn bothWhole(value: Int, set: fn(Int)) { this.pair.meet(value, set) }
+    override fn sample(value: [String]) { for text in value { this.pair.force(int(parsed(text))) } }
 }
 // The elements of `each` for one item.
 private class Group {
@@ -234,6 +251,7 @@ class Scope {
         if index < this.slots.length { return this.slots[index] }
         return Slot()
     }
+    fn sample(index: Int, value: [String]) { this.at(index).sample(value) }
     fn text(index: Int, value: String) { this.at(index).text(value) }
     fn flag(index: Int, value: Bool) { this.at(index).flag(value) }
     fn number(index: Int, value: Float) { this.at(index).number(value) }
@@ -324,7 +342,7 @@ fn playOn(page: View, id: String, name: String) { page.play(id, name) }
 /// Style sheets and files with more templates follow the page: `panels.page("hud.ui", "hud.style", "cards.ui")`.
 @generator("ui", "style")
 fn page(file: meta.File, second: meta.File = meta.File("", ""), third: meta.File = meta.File("", ""),
-        fourth: meta.File = meta.File("", ""), fifth: meta.File = meta.File("", "")) -> core.Result<String, String> {
+    fourth: meta.File = meta.File("", ""), fifth: meta.File = meta.File("", "")) -> core.Result<String, String> {
     return generator.writePage([file, second, third, fourth, fifth])
 }
 /// Checks a style sheet while the program is compiled, and writes a constant with its path: `settingsStyle`.
@@ -351,6 +369,9 @@ class View extends Block {
     var calm: Bool = false
     // More files with templates.
     protected var pieces: [assets.TextFile] = []
+    // The name of a template to show instead of the page, for tools.
+    protected var shown: String = ""
+    protected var files: looks.Files = looks.Files()
     private var file: assets.TextFile
     private var styles: [assets.TextFile]
     private var revisions: [Int] = []
@@ -373,8 +394,8 @@ class View extends Block {
     private var adds: [fn(ui.Control, markup.Element)] = []
     // The form around the element.
     private var form: [forms.Form] = []
-    private var scope: Scope = Scope(Shelf())
-    private var page: looks.Page = looks.Page(ui.Control())
+    protected var scope: Scope = Scope(Shelf())
+    protected var page: looks.Page = looks.Page(ui.Control())
     private var binder: [fn(Scope)] = []
     private var inspector: [inspect.Inspector] = []
     private var asked: Bool = false
@@ -455,7 +476,7 @@ class View extends Block {
     // The generated bind() gives the code of the file here.
     fn bindTo(run: fn(Scope)) { this.binder = [run]; this.build(); this.sync() }
     // Shows the values of the program, and stores what the player entered.
-    private fn sync() {
+    protected fn sync() {
         if this.binding || !this.scope.used() { return }
         assert(this.binder.length > 0, "the file shows data, so call bind(page, ...) of the generated page first")
         this.binding = true
@@ -477,9 +498,15 @@ class View extends Block {
     fn onPick(id: String, run: fn(data.TreeNode)) { this.pickers.push(Picker(id, run)) }
 
     // The controls that a generated page has names for.
+    // Called with what the page consists of, before its controls are made.
+    protected fn opened(root: markup.Element) {}
+    // A value of the program that the page cannot use.
+    protected fn wrong(problem: String) { assert(false, problem) }
+    // Whether it takes files that do not fit to the program.
+    protected fn loose() -> Bool { return false }
     protected fn shape() -> String { return "" }
     override fn kept() -> Shelf { this.build(); return this.shelf }
-    private fn entry(id: String) -> Entry {
+    private fn entry(id: String) -> Held {
         this.build()
         for item in this.shelf.entries { if item.id == id { return item } }
         assert(false, "no control has the ID ${id}")
@@ -535,13 +562,14 @@ class View extends Block {
         for inspector in this.inspector { return inspector.report() + strings.join(inspector.tree(), "\n") }
         return ""
     }
-    /// Reads the files again if they changed. The root calls it.
     private fn versions() -> [Int] {
         let now = [this.file.revision()]
         for item in this.pieces { now.push(item.revision()) }
         for item in this.styles { now.push(item.revision()) }
         return now
     }
+    protected fn again() { this.revisions = [] }
+    /// Reads the files again if they changed. The root calls it.
     fn build() {
         let now = this.versions()
         var same = now.length == this.revisions.length
@@ -568,6 +596,7 @@ class View extends Block {
                 this.scope = oldScope
                 this.page = oldPage
                 this.problem = problem
+                if this.loose() { return }
                 assert(this.started, "invalid interface: " + problem)
                 print("The interface keeps its last version: " + problem)
                 return
@@ -621,9 +650,12 @@ class View extends Block {
         this.shelf = Shelf()
         this.scope = Scope(this.shelf)
         this.page = looks.Page(this)
+        this.page.files = this.files
         this.page.sheet = sheet
-        match markup.assemble(names, texts) {
+        match markup.assemble(names, texts, this.shown) {
             Ok(element) => {
+                this.opened(element)
+                if this.loose() { return this.make(element, this.scope, [], bits(0, 1)) }
                 let now = generator.shapeOf(element)
                 for part in strings.split(this.wanted, " ") {
                     if part != "" && !strings.startsWith(part, "@") && !strings.startsWith(part, "#") && !strings.contains(" " + now, " ${part} ") {
@@ -676,6 +708,7 @@ class View extends Block {
                 node.state = place
                 node.box = this.box
                 node.place = this.placeOf(source)
+                node.element = [source]
                 for box in into.shelf.boxes { if box.control == control { node.checks.push(box.control) } }
                 for i in 0..source.names.length { if !schema.isContent(source.names[i]) && !(source.tag == "window" && sizes(source.names[i])) { node.attribute(source.names[i], source.values[i]) } }
                 for i in first..this.page.nodes.length {
@@ -756,7 +789,7 @@ class View extends Block {
             into.put(code.slot, TextSlot(fn(text: String) {
                 let value = match page.sheet.evaluate(text) { Ok(found) => found, Err(_) => text }
                 let problem = schema.problemOf(node.tag, name, value)
-                assert(problem == "", problem)
+                if problem != "" { this.wrong(problem); return }
                 node.attribute(name, value)
                 node.again()
             }))
@@ -775,7 +808,7 @@ class View extends Block {
         split.least = number(e, "least", 40)
         this.ports.push(("bind", NumberPair(Pair<Float>(fn() -> Float { return split.position }, fn(value: Float) { split.position = value }))))
         keep(into.shelf, e.get("id"), split, fn() -> String { return "${split.position}" },
-             fn(value: String) { split.position = parsed(value) })
+            fn(value: String) { split.position = parsed(value) })
         return Ok(split)
     }
     // Makes the element inside of the list once for each row on the screen.
@@ -794,32 +827,32 @@ class View extends Block {
         let rows: [Row] = []
         let slots: [ListSlot] = []
         let list = ui.List(0, 0, sized(length(e.get("width")), 200), sized(length(e.get("height")), 100),
-                           max(1, number(e, "row-height", 24)), fn() -> Row {
-            let row = Row()
-            row.rank = -1
-            row.scope.shelf = row.kept()
-            let before = view.page.nodes.length
-            match view.make(template, row.scope, own, bits(0, 1)) {
-                Ok(content) => {
-                    content.sizing.partWidth = 1
-                    content.sizing.partHeight = 1
-                    content.setAnchor(ui.Anchor(0, 0))
-                    row.add(content)
-                    for i in before..view.page.nodes.length {
-                        let node = view.page.nodes[i]
-                        if node.control == content { node.source = row; row.content = [node]; node.prepare(true) }
+            max(1, number(e, "row-height", 24)), fn() -> Row {
+                let row = Row()
+                row.rank = -1
+                row.scope.shelf = row.kept()
+                let before = view.page.nodes.length
+                match view.make(template, row.scope, own, bits(0, 1)) {
+                    Ok(content) => {
+                        content.sizing.partWidth = 1
+                        content.sizing.partHeight = 1
+                        content.setAnchor(ui.Anchor(0, 0))
+                        row.add(content)
+                        for i in before..view.page.nodes.length {
+                            let node = view.page.nodes[i]
+                            if node.control == content { node.source = row; row.content = [node]; node.prepare(true) }
+                        }
                     }
+                    Err(_) => {}
                 }
-                Err(_) => {}
-            }
-            for button in row.kept().buttons {
-                button.control.clicked.connect(fn(unused: Int) { view.clicked("${id}.${button.id}", "${row.rank}") })
-            }
-            rows.push(row)
-            return row
-        }, fn(row: Row, index: Int) {
-            for slot in slots { for node in row.content { node.rank(bits(index, slot.list.count)) } slot.show(row) }
-            for filler in view.fillers { if filler.id == id { filler.run(row, index) } }
+                for button in row.kept().buttons {
+                    button.control.clicked.connect(fn(unused: Int) { view.clicked("${id}.${button.id}", "${row.rank}") })
+                }
+                rows.push(row)
+                return row
+            }, fn(row: Row, index: Int) {
+                for slot in slots { for node in row.content { node.rank(bits(index, slot.list.count)) } slot.show(row) }
+                for filler in view.fillers { if filler.id == id { filler.run(row, index) } }
         })
         list.columns = int(number(e, "columns", 1))
         list.columnWidth = number(e, "column-width", 0)
@@ -982,9 +1015,9 @@ class View extends Block {
         if !(slider.maximum > slider.minimum) { return Err("min must be below max") }
         let write = fn(value: Float) { slider.value = clamp(value, slider.minimum, slider.maximum) }
         this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return slider.value }, write))),
-                      ("min", NumberSlot(fn(value: Float) { slider.minimum = value })),
-                      ("max", NumberSlot(fn(value: Float) { slider.maximum = value })),
-                      ("step", NumberSlot(fn(value: Float) { slider.step = value }))]
+            ("min", NumberSlot(fn(value: Float) { slider.minimum = value })),
+            ("max", NumberSlot(fn(value: Float) { slider.maximum = value })),
+            ("step", NumberSlot(fn(value: Float) { slider.step = value }))]
         this.used = [fn(run: fn()) { slider.changed.connect(fn(unused: Float) { run() }) }]
         slider.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
         keep(shelf, id, slider, fn() -> String { return "${slider.value}" }, fn(value: String) {
@@ -1005,7 +1038,7 @@ class View extends Block {
         field.placeholder = e.get("placeholder")
         let write = fn(value: String) { field.value = value }
         this.ports = [("value", TextSlot(write)), ("bind", TextPair(Pair<String>(fn() -> String { return field.value }, write))),
-                      ("placeholder", TextSlot(fn(value: String) { field.placeholder = value }))]
+            ("placeholder", TextSlot(fn(value: String) { field.placeholder = value }))]
         this.used = [fn(run: fn()) { field.changed.connect(fn(unused: String) { run() }) }]
         field.changed.connect(fn(value: String) { view.changed(id, value) })
         keep(shelf, id, field, fn() -> String { return field.value }, fn(value: String) { field.value = value })
@@ -1025,7 +1058,7 @@ class View extends Block {
         choice.select(int(number(e, "value", 0)))
         let write = fn(value: Int) { choice.selected = int(clamp(value, 0, items.length - 1)) }
         this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
-                      ("bind", WholePair(Pair<Int>(fn() -> Int { return choice.selected }, write)))]
+            ("bind", WholePair(Pair<Int>(fn() -> Int { return choice.selected }, write)))]
         this.used = [fn(run: fn()) { choice.changed.connect(fn(unused: Int) { run() }) }]
         choice.changed.connect(fn(value: Int) { view.changed(id, "${value}") })
         keep(shelf, id, choice, fn() -> String { return "${choice.selected}" }, fn(value: String) { choice.select(int(parsed(value))) })
@@ -1046,13 +1079,13 @@ class View extends Block {
         field.value = number(e, "value", field.minimum)
         let write = fn(value: Float) { field.value = clamp(value, field.minimum, field.maximum) }
         this.ports = [("value", NumberSlot(write)), ("bind", NumberPair(Pair<Float>(fn() -> Float { return field.value }, write))),
-                      ("min", NumberSlot(fn(value: Float) { field.minimum = value })),
-                      ("max", NumberSlot(fn(value: Float) { field.maximum = value })),
-                      ("step", NumberSlot(fn(value: Float) { field.step = value }))]
+            ("min", NumberSlot(fn(value: Float) { field.minimum = value })),
+            ("max", NumberSlot(fn(value: Float) { field.maximum = value })),
+            ("step", NumberSlot(fn(value: Float) { field.step = value }))]
         this.used = [fn(run: fn()) { field.changed.connect(fn(unused: Float) { run() }) }]
         field.changed.connect(fn(value: Float) { view.changed(id, "${value}") })
         keep(shelf, id, field, fn() -> String { return "${field.value}" },
-             fn(value: String) { field.value = clamp(parsed(value), field.minimum, field.maximum) })
+            fn(value: String) { field.value = clamp(parsed(value), field.minimum, field.maximum) })
         return Ok(field)
     }
     protected fn makeColor(e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
@@ -1064,7 +1097,7 @@ class View extends Block {
         let picker = widgets.ColorPicker(tone(e.get("value", "#ffffff")), 0, 0, sized(width, 160), sized(height, 130))
         shelf.colors.push(Kept<widgets.ColorPicker>(id, picker))
         this.ports = [("value", NumberSlot(fn(value: Float) { picker.value = int(value) })),
-                      ("bind", WholePair(Pair<Int>(fn() -> Int { return picker.value }, fn(value: Int) { picker.value = value })))]
+            ("bind", WholePair(Pair<Int>(fn() -> Int { return picker.value }, fn(value: Int) { picker.value = value })))]
         this.used = [fn(run: fn()) { picker.changed.connect(fn(unused: Int) { run() }) }]
         picker.changed.connect(fn(value: Int) { view.changed(id, picker.code()) })
         keep(shelf, id, picker, fn() -> String { return picker.code() }, fn(value: String) { picker.value = tone(value) })
@@ -1092,13 +1125,13 @@ class View extends Block {
         for child in e.children {
             if child.tag != "item" { continue }
             columns.push(data.TableColumn(child.text, number(child, "width", 80), number(child, "grow", 0),
-                                        child.get("right") == "true"))
+                child.get("right") == "true"))
         }
         if columns.length == 0 { return Err("<table> needs an <item>") }
         let table = data.Table(0, 0, sized(width, 200), sized(height, 100), max(1, number(e, "row-height", 20)), columns,
-                             fn(row: Int, column: Int) -> String {
-            for item in view.cells { if item.id == id { return item.run(row, column) } }
-            return ""
+            fn(row: Int, column: Int) -> String {
+                for item in view.cells { if item.id == id { return item.run(row, column) } }
+                return ""
         })
         shelf.tables.push(Kept<data.Table>(id, table))
         this.used = [fn(run: fn()) { table.chosen.connect(fn(unused: Int) { run() }) }]
@@ -1143,11 +1176,11 @@ class View extends Block {
         window.movable = e.get("movable") != "false"
         window.modal = e.get("modal") == "true"
         window.foldable = e.get("foldable") == "true"
-        if e.get("icon") != "" { window.icon = [sprites.full(texture(e.get("icon")))] }
+        if e.get("icon") != "" { window.icon = [sprites.full(this.page.files.picture(e.get("icon")))] }
         into.shelf.windows.push(Kept<windows.Window>(id, window))
         let show = fn(open: Bool) { if open && window.gone { window.open() } else if !open { window.close() } }
         this.ports = [("title", TextSlot(fn(value: String) { window.title = value })), ("open", FlagSlot(show)),
-                      ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return !window.gone }, show)))]
+            ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return !window.gone }, show)))]
         this.used = [fn(run: fn()) { window.closed.connect(fn(unused: Bool) { run() }) }]
         window.closed.connect(fn(unused: Bool) { view.changed(id, "false") })
         keep(into.shelf, id, window, fn() -> String { return "${window.x - window.home.x} ${window.y - window.home.y} ${window.width} ${window.fullHeight()} ${!window.gone} ${window.folded}" }, fn(value: String) {
@@ -1167,7 +1200,7 @@ class View extends Block {
         let write = fn(value: Int) { pages.tabs.selected = int(clamp(value, 0, pages.tabs.items.length - 1)) }
         this.adds = [fn(child: ui.Control, element: markup.Element) { pages.page(element.get("title"), child, element.get("closable") == "true") }]
         this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
-                      ("bind", WholePair(Pair<Int>(fn() -> Int { return pages.tabs.selected }, write)))]
+            ("bind", WholePair(Pair<Int>(fn() -> Int { return pages.tabs.selected }, write)))]
         this.used = [fn(run: fn()) { pages.tabs.changed.connect(fn(unused: Int) { run() }) }]
         pages.tabs.changed.connect(fn(value: Int) { view.changed(id, "${value}") })
         keep(into.shelf, id, pages, fn() -> String { return "${pages.tabs.selected}" }, fn(value: String) { write(int(parsed(value))) })
@@ -1191,7 +1224,7 @@ class View extends Block {
         into.shelf.sections.push(Kept<windows.Section>(id, section))
         let show = fn(open: Bool) { section.show(open) }
         this.ports = [("title", TextSlot(fn(value: String) { section.title.label = value })), ("open", FlagSlot(show)),
-                      ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return section.opened }, show)))]
+            ("bind", FlagPair(Pair<Bool>(fn() -> Bool { return section.opened }, show)))]
         this.used = [fn(run: fn()) { section.changed.connect(fn(unused: Bool) { run() }) }]
         section.changed.connect(fn(open: Bool) { view.changed(id, "${open}") })
         keep(into.shelf, id, section, fn() -> String { return "${section.opened}" }, fn(value: String) { section.show(value == "true") })
@@ -1268,7 +1301,7 @@ class View extends Block {
         write(int(number(e, "value", -1)))
         into.shelf.groups.push(Kept<forms.ToggleGroup>(id, group))
         this.ports = [("value", NumberSlot(fn(value: Float) { write(int(value)) })),
-                      ("bind", WholePair(Pair<Int>(fn() -> Int { return group.selected() }, write)))]
+            ("bind", WholePair(Pair<Int>(fn() -> Int { return group.selected() }, write)))]
         this.used = [fn(run: fn()) { group.changed.connect(fn(unused: Int) { run() }) }]
         group.changed.connect(fn(index: Int) { view.changed(id, "${index}") })
         keep(into.shelf, id, group, fn() -> String {
@@ -1377,7 +1410,7 @@ class View extends Block {
         skill.sizing.maxWidth = size
         skill.seconds = number(e, "seconds", 0)
         skill.uses = int(number(e, "uses", -1))
-        if e.get("src") != "" { skill.icon = [region(texture(e.get("src")), e.get("part"))] }
+        if e.get("src") != "" { skill.icon = [region(this.page.files.picture(e.get("src")), e.get("part"))] }
         into.shelf.cooldowns.push(Kept<play.Cooldown>(id, skill))
         if into == this.scope { skill.clicked.connect(fn(unused: Int) { view.clicked(id, id) }) }
         this.ports = [("value", TextSlot(fn(value: String) { skill.label = value }))]
@@ -1395,9 +1428,10 @@ class View extends Block {
         let width = length(e.get("width"))
         let height = length(e.get("height"))
         let later = e.code("src").length > 0
+        let page = this.page
         if e.get("src") == "" && !later { return Err("<image> needs src") }
         var part = sprites.Region(0, 0, 0, 1, 1)
-        if !later { part = sprites.full(texture(e.get("src"))) }
+        if !later { part = sprites.full(this.page.files.picture(e.get("src"))) }
         let handle = part.image
         let numbers = list(e.get("part"))
         if numbers.length == 4 { part = sprites.Region(handle, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3])) }
@@ -1407,13 +1441,13 @@ class View extends Block {
             image.ready = value != ""
             if value == "" { return }
             let old = image.region
-            image.region = sprites.full(texture(value))
+            image.region = sprites.full(page.files.picture(value))
             if width <= 0 && image.width == old.width { image.width = image.region.width }
             if height <= 0 && image.height == old.height { image.height = image.region.height }
         })))
         this.ports.push(("part", TextSlot(fn(value: String) {
             let numbers = list(value)
-            assert(numbers.length == 4, "part needs x, y, width and height, not ${value}")
+            if numbers.length != 4 { this.wrong("part needs x, y, width and height, not ${value}"); return }
             image.region = sprites.Region(image.region.image, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3]))
         })))
         if width > 0 { image.width = width }
@@ -1439,7 +1473,7 @@ private const KEEP = "<unchanged>"
 
 private fn keep(shelf: Shelf, id: String, control: ui.Control, read: fn() -> String, write: fn(String)) {
     shelf.last = [read]
-    if id != "" { shelf.entries.push(Entry(id, control, read, write)) }
+    if id != "" { shelf.entries.push(Held(id, control, read, write)) }
 }
 
 // A picture whose name the program may give later.
@@ -1511,7 +1545,7 @@ private fn color(value: String) -> Int {
     return -2
 }
 // Knows every element, for files that the program reads without @generate.
-private class Everything extends View {
+class Everything extends View {
     constructor(file: assets.TextFile, styles: [assets.TextFile]) { super(file, styles) }
     protected override fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         return match tag {
@@ -1562,5 +1596,83 @@ private class Everything extends View {
             "list" => this.makeList(e, into, own)
             _ => Err("unknown element <${tag}>")
         }
+    }
+}
+
+/// A page for an editor. It shows sample data instead of the values of the program, keeps its last version while a
+/// file has a mistake, and rests as if all animations were over.
+class Preview extends Everything {
+    private var data: samples.Sampler = samples.Sampler()
+    private var root: [markup.Element] = []
+    private var size: Vec2 = Vec2(640, 360)
+    // How often elements with `each` are shown if the data does not say.
+    var rows: Int = 3
+    /// Whether animations run.
+    var moves: Bool = false
+
+    constructor(file: assets.TextFile, styles: [assets.TextFile], pieces: [assets.TextFile], files: looks.Files) {
+        super(file, styles)
+        this.pieces = pieces
+        this.files = files
+    }
+    protected override fn loose() -> Bool { return true }
+    protected override fn wrong(problem: String) {}
+    protected override fn opened(root: markup.Element) { this.root = [root] }
+    protected override fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
+        if schema.makerOf(tag) != "" { return super.create(tag, e, into, own) }
+        let unknown = samples.Unknown(tag)
+        unknown.width = schema.number(e, "width", 60)
+        unknown.height = schema.number(e, "height", 24)
+        return Ok(unknown)
+    }
+    /// Shows one <template> of the file instead of the page.
+    fn show(template: String) { if this.shown != template { this.shown = template; this.again() } }
+    fn use(data: json.Value) { this.data = samples.Sampler(data) }
+    /// The size of the screen for @media, which the canvas of the editor does not have.
+    fn resize(width: Float, height: Float) { this.size = Vec2(width, height) }
+    fn elements() -> [looks.Node] { return this.page.nodes }
+    fn rules() -> style.Sheet { return this.page.sheet }
+    /// Every piece of code with the element that has it, for a list of the sample data.
+    fn codes() -> [(String, String)] {
+        let result: [(String, String)] = []
+        for e in this.root { samples.gather(e, result) }
+        return result
+    }
+    override fn layout(theme: ui.Theme) {
+        this.build()
+        this.page.screen = [this.size]
+        this.page.rests = !this.moves
+        super.layout(theme)
+    }
+    /// Moves transitions and animations on.
+    fn tick(seconds: Float) { this.page.advance(seconds) }
+    override fn update() {}
+    protected override fn sync() { for e in this.root { this.fill(e, this.scope, this.data) } }
+
+    private fn fill(e: markup.Element, into: Scope, names: samples.Sampler) {
+        var inner = names
+        for given in e.givens {
+            var value: [json.Value] = [json.Value.Text(given.value.text)]
+            if given.value.code { value = names.value(given.value.text) }
+            else if given.type != "String" { value = names.value(given.value.text) }
+            inner = inner.with(given.name, value)
+        }
+        for code in e.codes { if code.name != "each" { into.sample(code.slot, samples.shownFor(e, code, inner)) } }
+        for code in e.code("each") {
+            let loop = schema.eachOf(code.pieces[0].text)
+            var items: [json.Value] = []
+            var count = this.rows
+            for value in inner.value(loop.2) { match value { Array(list) => { items = list; count = list.length }, Number(_) => {}, _ => {} } }
+            let page = this
+            into.rows(code.slot, count, fn(row: Scope) {
+                var own = inner
+                if row.rank < items.length { own = inner.with(loop.0, [items[row.rank]]) } else { own = inner.with(loop.0, []) }
+                if loop.1 != "" { own = own.with(loop.1, [json.Value.Number("${row.rank}")]) }
+                for child in e.children { page.fill(child, row, own) }
+            })
+            return
+        }
+        // What stands inside of a template belongs to the file around it.
+        for child in e.children { this.fill(child, into, match child.outside { true => names, false => inner }) }
     }
 }

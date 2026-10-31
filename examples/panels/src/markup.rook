@@ -1,77 +1,13 @@
 import core
+public import element
 import strings
-
-// A part of a text: words, or code of the program between { and }.
-class Piece {
-    var text: String
-    var code: Bool
-    var line: Int = 1
-    var column: Int = 1
-}
-// An attribute with code, or the text of the element if the name is empty.
-class Code {
-    var name: String
-    var pieces: [Piece]
-    var line: Int
-    var column: Int
-    // Its number in the page, or in the row around it.
-    var slot: Int = 0
-
-    // The only piece, if it is code.
-    fn single() -> [Piece] {
-        if this.pieces.length == 1 && this.pieces[0].code { return this.pieces }
-        return []
-    }
-}
-// A value that a <template> gets from the element that uses it.
-class Given {
-    var name: String
-    var type: String
-    var value: Piece
-    var file: String
-}
-
-// An element of the file: its tag, attributes, text and children.
-class Element {
-    var tag: String
-    var line: Int
-    var names: [String] = []
-    var values: [String] = []
-    var text: String = ""
-    var children: [Element] = []
-    var column: Int = 1
-    // Where each attribute starts, as line and column.
-    var places: [(Int, Int)] = []
-    // Where the text starts.
-    var textAt: (Int, Int) = (1, 1)
-    var codes: [Code] = []
-    // Set where a <template> was filled in, and for the elements that came from outside of it.
-    var givens: [Given] = []
-    var outside: Bool = false
-    // The name of its file and a colon, unless it is in the file of the page.
-    var file: String = ""
-
-    fn at() -> String { return this.where((this.line, this.column)) }
-    fn where(place: (Int, Int)) -> String { return "${this.file}${place.0}:${place.1}: " }
-    fn code(name: String) -> [Code] {
-        for item in this.codes { if item.name == name { return [item] } }
-        return []
-    }
-    fn has(name: String) -> Bool {
-        for item in this.names { if item == name { return true } }
-        return false
-    }
-    fn get(name: String, fallback: String = "") -> String {
-        for i in 0..this.names.length { if this.names[i] == name { return this.values[i] } }
-        return fallback
-    }
-}
 
 private class Reader {
     var letters: [String]
     var at: Int = 0
     var line: Int = 1
     var column: Int = 1
+    var bytes: Int = 0
 
     fn done() -> Bool { return this.at >= this.letters.length }
     fn peek(ahead: Int = 0) -> String {
@@ -81,6 +17,7 @@ private class Reader {
     fn next() -> String {
         let letter = this.peek()
         this.at += 1
+        this.bytes += letter.length
         this.column += 1
         if letter == "\n" { this.line += 1; this.column = 1 }
         return letter
@@ -159,7 +96,7 @@ private class Reader {
     }
 }
 
-private fn plain(value: String) -> String {
+fn plain(value: String) -> String {
     if !strings.contains(value, "&") { return value }
     var result = value
     result = strings.replace(result, "&lt;", "<")
@@ -261,6 +198,7 @@ fn readAll(text: String) -> core.Result<[Element], String> {
         if reader.done() { break }
         let line = reader.line
         let column = reader.column
+        let begin = reader.bytes
         let at = reader.here()
         if reader.starts("<!--") {
             if !reader.pass("-->") { return Err(at + "a comment has no end") }
@@ -274,11 +212,14 @@ fn readAll(text: String) -> core.Result<[Element], String> {
             if reader.next() != ">" { return Err(at + "expected > after </${tag}") }
             if open.length == 0 { return Err(at + "</${tag}> closes nothing") }
             let last = open.pop()
+            last.close = begin
+            last.to = reader.bytes
             if last.tag != tag { return Err(at + "</${tag}> found, but <${last.tag}> of line ${last.line} is open") }
             continue
         }
         let element = Element(reader.name(), line)
         element.column = column
+        element.from = begin
         if element.tag == "" { return Err(at + "expected a name after <") }
         var closed = false
         while true {
@@ -288,28 +229,36 @@ fn readAll(text: String) -> core.Result<[Element], String> {
             if reader.peek() == "/" && reader.peek(1) == ">" { reader.next(); reader.next(); closed = true; break }
             let place = (reader.line, reader.column)
             let here = reader.here()
+            let start = reader.bytes
             let name = reader.name()
             if name == "" { return Err(here + "unexpected ${reader.peek()} in <${element.tag}>") }
             if element.has(name) || element.code(name).length > 0 { return Err(here + "${name} appears twice in <${element.tag}>") }
             var value = "true"
+            let span = Span(name, start, reader.bytes)
+            element.spans.push(span)
             reader.skip()
             if reader.peek() == "=" {
                 reader.next()
                 reader.skip()
                 if reader.next() != "\"" { return Err(here + "put the value of ${name} in quotes") }
+                span.start = reader.bytes
                 let script = isScript(name) && reader.peek() != "{"
                 let at = (reader.line, reader.column)
                 if script { value = reader.until("\"") }
                 else {
                     let pieces = reader.content("\"")?
                     if hasCode(pieces) {
+                        span.end = reader.bytes
                         if reader.next() != "\"" { return Err(here + "the value of ${name} has no end") }
+                        span.to = reader.bytes
                         element.codes.push(Code(name, pieces, place.0, place.1))
                         continue
                     }
                     value = wordsOf(pieces)
                 }
+                span.end = reader.bytes
                 if reader.next() != "\"" { return Err(here + "the value of ${name} has no end") }
+                span.to = reader.bytes
                 if script {
                     if strings.trim(value) == "" { return Err(here + "${name} needs code") }
                     element.codes.push(Code(name, [Piece(strings.replace(plain(value), "\n", " "), true, at.0, at.1)], place.0, place.1))
@@ -320,6 +269,7 @@ fn readAll(text: String) -> core.Result<[Element], String> {
             element.values.push(value)
             element.places.push(place)
         }
+        if closed { element.to = reader.bytes } else { element.inner = reader.bytes }
         if open.length > 0 { open[open.length - 1].children.push(element) }
         else { roots.push(element) }
         if !closed { open.push(element) }
@@ -333,7 +283,8 @@ fn readAll(text: String) -> core.Result<[Element], String> {
 
 // Fills in the templates of all files, and numbers the code. `files` holds the page and then the
 // files with more templates, each with its name.
-fn assemble(names: [String], files: [String]) -> core.Result<Element, String> {
+// `shown` is the name of a template that stands for the page, for tools.
+fn assemble(names: [String], files: [String], shown: String = "") -> core.Result<Element, String> {
     let templates: [Element] = []
     let pages: [Element] = []
     for i in 0..files.length {
@@ -343,6 +294,10 @@ fn assemble(names: [String], files: [String]) -> core.Result<Element, String> {
             else if i == 0 { pages.push(element) }
             else { return Err(element.at() + "expected only <template> here") }
         }
+    }
+    if shown != "" {
+        pages.clear()
+        for t in templates { if t.file == "" && t.get("name") == shown && t.children.length == 1 { pages.push(t.children[0]) } }
     }
     if pages.length != 1 { return Err("1:1: expected one element around all others") }
     for i in 0..templates.length {
@@ -385,6 +340,12 @@ private fn copied(e: Element) -> Element {
     result.textAt = e.textAt
     result.outside = e.outside
     result.file = e.file
+    result.from = e.from
+    result.to = e.to
+    result.inner = e.inner
+    result.close = e.close
+    result.spans = e.spans
+    result.user = e.user
     for item in e.givens { result.givens.push(item) }
     for i in 0..e.names.length { result.names.push(e.names[i]); result.values.push(e.values[i]); result.places.push(e.places[i]) }
     for code in e.codes { result.codes.push(Code(code.name, code.pieces, code.line, code.column)) }
@@ -404,7 +365,7 @@ private fn fill(e: Element, templates: [Element], depth: Int) -> core.Result<Ele
         let inner: [Element] = []
         for child in e.children { let made = fill(child, templates, depth)?; made.outside = true; inner.push(made) }
         let slots = [0]
-        let body = place(template.children[0], inner, e.get("id"), at, slots)?
+        let body = place(template.children[0], inner, e.get("id"), at, slots, match e.user.length { 0 => e, _ => e.user[0] })?
         if inner.length > 0 && slots[0] == 0 { return Err(at + "<${e.tag}> has no <slot/> for the elements inside") }
         if body.get("id") != "" { return Err(at + "the first element of <${e.tag}> cannot have an id") }
         let result = fill(body, templates, depth + 1)?
@@ -448,15 +409,16 @@ private fn fill(e: Element, templates: [Element], depth: Int) -> core.Result<Ele
     return Ok(result)
 }
 // A copy of the body of a template, with the elements from outside at its <slot/>.
-private fn place(e: Element, inner: [Element], id: String, at: String, slots: [Int]) -> core.Result<Element, String> {
+private fn place(e: Element, inner: [Element], id: String, at: String, slots: [Int], user: Element) -> core.Result<Element, String> {
     let result = copied(e)
+    result.user = [user]
     for i in 0..result.names.length {
         if result.names[i] != "id" { continue }
         if id == "" { return Err(at + "it needs an id, because of the ${result.values[i]} inside") }
         result.values[i] = id + "-" + result.values[i]
     }
     for child in e.children {
-        if child.tag != "slot" { result.children.push(place(child, inner, id, at, slots)?); continue }
+        if child.tag != "slot" { result.children.push(place(child, inner, id, at, slots, user)?); continue }
         if e.code("each").length > 0 || slots[0] > 0 { return Err(child.at() + "a template has one <slot/>, outside of each") }
         slots[0] += 1
         for item in inner { result.children.push(item) }

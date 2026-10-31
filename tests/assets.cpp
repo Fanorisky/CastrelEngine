@@ -128,5 +128,31 @@ int main() {
     for (int i = 0; i < 128; ++i)
         assets.release(assets.load(Assets::Json, "config.json", true));
     check(!assets.count(), "release outstanding work");
+    const auto other = root.path / ".." / (root.path.filename().string() + "-other");
+    fs::create_directories(other);
+    std::ofstream(other / "config.json") << R"({"hp":7})";
+    std::ofstream(root.path / "level:config.json") << "{}";
+    auto fails = [&](auto&& run) {
+        try {
+            run();
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    check(fails([&] { assets.mount("x", other); }) && fails([&] { assets.mount("a:b", other); }), "names of mounts");
+    check(!fails([&] { assets.release(assets.load(Assets::Json, "level:config.json", false)); }), "colon in a name");
+    assets.mount("level", other);
+    auto mounted = assets.load(Assets::Json, "level:config.json", true);
+    check(docs.get<int64_t>(assets.handle(mounted), "/hp", 0) == 7, "mounted folder");
+    check(fails([&] { assets.load(Assets::Json, "level:../" + root.path.filename().string() + "/config.json", false); }), "outside of a mount");
+    check(fails([&] { assets.load(Assets::Json, "level:" + fs::canonical(other / "config.json").string(), false); }), "absolute path in a mount");
+    std::ofstream(other / "config.json") << R"({"hp":12})";
+    log.str("");
+    check(assets.refresh(&log) == 1 && docs.get<int64_t>(assets.handle(mounted), "/hp", 0) == 12 &&
+              log.str() == "[castrel] reloaded config.json\n",
+          "reload a mounted file");
+    assets.release(mounted);
+    fs::remove_all(other);
     modelDependencies(root.path);
 }

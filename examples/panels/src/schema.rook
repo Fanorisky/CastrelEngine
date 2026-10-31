@@ -81,6 +81,10 @@ private fn own(tag: String) -> String {
         _ => "?"
     }
 }
+fn attributesOf(tag: String) -> [String] {
+    let more = match own(tag) { "?" => "", _ => own(tag) }
+    return strings.split(strings.trim(strings.replace(EVERYWHERE + more, "  ", " ")), " ")
+}
 fn isBox(tag: String) -> Bool { return within(" column row grid panel scroll list window page section side-bar card frame form ", tag) }
 // Attributes that decide what is made, not how it looks.
 fn isContent(name: String) -> Bool {

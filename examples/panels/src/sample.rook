@@ -1,0 +1,303 @@
+// Works out the code of a page from sample data, while its program does not run.
+import collections
+import game
+import game.graphics as gfx
+import game.ui as ui
+import json
+import markup as markup
+import schema as schema
+import strings
+
+private fn found(fields: collections.Map<String, json.Value>, name: String) -> [json.Value] {
+    return match fields.get(name) { Some(value) => [value], None => [] }
+}
+
+// What names in the code stand for. A result is empty if the data does not say.
+class Sampler {
+    var names: collections.Map<String, json.Value> = collections.Map<String, json.Value>()
+
+    constructor(data: json.Value = json.Value.Null) {
+        match data { Object(fields) => { for name in fields.keys() { for value in found(fields, name) { this.names.set(name, value) } } }, _ => {} }
+    }
+    fn with(name: String, value: [json.Value]) -> Sampler {
+        let copy = Sampler()
+        for key in this.names.keys() { for old in found(this.names, key) { copy.names.set(key, old) } }
+        _ = copy.names.remove(name)
+        for item in value { copy.names.set(name, item) }
+        return copy
+    }
+    fn value(code: String) -> [json.Value] {
+        let reader = Reader(tokens(code), this)
+        let found = reader.choice(0)
+        if reader.at < reader.parts.length { return [] }
+        return found
+    }
+    fn text(code: String) -> [String] { for value in this.value(code) { return [shown(value)] } return [] }
+}
+
+fn shown(value: json.Value) -> String {
+    return match value {
+        Null => ""
+        Boolean(on) => "${on}"
+        Number(lexeme) => match strings.endsWith(lexeme, ".0") { true => substring(lexeme, 0, lexeme.length - 2), false => lexeme }
+        Text(text) => text
+        Array(items) => "${items.length}"
+        Object(_) => ""
+    }
+}
+/// The last name in a piece of code: "title" for `game.world().title`.
+fn lastName(code: String) -> String {
+    var name = ""
+    for part in tokens(code) { if isStart(part) && part != "str" && part != "int" && part != "float" { name = part } }
+    return name
+}
+
+private fn isDigit(c: Int) -> Bool { return c >= 48 && c <= 57 }
+private fn isLetter(c: Int) -> Bool { return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95 || c > 127 }
+private fn isStart(part: String) -> Bool { return part != "" && isLetter(strings.codePoints(part)[0]) }
+private fn tokens(code: String) -> [String] {
+    let points = strings.chars(code)
+    let result: [String] = []
+    var i = 0
+    while i < points.length {
+        let c = strings.codePoints(points[i])[0]
+        var part = points[i]
+        i += 1
+        if c == 32 || c == 9 || c == 10 { continue }
+        if isLetter(c) || isDigit(c) {
+            while i < points.length {
+                let next = strings.codePoints(points[i])[0]
+                let dot = next == 46 && isDigit(c) && i + 1 < points.length && isDigit(strings.codePoints(points[i + 1])[0])
+                if !isLetter(next) && !isDigit(next) && !dot { break }
+                part += points[i]
+                i += 1
+            }
+        } else if part == "\"" {
+            while i < points.length {
+                let next = points[i]
+                i += 1
+                if next == "\\" && i < points.length { part += points[i]; i += 1; continue }
+                part += next
+                if next == "\"" { break }
+            }
+        } else if i < points.length && strings.contains(" == != <= >= && || ?? ", " ${part}${points[i]} ") { part += points[i]; i += 1 }
+        result.push(part)
+    }
+    return result
+}
+private fn level(part: String) -> Int {
+    return match part {
+        "??" => 1
+        "||" => 2
+        "&&" => 3
+        "==" => 4
+        "!=" => 4
+        "<" => 5
+        ">" => 5
+        "<=" => 5
+        ">=" => 5
+        "+" => 6
+        "-" => 6
+        "*" => 7
+        "/" => 7
+        "%" => 7
+        _ => 0
+    }
+}
+private fn amount(value: json.Value) -> [Float] {
+    return match value { Number(lexeme) => match strings.parseFloat(lexeme) { Some(number) => [number], None => [] }, _ => [] }
+}
+private fn isWhole(value: json.Value) -> Bool { return match value { Number(lexeme) => !strings.contains(lexeme, "."), _ => false } }
+private fn numeral(value: Float, whole: Bool) -> json.Value {
+    if value != value || abs(value) > 1000000000000000 { return json.Value.Null }
+    if whole { return json.Value.Number("${int(value)}") }
+    let text = "${value}"
+    return json.Value.Number(match strings.contains(text, ".") { true => text, false => text + ".0" })
+}
+
+private class Reader {
+    var parts: [String]
+    var names: Sampler
+    var at: Int = 0
+
+    private fn peek() -> String { if this.at < this.parts.length { return this.parts[this.at] } return "" }
+    private fn next() -> String { let part = this.peek(); this.at += 1; return part }
+    private fn takes(part: String) -> Bool { if this.peek() != part { return false } this.at += 1; return true }
+
+    fn choice(least: Int) -> [json.Value] {
+        var left = this.unary()
+        while level(this.peek()) > least {
+            let sign = this.next()
+            left = join(sign, left, this.choice(level(sign)))
+        }
+        return left
+    }
+    private fn unary() -> [json.Value] {
+        if this.takes("!") {
+            for value in this.unary() { match value { Boolean(on) => { return [json.Value.Boolean(!on)] }, _ => {} } }
+            return []
+        }
+        if this.takes("-") {
+            for value in this.unary() { for number in amount(value) { return [numeral(-number, false)] } }
+            return []
+        }
+        return this.path()
+    }
+    // The arguments of a call as they are written, and what they come to.
+    private fn arguments() -> (String, [[json.Value]]) {
+        let from = this.at
+        let result: [[json.Value]] = []
+        while this.at < this.parts.length && this.peek() != ")" {
+            let before = this.at
+            result.push(this.choice(0))
+            if !this.takes(",") && this.peek() != ")" { this.at = int(max(this.at, before + 1)); if this.peek() == "" { break } }
+        }
+        var text = ""
+        for i in from..int(min(this.at, this.parts.length)) { text += this.parts[i] }
+        _ = this.takes(")")
+        return (text, result)
+    }
+    private fn path() -> [json.Value] {
+        let part = this.next()
+        var now: [json.Value] = []
+        if part == "(" { now = this.choice(0); if !this.takes(")") { return [] } }
+        else if part == "[" {
+            let items: [json.Value] = []
+            while this.at < this.parts.length && this.peek() != "]" { for item in this.choice(0) { items.push(item) } if !this.takes(",") { break } }
+            if !this.takes("]") { return [] }
+            now = [json.Value.Array(items)]
+        } else if strings.startsWith(part, "\"") { now = [json.Value.Text(substring(part, 1, int(max(0, part.length - 2))))] }
+        else if part == "true" || part == "false" { now = [json.Value.Boolean(part == "true")] }
+        else if part != "" && isDigit(strings.codePoints(part)[0]) { now = [json.Value.Number(part)] }
+        else if isStart(part) {
+            if this.takes("(") {
+                let given = this.arguments()
+                now = called(part, given.1)
+                if now.length == 0 { now = this.member([json.Value.Object(this.names.names)], part, [given.0]) }
+            } else { for value in found(this.names.names, part) { now = [value] } }
+        } else { return [] }
+        while true {
+            if this.takes(".") {
+                let name = this.next()
+                if this.takes("(") { now = this.member(now, name, [this.arguments().0]) } else { now = this.member(now, name, []) }
+            } else if this.takes("[") {
+                let index = this.choice(0)
+                _ = this.takes("]")
+                var found: [json.Value] = []
+                for list in now { for item in index { match list { Array(items) => { for i in amount(item) { if i >= 0 && i < items.length { found = [items[int(i)]] } } }, _ => {} } } }
+                now = found
+            } else { return now }
+        }
+        return now
+    }
+    private fn member(owner: [json.Value], name: String, given: [String]) -> [json.Value] {
+        for value in owner {
+            match value {
+                Object(fields) => {
+                    for text in given { for key in ["${name}(${text})", "${name}()"] { for own in found(fields, key) { return [own] } } }
+                    for own in found(fields, name) { return [own] }
+                }
+                Array(items) => { if name == "length" { return [json.Value.Number("${items.length}")] } }
+                Text(text) => { if name == "length" { return [json.Value.Number("${text.length}")] } }
+                _ => {}
+            }
+        }
+        return []
+    }
+}
+private fn called(name: String, given: [[json.Value]]) -> [json.Value] {
+    let numbers: [Float] = []
+    for item in given { if item.length == 0 { return [] } for number in amount(item[0]) { numbers.push(number) } }
+    if name == "str" && given.length == 1 { return [json.Value.Text(shown(given[0][0]))] }
+    if numbers.length != given.length || numbers.length == 0 { return [] }
+    let first = numbers[0]
+    if numbers.length == 1 {
+        return match name {
+            "int" => [numeral(first, true)]
+            "float" => [numeral(first, false)]
+            "floor" => [numeral(floor(first), true)]
+            "ceil" => [numeral(ceil(first), true)]
+            "abs" => [numeral(abs(first), false)]
+            _ => []
+        }
+    }
+    if numbers.length == 2 { return match name { "min" => [numeral(min(first, numbers[1]), false)], "max" => [numeral(max(first, numbers[1]), false)], _ => [] } }
+    if numbers.length == 3 && name == "clamp" && numbers[1] <= numbers[2] { return [numeral(clamp(first, numbers[1], numbers[2]), false)] }
+    return []
+}
+private fn join(sign: String, left: [json.Value], right: [json.Value]) -> [json.Value] {
+    if sign == "??" { return match left.length { 0 => right, _ => left } }
+    // One side can be enough to know the answer.
+    if sign == "&&" || sign == "||" {
+        let ends = sign == "||"
+        var known = 0
+        for side in [left, right] { for value in side { match value { Boolean(on) => { known += 1; if on == ends { return [json.Value.Boolean(ends)] } }, _ => {} } } }
+        if known == 2 { return [json.Value.Boolean(!ends)] }
+        return []
+    }
+    if left.length == 0 || right.length == 0 { return [] }
+    if sign == "==" || sign == "!=" { return [json.Value.Boolean((shown(left[0]) == shown(right[0])) == (sign == "=="))] }
+    let a = amount(left[0])
+    let b = amount(right[0])
+    if a.length == 0 || b.length == 0 { return match sign { "+" => [json.Value.Text(shown(left[0]) + shown(right[0]))], _ => [] } }
+    let whole = isWhole(left[0]) && isWhole(right[0])
+    let x = a[0]
+    let y = b[0]
+    return match sign {
+        "<" => [json.Value.Boolean(x < y)]
+        ">" => [json.Value.Boolean(x > y)]
+        "<=" => [json.Value.Boolean(x <= y)]
+        ">=" => [json.Value.Boolean(x >= y)]
+        "+" => [numeral(x + y, whole)]
+        "-" => [numeral(x - y, whole)]
+        "*" => [numeral(x * y, whole)]
+        "/" => match y == 0 { true => [], false => [numeral(x / y, whole)] }
+        "%" => match y == 0 { true => [], false => [numeral(x - y * floor(x / y), whole)] }
+        _ => []
+    }
+}
+
+// Stands for an element that only the program can make.
+class Unknown extends ui.Control {
+    var tag: String
+    constructor(tag: String) { super(); this.tag = tag }
+    override fn draw() {
+        if this.width < 2 || this.height < 2 { return }
+        gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0x8090a0, 0.12))
+        gfx.outline(this.x + 0.5, this.y + 0.5, this.width - 1, this.height - 1, 1, gfx.Color(0x8090a0, 0.7))
+        let label = "<${this.tag}>"
+        if this.theme.measure(label) <= this.width { this.theme.write(label, this.x + (this.width - this.theme.measure(label)) / 2, this.y + (this.height - this.theme.lineHeight()) / 2, 0x8090a0) }
+    }
+}
+
+fn gather(e: markup.Element, into: [(String, String)]) {
+    for code in e.codes {
+        let kind = schema.kindOf(e.tag, code.name)
+        if kind == "run" { continue }
+        for piece in code.pieces { if piece.code { into.push((match kind { "each" => schema.eachOf(piece.text).2, _ => piece.text }, kind)) } }
+    }
+    for given in e.givens { if given.value.code { into.push((given.value.text, given.type)) } }
+    for child in e.children { gather(child, into) }
+}
+fn shownFor(e: markup.Element, code: markup.Code, names: Sampler) -> [String] {
+    let kind = schema.kindOf(e.tag, code.name)
+    if kind == "run" { return [] }
+    if kind == "text" {
+        var text = ""
+        let plain = code.name == "" || code.name == "value" || code.name == "label" || code.name == "title" || code.name == "placeholder"
+        for piece in code.pieces {
+            if !piece.code { text += piece.text; continue }
+            let found = names.text(piece.text)
+            if found.length > 0 { text += found[0] } else if plain { text += lastName(piece.text) } else if code.name != "class" { return [] }
+        }
+        return [text]
+    }
+    let found = names.text(code.pieces[0].text)
+    if found.length > 0 { return found }
+    if kind == "flag" { return ["${!strings.startsWith(code.name, "class:")}"] }
+    if code.name == "bind" && (e.tag == "input" || e.tag == "area") { return [lastName(code.pieces[0].text)] }
+    let low = schema.number(e, "min", 0)
+    let high = schema.number(e, "max", match e.tag { "number" => 100, _ => 1 })
+    if kind == "number" && code.name == "value" || code.name == "bind" && (e.tag == "slider" || e.tag == "number") { return ["${low + (high - low) * 0.6}"] }
+    return []
+}

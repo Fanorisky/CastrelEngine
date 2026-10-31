@@ -165,8 +165,24 @@ struct Record {
 };
 } // namespace
 
+static bool within(const fs::path& path, const fs::path& folder) {
+    auto rel = path.lexically_relative(folder);
+    return !rel.empty() && *rel.begin() != "..";
+}
+
 struct Assets::Storage {
     fs::path root;
+    // Folders beside the own one, by the name before the colon.
+    std::map<std::string, fs::path> mounts;
+    const fs::path& rootOf(const fs::path& path) const {
+        if (within(path, root)) return root;
+        for (const auto& [name, folder] : mounts)
+            if (within(path, folder)) return folder;
+        return root;
+    }
+    std::string nameOf(const fs::path& path) const {
+        return path.lexically_relative(rootOf(path)).generic_string();
+    }
     castrel::Canvas& canvas;
     Audio& audio;
     Fonts& fonts;
@@ -233,11 +249,11 @@ struct Assets::Storage {
             const auto files = castrel::rksl::imports(std::get<castrel::rksl::Shader>(result));
             Stamps stamps;
             for (const auto& file : files) {
-                const auto path = fs::weakly_canonical(root / file);
+                const auto path = fs::weakly_canonical(rootOf(record.key.second) / file);
                 stamps.emplace(path, stamp(path));
             }
             handle = shading.store(std::get<castrel::rksl::Shader>(std::move(result)),
-                                   record.key.second.lexically_relative(root).generic_string(), old);
+                                   nameOf(record.key.second), old);
             record.dependencies = std::move(stamps);
             break;
         }
@@ -256,7 +272,7 @@ struct Assets::Storage {
             } catch (const std::exception& e) {
                 record.error = e.what();
                 std::cerr << "[castrel] cannot load "
-                          << record.key.second.lexically_relative(root).generic_string() << ": "
+                          << nameOf(record.key.second) << ": "
                           << record.error << std::endl;
             }
         }
@@ -317,12 +333,22 @@ int64_t Assets::version(int64_t handle) const {
     return store->document(handle).version;
 }
 fs::path Assets::resolve(const fs::path& name) const {
-    auto path = fs::weakly_canonical(store->root / name);
-    auto rel = path.lexically_relative(store->root);
-    if (name.is_absolute() || rel.empty() || *rel.begin() == ".." || !castrel::files::exists(path))
-        throw std::runtime_error("asset unavailable: " + name.string() + " in " +
-                                 store->root.string());
+    const auto text = name.generic_string();
+    const auto colon = text.find(':');
+    const auto mount = colon == std::string::npos ? store->mounts.end() : store->mounts.find(text.substr(0, colon));
+    const bool other = mount != store->mounts.end();
+    const auto& folder = other ? mount->second : store->root;
+    const fs::path file = other ? fs::path(text.substr(colon + 1)) : name;
+    auto path = fs::weakly_canonical(folder / file);
+    if (file.is_absolute() || !within(path, folder) || !castrel::files::exists(path))
+        throw std::runtime_error("asset unavailable: " + file.string() + " in " + folder.string());
     return path;
+}
+void Assets::mount(const std::string& name, const fs::path& folder) {
+    // A single letter would be a drive.
+    if (name.size() < 2 || name.find_first_of(":/\\") != std::string::npos)
+        throw std::runtime_error("a mounted folder needs a name of two or more letters");
+    store->mounts[name] = fs::weakly_canonical(fs::absolute(folder));
 }
 
 int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
@@ -341,9 +367,9 @@ int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
     record.start = Clock::now();
     record.source = stamp(key.second);
     if (async)
-        record.task = store->workers.start(key, store->root);
+        record.task = store->workers.start(key, store->rootOf(key.second));
     else
-        store->publish(record, decode(key, store->root));
+        store->publish(record, decode(key, store->rootOf(key.second)));
     auto id = record.id;
     store->paths.emplace(key, id);
     store->assets.emplace(id, std::move(record));
@@ -389,9 +415,10 @@ bool Assets::reload(int64_t id) {
         version = stamp(path);
     try {
         record.start = Clock::now();
-        auto canonical = resolve(record.key.second.lexically_relative(store->root));
-        if (canonical != record.key.second) throw std::runtime_error("asset path changed");
-        store->publish(record, decode(record.key, store->root, [&](const fs::path& path) {
+        const auto& path = record.key.second;
+        if (fs::weakly_canonical(path) != path || !castrel::files::exists(path))
+            throw std::runtime_error("asset path changed");
+        store->publish(record, decode(record.key, store->rootOf(path), [&](const fs::path& path) {
                            dependencies.try_emplace(path, stamp(path));
                        }));
         for (auto& [path, version] : record.dependencies)
@@ -420,7 +447,7 @@ int Assets::refresh(std::ostream* log, bool settle) {
         const bool loaded = reload(id);
         if (loaded) ++changed;
         if (!log) continue;
-        auto name = record.key.second.lexically_relative(store->root).generic_string();
+        auto name = store->nameOf(record.key.second);
         // The reader of a text reports whether it accepted the new version.
         if (loaded && record.key.first == Text) continue;
         if (loaded)

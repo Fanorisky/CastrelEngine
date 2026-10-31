@@ -157,6 +157,10 @@ let first = level.getInt("/enemies/0", 1)
 
 `assets.readText(path)` returns the contents of a UTF-8 file in the `assets` folder. Use it for formats that a package reads, or for your own. `assets.textFile(path)` returns a `TextFile`, whose `read()` gives the newest contents and whose `revision()` counts up when the file changes during `rook run --watch`.
 
+## Use another folder
+
+A tool can also read the assets of a folder that is not its own. After `assets.mount("level", "/home/me/game/assets")`, the picture `sky.png` in that folder is `"level:sky.png"` everywhere a path to an asset goes. The name needs two letters or more, and paths cannot leave the folder.
+
 ## See changes while the game runs
 
 With `rook run --watch`, changed images, sounds, fonts, shaders and data tables are replaced in the running game. If the new file is broken, the old one stays and the terminal says why.

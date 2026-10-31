@@ -1,0 +1,134 @@
+import fs
+import game
+import game.ui as ui
+import json
+import lib as panels
+import markup as markup
+import sample as samples
+import strings
+import style as style
+
+const FILES = "bag.ui cards.ui hud.ui kit.ui settings.ui ../../skins/assets/character.ui ../../skins/assets/hud.ui ../../skins/assets/parts.ui"
+const SHEETS = "hud.style settings.style ../../skins/assets/base.style ../../skins/assets/fantasy.style ../../skins/assets/scifi.style ../../skins/assets/minimal.style"
+
+fn load(name: String) -> String { return match fs.readText("assets/" + name) { Ok(text) => text, Err(problem) => "cannot read: " + problem } }
+fn change(text: String, edit: panels.Edit) -> String { return panels.edited(text, [edit]) }
+fn first(draft: panels.Draft, tag: String) -> markup.Element {
+    for e in draft.all() { if e.tag == tag { return e } }
+    assert(false, "no <${tag}>")
+    return draft.roots[0]
+}
+
+test "knows the bytes of every element and attribute" {
+    for name in strings.split(FILES, " ") {
+        let text = load(name)
+        let draft = panels.Draft(text)
+        assert(draft.problem == "", name + draft.problem)
+        for e in draft.all() {
+            let own = substring(text, e.from, e.to - e.from)
+            assert(strings.startsWith(own, "<${e.tag}") && strings.endsWith(own, ">"), own)
+            for i in 0..e.names.length { assert(draft.raw(e, e.names[i])[0] == e.values[i], e.names[i]) }
+            for span in e.spans {
+                // The same value again changes nothing.
+                assert(change(text, draft.set(e, span.name, draft.raw(e, span.name)[0])) == text || span.start < 0, "${name} ${e.tag} ${span.name}")
+                assert(strings.startsWith(substring(text, span.from, span.to - span.from), span.name), span.name)
+            }
+            assert(change(text, draft.replace(e, draft.source(e))) == text, "${name} <${e.tag}> moved")
+        }
+    }
+}
+test "knows the bytes of every rule" {
+    for name in strings.split(SHEETS, " ") {
+        let text = load(name)
+        let sheet = style.Sheet()
+        match sheet.read(text) { Ok(_) => {}, Err(problem) => assert(false, problem) }
+        assert(sheet.rules.length > 0, name)
+        for rule in sheet.rules {
+            assert(substring(text, rule.inner - 1, 1) == "{" && substring(text, rule.to - 1, 1) == "}", "${name} ${rule.name}: " + substring(text, rule.from, rule.to - rule.from))
+            for entry in rule.entries {
+                if strings.contains(substring(text, entry.start, entry.to - entry.start), "$") { continue }
+                assert(change(text, panels.setEntry(text, entry, entry.value)) == text, "${name} ${entry.name}")
+            }
+        }
+    }
+}
+test "changes an attribute and nothing else" {
+    let text = "<!-- a -->\n<column\n    width='1' />"
+    assert(panels.Draft(text).problem != "", "single quotes")
+    let draft = panels.Draft("<row>\n  <!-- keep -->\n  <label  class=\"a\"   wrap>Hi  &amp; you</label>\n  <space/>\n</row>\n")
+    let label = first(draft, "label")
+    let space = first(draft, "space")
+    assert(change(draft.text, draft.set(label, "class", "b \"c\"")) == strings.replace(draft.text, "\"a\"", "\"b &quot;c&quot;\""), "value")
+    assert(change(draft.text, draft.set(label, "wrap", "false")) == strings.replace(draft.text, "wrap", "wrap=\"false\""), "without a value")
+    assert(change(draft.text, draft.set(space, "width", "4")) == strings.replace(draft.text, "<space/>", "<space width=\"4\"/>"), "new")
+    assert(change(draft.text, draft.set(label, "id", "x")) == strings.replace(draft.text, "<label ", "<label id=\"x\" "), "id")
+    assert(panels.edited(draft.text, draft.unset(label, "class")) == strings.replace(draft.text, "  class=\"a\"", ""), "gone")
+    assert(draft.words(label) == "Hi  & you", draft.words(label))
+    assert(change(draft.text, draft.write(label, "a < b")) == strings.replace(draft.text, "Hi  &amp; you", "a &lt; b"), "words")
+    assert(change(draft.text, draft.write(space, "a")) == strings.replace(draft.text, "<space/>", "<space>a</space>"), "first words")
+}
+test "adds, takes out and moves elements" {
+    let draft = panels.Draft("<column>\n  <row>\n    <a/>\n    <b/>\n  </row>\n  <c/>\n  <row><d/><e/></row>\n</column>")
+    let row = first(draft, "row")
+    assert(change(draft.text, draft.insert(row, 1, "<x>\n  <y/>\n</x>")) == strings.replace(draft.text, "    <b/>", "    <x>\n      <y/>\n    </x>\n    <b/>"), change(draft.text, draft.insert(row, 1, "<x>\n  <y/>\n</x>")))
+    assert(change(draft.text, draft.insert(row, 2, "<x/>")) == strings.replace(draft.text, "    <b/>", "    <b/>\n    <x/>"), "last")
+    assert(change(draft.text, draft.insert(first(draft, "c"), 0, "<x/>")) == strings.replace(draft.text, "<c/>", "<c>\n    <x/>\n  </c>"), change(draft.text, draft.insert(first(draft, "c"), 0, "<x/>")))
+    let short = draft.parentOf(first(draft, "d"))[0]
+    assert(change(draft.text, draft.insert(short, 1, "<x/>")) == strings.replace(draft.text, "<e/>", "<x/><e/>"), "in a line")
+    assert(change(draft.text, draft.remove(first(draft, "a"))) == strings.replace(draft.text, "\n    <a/>", ""), "with its line")
+    assert(change(draft.text, draft.remove(first(draft, "e"))) == strings.replace(draft.text, "<e/>", ""), "without its line")
+    let moved = panels.edited(draft.text, [draft.remove(row), draft.insert(draft.roots[0], 3, draft.source(row))])
+    assert(moved == "<column>\n  <c/>\n  <row><d/><e/></row>\n  <row>\n    <a/>\n    <b/>\n  </row>\n</column>", moved)
+    let edit = panels.difference("a bcd e", "a bxd e")[0]
+    assert(edit.from == 3 && edit.to == 4 && edit.text == "x" && panels.difference("a", "a").length == 0, "difference")
+}
+test "changes rules" {
+    let text = "/* k */\n.a { color: #ffffff; padding: 4 }\n.b {\n    fill: $x !important;\n    &:hover { opacity: 0.5 }\n}\n.c {}\n$x: #000000;\n"
+    let sheet = style.Sheet()
+    match sheet.read(text) { Ok(_) => {}, Err(problem) => assert(false, problem) }
+    let named = fn(name: String) -> style.Rule { for rule in sheet.rules { if rule.name == name { return rule } } return sheet.rules[0] }
+    let a = named(".a")
+    let b = named(".b")
+    assert(change(text, panels.setEntry(text, a.entries[1], "8 2")) == strings.replace(text, "padding: 4", "padding: 8 2"), "value")
+    assert(change(text, panels.setEntry(text, b.entries[0], "#111111")) == strings.replace(text, "$x !", "#111111 !"), "important")
+    assert(change(text, panels.addEntry(text, a, "radius", "3")) == strings.replace(text, "padding: 4", "padding: 4; radius: 3"), "in a line")
+    assert(change(text, panels.addEntry(text, b, "radius", "3")) == strings.replace(text, "important;", "important;\n    radius: 3;"), "in lines")
+    assert(change(text, panels.dropEntry(text, a.entries[0])) == strings.replace(text, " color: #ffffff; ", " "), change(text, panels.dropEntry(text, a.entries[0])))
+    assert(change(text, panels.dropEntry(text, b.entries[0])) == strings.replace(text, "\n    fill: $x !important;", ""), "a line")
+    assert(change(text, panels.addRule(text, ".d", "fill", "#ffffff")) == text + ".d { fill: #ffffff }\n", "rule")
+}
+test "shows a page without its program" {
+    window(320, 200, "Design", 1)
+    let file = panels.MemoryFile("a.ui", "<column data=\"game\"><label id=\"gold\">{game.gold} coins</label><row each=\"item, i in game.items\"><label class:on=\"i == 1\">{i}: {item.name}</label></row><thing width=\"30\"/></column>")
+    let page = panels.Preview(file, [panels.MemoryFile("a.style", ".on { width: 77 }")], [], panels.Files())
+    let root = ui.Root()
+    root.add(page)
+    root.place(0, 0, 320, 200)
+    root.reflow()
+    let label = page.find("gold")
+    let texts = fn() -> String { var all = ""; for node in page.elements() { for own in [node] { if node.control.visible && node.tag == "label" { all += str(node.control.width > 0) + node.element[0].tag + "," } } } return all }
+    assert(page.problem == "" && page.value("gold") != "", page.problem)
+    assert(texts() == "truelabel,truelabel,truelabel,truelabel,", texts())
+    page.use(match json.parse("{\"game\": {\"gold\": 7, \"items\": [{\"name\": \"a\"}, {\"name\": \"b\"}]}}") { Ok(value) => value, Err(_) => json.Value.Null })
+    root.reflow()
+    root.reflow()
+    assert(page.value("gold") == "7 coins", page.value("gold"))
+    var wide = 0
+    var shown = 0
+    for node in page.elements() { if node.tag == "label" && node.control.visible { shown += 1; if node.control.width == 77 { wide += 1 } } }
+    assert(shown == 3 && wide == 1, "${shown} ${wide}")
+    file.write("<column><label>")
+    root.reflow()
+    assert(page.problem != "" && page.elements().length > 0, "keeps the last version")
+}
+test "works out code from data" {
+    let data = match json.parse("{\"game\": {\"gold\": 5, \"health\": 30, \"name\": \"Ada\", \"slots\": [{\"kind\": -1}, {\"kind\": 2}], \"picked()\": {\"name\": \"Sword\"}, \"bonus(1)\": 4, \"bonus()\": 2}}") { Ok(value) => value, Err(_) => json.Value.Null }
+    let all = samples.Sampler(data)
+    let cases = [("game.gold", "5"), ("game.health / float(60)", "0.5"), ("game.picked().name", "Sword"), ("game.slots.length + 1", "3"), ("game.slots[1].kind >= 0", "true"),
+        ("game.bonus(1)", "4"), ("game.bonus(7)", "2"), ("!(game.gold == 5) || game.name == \"Ada\"", "true"), ("\"a\" + game.name", "aAda"), ("-2 * 3 + 10", "4"), ("max(game.gold, 9)", "9"), ("str(game.gold) + \"%\"", "5%")]
+    for item in cases { let found = all.text(item.0); assert(found.length == 1 && found[0] == item.1, "${item.0} gave ${strings.join(found, "")}") }
+    for code in ["game.lost", "game.gold + game.lost", "other", "", "(", "game.", "match x {", "a(", "[", "game.slots[9]", "game.gold gold"] { assert(all.text(code).length == 0, code) }
+    let row = all.with("item", all.value("game.slots[1]"))
+    assert(row.text("item.kind")[0] == "2" && all.text("item.kind").length == 0, "a name of a row")
+    assert(samples.lastName("game.world().title") == "title" && samples.lastName("str(item.count)") == "count" && samples.lastName("1") == "", "the last name")
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The code editor colors `.ui` and `.style` files.
+- `assets.mount()` lets tools read the assets of another folder. The package `panels` has `Preview`, `Draft` and changes
+  of rules for editors, which leave everything else in a file as it was written.
 - `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
   in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
 - `input.modifier("ctrl")` also sees shortcuts whose keys are up again before the next frame. Text fields and the

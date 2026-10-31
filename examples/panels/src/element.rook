@@ -1,0 +1,86 @@
+// A part of a text: words, or code of the program between { and }.
+class Piece {
+    var text: String
+    var code: Bool
+    var line: Int = 1
+    var column: Int = 1
+}
+// An attribute with code, or the text of the element if the name is empty.
+class Code {
+    var name: String
+    var pieces: [Piece]
+    var line: Int
+    var column: Int
+    // Its number in the page, or in the row around it.
+    var slot: Int = 0
+
+    // The only piece, if it is code.
+    fn single() -> [Piece] {
+        if this.pieces.length == 1 && this.pieces[0].code { return this.pieces }
+        return []
+    }
+}
+// A value that a <template> gets from the element that uses it.
+class Given {
+    var name: String
+    var type: String
+    var value: Piece
+    var file: String
+}
+
+// Where an attribute stands in the text, in bytes. Its value lies between the quotes, and `start` is -1 without one.
+class Span {
+    var name: String
+    var from: Int
+    var to: Int
+    var start: Int = -1
+    var end: Int = -1
+}
+
+// An element of the file: its tag, attributes, text and children.
+class Element {
+    var tag: String
+    var line: Int
+    var names: [String] = []
+    var values: [String] = []
+    var text: String = ""
+    var children: [Element] = []
+    var column: Int = 1
+    // Where each attribute starts, as line and column.
+    var places: [(Int, Int)] = []
+    // Where the text starts.
+    var textAt: (Int, Int) = (1, 1)
+    var codes: [Code] = []
+    // Set where a <template> was filled in, and for the elements that came from outside of it.
+    var givens: [Given] = []
+    var outside: Bool = false
+    // The name of its file and a colon, unless it is in the file of the page.
+    var file: String = ""
+    // Its bytes in the text: from the < to behind the end tag, and between the tags. `inner` is -1 for <a/>.
+    var from: Int = 0
+    var to: Int = 0
+    var inner: Int = -1
+    var close: Int = -1
+    var spans: [Span] = []
+    // The element that uses the <template> which this one belongs to.
+    var user: [Element] = []
+
+    fn span(name: String) -> [Span] {
+        for item in this.spans { if item.name == name { return [item] } }
+        return []
+    }
+    fn at() -> String { return this.where((this.line, this.column)) }
+    fn where(place: (Int, Int)) -> String { return "${this.file}${place.0}:${place.1}: " }
+    fn code(name: String) -> [Code] {
+        for item in this.codes { if item.name == name { return [item] } }
+        return []
+    }
+    fn has(name: String) -> Bool {
+        for item in this.names { if item == name { return true } }
+        return false
+    }
+    fn get(name: String, fallback: String = "") -> String {
+        for i in 0..this.names.length { if this.names[i] == name { return this.values[i] } }
+        return fallback
+    }
+}

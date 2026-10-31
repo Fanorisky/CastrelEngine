@@ -16,6 +16,7 @@ const MESH = 5
 const SHADER = 6
 
 extern fn castrelAsset(kind: Int, path: String, background: Bool) -> Int
+extern fn castrelMount(name: String, folder: String)
 extern fn castrelReady(id: Int) -> Bool
 extern fn castrelHandle(id: Int) -> Int
 extern fn castrelAssetError(id: Int) -> String
@@ -32,6 +33,10 @@ extern fn castrelTextVersion(id: Int) -> Int
 extern fn castrelTextureSteps(bytes: Int)
 extern fn castrelTextureLimit(side: Int)
 extern fn castrelTexturesWaiting() -> Int
+
+// Lets a tool read the assets of another folder, with the name and a colon before their path: after
+// mount("level", "/tmp/level"), the picture /tmp/level/sky.png is "level:sky.png".
+fn mount(name: String, folder: String) { castrelMount(name, folder) }
 
 // Compressed textures show a small version at once, and each frame adds up to this many kilobytes
 // of the larger ones. Zero sends everything at once.
