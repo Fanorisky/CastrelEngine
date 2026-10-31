@@ -254,4 +254,6 @@ fn attributesOf(tag: String) -> [String] { return schema.attributesOf(tag) }
 fn takes(tag: String, name: String) -> String { return schema.kindOf(tag, name) }
 /// Why a property cannot have this value, or an empty text.
 fn problemOf(tag: String, name: String, value: String) -> String { return schema.problemOf(tag, name, value) }
+/// What the value of an attribute has to be, such as "true or false", or an empty text.
+fn typeOf(tag: String, name: String) -> String { return schema.typeOf(tag, name) }
 fn isBox(tag: String) -> Bool { return schema.isBox(tag) }

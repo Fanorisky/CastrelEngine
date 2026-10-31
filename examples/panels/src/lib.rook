@@ -1604,6 +1604,7 @@ class Everything extends View {
 class Preview extends Everything {
     private var data: samples.Sampler = samples.Sampler()
     private var root: [markup.Element] = []
+    private var found: [(String, String)] = []
     private var size: Vec2 = Vec2(640, 360)
     // How often elements with `each` are shown if the data does not say.
     var rows: Int = 3
@@ -1617,7 +1618,7 @@ class Preview extends Everything {
     }
     protected override fn loose() -> Bool { return true }
     protected override fn wrong(problem: String) {}
-    protected override fn opened(root: markup.Element) { this.root = [root] }
+    protected override fn opened(root: markup.Element) { this.root = [root]; this.found = [] }
     protected override fn create(tag: String, e: markup.Element, into: Scope, own: [looks.Node]) -> core.Result<ui.Control, String> {
         if schema.makerOf(tag) != "" { return super.create(tag, e, into, own) }
         let unknown = samples.Unknown(tag)
@@ -1634,9 +1635,8 @@ class Preview extends Everything {
     fn rules() -> style.Sheet { return this.page.sheet }
     /// Every piece of code with the element that has it, for a list of the sample data.
     fn codes() -> [(String, String)] {
-        let result: [(String, String)] = []
-        for e in this.root { samples.gather(e, result) }
-        return result
+        if this.found.length == 0 { for e in this.root { samples.gather(e, this.found) } }
+        return this.found
     }
     override fn layout(theme: ui.Theme) {
         this.build()

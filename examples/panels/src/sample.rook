@@ -270,14 +270,28 @@ class Unknown extends ui.Control {
     }
 }
 
-fn gather(e: markup.Element, into: [(String, String)]) {
+// The code of the page that shows something of the program. `own` are the names of rows and templates.
+fn gather(e: markup.Element, into: [(String, String)], own: [String] = []) {
+    let inner: [String] = []
+    for name in own { inner.push(name) }
+    for given in e.givens { if given.value.code { offer(given.value.text, given.type, own, into) } inner.push(given.name) }
     for code in e.codes {
         let kind = schema.kindOf(e.tag, code.name)
         if kind == "run" { continue }
-        for piece in code.pieces { if piece.code { into.push((match kind { "each" => schema.eachOf(piece.text).2, _ => piece.text }, kind)) } }
+        for piece in code.pieces {
+            if !piece.code { continue }
+            if kind != "each" { offer(piece.text, kind, inner, into); continue }
+            let loop = schema.eachOf(piece.text)
+            offer(loop.2, kind, inner, into)
+            inner.push(loop.0)
+            inner.push(loop.1)
+        }
     }
-    for given in e.givens { if given.value.code { into.push((given.value.text, given.type)) } }
-    for child in e.children { gather(child, into) }
+    for child in e.children { gather(child, into, match child.outside { true => own, false => inner }) }
+}
+private fn offer(code: String, kind: String, own: [String], into: [(String, String)]) {
+    for part in tokens(code) { for name in own { if part == name { return } } break }
+    into.push((code, kind))
 }
 fn shownFor(e: markup.Element, code: markup.Code, names: Sampler) -> [String] {
     let kind = schema.kindOf(e.tag, code.name)
@@ -299,5 +313,6 @@ fn shownFor(e: markup.Element, code: markup.Code, names: Sampler) -> [String] {
     let low = schema.number(e, "min", 0)
     let high = schema.number(e, "max", match e.tag { "number" => 100, _ => 1 })
     if kind == "number" && code.name == "value" || code.name == "bind" && (e.tag == "slider" || e.tag == "number") { return ["${low + (high - low) * 0.6}"] }
+    if code.name == "frame" { return ["0"] }
     return []
 }

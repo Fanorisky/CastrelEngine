@@ -85,6 +85,12 @@ fn main() {
     rect(0, 0, 144, 100, 0xff00ff)
     gfx.pop()
     rect(120, 10, 10, 10, 0x00ff00)
+    // Everything counts from 130, 80 and is half as large.
+    gfx.view(130, 80, 0.5)
+    gfx.clip(4, 4, 8, 100)
+    gfx.clip(0, 8, 100, 12)
+    rect(0, 0, 40, 40, 0x00ffff)
+    gfx.pop()
     let stack = state.SceneStack()
     let next = Scene()
     stack.push(Scene())

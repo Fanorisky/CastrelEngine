@@ -356,9 +356,22 @@ void Canvas::blendGroup(filter::Pixels& picture, const State& outer) {
           SDL_RenderTexture(renderer, mixed.get(), nullptr, &to));
     check(SDL_FlushRenderer(renderer));
 }
+void Canvas::view(double x, double y, double zoom) {
+    push({zoom, 0, 0, zoom, x, y});
+    state.view = state.transform;
+}
 void Canvas::clip(double x, double y, double w, double h) {
     // Clip bounds are in logical screen pixels, independent of the current camera.
-    SDL_Rect next{int(coordinate(x)), int(coordinate(y)), int(coordinate(w)), int(coordinate(h))};
+    SDL_Rect next;
+    if (state.view) {
+        const auto from = state.view->apply({x, y}), to = state.view->apply({x + w, y + h});
+        next.x = int(std::floor(coordinate(from.x - cameraX) + 0.01f));
+        next.y = int(std::floor(coordinate(from.y - cameraY) + 0.01f));
+        next.w = int(std::ceil(coordinate(to.x - cameraX) - 0.01f)) - next.x;
+        next.h = int(std::ceil(coordinate(to.y - cameraY) - 0.01f)) - next.y;
+    } else {
+        next = {int(coordinate(x)), int(coordinate(y)), int(coordinate(w)), int(coordinate(h))};
+    }
     SDL_Rect parent = state.clip.w >= 0 ? state.clip : SDL_Rect{0, 0, width, height};
     if (!SDL_GetRectIntersection(&parent, &next, &state.clip)) state.clip = {0, 0, 0, 0};
 }

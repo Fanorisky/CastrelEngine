@@ -160,7 +160,8 @@ fn problemOf(tag: String, name: String, value: String) -> String {
 private fn homeOf(tag: String) -> String {
     return match tag { "window" => "desk", "page" => "tab-view", "field" => "form", _ => "" }
 }
-private fn typeOf(tag: String, name: String) -> String {
+// What a value has to be, or an empty text.
+fn typeOf(tag: String, name: String) -> String {
     if name == "value" {
         if within(" checkbox switch ", tag) { return "true or false" }
         if tag == "color" { return "a color such as #243047" }

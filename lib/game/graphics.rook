@@ -2,6 +2,7 @@ namespace game.graphics
 import game
 import strings
 
+extern fn castrelView(x: Float, y: Float, zoom: Float)
 extern fn castrelClip(x: Float, y: Float, width: Float, height: Float)
 extern fn castrelBlend(mode: Int)
 extern fn castrelOpacity(alpha: Float)
@@ -80,6 +81,9 @@ fn transform(x: Float, y: Float, angle: Float, sx: Float, sy: Float) {
     let s = sin(angle)
     castrelPush(c * sx, s * sx, -s * sy, c * sy, x, y)
 }
+// Shows something at another place and size, such as a small picture of a whole screen. Clips inside count
+// from there, too. Ends with pop().
+fn view(x: Float, y: Float, zoom: Float) { castrelView(x, y, zoom) }
 fn clip(x: Float, y: Float, width: Float, height: Float) { castrelClip(x, y, width, height) }
 // Shows what follows only inside a shape, until the matching pop(). Paths count from the transform
 // of this moment.

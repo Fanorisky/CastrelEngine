@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `graphics.view()` shows a whole picture at another place and size, with everything that it clips.
 - The code editor colors `.ui` and `.style` files.
 - `assets.mount()` lets tools read the assets of another folder. The package `panels` has `Preview`, `Draft` and changes
   of rules for editors, which leave everything else in a file as it was written.

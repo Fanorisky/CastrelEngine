@@ -52,6 +52,8 @@ def canvas():
         assert image.getpixel((129, 11)) == (0, 255, 0)
         assert image.getpixel((120, 40)) == (255, 0, 255)
         assert image.getpixel((119, 40)) != (255, 0, 255)
+        shown = [(x, y) for x in range(126, 144) for y in range(78, 100) if image.getpixel((x, y)) == (0, 255, 255)]
+        assert shown == [(x, y) for x in range(132, 136) for y in range(84, 90)], shown
         assert image.getpixel((120, 80)) != (255, 0, 255)
         assert image.getpixel((76, 74)) == (94, 100, 223)
         assert image.getpixel((64, 61))[0] > 200

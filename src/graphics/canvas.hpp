@@ -1,6 +1,7 @@
 #pragma once
 #include "blocks.hpp"
 #include "layers.hpp"
+#include <optional>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -42,6 +43,8 @@ class Canvas {
     struct State {
         Affine transform;
         SDL_Rect clip{-1, -1, -1, -1};
+        // Where the rectangles of clips lie, inside of a view.
+        std::optional<Affine> view;
         int blend = 1;
         double opacity = 1;
         uint32_t color = 0xffffff;
@@ -146,6 +149,7 @@ class Canvas {
     }
     void push(Affine local = {});
     void pop();
+    void view(double x, double y, double zoom);
     void clip(double x, double y, double w, double h);
     void blend(int64_t mode);
     void opacity(double alpha);
