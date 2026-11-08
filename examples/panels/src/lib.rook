@@ -1429,12 +1429,13 @@ class View extends Block {
         let height = length(e.get("height"))
         let later = e.code("src").length > 0
         let page = this.page
-        if e.get("src") == "" && !later { return Err("<image> needs src") }
+        if e.get("src") == "" && !later && !this.loose() { return Err("<image> needs src") }
         var part = sprites.Region(0, 0, 0, 1, 1)
         if !later { part = sprites.full(this.page.files.picture(e.get("src"))) }
         let handle = part.image
         let numbers = list(e.get("part"))
         if numbers.length == 4 { part = sprites.Region(handle, int(numbers[0]), int(numbers[1]), int(numbers[2]), int(numbers[3])) }
+        if this.loose() && !later && numbers.length == 0 && e.code("part").length > 0 { part = firstCell(part) }
         let image = Picture(part)
         image.ready = !later
         this.ports.push(("src", TextSlot(fn(value: String) {
@@ -1455,6 +1456,14 @@ class View extends Block {
         keep(shelf, id, image, fn() -> String { return "" }, fn(value: String) {})
         return Ok(image)
     }
+}
+// The first picture of a sheet of square ones, for a part that only the program knows.
+private fn firstCell(whole: sprites.Region) -> sprites.Region {
+    var a = whole.width
+    var b = whole.height
+    while b > 0 { let rest = a % b; a = b; b = rest }
+    if a < 8 { return whole }
+    return sprites.Region(whole.image, whole.x, whole.y, a, a)
 }
 // Whether the program has every kind of element that the file needs.
 private fn knows(program: String, file: String) -> Bool {

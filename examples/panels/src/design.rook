@@ -243,9 +243,9 @@ fn addEntry(text: String, rule: style.Rule, name: String, value: String) -> Edit
     return Edit(last, last, ";${gap}${name}: ${value}${match own { true => ";", false => "" }}")
 }
 /// A new block at the end of a sheet.
-fn addRule(text: String, selector: String, name: String, value: String) -> Edit {
+fn addRule(text: String, selector: String, name: String = "", value: String = "") -> Edit {
     let gap = match text == "" || strings.endsWith(text, "\n") { true => "", false => "\n" }
-    return Edit(text.length, text.length, "${gap}${selector} { ${name}: ${value} }\n")
+    return Edit(text.length, text.length, "${gap}${selector} { ${match name { "" => "", _ => "${name}: ${value} " }}}\n")
 }
 
 /// The attributes that an element can have, without `if`, `each`, `bind` and those for events.

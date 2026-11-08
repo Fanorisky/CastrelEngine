@@ -1,5 +1,6 @@
 import fs
 import game
+import game.shader as shader
 import game.ui as ui
 import json
 import lib as panels
@@ -96,6 +97,12 @@ test "changes rules" {
     assert(change(text, panels.dropEntry(text, a.entries[0])) == strings.replace(text, " color: #ffffff; ", " "), change(text, panels.dropEntry(text, a.entries[0])))
     assert(change(text, panels.dropEntry(text, b.entries[0])) == strings.replace(text, "\n    fill: $x !important;", ""), "a line")
     assert(change(text, panels.addRule(text, ".d", "fill", "#ffffff")) == text + ".d { fill: #ffffff }\n", "rule")
+    let bare = change("", panels.addRule("", ".e"))
+    assert(bare == ".e { }\n", bare)
+    let empty = style.Sheet()
+    match empty.read(bare) { Ok(_) => {}, Err(problem) => assert(false, problem) }
+    assert(empty.rules.length == 0 && empty.empty.length == 1, "keeps it")
+    for rule in empty.empty { let full = change(bare, panels.addEntry(bare, rule, "radius", "3")); assert(full == ".e { radius: 3 }\n", full) }
 }
 test "shows a page without its program" {
     window(320, 200, "Design", 1)
@@ -120,6 +127,25 @@ test "shows a page without its program" {
     file.write("<column><label>")
     root.reflow()
     assert(page.problem != "" && page.elements().length > 0, "keeps the last version")
+}
+class Sheet extends panels.Files {
+    override fn picture(path: String) -> Int { return shader.createImage(96, 64) }
+}
+test "shows one picture of a sheet when only the program knows which" {
+    window(320, 200, "Design", 1)
+    let make = fn(source: String) -> Float {
+        let page = panels.Preview(panels.MemoryFile("a.ui", source), [], [], Sheet())
+        let root = ui.Root()
+        root.add(page)
+        root.place(0, 0, 320, 200)
+        root.reflow()
+        assert(page.problem == "", page.problem)
+        for node in page.elements() { if node.tag == "image" { return node.control.width } }
+        return 0
+    }
+    assert(make("<row><image src=\"a.png\" part=\"{game.part}\"/></row>") == 32, "a cell")
+    assert(make("<row><image src=\"a.png\"/></row>") == 96, "all of it")
+    assert(make("<row><image src=\"\" width=\"20\"/></row>") == 20, "no file yet")
 }
 test "works out code from data" {
     let data = match json.parse("{\"game\": {\"gold\": 5, \"health\": 30, \"name\": \"Ada\", \"slots\": [{\"kind\": -1}, {\"kind\": 2}], \"picked()\": {\"name\": \"Sword\"}, \"bonus(1)\": 4, \"bonus()\": 2}}") { Ok(value) => value, Err(_) => json.Value.Null }

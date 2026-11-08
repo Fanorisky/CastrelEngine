@@ -71,6 +71,8 @@ private class Mixin {
 
 // Variables, rules and animations of all sheets of a page.
 class Sheet {
+    // Blocks without anything, for tools.
+    var empty: [Rule] = []
     var rules: [Rule] = []
     var media: [Media] = []
     var frames: [Frames] = []
@@ -219,7 +221,20 @@ class Sheet {
                 break
             }
         }
+        let hollow = entries.length == 0 && this.rules.length == first
         this.add(heads, entries, media, start, head, inner)?
+        if hollow {
+            for name in heads {
+                match selectors.parse(name) {
+                    Ok(selector) => {
+                        let rule = Rule(selector, entries, media, selector.weight(), start.0, start.1, name, this.file, head, inner)
+                        rule.to = source.bytes
+                        this.empty.push(rule)
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
         for i in first..this.rules.length { if this.rules[i].to == 0 && this.rules[i].inner == inner { this.rules[i].to = source.bytes } }
         return Ok(true)
     }
