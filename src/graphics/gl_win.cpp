@@ -155,6 +155,12 @@ using Fn_glMapBufferRange = void*(APIENTRY*)(GLenum target, GLintptr offset, GLs
 Fn_glMapBufferRange pfn_glMapBufferRange = nullptr;
 using Fn_glUnmapBuffer = GLboolean(APIENTRY*)(GLenum target);
 Fn_glUnmapBuffer pfn_glUnmapBuffer = nullptr;
+using Fn_glFenceSync = GLsync(APIENTRY*)(GLenum condition, GLbitfield flags);
+Fn_glFenceSync pfn_glFenceSync = nullptr;
+using Fn_glClientWaitSync = GLenum(APIENTRY*)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+Fn_glClientWaitSync pfn_glClientWaitSync = nullptr;
+using Fn_glDeleteSync = void(APIENTRY*)(GLsync sync);
+Fn_glDeleteSync pfn_glDeleteSync = nullptr;
 using Fn_glVertexAttribIPointer = void(APIENTRY*)(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
 Fn_glVertexAttribIPointer pfn_glVertexAttribIPointer = nullptr;
 using Fn_glUniform3i = void(APIENTRY*)(GLint location, GLint v0, GLint v1, GLint v2);
@@ -253,6 +259,9 @@ void castrelLoadGL() {
     pfn_glDrawArraysInstanced = reinterpret_cast<Fn_glDrawArraysInstanced>(requireProc("glDrawArraysInstanced"));
     pfn_glMapBufferRange = reinterpret_cast<Fn_glMapBufferRange>(requireProc("glMapBufferRange"));
     pfn_glUnmapBuffer = reinterpret_cast<Fn_glUnmapBuffer>(requireProc("glUnmapBuffer"));
+    pfn_glFenceSync = reinterpret_cast<Fn_glFenceSync>(requireProc("glFenceSync"));
+    pfn_glClientWaitSync = reinterpret_cast<Fn_glClientWaitSync>(requireProc("glClientWaitSync"));
+    pfn_glDeleteSync = reinterpret_cast<Fn_glDeleteSync>(requireProc("glDeleteSync"));
     pfn_glVertexAttribIPointer = reinterpret_cast<Fn_glVertexAttribIPointer>(requireProc("glVertexAttribIPointer"));
     pfn_glUniform3i = reinterpret_cast<Fn_glUniform3i>(requireProc("glUniform3i"));
     pfn_glGetQueryObjectuiv = reinterpret_cast<Fn_glGetQueryObjectuiv>(requireProc("glGetQueryObjectuiv"));
@@ -335,6 +344,9 @@ void APIENTRY castrel_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr
 void APIENTRY castrel_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount) { pfn_glDrawArraysInstanced(mode, first, count, instancecount); }
 void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) { return pfn_glMapBufferRange(target, offset, length, access); }
 GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target) { return pfn_glUnmapBuffer(target); }
+GLsync APIENTRY castrel_glFenceSync(GLenum condition, GLbitfield flags) { return pfn_glFenceSync(condition, flags); }
+GLenum APIENTRY castrel_glClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout) { return pfn_glClientWaitSync(sync, flags, timeout); }
+void APIENTRY castrel_glDeleteSync(GLsync sync) { pfn_glDeleteSync(sync); }
 void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer) { pfn_glVertexAttribIPointer(index, size, type, stride, pointer); }
 void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2) { pfn_glUniform3i(location, v0, v1, v2); }
 void APIENTRY castrel_glGetQueryObjectuiv(GLuint id, GLenum name, GLuint* value) { pfn_glGetQueryObjectuiv(id, name, value); }

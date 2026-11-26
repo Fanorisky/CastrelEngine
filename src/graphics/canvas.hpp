@@ -120,6 +120,8 @@ class Canvas {
     // Upload every image again after the device recovered from a lost context.
     void restore();
     int64_t upload(Bitmap bitmap, int64_t replace = 0);
+    // Shows rows of opaque RGBA in an image that changes in every frame, or in a new one.
+    int64_t stream(int64_t handle, int width, int height, const uint8_t* rgba);
     void update(int64_t handle, const Bitmap& bitmap, SDL_Rect area);
     void release(int64_t handle);
     const Sprite& image(int64_t handle) const;

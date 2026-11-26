@@ -13,6 +13,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -257,6 +258,21 @@ class Device {
         Renderbuffer color;
     };
     std::optional<Samples> soft;
+    struct Stage {
+        Framebuffer frame;
+        Renderbuffer color;
+        int width = 0, height = 0;
+        struct Copy {
+            Buffer buffer;
+            GLsync done = nullptr;
+            int width = 0, height = 0;
+            size_t room = 0;
+        };
+        std::array<Copy, 3> copies;
+        size_t next = 0;
+        ~Stage();
+    };
+    std::optional<Stage> staged;
     int samples = 1;
     Program basic;
     Layout layout;
@@ -389,6 +405,10 @@ class Device {
     void line(int x, int y, int x2, int y2, uint32_t rgb);
     // Filters an image that is drawn larger or smaller.
     void smooth(int64_t handle);
+    // Copies the canvas as a window of this size would show it, without waiting for the GPU.
+    void stage(int w, int h, rook::Scaling mode);
+    // Hands out the last copy that is ready, from the first row. Waits for one at most this long.
+    bool collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room);
     // The pixels of an image, from its first row.
     std::vector<uint8_t> read(int64_t handle, int width, int height);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);

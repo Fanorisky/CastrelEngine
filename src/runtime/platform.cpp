@@ -147,6 +147,7 @@ EM_JS(void, castrelWebDownload, (const char* name, const void* data, int size), 
 });
 #endif
 #include <fstream>
+#include <cstdio>
 #include <iostream>
 #include <numeric>
 #include <set>
@@ -923,6 +924,9 @@ struct Game final : Platform {
     double elapsedMillis = 0, shaderTime = 0;
     Raster raster;
     Input input;
+    // Set while another program shows the picture, which leaves this one without a window to show.
+    std::unique_ptr<embed::Guest> guest;
+    bool offstage() const { return opts.headless || guest; }
     // `rook run` opens the way to the panel. Released games, tests and replays never show it.
     Panel panel{[this] {
                     if (const char* own = SDL_getenv("CASTREL_PANEL"))
@@ -978,6 +982,7 @@ struct Game final : Platform {
         const char* value = SDL_getenv("ROOK_WATCH");
         return value && *value && std::string_view(value) != "0";
     }();
+    const bool developing = SDL_getenv("ROOK_RUN") != nullptr;
     Clock::time_point nextRefresh;
     int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
     void configure(int64_t fps, int64_t hz, bool fullscreen,
@@ -985,7 +990,7 @@ struct Game final : Platform {
         resizable |= rotates();
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
-        if (!opts.headless) {
+        if (!offstage()) {
 #ifdef __EMSCRIPTEN__
             // The page decides the size.
             resizable = true;
@@ -1010,7 +1015,7 @@ struct Game final : Platform {
         return mode && mode->refresh_rate > 0 && mode->refresh_rate <= targetFPS * 1.05f;
     }
     bool setVsync(bool on) {
-        if (opts.headless) return false;
+        if (offstage()) return false;
 #ifndef __EMSCRIPTEN__
         if (gpu) gpu->activate();
         if (gpu ? SDL_GL_SetSwapInterval(on ? 1 : 0) : presenter.setVsync(win.get(), on))
@@ -1023,7 +1028,7 @@ struct Game final : Platform {
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
         return false;
 #else
-        if (opts.headless || !SDL_SetWindowSize(win.get(), nextWidth, nextHeight)) return false;
+        if (offstage() || !SDL_SetWindowSize(win.get(), nextWidth, nextHeight)) return false;
         // SDL keeps the size for when the window leaves fullscreen.
         if (fullscreen()) return true;
         SDL_SyncWindow(win.get());
@@ -1045,7 +1050,7 @@ struct Game final : Platform {
             input.scaling.mode = previousMode;
             throw;
         }
-        input.remap(opts.headless ? nullptr : win.get(), width, height);
+        input.remap(offstage() ? nullptr : win.get(), width, height);
     }
     void windowZoom(double zoom) {
         requireScreen();
@@ -1054,7 +1059,7 @@ struct Game final : Platform {
         input.scaling.unit = input.displayScale * zoom;
         if (input.scaling.mode != ScaleMode::Window) return;
         fitCanvas();
-        input.remap(opts.headless ? nullptr : win.get(), width, height);
+        input.remap(offstage() ? nullptr : win.get(), width, height);
     }
     void createCanvas(int w, int h, Surface& surface, Renderer& software) {
         surface.reset(SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32));
@@ -1075,7 +1080,10 @@ struct Game final : Platform {
             w = int(std::lround(w * input.zoom));
             h = int(std::lround(h * input.zoom));
         } else if (!opts.headless) {
-            SDL_GetWindowSizeInPixels(win.get(), &w, &h);
+            if (guest)
+                w = input.windowWidth, h = input.windowHeight;
+            else
+                SDL_GetWindowSizeInPixels(win.get(), &w, &h);
             const auto view = viewport(size.x, size.y, w, h, input.scaling);
             w = view.w;
             h = view.h;
@@ -1127,7 +1135,7 @@ struct Game final : Platform {
     }
     bool setFullscreen(bool on) {
         if (!width) throw std::runtime_error("call window() before using the game API");
-        if (opts.headless) return false;
+        if (offstage()) return false;
         // The window manager may refuse or apply the change later.
         if (!SDL_SetWindowFullscreen(win.get(), on)) return false;
         SDL_SyncWindow(win.get());
@@ -1159,7 +1167,7 @@ struct Game final : Platform {
     CvValue safeArea(CvContext* ctx) {
         SDL_Rect area;
         SDL_FPoint from{0, 0}, to{float(width), float(height)};
-        bool known = !opts.headless && SDL_GetWindowSafeArea(win.get(), &area);
+        bool known = !offstage() && SDL_GetWindowSafeArea(win.get(), &area);
 #ifdef __EMSCRIPTEN__
         if (known) castrelWebSafeArea(&area);
 #endif
@@ -1224,6 +1232,7 @@ struct Game final : Platform {
           input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
             throw std::runtime_error("expected --renderer auto, gl or software");
+        if (!o.headless && o.input.empty()) guest = embed::Guest::open();
     }
     CvNative resolve(std::string_view name) override;
     bool cursorShown = true, cursorHeld = false, panelShown = false;
@@ -1235,6 +1244,11 @@ struct Game final : Platform {
     void applyCursor() {
         if (opts.headless || !opts.input.empty()) return;
         const bool visible = cursorShown || panel.visible(), relative = cursorHeld && !panel.visible();
+        if (guest) {
+            input.hostRelative = relative;
+            guest->cursor(visible, relative);
+            return;
+        }
         sdlCheck(SDL_SetWindowRelativeMouseMode(win.get(), relative));
         sdlCheck(visible ? SDL_ShowCursor() : SDL_HideCursor());
     }
@@ -1285,7 +1299,8 @@ struct Game final : Platform {
         requireScreen();
         const auto it = shapes.find(name);
         if (it == shapes.end()) throw std::runtime_error("unknown cursor: " + name);
-        if (opts.headless || !opts.input.empty()) return;
+        if (guest) guest->cursor(name);
+        if (offstage() || !opts.input.empty()) return;
         decltype(pointer) next{SDL_CreateSystemCursor(it->second), SDL_DestroyCursor};
         if (!next) return;
         SDL_SetCursor(next.get());
@@ -1294,6 +1309,7 @@ struct Game final : Platform {
     void cursorImage(const CvValue* a) {
         requireScreen();
         if (!a[0].i) {
+            if (guest) guest->cursor("default");
             if (!pointer) return;
             SDL_SetCursor(SDL_GetDefaultCursor());
             pointer.reset();
@@ -1321,9 +1337,17 @@ struct Game final : Platform {
                 std::copy_n(&pixels[at], 4,
                             static_cast<uint8_t*>(picture->pixels) + y * picture->pitch + x * 4);
             }
-        decltype(pointer) next{SDL_CreateColorCursor(picture.get(), int(a[5].i) * zoom + zoom / 2,
-                                                     int(a[6].i) * zoom + zoom / 2),
-                               SDL_DestroyCursor};
+        const SDL_Point point{int(a[5].i) * zoom + zoom / 2, int(a[6].i) * zoom + zoom / 2};
+        if (guest) {
+            embed::Picture shape{picture->w, picture->h, point.x, point.y, {}};
+            for (int y = 0; y < picture->h; ++y) {
+                const auto* row = static_cast<const uint8_t*>(picture->pixels) + y * picture->pitch;
+                shape.rgba.insert(shape.rgba.end(), row, row + picture->w * 4);
+            }
+            guest->cursor(shape);
+            return;
+        }
+        decltype(pointer) next{SDL_CreateColorCursor(picture.get(), point.x, point.y), SDL_DestroyCursor};
         // Some systems have no pointer.
         if (!next) return;
         SDL_SetCursor(next.get());
@@ -1380,7 +1404,7 @@ struct Game final : Platform {
         if (gpu) gpu->attach();
         const bool wasSuspended = input.suspended();
         auto read = [&] {
-            input.poll(opts.headless ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+            input.poll(offstage() ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
             // The game still has to hear of a pause that ended inside the poll.
             interrupted |= input.resumed && !wasSuspended;
         };
@@ -1601,7 +1625,7 @@ struct Game final : Platform {
 #endif
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
         int zoom = opts.headless ? 1 : scale;
-        Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : 0) |
+        Uint32 flags = SDL_WINDOW_OPENGL | (offstage() ? SDL_WINDOW_HIDDEN : 0) |
                        (rotates() ? SDL_WINDOW_RESIZABLE : 0);
 #ifdef __EMSCRIPTEN__
         flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -1610,7 +1634,7 @@ struct Game final : Platform {
         SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
         win.reset(SDL_CreateWindow(title, width * zoom, height * zoom, flags));
         sdlCheck(win != nullptr);
-        if (!opts.headless)
+        if (!offstage())
             SDL_SetWindowPosition(win.get(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
         gpu = std::make_unique<castrel::Device>(win.get(), width, height, compute);
 #ifdef __ANDROID__
@@ -1641,6 +1665,11 @@ struct Game final : Platform {
                                          std::string(SDL_GetError()));
             video.initialized = true;
         }
+        if (guest) {
+            // Its window never has the focus, and the host says when gamepads belong to the game.
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+            input.guest = guest.get();
+        }
         if (!opts.headless) input.start();
         if (tryGL) {
             try {
@@ -1659,7 +1688,7 @@ struct Game final : Platform {
             }
         }
         if (!gpu) {
-            if (!opts.headless) {
+            if (!offstage()) {
                 win.reset(SDL_CreateWindow(cv_chars(a[2]), width * scale, height * scale,
                                            rotates() ? SDL_WINDOW_RESIZABLE : 0));
                 sdlCheck(win != nullptr);
@@ -1687,7 +1716,8 @@ struct Game final : Platform {
             });
         if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
-        if (!opts.headless) input.attach(win.get());
+        if (!offstage()) input.attach(win.get());
+        if (guest) guest->describe(cv_chars(a[2]), width, height);
         live = true;
 #ifdef __EMSCRIPTEN__
         presented = Clock::now();
@@ -1706,8 +1736,156 @@ struct Game final : Platform {
                         "Castrel: no key is named \"%s\", so this binding never fires", name.c_str());
     }
     bool blocked(const std::string& key) const { return panel.blocks(input, key); }
+    void publish(std::chrono::nanoseconds patience) {
+        const auto room = [this](int w, int h) { return guest->draw(w, h); };
+        if (gpu) {
+            int w = 0, h = 0;
+            const auto keep = [&](int wide, int high) { return room(w = wide, h = high); };
+            if (gpu->collect(uint64_t(std::max<int64_t>(0, patience.count())), keep)) guest->publish(w, h);
+            return;
+        }
+        const int w = input.windowWidth, h = input.windowHeight;
+        auto* rows = room(w, h);
+        if (!rows) return;
+        Surface frame{SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rows, w * 4), SDL_DestroySurface};
+        sdlCheck(frame && Presenter::blit(frame.get(), canvas.get(), input.scaling));
+        for (size_t i = 3; i < size_t(w) * size_t(h) * 4; i += 4)
+            rows[i] = 255;
+        guest->publish(w, h);
+    }
+    bool guestMuted = false;
+    // Hands the frame to the program around the game and waits for the time of the next one.
+    void showGuest() {
+        using namespace std::chrono;
+        if (guest->muted() != guestMuted) audio.mute(guestMuted = !guestMuted);
+        guest->describe("", width, height);
+        const nanoseconds period(targetFPS > 0 ? 1000000000 / targetFPS : 0);
+        const bool together = targetFPS > 0 && guest->refresh() > 0 && guest->refresh() <= targetFPS * 1.05;
+        deadline = targetFPS > 0 ? deadline + period : Clock::now();
+        if (Clock::now() - deadline > milliseconds(100)) deadline = Clock::now();
+        // Drawing the next frame can start before the GPU has finished this one.
+        publish(targetFPS > 0 ? duration_cast<nanoseconds>(deadline - Clock::now()) : nanoseconds(0));
+        if (together)
+            guest->follow(lastPresent + period * 2);
+        else if (targetFPS > 0)
+            std::this_thread::sleep_until(deadline);
+        if (together) deadline = Clock::now();
+        if (!guest->held()) return;
+        audio.hold(true);
+        while (live && guest->held()) {
+            if (gpu) publish(nanoseconds(0));
+            SDL_Event event;
+            while (SDL_PollEvent(&event))
+                if (event.type == SDL_EVENT_QUIT) live = false;
+            if (guest->gone()) live = false;
+            const auto size = guest->size();
+            if (size.x != input.windowWidth || size.y != input.windowHeight) {
+                input.windowWidth = size.x;
+                input.windowHeight = size.y;
+                if (gpu) gpu->stage(size.x, size.y, input.scaling);
+                publish(milliseconds(100));
+            }
+            std::this_thread::sleep_for(milliseconds(4));
+        }
+        audio.hold(false);
+        // One step after another takes as long as usual for the game.
+        deadline = lastPresent = Clock::now() - period;
+        previous = Clock::now() - nanoseconds(1000000000 / fixedHz);
+        accumulator = 0;
+    }
+    // Programs that show the pictures of other games.
+    struct Embedding {
+        embed::Host host;
+        int64_t image = 0;
+        int width = 0, height = 0, age = 0;
+        std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> pointer{nullptr, SDL_DestroyCursor};
+    };
+    std::map<int64_t, std::unique_ptr<Embedding>> embeddings;
+    int64_t nextEmbedding = 0;
+    int64_t createEmbedding() {
+        embeddings.emplace(++nextEmbedding, std::make_unique<Embedding>());
+        return nextEmbedding;
+    }
+    static void launchedEmbedding() { embed::Host::launched(); }
+    Embedding& embedding(int64_t id) {
+        const auto found = embeddings.find(id);
+        if (found == embeddings.end()) throw std::runtime_error("this game is no longer shown here");
+        return *found->second;
+    }
+    void freeEmbedding(int64_t id) {
+        auto& it = embedding(id);
+        if (it.image) drawing.release(it.image);
+        if (it.pointer) SDL_SetCursor(SDL_GetDefaultCursor());
+        embeddings.erase(id);
+    }
+    int64_t embeddingImage(int64_t id) {
+        auto& it = embedding(id);
+        if (const auto frame = it.host.frame()) {
+            it.image = drawing.stream(it.image, frame->width, frame->height, frame->pixels);
+            it.width = frame->width;
+            it.height = frame->height;
+            it.age = frame->age;
+        }
+        return it.image;
+    }
+    void sendEmbedding(const CvValue* a) {
+        std::set<std::string> kept;
+        const std::string names = cv_chars(a[5]);
+        for (size_t from = 0; from < names.size();) {
+            const auto to = std::min(names.find('\n', from), names.size());
+            kept.insert(names.substr(from, to - from));
+            from = to + 1;
+        }
+        embedding(a[0].i).host.send({input.keys, input.hit, input.up, input.edits, input.composing, input.composingAt,
+                                     input.dx, input.dy, input.wheelX, input.wheelY, cursorHeld},
+                                    a[1].i, a[2].i, float(a[3].f), float(a[4].f), kept);
+    }
+    void setEmbedding(int64_t id, int64_t what, bool on) {
+        auto& host = embedding(id).host;
+        if (what == 0) host.hold(on);
+        if (what == 1) host.step();
+        if (what == 2) host.mute(on);
+    }
+    CvValue embeddingState(CvContext* ctx, int64_t id) {
+        auto& it = embedding(id);
+        const auto size = it.host.canvas();
+        const CvValue values[]{cv_int(it.host.attached()), cv_int(int64_t(it.host.frames())), cv_int(size.x),
+                               cv_int(size.y), cv_int(it.width), cv_int(it.height), cv_int(it.age),
+                               cv_int(it.host.cursorVisible()), cv_int(it.host.relative())};
+        return cv_array(ctx, int(std::size(values)), values);
+    }
+    // Gives the pointer the picture that the game chose, and says whether it has one.
+    bool embeddingCursor(int64_t id) {
+        auto& it = embedding(id);
+        if (it.host.cursor() != "picture" || offstage() || !opts.input.empty()) return false;
+        if (auto shape = it.host.cursorPicture()) {
+            Surface picture{SDL_CreateSurfaceFrom(shape->width, shape->height, SDL_PIXELFORMAT_RGBA32,
+                                                  shape->rgba.data(), shape->width * 4),
+                            SDL_DestroySurface};
+            decltype(it.pointer) next{SDL_CreateColorCursor(picture.get(), shape->x, shape->y), SDL_DestroyCursor};
+            if (next) SDL_SetCursor(next.get());
+            it.pointer = std::move(next);
+        }
+        if (it.pointer) SDL_SetCursor(it.pointer.get());
+        return it.pointer != nullptr;
+    }
+    void followEmbeddings() {
+        if (embeddings.empty()) return;
+        double rate = targetFPS > 0 ? targetFPS : 60;
+        if (synced)
+            if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()));
+                mode && mode->refresh_rate > 0)
+                rate = std::min(rate, double(mode->refresh_rate));
+        for (auto& [id, it] : embeddings) {
+            it->host.refresh(rate);
+            it->host.next();
+        }
+    }
     void present() {
         requireScreen();
+        // Tools read what the game prints through a pipe, which would keep it until the end.
+        if (developing) std::fflush(stdout), std::cout.flush();
+        followEmbeddings();
         if (panel.visible()) drawing.overlay([this] { panel.draw(drawing); });
         if (gpu) {
 #ifdef __ANDROID__
@@ -1717,7 +1895,8 @@ struct Game final : Platform {
                 leaving = input.enteredBackground() && gpu->detach();
             }
 #endif
-            gpu->present(!opts.headless && !gpu->detached(), input.scaling);
+            if (guest) gpu->stage(input.windowWidth, input.windowHeight, input.scaling);
+            gpu->present(!offstage() && !gpu->detached(), input.scaling);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
@@ -1751,9 +1930,11 @@ struct Game final : Platform {
         presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double, std::milli>(time)));
 #else
-        if (const int wait = std::exchange(resting, 0); wait && win && opts.input.empty())
+        if (const int wait = std::exchange(resting, 0); wait && win && !guest && opts.input.empty())
             SDL_WaitEventTimeout(nullptr, wait);
-        if (!opts.headless && targetFPS > 0) {
+        if (guest) {
+            showGuest();
+        } else if (!opts.headless && targetFPS > 0) {
             const std::chrono::nanoseconds period(1000000000 / targetFPS);
             // A second clock next to the display's would make frames miss their refresh.
             // Keep only a limit for drivers that do not wait.

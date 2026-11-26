@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""A game that shows its picture inside another program."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image, ImageChops
+
+rook, vm = sys.argv[1:]
+
+GAME = """import env
+import game
+import game.display as display
+import game.graphics as gfx
+import game.input as input
+class Demo extends App {
+    var log: String = ""
+    override fn init() {
+        gfx.scaleMode(env.args()[0])
+        if env.args()[0] == "window" { gfx.sharp(); if env.args().length > 1 { gfx.windowZoom(1.5) } }
+        input.cursorShape("hand")
+    }
+    fn note(line: String) { print(line) }
+    override fn pause() { this.note("pause") }
+    override fn resize(w: Int, h: Int) { this.note("size ${w} ${h}") }
+    override fn update(dt: Float) {
+        for key in ["a", "f5", "escape", "mouse1", "shift"] {
+            if pressed(key) { this.note("${key} ${mouseX()} ${mouseY()}") }
+            if released(key) { this.note("up ${key}") }
+        }
+        if mouseWheelY() != 0 { this.note("wheel ${mouseWheelY()}") }
+        if input.typedText() != "" { this.note("text ${input.typedText()}") }
+        if pressed("q") { assert(false, "broken game") }
+    }
+    override fn draw() {
+        clear(0x203040)
+        for i in 0..20 {
+            gfx.disk(30 + i * 13, 20 + i * 37 % 140, 7.5, gfx.Color(0xff8800 + i * 5))
+            gfx.thickLine(0, i * 9, 300, i * 5 + 20, 0.7, gfx.Color(0x66ccff))
+        }
+        text("sharp", 10, 10, 0xffffff, 1)
+        if env.args().length > 1 && frame() == 3 { _ = display.screenshot(env.args()[1]); quit() }
+    }
+}
+fn main() {
+    let config = GameConfig(320, 180, "Demo é", 1)
+    config.resizable = true
+    config.quitOnEscape = false
+    if env.args().length > 1 && env.args()[0] == "window" { config.width = 480; config.height = 270 }
+    runWithConfig(Demo(), config)
+}
+"""
+
+HOST = """import bytes
+import env
+import game
+import game.display as display
+import game.embed as embed
+import game.graphics as gfx
+import process
+
+class Tool extends App {
+    var hosts: [embed.Host] = []
+    var games: [process.Process] = []
+    var width: Int = 480
+    var height: Int = 270
+    var scale: Float = 1.5
+    var kept: [String] = []
+    var at: Int = 0
+    var since: Int = 0
+    var held: Int = 0
+    override fn init() {
+        gfx.scaleMode("window")
+        gfx.sharp()
+        let host = embed.Host()
+        this.hosts.push(host)
+        assert(!host.resize(0, 10) && !host.resize(100000, 100000) && host.resize(this.width, this.height, this.scale), "size")
+        assert(!host.attached() && host.title() == "" && host.image == 0, "no game yet")
+        match process.start(env.args()[0], ["run", env.args()[1], "--renderer", env.args()[2], "--", env.args()[3]], ".") {
+            Ok(program) => { this.games = [program] }
+            Err(message) => { assert(false, message) }
+        }
+        host.launched()
+    }
+    fn next(done: Bool) { if done { this.at += 1; this.since = frame() } }
+    fn waited(count: Int) -> Bool { return frame() - this.since > count }
+    override fn update(dt: Float) {
+        let host = this.hosts[0]
+        host.update()
+        let over = this.at >= 3 && this.at < 6
+        host.send(this.at >= 3 && this.at < 7, over, 150, 90, this.kept)
+        assert(frame() < 1200, "stuck at ${this.at}")
+        match this.at {
+            0 => { this.next(host.attached() && host.frames() > 5 && host.width() == 480) }
+            1 => {
+                assert(host.title() == "Demo é" && host.height() == 270, "the game says what it is")
+                if this.waited(3) { assert(display.screenshot("tab.png"), "saved"); this.next(true) }
+            }
+            2 => { host.cursor(); print("ready"); this.next(true) }
+            3 => {
+                // Another key for each few frames, as a hand would.
+                if this.waited(60) { this.kept = ["f5", "key.f5"] }
+                this.next(this.waited(90))
+            }
+            4 => { this.kept = []; this.next(this.waited(10)) }
+            5 => { this.next(this.waited(40)) }
+            6 => { this.next(this.waited(10)) }
+            7 => { this.width = 600; this.height = 200; assert(host.resize(600, 200, 1), "larger"); this.next(host.width() == 600) }
+            8 => { host.pause(true); this.next(this.waited(20)) }
+            9 => { this.held = host.frames(); host.step(); this.next(true) }
+            10 => { if this.waited(20) { assert(host.frames() == this.held + 1, "one step gives one frame, not ${host.frames() - this.held}"); this.next(true) } }
+            11 => { assert(host.resize(500, 300, 1), "a new size"); this.next(this.waited(20)) }
+            12 => { assert(host.width() == 500, "a paused game follows the size too"); host.pause(false); this.next(true) }
+            13 => { this.next(host.frames() > this.held + 20) }
+            14 => {
+                if env.args()[4] == "close" { host.close(); host.close(); assert(!host.open() && !host.resize(5, 5), "closed") }
+                if env.args()[4] == "die" { print("dying") }
+                this.next(true)
+            }
+            _ => { if env.args()[4] == "close" { this.next(true); if !this.games[0].running() { quit() } } }
+        }
+        for program in this.games {
+            let text = match bytes.decodeUtf8(program.read()) { Ok(text) => text, Err(_) => "?" }
+            if text != "" { print(text) }
+            let errors = match bytes.decodeUtf8(program.readErrors()) { Ok(text) => text, Err(_) => "?" }
+            if errors != "" { print("errors: ${errors}") }
+        }
+    }
+    override fn draw() { clear(0); if this.hosts[0].open() { this.hosts[0].draw(0, 0) } }
+}
+fn main() { run(Tool(), 640, 400, "Tool", 1) }
+"""
+
+
+
+def replay():
+    """Ready comes at an unknown frame, so every key repeats in cycles of 90 frames."""
+    lines = []
+    for start in range(0, 1200, 90):
+        lines += [f"{start + 5} a", f"{start + 6}", f"{start + 10} mouse1", f"{start + 12}",
+                  f"{start + 20} text=h%C3%A9", f"{start + 21}", f"{start + 25} wheelup", f"{start + 26}",
+                  f"{start + 60} f5", f"{start + 62}"]
+    return "\n".join(lines) + "\n"
+
+
+def games():
+    """The games of this test that still run."""
+    found = []
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            words = (process / "cmdline").read_bytes().split(b"\0")
+            if b"demo.rook" in words and b"host.rook" not in words and (process / "cwd").resolve() == Path.cwd():
+                found.append(process.name)
+        except OSError:
+            pass
+    return found
+
+
+def blocks():
+    folder = Path("/dev/shm")
+    return {item.name for item in folder.glob("castrel-*")} if folder.exists() else set()
+
+
+def same(left, right):
+    a, b = Image.open(left).convert("RGB"), Image.open(right).convert("RGB")
+    b = b.crop((0, 0) + a.size)
+    difference = ImageChops.difference(a, b).getbbox()
+    assert difference is None, (left, right, difference)
+
+
+def show(renderer, mode, end):
+    before = blocks()
+    # Run alone in a window, for the picture that the tab has to match.
+    alone = [rook, "run", "demo.rook", "--renderer", renderer, "--", mode, "alone.png"]
+    if mode == "window" and renderer == "gl":
+        subprocess.run(alone, check=True, timeout=60, capture_output=True)
+    Path("host.input").write_text(replay())
+    command = [rook, "run", "host.rook", "--renderer", renderer, "--input", "host.input", "--",
+               rook, "demo.rook", renderer, mode, end]
+    host = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if end == "die":
+        text = ""
+        for line in host.stdout:
+            text += line
+            if line.startswith("dying"):
+                break
+        host.send_signal(signal.SIGKILL)
+        host.wait()
+    else:
+        text, errors = host.communicate(timeout=60)
+        assert host.returncode == 0, text + errors
+    limit = time.monotonic() + 10
+    while games() and time.monotonic() < limit:
+        time.sleep(0.05)
+    assert not games(), "the game outlives its host"
+    assert blocks() <= before, blocks() - before
+    lines = [line for line in text.splitlines() if line]
+    x, y = {"window": (100, 60), "fit": (100, 60)}[mode]
+    for wanted in [f"a {x} {y}", "up a", f"mouse1 {x} {y}", "up mouse1", "text hé", "wheel 1"]:
+        assert wanted in lines, (wanted, text)
+    assert "pause" not in lines, text
+    assert not any("errors:" in line for line in lines), text
+    if mode == "window" and renderer == "gl":
+        same("alone.png", "tab.png")
+    print(renderer, mode, end, "ok")
+
+
+with tempfile.TemporaryDirectory() as folder:
+    os.chdir(Path(folder).resolve())
+    Path("demo.rook").write_text(GAME)
+    Path("host.rook").write_text(HOST)
+    for case in [("gl", "window", "close"), ("gl", "fit", "die"), ("software", "fit", "close")]:
+        show(*case)

@@ -48,7 +48,11 @@ class Presenter {
     }
     static bool blit(SDL_Window* window, SDL_Surface* canvas, Scaling mode) {
         auto* screen = SDL_GetWindowSurface(window);
-        if (!screen) return false;
+        return screen && blit(screen, canvas, mode) && SDL_UpdateWindowSurface(window);
+    }
+
+  public:
+    static bool blit(SDL_Surface* screen, SDL_Surface* canvas, Scaling mode) {
         const auto view = viewport(canvas->w, canvas->h, screen->w, screen->h, mode);
         const int right = view.x + view.w, bottom = view.y + view.h;
         const SDL_Rect bars[]{{0, 0, screen->w, view.y},
@@ -56,11 +60,9 @@ class Presenter {
                               {0, view.y, view.x, view.h},
                               {right, view.y, screen->w - right, view.h}};
         return SDL_FillSurfaceRects(screen, bars, 4, SDL_MapSurfaceRGB(screen, 0, 0, 0)) &&
-               SDL_BlitSurfaceScaled(canvas, nullptr, screen, &view, SDL_SCALEMODE_NEAREST) &&
-               SDL_UpdateWindowSurface(window);
+               SDL_BlitSurfaceScaled(canvas, nullptr, screen, &view, SDL_SCALEMODE_NEAREST);
     }
 
-  public:
     explicit Presenter(bool gpu) : accelerated(gpu) {}
     // Drop everything tied to the old window surface. The next present rebuilds it.
     bool reset(SDL_Window* window) {

@@ -46,6 +46,7 @@ class Audio {
     void listen(std::array<double, 3> position, std::array<double, 3> right);
     void reverb(double size, double damping, double level);
     void stopAll(int64_t bus);
+    void mute(bool on);
     // Freezes every sound until it is turned off again.
     void hold(bool on);
     int count();

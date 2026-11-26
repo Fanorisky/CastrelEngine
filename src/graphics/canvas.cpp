@@ -134,6 +134,29 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     return int64_t(images.size());
 }
 
+int64_t Canvas::stream(int64_t handle, int width, int height, const uint8_t* rgba) {
+    if (!handle || image(handle).width != width || image(handle).height != height || (gpu && gpu->recoverable)) {
+        Bitmap bitmap;
+        bitmap.width = width;
+        bitmap.height = height;
+        bitmap.pixels.assign(rgba, rgba + size_t(width) * size_t(height) * 4);
+        return upload(std::move(bitmap), handle);
+    }
+    settle();
+    const SDL_Rect all{0, 0, width, height};
+    if (gpu) {
+        gpu->activate();
+        gpu->update(handle, all, rgba, width);
+        return handle;
+    }
+    auto& dest = images[size_t(handle - 1)];
+    check(SDL_UpdateTexture(dest.texture.get(), &all, rgba, width * 4));
+    std::copy_n(rgba, dest.pixels.size(), dest.pixels.begin());
+    ++uploads;
+    uploadBytes += dest.pixels.size();
+    return handle;
+}
+
 void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
     const auto& dest = image(handle);
     if (bitmap.width != dest.width || bitmap.height != dest.height ||

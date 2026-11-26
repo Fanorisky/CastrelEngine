@@ -1,6 +1,7 @@
 #include "shading.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstddef>
 #include <stdexcept>
 #ifdef __EMSCRIPTEN__
@@ -1367,6 +1368,85 @@ void Device::present(bool visible, rook::Scaling mode) {
     } else
         glFlush();
     checkFrame("presenting the canvas");
+}
+
+Device::Stage::~Stage() {
+    for (auto& copy : copies)
+        if (copy.done && !LostNames::dropping()) glDeleteSync(copy.done);
+}
+void Device::stage(int w, int h, rook::Scaling mode) {
+    flush();
+    if (!staged) staged.emplace();
+    auto& own = *staged;
+    if (own.width != w || own.height != h) {
+        glBindRenderbuffer(GL_RENDERBUFFER, own.color);
+        // Windows ignore the alpha of the canvas too.
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGB8, w, h);
+        glBindFramebuffer(GL_FRAMEBUFFER, own.frame);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, own.color);
+        checkTarget("the picture for another program");
+        own.width = w;
+        own.height = h;
+    }
+    state.toggle(GL_SCISSOR_TEST, false);
+    readCanvas();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, own.frame);
+    const auto view = rook::viewport(width, height, w, h, mode);
+    if (view.w != w || view.h != h) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    const int bottom = h - view.y - view.h;
+    const bool fine = wide != width && view.w != wide;
+    glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h, GL_COLOR_BUFFER_BIT,
+                      view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, own.frame);
+    auto& copy = own.copies[own.next];
+    own.next = (own.next + 1) % own.copies.size();
+    const size_t bytes = size_t(w) * size_t(h) * 4;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, copy.buffer);
+    if (copy.room != bytes) {
+        glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(bytes), nullptr, GL_STREAM_READ);
+        copy.room = bytes;
+    }
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    if (copy.done) glDeleteSync(copy.done);
+    copy.done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    copy.width = w;
+    copy.height = h;
+    glFlush();
+    bindCanvas();
+    checkFrame("copying the canvas");
+}
+bool Device::collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room) {
+    if (!staged) return false;
+    auto& copies = staged->copies;
+    // The newest one first. It makes the older ones useless.
+    for (size_t back = 1; back <= copies.size(); ++back) {
+        auto& copy = copies[(staged->next + copies.size() - back) % copies.size()];
+        if (!copy.done) continue;
+        const auto result = glClientWaitSync(copy.done, GL_SYNC_FLUSH_COMMANDS_BIT, back == 1 ? nanoseconds : 0);
+        if (result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED) continue;
+        for (size_t old = back; old <= copies.size(); ++old) {
+            auto& done = copies[(staged->next + copies.size() - old) % copies.size()].done;
+            if (done) glDeleteSync(done);
+            done = nullptr;
+        }
+        auto* to = room(copy.width, copy.height);
+        if (!to) return false;
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, copy.buffer);
+        const auto* from = static_cast<const uint8_t*>(
+            glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(copy.room), GL_MAP_READ_BIT));
+        const size_t stride = size_t(copy.width) * 4;
+        for (int y = 0; from && y < copy.height; ++y)
+            std::memcpy(to + size_t(y) * stride, from + size_t(copy.height - 1 - y) * stride, stride);
+        const bool whole = from && glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        checkFrame("reading a copy of the canvas");
+        return whole;
+    }
+    return false;
 }
 
 std::vector<uint8_t> Device::pixels() {

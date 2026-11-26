@@ -1,0 +1,91 @@
+// Shows the picture of another game inside this program. Editors use it to run a game in a tab.
+namespace game.embed
+import game
+import game.graphics as gfx
+import game.input as pointer
+import strings
+
+extern fn castrelHost() -> Int
+extern fn castrelHostLaunched()
+extern fn castrelHostFree(host: Int)
+extern fn castrelHostResize(host: Int, width: Int, height: Int, scale: Float) -> Bool
+extern fn castrelHostImage(host: Int) -> Int
+extern fn castrelHostSend(host: Int, focus: Bool, over: Bool, x: Float, y: Float, kept: String)
+extern fn castrelHostSet(host: Int, what: Int, on: Bool)
+extern fn castrelHostState(host: Int) -> [Int]
+extern fn castrelHostTitle(host: Int) -> String
+extern fn castrelHostCursor(host: Int) -> String
+extern fn castrelHostPointer(host: Int) -> Bool
+
+// A game in its own process, so that this program goes on if it crashes. Create the host in `init`, set its
+// size and start the game with `process.start`. Then call `launched`.
+class Host {
+    private var handle: Int = 0
+    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0]
+    // The last picture, or 0 before the first one.
+    var image: Int = 0
+    var paused: Bool = false
+    var muted: Bool = false
+    private var relative: Bool = false
+    constructor() { this.handle = castrelHost() }
+
+    // Programs that start after this have their own windows again.
+    fn launched() { castrelHostLaunched() }
+    fn open() -> Bool { return this.handle != 0 }
+    // Pixels of the screen, and how many of them the display takes for one unit. The picture is as
+    // sharp as in a window if it keeps this size. Returns false when there is not enough memory.
+    fn resize(width: Int, height: Int, scale: Float = 1) -> Bool {
+        return this.open() && castrelHostResize(this.handle, width, height, scale)
+    }
+    // Takes the newest picture. Call this once for each frame.
+    fn update() {
+        if !this.open() { return }
+        this.image = castrelHostImage(this.handle)
+        this.state = castrelHostState(this.handle)
+    }
+    // Hands over the input of this step. With `focus` the game has the keyboard, and with `over` the
+    // mouse. The position counts pixels from the corner of the picture. Keys in `kept` stay here.
+    fn send(focus: Bool, over: Bool, x: Float, y: Float, kept: [String] = []) {
+        if !this.open() { return }
+        castrelHostSend(this.handle, focus, over, x, y, strings.join(kept, "\n"))
+        let free = focus && this.state[8] == 1
+        if free != this.relative { this.relative = free; pointer.cursor(true, free) }
+    }
+    // Whether the game took the pointer, as in a first person view.
+    fn capturing() -> Bool { return this.relative }
+    // Gives the pointer the look that the game wants. Call this while it is over the picture.
+    fn cursor() {
+        if !this.open() || castrelHostPointer(this.handle) { return }
+        pointer.cursorShape(match castrelHostCursor(this.handle) { "picture" => "default", _ => castrelHostCursor(this.handle) })
+    }
+    // Draws the picture with every pixel on one of the screen. X and Y are in units of this canvas.
+    fn draw(x: Float, y: Float) {
+        if this.image == 0 { return }
+        let size = gfx.sharpness()
+        gfx.castrelSprite(this.image, 0, 0, this.state[4], this.state[5], floor(x * size + 0.5) / size,
+            floor(y * size + 0.5) / size, this.state[4] / size, this.state[5] / size, 0, 0, 0, false, false, 0xffffff, 1)
+    }
+    fn pause(on: Bool) { this.paused = on; if this.open() { castrelHostSet(this.handle, 0, on) } }
+    // Lets a paused game go on for one frame.
+    fn step() { if this.open() { castrelHostSet(this.handle, 1, true) } }
+    fn mute(on: Bool) { this.muted = on; if this.open() { castrelHostSet(this.handle, 2, on) } }
+    // Whether the game has opened its window here.
+    fn attached() -> Bool { return this.state[0] != 0 }
+    fn frames() -> Int { return this.state[1] }
+    fn canvasWidth() -> Int { return this.state[2] }
+    fn canvasHeight() -> Int { return this.state[3] }
+    // The pixels of the last picture.
+    fn width() -> Int { return this.state[4] }
+    fn height() -> Int { return this.state[5] }
+    // How many frames of this program lie between input and the picture that shows it.
+    fn delay() -> Int { return this.state[6] }
+    fn title() -> String { return match this.open() { true => castrelHostTitle(this.handle), false => "" } }
+    // The game ends by itself when its host is gone.
+    fn close() {
+        if !this.open() { return }
+        if this.relative { pointer.cursor(true, false); this.relative = false }
+        castrelHostFree(this.handle)
+        this.handle = 0
+        this.image = 0
+    }
+}

@@ -394,6 +394,9 @@ void Input::setPads(const std::map<int, Pad>& next) {
 
 void Input::pauseInput() {
     paused = true;
+    releaseAll();
+}
+void Input::releaseAll() {
     // Drop stale presses but retain releases already received on focus loss.
     clearPresses();
     up.insert(keys.begin(), keys.end());
@@ -403,6 +406,52 @@ void Input::pauseInput() {
     for (size_t i = 0; i < touches.size(); ++i)
         release(i);
     resetRelative();
+}
+
+// Takes what the program around the game sent since the last frame.
+void Input::readHost() {
+    embed::Message message;
+    while (guest->read(message)) {
+        const auto& text = message.text;
+        switch (message.kind) {
+        case embed::Message::Down:
+            key(text, true);
+            break;
+        case embed::Message::Up:
+            key(text, false);
+            break;
+        case embed::Message::Pointer:
+            if (std::abs(message.x - hostPointer.x) + std::abs(message.y - hostPointer.y) > 3) used = "mouse";
+            hostPointer = {message.x, message.y};
+            break;
+        case embed::Message::Motion:
+            used = "mouse";
+            hostX += message.x;
+            hostY += message.y;
+            break;
+        case embed::Message::Wheel:
+            used = "mouse";
+            wheelX += int(message.x);
+            wheelY += int(message.y);
+            break;
+        case embed::Message::Edits: {
+            std::string plain;
+            for (const char c : text)
+                if (c != '\r' && c != '\v') plain += c;
+            this->text += plain;
+            edits += text;
+            break;
+        }
+        case embed::Message::Composing:
+            composing = text;
+            composingAt = int(message.x);
+            break;
+        case embed::Message::Focus:
+            hostFocus = message.x != 0;
+            if (!hostFocus) releaseAll();
+            break;
+        }
+    }
 }
 
 void Input::event(const SDL_Event& e) {
@@ -597,7 +646,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
         windowWidth = baseW;
         windowHeight = baseH;
     }
-    if (window) {
+    if (window || guest) {
         SDL_Event e;
         for (;;) {
             const bool received = SDL_PollEvent(&e);
@@ -607,24 +656,37 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             if (!received) break;
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
                 live = false;
-            if (!replaying) event(e);
+            if (!replaying && (!guest || e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED ||
+                               (hostFocus && (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                                              e.type == SDL_EVENT_GAMEPAD_BUTTON_UP))))
+                event(e);
         }
         if (!replaying) {
             int w = 0, h = 0;
-            if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
+            if (guest) {
+                if (guest->gone()) live = false;
+                readHost();
+                const auto size = guest->size();
+                windowWidth = size.x;
+                windowHeight = size.y;
+                displayScale = guest->scale();
+            } else if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
                 windowWidth = w;
                 windowHeight = h;
             }
-            if (const float d = SDL_GetWindowPixelDensity(window); d > 0) density = d;
-            if (const float d = SDL_GetWindowDisplayScale(window); d > 0) displayScale = d;
+            if (const float d = guest ? 1 : SDL_GetWindowPixelDensity(window); d > 0) density = d;
+            if (const float d = guest ? 0 : SDL_GetWindowDisplayScale(window); d > 0) displayScale = d;
             scaling.unit = displayScale * zoom;
             const auto [width, height] = canvasFor(baseW, baseH);
             float mx = 0, my = 0;
-            SDL_GetMouseState(&mx, &my);
+            if (guest)
+                mx = hostPointer.x, my = hostPointer.y;
+            else
+                SDL_GetMouseState(&mx, &my);
             const auto logical = toCanvas(mx, my, width, height);
-            bool relative = SDL_GetWindowRelativeMouseMode(window);
-            float rmx = 0, rmy = 0;
-            if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);
+            bool relative = guest ? hostRelative : SDL_GetWindowRelativeMouseMode(window);
+            float rmx = float(std::exchange(hostX, 0)), rmy = float(std::exchange(hostY, 0));
+            if (relative && !guest) SDL_GetRelativeMouseState(&rmx, &rmy);
             updateMouse(int(std::floor(logical.x)), int(std::floor(logical.y)), relative, rmx, rmy);
             for (auto& t : touches) {
                 if (!t.active()) continue;
@@ -635,7 +697,9 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
                 if (t.fresh) t.start = canvas(t.normalStart);
                 t.fresh = false;
             }
-            if (!paused && (!devices.empty() || !pads.empty())) {
+            if (guest && !hostFocus) {
+                setPads({});
+            } else if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
                     if (!devices[i].controller) continue;
@@ -715,9 +779,9 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
     }
 }
 void Input::remap(SDL_Window* window, int width, int height) {
-    if (!window || replaying) return;
-    float mx = 0, my = 0;
-    SDL_GetMouseState(&mx, &my);
+    if ((!window && !guest) || replaying) return;
+    float mx = hostPointer.x, my = hostPointer.y;
+    if (!guest) SDL_GetMouseState(&mx, &my);
     const auto logical = toCanvas(mx, my, width, height);
     x = int(std::floor(logical.x));
     y = int(std::floor(logical.y));

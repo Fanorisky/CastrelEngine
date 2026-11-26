@@ -318,7 +318,7 @@ struct Audio::Mixer {
     std::unique_ptr<Room> room;
     std::array<Voice, capacity> voices;
     std::mutex guard;
-    bool held = false;
+    bool held = false, muted = false;
     bool headless, attempted = false, initialized = false;
     SDL_AudioStream* stream = nullptr;
     int64_t next = 1;
@@ -380,6 +380,7 @@ struct Audio::Mixer {
             stream = nullptr;
             return;
         }
+        if (muted) SDL_SetAudioStreamGain(stream, 0);
 #ifndef __EMSCRIPTEN__
         // Queue small blocks. File reads and resampling never run in the device callback.
         producer = std::jthread([this](std::stop_token stop) {
@@ -746,6 +747,11 @@ void Audio::reverb(double size, double damping, double level) {
     mixer->room->feedback = float(0.7 + 0.28 * size);
     mixer->room->damping = float(0.4 * damping);
     mixer->room->level = float(level);
+}
+void Audio::mute(bool on) {
+    std::lock_guard lock(mixer->guard);
+    mixer->muted = on;
+    if (mixer->stream) SDL_SetAudioStreamGain(mixer->stream, on ? 0.f : 1.f);
 }
 void Audio::hold(bool on) {
     std::lock_guard lock(mixer->guard);

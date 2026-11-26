@@ -146,6 +146,12 @@ void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeip
 #define glMapBufferRange castrel_glMapBufferRange
 GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target);
 #define glUnmapBuffer castrel_glUnmapBuffer
+GLsync APIENTRY castrel_glFenceSync(GLenum condition, GLbitfield flags);
+#define glFenceSync castrel_glFenceSync
+GLenum APIENTRY castrel_glClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout);
+#define glClientWaitSync castrel_glClientWaitSync
+void APIENTRY castrel_glDeleteSync(GLsync sync);
+#define glDeleteSync castrel_glDeleteSync
 void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
 #define glVertexAttribIPointer castrel_glVertexAttribIPointer
 void APIENTRY castrel_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2);

@@ -1,4 +1,5 @@
 #pragma once
+#include "embed.hpp"
 #include "viewport.hpp"
 #include <SDL3/SDL.h>
 #include <array>
@@ -61,6 +62,11 @@ class Input {
     static bool SDLCALL watch(void* user, SDL_Event* event);
     void applyLifecycle();
     void pauseInput();
+    void releaseAll();
+    void readHost();
+    SDL_FPoint hostPointer{};
+    double hostX = 0, hostY = 0;
+    bool hostFocus = false;
     void clearPresses();
     double relX = 0, relY = 0;
     static int buttonIndex(const std::string& name);
@@ -115,6 +121,9 @@ class Input {
         bool held = false, pressed = false, released = false, fresh = false;
         bool active() const { return held || released; }
     };
+    // The program that shows the picture instead of a window, and whether it moves the pointer freely.
+    embed::Guest* guest = nullptr;
+    bool hostRelative = false;
     // Positions in window coordinates and the logical canvas. Mouse, touch and
     // the text input area all use this mapping.
     SDL_FPoint toCanvas(float windowX, float windowY, int width, int height) const;
