@@ -38,6 +38,19 @@ void environment(const char* value) {
         ::unsetenv(variable);
 #endif
 }
+#ifndef _WIN32
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+// Programs cannot start others there.
+int openShared(const char*, int, mode_t) {
+    errno = ENOSYS;
+    return -1;
+}
+void forgetShared(const char*) {}
+#else
+int openShared(const char* path, int flags, mode_t mode) { return ::shm_open(path, flags, mode); }
+void forgetShared(const char* path) { ::shm_unlink(path); }
+#endif
+#endif
 uint32_t self() {
 #ifdef _WIN32
     return GetCurrentProcessId();
@@ -111,7 +124,7 @@ Memory::Memory() : bytes(totalBytes), owner(true) {
     }
 #else
     const auto path = "/" + name;
-    file = ::shm_open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+    file = openShared(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
     if (file < 0) throw std::runtime_error(std::string("cannot share memory with a game: ") + std::strerror(errno));
     void* at = MAP_FAILED;
     if (::ftruncate(file, off_t(bytes)) == 0
@@ -122,7 +135,7 @@ Memory::Memory() : bytes(totalBytes), owner(true) {
         at = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
     if (at == MAP_FAILED) {
         ::close(file);
-        ::shm_unlink(path.c_str());
+        forgetShared(path.c_str());
         throw std::runtime_error("cannot share memory with a game");
     }
     data = static_cast<Shared*>(at);
@@ -140,7 +153,7 @@ Memory::Memory(std::string id) : bytes(totalBytes), name(std::move(id)) {
     data = static_cast<Shared*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, bytes));
     if (!data) CloseHandle(mapping);
 #else
-    const int opened = ::shm_open(("/" + name).c_str(), O_RDWR, 0);
+    const int opened = openShared(("/" + name).c_str(), O_RDWR, 0);
     if (opened < 0) throw std::runtime_error("the program around this game has closed");
     struct stat info {};
     void* at = MAP_FAILED;
@@ -173,7 +186,7 @@ Memory::~Memory() {
 }
 void Memory::forget() {
 #ifndef _WIN32
-    if (!name.empty()) ::shm_unlink(("/" + name).c_str());
+    if (!name.empty()) forgetShared(("/" + name).c_str());
 #endif
     name.clear();
 }
@@ -383,7 +396,8 @@ void Host::send(const Input& input, bool focus, bool over, float px, float py, c
         else
             put({Message::Up, name});
     }
-    if (kept.empty() && !input.edits.empty()) put({Message::Edits, input.edits});
+    const bool ours = std::ranges::any_of(input.hit, [&](const std::string& name) { return kept.contains(name); });
+    if (!ours && !input.edits.empty()) put({Message::Edits, input.edits});
     if (input.composing != composing) {
         composing = input.composing;
         put({Message::Composing, composing, float(input.composingAt), 0});

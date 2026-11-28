@@ -2,6 +2,7 @@
 """A game that shows its picture inside another program."""
 import os
 from pathlib import Path
+import concurrent.futures
 import signal
 import subprocess
 import sys
@@ -10,18 +11,19 @@ import time
 
 from PIL import Image, ImageChops
 
-rook, vm = sys.argv[1:]
+rook, vm, *one = sys.argv[1:]
 
 GAME = """import env
 import game
 import game.display as display
 import game.graphics as gfx
 import game.input as input
+import strings
 class Demo extends App {
     var log: String = ""
     override fn init() {
         gfx.scaleMode(env.args()[0])
-        if env.args()[0] == "window" { gfx.sharp(); if env.args().length > 1 { gfx.windowZoom(1.5) } }
+        if env.args()[0] == "window" { gfx.sharp(); if env.args().length > 1 { gfx.windowZoom(strings.parseFloat(env.args()[2]) ?? 1) } }
         input.cursorShape("hand")
     }
     fn note(line: String) { print(line) }
@@ -62,6 +64,7 @@ import game.display as display
 import game.embed as embed
 import game.graphics as gfx
 import process
+import strings
 
 class Tool extends App {
     var hosts: [embed.Host] = []
@@ -76,6 +79,7 @@ class Tool extends App {
     override fn init() {
         gfx.scaleMode("window")
         gfx.sharp()
+        this.scale = strings.parseFloat(env.args()[5]) ?? 0
         let host = embed.Host()
         this.hosts.push(host)
         assert(!host.resize(0, 10) && !host.resize(100000, 100000) && host.resize(this.width, this.height, this.scale), "size")
@@ -103,10 +107,10 @@ class Tool extends App {
             2 => { host.cursor(); print("ready"); this.next(true) }
             3 => {
                 // Another key for each few frames, as a hand would.
-                if this.waited(60) { this.kept = ["f5", "key.f5"] }
-                this.next(this.waited(90))
+                if this.waited(60) { this.kept = ["f5", "key.f5"]; print("kept") }
+                this.next(this.waited(160))
             }
-            4 => { this.kept = []; this.next(this.waited(10)) }
+            4 => { if this.kept.length > 0 { print("free") } this.kept = []; this.next(this.waited(10)) }
             5 => { this.next(this.waited(40)) }
             6 => { this.next(this.waited(10)) }
             7 => { this.width = 600; this.height = 200; assert(host.resize(600, 200, 1), "larger"); this.next(host.width() == 600) }
@@ -160,9 +164,9 @@ def games():
     return found
 
 
-def blocks():
+def blocks(host):
     folder = Path("/dev/shm")
-    return {item.name for item in folder.glob("castrel-*")} if folder.exists() else set()
+    return [item.name for item in folder.glob(f"castrel-{host}-*")] if folder.exists() else []
 
 
 def same(left, right):
@@ -172,15 +176,14 @@ def same(left, right):
     assert difference is None, (left, right, difference)
 
 
-def show(renderer, mode, end):
-    before = blocks()
+def show(renderer, mode, end, scale):
     # Run alone in a window, for the picture that the tab has to match.
-    alone = [rook, "run", "demo.rook", "--renderer", renderer, "--", mode, "alone.png"]
+    alone = [rook, "run", "demo.rook", "--renderer", renderer, "--", mode, "alone.png", scale]
     if mode == "window" and renderer == "gl":
         subprocess.run(alone, check=True, timeout=60, capture_output=True)
     Path("host.input").write_text(replay())
     command = [rook, "run", "host.rook", "--renderer", renderer, "--input", "host.input", "--",
-               rook, "demo.rook", renderer, mode, end]
+               rook, "demo.rook", renderer, mode, end, scale]
     host = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if end == "die":
         text = ""
@@ -197,11 +200,12 @@ def show(renderer, mode, end):
     while games() and time.monotonic() < limit:
         time.sleep(0.05)
     assert not games(), "the game outlives its host"
-    assert blocks() <= before, blocks() - before
+    assert not blocks(host.pid), blocks(host.pid)
     lines = [line for line in text.splitlines() if line]
-    x, y = {"window": (100, 60), "fit": (100, 60)}[mode]
+    x, y = {"1": (150, 90), "1.5": (100, 60), "2": (75, 45)}[scale] if mode == "window" else (100, 60)
     for wanted in [f"a {x} {y}", "up a", f"mouse1 {x} {y}", "up mouse1", "text hé", "wheel 1"]:
         assert wanted in lines, (wanted, text)
+    assert "text hé" in lines[lines.index("kept"):lines.index("free")], "kept keys leave the letters to the game"
     assert "pause" not in lines, text
     assert not any("errors:" in line for line in lines), text
     if mode == "window" and renderer == "gl":
@@ -209,9 +213,21 @@ def show(renderer, mode, end):
     print(renderer, mode, end, "ok")
 
 
-with tempfile.TemporaryDirectory() as folder:
-    os.chdir(Path(folder).resolve())
-    Path("demo.rook").write_text(GAME)
-    Path("host.rook").write_text(HOST)
-    for case in [("gl", "window", "close"), ("gl", "fit", "die"), ("software", "fit", "close")]:
-        show(*case)
+def alone(case):
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder).resolve()
+        (folder / "demo.rook").write_text(GAME)
+        (folder / "host.rook").write_text(HOST)
+        return subprocess.run([sys.executable, Path(__file__).resolve(), rook, vm, *case], cwd=folder, capture_output=True, text=True)
+
+
+if one:
+    show(*one)
+else:
+    cases = [("gl", "window", "close", "1.5"), ("gl", "fit", "die", "1.5"), ("software", "fit", "close", "1.5"),
+             ("gl", "window", "close", "1"), ("gl", "window", "close", "2")]
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(alone, cases))
+    for done in results:
+        print(done.stdout + done.stderr, end="")
+    sys.exit(any(done.returncode for done in results))
