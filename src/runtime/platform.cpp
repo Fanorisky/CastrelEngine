@@ -1625,10 +1625,10 @@ struct Game final : Platform {
 #endif
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
         int zoom = opts.headless ? 1 : scale;
-        Uint32 flags = SDL_WINDOW_OPENGL | (offstage() ? SDL_WINDOW_HIDDEN : 0) |
+        Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY | (offstage() ? SDL_WINDOW_HIDDEN : 0) |
                        (rotates() ? SDL_WINDOW_RESIZABLE : 0);
 #ifdef __EMSCRIPTEN__
-        flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        flags |= SDL_WINDOW_RESIZABLE;
 #endif
         // Fields show the words that an input method puts together.
         SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");

@@ -10,6 +10,7 @@
   in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
 - `input.modifier("ctrl")` also sees shortcuts whose keys are up again before the next frame. Text fields and the
   code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
+- Windows on scaled Wayland displays are drawn with all pixels of the screen, so they are no longer enlarged and blurred.
 - `game.embed` shows another game inside a program, as sharp as in a window of its own. The game stays a process of its own, takes mouse, keyboard and gamepads from its host, and can be paused and moved on by single frames.
 - Lines that a game prints under `rook run` reach other programs in every frame instead of at the end.
 - Games under `rook run --watch` no longer stand still while changed code is compiled.
