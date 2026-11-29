@@ -275,6 +275,8 @@ EXT(castrelVeil, "iffffff", CV_INT, cv_int(g.scene().veil(a[0].i,g.vector(a+1),g
 EXT(castrelUnveil, "", CV_VOID, (g.scene().unveil(),cv_void()))
 EXT(castrelMany, "i", CV_VOID, (g.scene().many(dim(a[0].i,0,1<<24)),cv_void()))
 EXT(castrelShaderOwn, "isa", CV_VOID, (g.setShaderOwn(a),cv_void()), "arg2:[Float]")
+EXT(castrelShaderProblems, "aa", CV_STRING, cv_string(c, g.shaderProblems(a).c_str()), "arg0:[String];arg1:[String]")
+EXT(castrelShaderLibrary, "s", CV_STRING, cv_string(c, g.shaderLibrary(cv_chars(a[0])).c_str()))
 EXT(castrelShaderStack, "a", CV_INT, cv_int(g.stackShaders(a)), "arg0:[Int]")
 EXT(castrelShaderPrepare, "i", CV_VOID, (g.shading.prepare(a[0].i),cv_void()))
 EXT(castrelShaderUse, "i", CV_VOID, (g.useShader(a[0].i),cv_void()))

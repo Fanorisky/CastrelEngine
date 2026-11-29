@@ -1248,6 +1248,9 @@ class Checker {
     }
 
   public:
+    // Collects the mistakes of each function instead of throwing the first one.
+    std::vector<Error>* found = nullptr;
+
     explicit Checker(Program& p) : program(p) {}
     void run(Space& own, bool tests) {
         space = &own;
@@ -1268,6 +1271,7 @@ class Checker {
         if (!own.syntax->library) stages();
         interfaces(first);
         auto id = first;
+        const auto known = found ? found->size() : 0;
         for (const auto& f : own.syntax->functions) {
             const bool testCase = f.stage == Function::Test;
             if (testCase && !tests) continue;
@@ -1281,14 +1285,20 @@ class Checker {
             for (const auto& param : out.params)
                 declare(param.name, param.type, false, param.loc);
             // The body shares the scope of its parameters.
-            const bool ends = visit(f.body, out.body, false);
-            if (out.result != Type::Void && !ends)
-                error(f.loc, "'" + f.name + "' does not return a value on every path");
+            try {
+                const bool ends = visit(f.body, out.body, false);
+                if (out.result != Type::Void && !ends)
+                    error(f.loc, "'" + f.name + "' does not return a value on every path");
+            } catch (const Error& problem) {
+                if (!found) throw;
+                found->push_back(problem);
+            }
             if (testCase) program.tests.push_back(std::move(out));
             else program.functions[id++] = std::move(out);
         }
         current = nullptr;
         info = nullptr;
+        if (found && found->size() > known) return;
         std::vector<int> path;
         std::set<int> all, vertex;
         for (int i = int(first); i < int(program.functions.size()); ++i)
@@ -1327,7 +1337,9 @@ class Loader {
     }
 
   public:
-    Loader(Program& p, const Reader& r) : program(p), read(r), checker(p) {}
+    Loader(Program& p, const Reader& r, std::vector<Error>* found) : program(p), read(r), checker(p) {
+        checker.found = found;
+    }
     Space& load(std::string_view source, const std::string& file, bool library, bool tests) {
         if (program.files.size() >= 64) throw Error(file, 1, 1, "a shader imports up to 63 files");
         const int index = int(program.files.size());
@@ -1374,10 +1386,11 @@ class Loader {
 };
 } // namespace
 
-ir::Program check(std::string_view source, const std::string& file, const Reader& read, bool library) {
+ir::Program check(std::string_view source, const std::string& file, const Reader& read, bool library,
+              std::vector<Error>* found) {
     Program program;
     program.layers.emplace_back();
-    Loader(program, read).load(source, file, library, true);
+    Loader(program, read, found).load(source, file, library, true);
     program.name = parse(source, file).name;
     program.layers[0].name = program.name;
     return program;
@@ -1389,5 +1402,18 @@ bool isModule(std::string_view source) {
     } catch (const Error&) {
         return false;
     }
+}
+std::vector<Error> problems(std::string_view source, const std::string& file, const Reader& read) {
+    std::vector<Error> found;
+    try {
+        const bool library = isModule(source);
+        check(source, file, read, library, &found);
+        if (found.empty() && !library) compile(source, file, read);
+    } catch (const Error& problem) {
+        found.push_back(problem);
+    } catch (const std::exception& problem) {
+        found.emplace_back(file, 1, 1, problem.what());
+    }
+    return found;
 }
 } // namespace castrel::rksl

@@ -57,6 +57,7 @@ constexpr bool isChannel(Type type) {
 }
 
 struct Error : std::runtime_error {
+    std::string file, text;
     int line, column;
     Error(const std::string& file, int line, int column, const std::string& message);
 };
@@ -247,6 +248,9 @@ StageCost cost(const Shader&, const Options& = {});
 std::string artifact(const Shader&);
 bool isArtifact(std::string_view text);
 Shader readArtifact(std::string_view text, const std::string& file);
+// Everything that is wrong in a shader or a module and the files it imports, for editors.
+// Nothing after a mistake in a declaration is known, so that one comes alone.
+std::vector<Error> problems(std::string_view source, const std::string& file, const Reader& = {});
 // Accepts source text or an artifact.
 Shader load(std::string_view text, const std::string& file, const Reader& = {});
 } // namespace castrel::rksl

@@ -30,6 +30,26 @@ private fn filterProblem(value: String) -> String {
     return ""
 }
 
+private const TAGS = "column row panel grid scroll space label button progress checkbox switch slider number color input area tabs radio dropdown " +
+    "image list tree table split desk window tab-view page accordion section side-bar card frame heading link range stepper toggle-group tag-list " +
+    "calendar date form field meter cooldown"
+fn tags() -> [String] { return strings.split(TAGS, " ") }
+/// The words that a property can have, or nothing if it takes anything else.
+fn wordsOf(tag: String, name: String) -> [String] {
+    if typeOf(tag, name) == "true or false" { return ["true", "false"] }
+    let words = match name {
+        "align-x" => "start center end stretch"
+        "align-y" => "start center end stretch"
+        "items-x" => "start center end stretch"
+        "items-y" => "start center end stretch"
+        "text-align" => "start center end"
+        "spread" => "start center end between"
+        "side" => "left right top bottom"
+        "filter" => "blur glow shadow outline brightness contrast saturation invert tint hue"
+        _ => ""
+    }
+    return match words { "" => [], _ => strings.split(words, " ") }
+}
 // The attributes of a tag beside the common ones, or "?" for an unknown tag.
 private fn own(tag: String) -> String {
     return match tag {
@@ -177,7 +197,8 @@ fn typeOf(tag: String, name: String) -> String {
 
 private class Checker {
     var custom: String
-    var problem: String = ""
+    // Everything that is wrong, in the order of the file.
+    var problems: [String] = []
     // The names in the program and the IDs they come from.
     var names: [String] = []
     var ids: [String] = []
@@ -188,7 +209,7 @@ private class Checker {
     private var top: Bool = true
 
     fn fail(place: (Int, Int), message: String) {
-        if this.problem == "" { this.problem = "${this.file}${place.0}:${place.1}: ${message}" }
+        this.problems.push("${this.file}${place.0}:${place.1}: ${message}")
     }
     private fn classes(names: String, place: (Int, Int)) {
         for known in this.styled {
@@ -407,7 +428,7 @@ fn member(id: String) -> String {
     }
     return result
 }
-fn capital(name: String) -> String { return strings.upper(substring(name, 0, 1)) + substring(name, 1, name.length - 1) }
+fn capital(name: String) -> String { return match name { "" => "", _ => strings.upper(substring(name, 0, 1)) + substring(name, 1, name.length - 1) } }
 // The name of a control, with that of the list around it.
 fn fullName(list: String, id: String) -> String {
     if list == "" { return member(id) }
@@ -415,11 +436,15 @@ fn fullName(list: String, id: String) -> String {
 }
 // Checks a whole file. custom holds the tags that the program adds, separated by commas.
 fn check(root: markup.Element, custom: String, styled: [[String]] = []) -> core.Result<Bool, String> {
+    let found = problems(root, custom, styled)
+    return match found.length { 0 => Ok(true), _ => Err(found[0]) }
+}
+// Everything that is wrong in a whole file.
+fn problems(root: markup.Element, custom: String, styled: [[String]] = []) -> [String] {
     let checker = Checker(" " + strings.join(strings.split(strings.replace(custom, " ", ""), ","), " ") + " ")
     checker.styled = styled
     checker.element(root, "")
-    if checker.problem != "" { return Err(checker.problem) }
-    return Ok(true)
+    return checker.problems
 }
 // Whether a property may stand in a style sheet.
 fn styles(name: String) -> Bool {

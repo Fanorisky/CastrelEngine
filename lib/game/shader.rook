@@ -1,5 +1,6 @@
 namespace game.shader
 import game
+import strings
 
 extern fn castrelShader(path: String) -> Int
 extern fn castrelShaderInstance(program: Int) -> Int
@@ -23,6 +24,8 @@ extern fn castrelBufferWrite(buffer: Int, first: Int, values: [Float])
 extern fn castrelBufferRead(buffer: Int) -> [Float]
 extern fn castrelBufferFree(buffer: Int)
 extern fn castrelShaderOwn(handle: Int, name: String, values: [Float])
+extern fn castrelShaderProblems(files: [String], texts: [String]) -> String
+extern fn castrelShaderLibrary(name: String) -> String
 extern fn castrelShaderStack(handles: [Int]) -> Int
 extern fn castrelShaderPrepare(handle: Int)
 extern fn castrelShaderUse(handle: Int)
@@ -166,3 +169,27 @@ fn stack(shaders: [Shader]) -> Shader {
     for shader in shaders { handles.push(shader.handle) }
     return Shader(castrelShaderStack(handles))
 }
+
+// A mistake in a shader. The first line and column are 1, and columns count bytes.
+class Problem {
+    var file: String
+    var line: Int
+    var column: Int
+    var text: String
+}
+// Everything wrong in a shader or a module, for editors. Other open files that it may import stand
+// in `more` with their texts; the rest is read from where the path of the file points.
+fn problems(file: String, text: String, more: [(String, String)] = []) -> [Problem] {
+    let files = [file]
+    let texts = [text]
+    for item in more { if item.0 != file { files.push(item.0); texts.push(item.1) } }
+    let result: [Problem] = []
+    for line in strings.split(castrelShaderProblems(files, texts), "\n") {
+        let parts = strings.split(line, "\t")
+        if parts.length < 4 { continue }
+        result.push(Problem(parts[0], strings.parseInt(parts[1]) ?? 1, strings.parseInt(parts[2]) ?? 1, parts[3]))
+    }
+    return result
+}
+// The source of a module that comes with RKSL, such as noise, or an empty text.
+fn librarySource(name: String) -> String { return castrelShaderLibrary(name) }

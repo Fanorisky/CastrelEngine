@@ -8,6 +8,7 @@
 #include "castrel/frame.h"
 #include "device.hpp"
 #include "documents.hpp"
+#include "files.hpp"
 #include "font.hpp"
 #include "images.hpp"
 #include "input.hpp"
@@ -366,6 +367,28 @@ struct Game final : Platform {
     int64_t stackShaders(const CvValue* a) {
         const auto given = rook::elements<int64_t>(a[0]);
         return shading.stack(given);
+    }
+    static std::string shaderLibrary(const char* name) { return std::string(castrel::rksl::library(name)); }
+    // A line with the file, the line, the column and the message for everything wrong in the first text.
+    static std::string shaderProblems(const CvValue* a) {
+        std::map<std::string, std::string> texts;
+        const auto count = std::min(cv_length(a[0]).i, cv_length(a[1]).i);
+        for (int64_t i = 0; i < count; ++i)
+            texts.emplace(cv_chars(cv_get(a[0], i)), cv_chars(cv_get(a[1], i)));
+        if (texts.empty()) return {};
+        std::string result;
+        for (const auto& problem : castrel::rksl::problems(
+                 cv_chars(cv_get(a[1], 0)), cv_chars(cv_get(a[0], 0)), [&](const std::string& name) {
+                     if (const auto open = texts.find(name); open != texts.end()) return open->second;
+                     return castrel::files::read(
+                         std::filesystem::path(std::u8string(name.begin(), name.end())));
+                 })) {
+            std::string text = problem.text;
+            std::ranges::replace(text, '\n', ' ');
+            result += problem.file + '\t' + std::to_string(problem.line) + '\t' +
+                      std::to_string(problem.column) + '\t' + text + '\n';
+        }
+        return result;
     }
     static int64_t copyTiles(const CvValue* a) {
         const auto cells = rook::elements<int64_t>(a[0]), source = rook::elements<int64_t>(a[1]);
@@ -2277,7 +2300,7 @@ Game& checkedGame(CvContext* c, const CvValue* args, int count, const char* name
 // The contract test reads result and optional array tags; dispatch uses the existing runtime signature.
 #define EXT(name, signature, resultTag, expression, ...)                                           \
     extern "C" CvValue rook_##name(CvContext* c, const CvValue* a, int n, void*) {                 \
-        auto& g = checkedGame<Signature(signature)>(c, a, n, #name);                                          \
+        [[maybe_unused]] auto& g = checkedGame<Signature(signature)>(c, a, n, #name);                        \
         return expression;                                                                         \
     }
 #include "extensions.inc"

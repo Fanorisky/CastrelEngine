@@ -45,6 +45,8 @@ private fn same(points: [Int], at: Int, part: [Int]) -> Bool {
 class Language {
     /// What starts a comment until the end of the line.
     var comment: String = ""
+    /// More characters that belong to names, such as - in align-x.
+    var joints: String = ""
     /// How far a block is indented.
     var indent: Int = 4
     /// Puts the start and the kind of every piece into `runs`.
@@ -154,7 +156,7 @@ fn json() -> Language {
 }
 // Elements in angle brackets, with code between { and }.
 private class Markup extends Language {
-    constructor() { this.comment = "" }
+    constructor() { this.comment = ""; this.joints = "-" }
     // 1 in a comment, 2 in a tag, 3 in a value in quotes and 4 in code between tags.
     override fn paint(line: String, state: Int, runs: [Int]) -> Int {
         let points = strings.codePoints(line)
@@ -198,7 +200,7 @@ private class Markup extends Language {
 fn markup() -> Language { return Markup() }
 // Rules with properties between { and }.
 private class Rules extends Language {
-    constructor() { this.comment = "" }
+    constructor() { this.comment = ""; this.joints = "-" }
     // One in a comment, plus two for every open block.
     override fn paint(line: String, state: Int, runs: [Int]) -> Int {
         let points = strings.codePoints(line)
@@ -271,7 +273,7 @@ fn plain() -> Language { return Language() }
 fn languageOf(path: String) -> Language {
     if strings.endsWith(path, ".rook") { return rook() }
     if strings.endsWith(path, ".rksl") { return rksl() }
-    if strings.endsWith(path, ".json") { return json() }
+    for end in [".json", ".tmj", ".tsj", ".ldtk", ".cdb"] { if strings.endsWith(path, end) { return json() } }
     if strings.endsWith(path, ".ui") { return markup() }
     if strings.endsWith(path, ".style") { return rules() }
     return plain()
@@ -377,7 +379,7 @@ class Document {
     private fn sort(line: Int, column: Int) -> Int {
         let c = strings.codePoints(substring(this.lines[line], column, 1))[0]
         if isSpace(c) { return 0 }
-        if isLetter(c) || isDigit(c) { return 1 }
+        if isLetter(c) || isDigit(c) || this.language.joints != "" && strings.contains(this.language.joints, substring(this.lines[line], column, 1)) { return 1 }
         return 2
     }
     /// The start of the next word, or of the one before.
@@ -1418,7 +1420,7 @@ class CodeArea extends ui.Control {
             let length = this.document.line(index).length
             let from = this.columnAt(index, int(clamp(mark.from, 0, length)))
             let to = this.columnAt(index, int(clamp(mark.to, 0, length)))
-            rect(x + from, y + this.row - 2, max(4, to - from), 1, mark.color)
+            rect(x + from, y + this.row - 3, max(4, to - from), 2, mark.color)
         }
     }
     private fn drawComposing(x: Float, y: Float) -> Bool {

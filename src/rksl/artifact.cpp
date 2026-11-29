@@ -49,7 +49,7 @@ std::optional<Type> typeNamed(std::string_view text) {
 
 Error::Error(const std::string& file, int at, int col, const std::string& message)
     : std::runtime_error(file + ":" + std::to_string(at) + ":" + std::to_string(col) + ": " + message),
-      line(at), column(col) {}
+      file(file), text(message), line(at), column(col) {}
 
 const Uniform* Shader::find(std::string_view uniform) const {
     const auto it = std::ranges::find(uniforms, uniform, &Uniform::name);

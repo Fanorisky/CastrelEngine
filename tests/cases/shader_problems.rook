@@ -1,0 +1,32 @@
+import game
+import game.shader as shader
+import strings
+
+private fn found(text: String, more: [(String, String)] = []) -> String {
+    let lines: [String] = []
+    for item in shader.problems("a/b.rksl", text, more) { lines.push("${item.file} ${item.line}:${item.column} ${item.text}") }
+    return strings.join(lines, "; ")
+}
+private fn expect(text: String, wanted: String, more: [(String, String)] = []) {
+    let now = found(text, more)
+    assert(now == wanted, now)
+}
+
+fn main() {
+    window(20, 20, "problems", 1)
+    let main = "fragment fn main(input: SpriteInput) -> Vec4 { return input.color }"
+    expect("shader A { ${main} }", "")
+    expect("module m { fn f() -> Float { return 1 } }", "")
+    // One for every function, in the order of the file.
+    expect("shader A {\nfn f() -> Float { return nope }\nfn g() -> Vec2 { return Vec3(1) }\nfn h() -> Float { let a = 1.0 }\n${main}\n}",
+        "a/b.rksl 2:26 unknown name 'nope'; a/b.rksl 3:25 'g' needs Vec2, not Vec3; a/b.rksl 4:4 'h' does not return a value on every path")
+    expect("shader A { uniform a: Vec9\nfn f() -> Float { return nope }\n${main} }", "a/b.rksl 1:23 unknown type 'Vec9'")
+    expect("shader A { fn }", "a/b.rksl 1:15 expected a function name")
+    // Mistakes of a function stand in its own file.
+    let user = "import \"m.rksl\"\nshader A { fn f() -> Float { return m.f() }\n${main} }"
+    expect(user, "", [("a/m.rksl", "module m { fn f() -> Float { return 1 } }")])
+    expect(user, "a/m.rksl 1:37 unknown name 'x'", [("a/m.rksl", "module m { fn f() -> Float { return x } }")])
+    expect(user, "a/b.rksl 1:8 cannot import: cannot read a/m.rksl")
+    assert(strings.contains(shader.librarySource("noise"), "fn fbm") && shader.librarySource("x") == "", "library")
+    print("ok")
+}

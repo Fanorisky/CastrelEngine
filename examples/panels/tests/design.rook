@@ -158,3 +158,27 @@ test "works out code from data" {
     assert(row.text("item.kind")[0] == "2" && all.text("item.kind").length == 0, "a name of a row")
     assert(samples.lastName("game.world().title") == "title" && samples.lastName("str(item.count)") == "count" && samples.lastName("1") == "", "the last name")
 }
+
+private fn wrong(names: [String], texts: [String]) -> String {
+    let lines: [String] = []
+    for item in panels.mistakes(names, texts) { lines.push("${item.file} ${item.line}:${item.column} ${item.text}") }
+    return strings.join(lines, "; ")
+}
+test "finds every mistake of a page" {
+    let base = ".a { width: 3; widht: 3 }\n.a, .b { fill: red2; color: \$ink }"
+    let found = wrong(["a.ui", "b.style"], ["<column grow=\"x\">\n  <lable/>\n  <label size=\"3\" class=\"c\"/>\n</column>", base])
+    assert(found == "b.style 1:16 unknown property widht; b.style 2:10 red2 is not a value for fill; b.style 2:22 unknown variable \$ink; " +
+        "a.ui 1:9 x is not a value for grow; a.ui 2:3 unknown element <lable>; a.ui 3:10 <label> has no size; a.ui 3:19 no rule is for the class c", found)
+    assert(wrong(["a.ui"], ["<row>\n <row>\n</column>"]) == "a.ui 3:1 </column> found, but <row> of line 2 is open", wrong(["a.ui"], ["<row>\n <row>\n</column>"]))
+    let parts = wrong(["a.ui", "x:y/p.ui"], ["<column><box/></column>", "<template name=\"box\"><row grow=\"z\"/></template>"])
+    assert(parts == "x:y/p.ui 1:27 z is not a value for grow", parts)
+    assert(wrong(["p.ui"], ["<template name=\"box\" size=\"Float\"><row width=\"{size}\"/></template>"]) == "", "templates alone")
+    assert(wrong(["b.style"], [".a { width: 3 "]) == "b.style 1:4 a block is not closed", "a sheet")
+    assert(wrong([], []) == "", "nothing")
+    let nameless = wrong(["a.ui"], ["<list id=\"a\"><row id=\"\"/></list>"])
+    assert(strings.contains(nameless, "an ID needs letters"), nameless)
+}
+test "knows all elements and words" {
+    for tag in panels.tags() { assert(panels.attributesOf(tag).length > 40, tag) }
+    assert(panels.wordsOf("row", "align-x").length == 4 && panels.wordsOf("button", "enabled")[0] == "true" && panels.wordsOf("row", "fill").length == 0, "words")
+}

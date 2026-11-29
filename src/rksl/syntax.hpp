@@ -81,5 +81,6 @@ struct Module {
 };
 
 Module parse(std::string_view source, const std::string& file, int index = 0);
-ir::Program check(std::string_view source, const std::string& file, const Reader&, bool module = false);
+ir::Program check(std::string_view source, const std::string& file, const Reader&, bool module = false,
+                  std::vector<Error>* found = nullptr);
 } // namespace castrel::rksl

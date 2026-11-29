@@ -3,6 +3,7 @@ import collections
 public import element
 import game
 import game.assets as assets
+import generator as generator
 public import look as looks
 import markup as markup
 import schema as schema
@@ -257,3 +258,85 @@ fn problemOf(tag: String, name: String, value: String) -> String { return schema
 /// What the value of an attribute has to be, such as "true or false", or an empty text.
 fn typeOf(tag: String, name: String) -> String { return schema.typeOf(tag, name) }
 fn isBox(tag: String) -> Bool { return schema.isBox(tag) }
+fn tags() -> [String] { return schema.tags() }
+/// The words that a property can have, or nothing if it takes anything else.
+fn wordsOf(tag: String, name: String) -> [String] { return schema.wordsOf(tag, name) }
+
+/// The properties of a sheet with their places, or nothing if it cannot be read.
+fn entriesOf(text: String) -> [style.Entry] {
+    let result: [style.Entry] = []
+    let sheet = style.Sheet()
+    match sheet.read(text) { Ok(_) => {}, Err(_) => { return result } }
+    let seen = collections.Map<Int, Bool>()
+    for rule in sheet.rules { for entry in rule.entries { if !seen.contains(entry.from) { seen.set(entry.from, true); result.push(entry) } } }
+    return result
+}
+
+/// Something wrong in a file. The first line and column are 1.
+class Mistake {
+    var file: String
+    var line: Int
+    var column: Int
+    var text: String
+}
+private fn mistake(problem: String, file: String) -> Mistake {
+    // The place may have the name of its file in front, which can have colons of its own.
+    let parts = strings.split(problem, ":")
+    for i in 0..parts.length - 1 {
+        match (strings.parseInt(parts[i]), strings.parseInt(parts[i + 1])) {
+            (Some(line), Some(column)) => {
+                var start = 0
+                for k in 0..i + 2 { start += parts[k].length + 1 }
+                let name = match i { 0 => file, _ => substring(problem, 0, start - parts[i].length - parts[i + 1].length - 3) }
+                return Mistake(name, line, column, strings.trim(substring(problem, start, problem.length - start)))
+            }
+            _ => {}
+        }
+    }
+    return Mistake(file, 1, 1, problem)
+}
+/// Everything wrong in a page with its styles and files with templates, or in styles alone.
+fn mistakes(names: [String], texts: [String]) -> [Mistake] {
+    let result: [Mistake] = []
+    let add = fn(problem: String, file: String) {
+        let next = mistake(problem, file)
+        for known in result { if known.file == next.file && known.line == next.line && known.column == next.column && known.text == next.text { return } }
+        result.push(next)
+    }
+    let sheet = style.Sheet()
+    var styles = 0
+    var whole = true
+    let pages: [String] = []
+    let sources: [String] = []
+    for i in 0..names.length {
+        if strings.endsWith(strings.lower(names[i]), ".style") {
+            sheet.file = names[i] + ":"
+            styles += 1
+            match sheet.read(texts[i]) { Ok(_) => {}, Err(problem) => { whole = false; add(problem, names[i]) } }
+        } else { pages.push(names[i]); sources.push(texts[i]) }
+    }
+    // Half a sheet would make the rest look wrong.
+    if whole { for problem in generator.sheetProblems(sheet) { add(problem, "") } }
+    if pages.length == 0 { return result }
+    let shown: [String] = []
+    var single = false
+    match markup.readAll(sources[0]) {
+        Ok(roots) => { for e in roots { if e.tag == "template" { shown.push(e.get("name")) } else { single = true } } }
+        Err(problem) => { add(problem, pages[0]); return result }
+    }
+    if !single && shown.length > 0 {
+        // Values of templates are only known where a page uses them.
+        for name in shown { match markup.assemble(pages, sources, name) { Ok(_) => {}, Err(problem) => add(problem, pages[0]) } }
+        return result
+    }
+    match markup.assemble(pages, sources) {
+        Err(problem) => add(problem, pages[0])
+        Ok(root) => {
+            var styled: [[String]] = []
+            if styles > 0 && whole { styled = [sheet.classes()] }
+            for problem in schema.problems(root, root.get("tags"), styled) { add(problem, pages[0]) }
+            match generator.dataOf(root) { Ok(_) => {}, Err(problem) => add(problem, pages[0]) }
+        }
+    }
+    return result
+}

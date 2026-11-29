@@ -223,7 +223,7 @@ fn slotsOf(root: markup.Element) -> String {
     return "@" + strings.replace(binder.shape, " ", ",")
 }
 // The names that the code of a page uses, from its attribute data="game, player".
-private fn dataOf(root: markup.Element) -> core.Result<[String], String> {
+fn dataOf(root: markup.Element) -> core.Result<[String], String> {
     let result: [String] = []
     for name in strings.split(root.get("data", "game"), ",") {
         let own = strings.trim(name)
@@ -331,30 +331,37 @@ private fn constant(kind: String, name: String, known: [String]) -> String {
 }
 // Why the rules of a sheet cannot work, with the variables, mixins and animations of all sheets.
 fn checkSheet(sheet: style.Sheet) -> core.Result<Bool, String> {
+    let found = sheetProblems(sheet)
+    return match found.length { 0 => Ok(true), _ => Err(found[0]) }
+}
+fn sheetProblems(sheet: style.Sheet) -> [String] {
+    let result: [String] = []
     for rule in sheet.rules {
         var tag = "column"
         let last = rule.selector.last()
         if last.tag != "" && last.tag != "*" { tag = last.tag }
-        for entry in rule.entries { checkEntry(entry, tag, sheet)? }
+        for entry in rule.entries { checkEntry(entry, tag, sheet, result) }
     }
-    for frames in sheet.frames { for step in frames.steps { for entry in step.entries { checkEntry(entry, "column", sheet)? } } }
-    return Ok(true)
+    for frames in sheet.frames { for step in frames.steps { for entry in step.entries { checkEntry(entry, "column", sheet, result) } } }
+    return result
 }
-private fn checkEntry(entry: style.Entry, tag: String, all: style.Sheet) -> core.Result<Bool, String> {
-    if !schema.styles(entry.name) { return Err(entry.at() + "unknown property ${entry.name}") }
-    let text = match all.evaluate(entry.value) { Ok(value) => value, Err(_) => "" }
-    if text == "" { return match all.evaluate(entry.value) { Ok(_) => Ok(true), Err(problem) => Err(entry.at() + problem) } }
+private fn checkEntry(entry: style.Entry, tag: String, all: style.Sheet, into: [String]) {
+    // A rule for several selectors has its entries once for each.
+    let add = fn(problem: String) { let line = entry.at() + problem; for known in into { if known == line { return } } into.push(line) }
+    if !schema.styles(entry.name) { add("unknown property ${entry.name}"); return }
+    var text = ""
+    match all.evaluate(entry.value) { Ok(value) => { text = value }, Err(problem) => { add(problem); return } }
+    if text == "" { return }
     let problem = schema.problemOf(tag, entry.name, text)
-    if problem != "" { return Err(entry.at() + problem) }
+    if problem != "" { add(problem); return }
     if entry.name == "transition" || entry.name == "animation" {
         for timing in match motions.timings(text, entry.name == "animation") { Ok(list) => list, Err(_) => [] } {
-            if entry.name == "animation" && all.animation(timing.name).length == 0 { return Err(entry.at() + "no @keyframes has the name ${timing.name}") }
+            if entry.name == "animation" && all.animation(timing.name).length == 0 { add("no @keyframes has the name ${timing.name}") }
             if entry.name == "transition" && timing.name != "all" && (!schema.styles(timing.name) || schema.isContent(timing.name)) {
-                return Err(entry.at() + "unknown property ${timing.name}")
+                add("unknown property ${timing.name}")
             }
         }
     }
-    return Ok(true)
 }
 fn writeStyles(file: meta.File) -> core.Result<String, String> {
     let sheet = style.Sheet()

@@ -127,7 +127,7 @@ endforeach()
 set_property(TEST panel PROPERTY RESOURCE_LOCK castrel_gl)
 retain_mesa(panel)
 
-foreach(name events tasks operators lifecycle save motion api_expansion typing)
+foreach(name events tasks operators lifecycle save motion api_expansion typing shader_problems)
     add_test(NAME syntax_${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cases.py
         $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${name})
     set_tests_properties(syntax_${name} PROPERTIES TIMEOUT 180)

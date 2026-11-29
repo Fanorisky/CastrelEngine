@@ -66,7 +66,7 @@ def page_package():
     counts = {"panels": 3, "typed": 4, "rules": 5, "live": 4, "bind": 3, "parts": 5}
     in_parallel([(passes, name, count) for name, count in counts.items()])
     done = subprocess.run([rook, "test", "tests/design.rook"], cwd=repo / "examples/panels", capture_output=True, text=True)
-    assert "8 passed, 0 failed" in done.stdout, done.stderr
+    assert "10 passed, 0 failed" in done.stdout, done.stderr
     page = Path("assets/settings.ui")
     page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
     message = run(rook, "test", "tests/typed.rook", code=1).stderr

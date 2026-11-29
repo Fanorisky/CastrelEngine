@@ -3,7 +3,9 @@
 ## Unreleased
 
 - `graphics.view()` shows a whole picture at another place and size, with everything that it clips.
-- The code editor colors `.ui` and `.style` files.
+- The code editor colors `.ui` and `.style` files, and levels and tables in JSON.
+- `shader.problems()` finds what is wrong in every function of a shader without drawing it, and the package `panels`
+  has `mistakes()` for pages and styles. Both are for editors.
 - `assets.mount()` lets tools read the assets of another folder. The package `panels` has `Preview`, `Draft` and changes
   of rules for editors, which leave everything else in a file as it was written.
 - `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
