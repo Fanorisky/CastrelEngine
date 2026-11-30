@@ -14,6 +14,11 @@
   code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
 - Windows on scaled Wayland displays are drawn with all pixels of the screen, so they are no longer enlarged and blurred.
 - `game.embed` shows another game inside a program, as sharp as in a window of its own. The game stays a process of its own, takes mouse, keyboard and gamepads from its host, and can be paused and moved on by single frames.
+- A game in `game.embed` moves as evenly as in a window of its own. Its pictures arrive in order, one for each frame of
+  the host, and `repeated()` tells how often one was not ready.
+- Games with `vsync` count the pictures of the display for their steps, so that small delays no longer cause frames with
+  no step or two.
+- `display.setTitle()` changes the title of the window.
 - Lines that a game prints under `rook run` reach other programs in every frame instead of at the end.
 - Games under `rook run --watch` no longer stand still while changed code is compiled.
 - `rook debug` stops where a game fails, shows what its objects hold, and lets an editor drive it. Finished games take

@@ -7,6 +7,7 @@ extern fn castrelSafeArea() -> [Float]
 extern fn castrelKeyboardArea() -> [Float]
 extern fn castrelKeyboardPan(on: Bool)
 extern fn castrelSetWindowSize(width: Int, height: Int) -> Bool
+extern fn castrelWindowTitle(title: String)
 extern fn castrelVsync() -> Bool
 extern fn castrelRest(seconds: Float)
 extern fn castrelSetVsync(on: Bool) -> Bool
@@ -37,6 +38,8 @@ fn windowWidth() -> Int { return castrelWindowWidth() }
 fn windowHeight() -> Int { return castrelWindowHeight() }
 // Returns false when the system keeps another size. In fullscreen it applies on leaving.
 fn setWindowSize(width: Int, height: Int) -> Bool { return castrelSetWindowSize(width, height) }
+// Changes what the window is called.
+fn setTitle(title: String) { castrelWindowTitle(title) }
 
 fn vsync() -> Bool { return castrelVsync() }
 // Lets the next frame wait up to this many seconds for input. Tools call it in every step in

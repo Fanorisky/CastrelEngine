@@ -991,6 +991,8 @@ struct Game final : Platform {
     Clock::time_point deadline, previous;
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
+    // Steps that the clock is ahead of a game that counts the pictures of the display.
+    double strayed = 0;
 #ifdef __EMSCRIPTEN__
     Clock::time_point presented;
     int webTicks = 0;
@@ -1045,6 +1047,9 @@ struct Game final : Platform {
             synced = on;
 #endif
         return synced == on;
+    }
+    void setTitle(const char* title) {
+        if (win && !offstage()) SDL_SetWindowTitle(win.get(), title);
     }
     bool setWindowSize(int64_t w, int64_t h) {
         [[maybe_unused]] const int nextWidth = dim(w, 1, 8192), nextHeight = dim(h, 1, 8192);
@@ -1238,6 +1243,28 @@ struct Game final : Platform {
         if (webTicks > 0 && targetFPS > 0 && fixedHz % targetFPS == 0 && now != previous)
             due = double(webTicks) * (fixedHz / targetFPS);
 #endif
+#ifndef __EMSCRIPTEN__
+        // The display shows its pictures more evenly than this program wakes up. So count them, and
+        // let the clock only correct the difference that adds up.
+        double rate = 0, pictures = 0;
+        if (guest && guestTicks) {
+            rate = guest->refresh();
+            pictures = guestTicks;
+        } else if (!guest && pacedByDisplay()) {
+            rate = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()))->refresh_rate;
+            pictures = std::max(1., std::round(due / fixedHz * rate));
+        }
+        if (pictures > 0) {
+            double counted = pictures * fixedHz / rate;
+            strayed += due - counted;
+            if (std::abs(strayed) > 4) strayed = std::copysign(1.5, strayed);
+            if (std::abs(strayed) >= 1.5 && counted + std::copysign(1., strayed) >= 0) {
+                counted += std::copysign(1., strayed);
+                strayed -= std::copysign(1., strayed);
+            }
+            due = counted;
+        }
+#endif
         // A display close to the simulation rate would otherwise drift between zero and two
         // steps per frame, which is visible as stutter.
         if (const double whole = std::round(due); whole > 0 && std::abs(due - whole) < 0.05 * whole)
@@ -1247,6 +1274,7 @@ struct Game final : Platform {
         int count = int(std::min(8., accumulator));
         accumulator -= std::floor(accumulator);
         preserveEdges = count == 0;
+        stepped += uint32_t(count);
         return count;
     }
     explicit Game(const Options& o)
@@ -1759,12 +1787,13 @@ struct Game final : Platform {
                         "Castrel: no key is named \"%s\", so this binding never fires", name.c_str());
     }
     bool blocked(const std::string& key) const { return panel.blocks(input, key); }
+    uint64_t guestTag() const { return uint64_t(guest->began()) << 32 | stepped; }
     void publish(std::chrono::nanoseconds patience) {
         const auto room = [this](int w, int h) { return guest->draw(w, h); };
         if (gpu) {
-            int w = 0, h = 0;
-            const auto keep = [&](int wide, int high) { return room(w = wide, h = high); };
-            if (gpu->collect(uint64_t(std::max<int64_t>(0, patience.count())), keep)) guest->publish(w, h);
+            gpu->collect(uint64_t(std::max<int64_t>(0, patience.count())), room, [this](int w, int h, uint64_t tag) {
+                guest->publish(w, h, uint32_t(tag >> 32), uint32_t(tag));
+            });
             return;
         }
         const int w = input.windowWidth, h = input.windowHeight;
@@ -1774,24 +1803,31 @@ struct Game final : Platform {
         sdlCheck(frame && Presenter::blit(frame.get(), canvas.get(), input.scaling));
         for (size_t i = 3; i < size_t(w) * size_t(h) * 4; i += 4)
             rows[i] = 255;
-        guest->publish(w, h);
+        guest->publish(w, h, guest->began(), stepped);
     }
     bool guestMuted = false;
-    // Hands the frame to the program around the game and waits for the time of the next one.
+    uint32_t stepped = 0, guestTicks = 0;
     void showGuest() {
         using namespace std::chrono;
         if (guest->muted() != guestMuted) audio.mute(guestMuted = !guestMuted);
         guest->describe("", width, height);
         const nanoseconds period(targetFPS > 0 ? 1000000000 / targetFPS : 0);
-        const bool together = targetFPS > 0 && guest->refresh() > 0 && guest->refresh() <= targetFPS * 1.05;
+        // Whole pictures of the host for each frame, such as two on a display with 120 Hz.
+        const double pictures = targetFPS > 0 ? std::max(1., std::round(guest->refresh() / targetFPS)) : 0;
+        const bool together = pictures > 0 && guest->refresh() > 0 && guest->refresh() / pictures <= targetFPS * 1.05 &&
+                              (pictures == 1 || guest->refresh() / pictures >= targetFPS * 0.95);
+        guest->pace(together ? uint32_t(pictures) : 0);
+        guestTicks = 0;
         deadline = targetFPS > 0 ? deadline + period : Clock::now();
         if (Clock::now() - deadline > milliseconds(100)) deadline = Clock::now();
         // Drawing the next frame can start before the GPU has finished this one.
         publish(targetFPS > 0 ? duration_cast<nanoseconds>(deadline - Clock::now()) : nanoseconds(0));
         if (together)
-            guest->follow(lastPresent + period * 2);
-        else if (targetFPS > 0)
-            std::this_thread::sleep_until(deadline);
+            guestTicks = guest->follow(lastPresent + period * 2, uint32_t(pictures));
+        else {
+            if (targetFPS > 0) std::this_thread::sleep_until(deadline);
+            guest->follow(Clock::now(), 0);
+        }
         if (together) deadline = Clock::now();
         if (!guest->held()) return;
         audio.hold(true);
@@ -1805,7 +1841,7 @@ struct Game final : Platform {
             if (size.x != input.windowWidth || size.y != input.windowHeight) {
                 input.windowWidth = size.x;
                 input.windowHeight = size.y;
-                if (gpu) gpu->stage(size.x, size.y, input.scaling);
+                if (gpu) gpu->stage(size.x, size.y, input.scaling, guestTag());
                 publish(milliseconds(100));
             }
             std::this_thread::sleep_for(milliseconds(4));
@@ -1814,13 +1850,15 @@ struct Game final : Platform {
         // One step after another takes as long as usual for the game.
         deadline = lastPresent = Clock::now() - period;
         previous = Clock::now() - nanoseconds(1000000000 / fixedHz);
-        accumulator = 0;
+        accumulator = strayed = 0;
+        guestTicks = 0;
     }
     // Programs that show the pictures of other games.
     struct Embedding {
         embed::Host host;
         int64_t image = 0;
         int width = 0, height = 0, age = 0;
+        uint32_t number = 0, steps = 0;
         std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> pointer{nullptr, SDL_DestroyCursor};
     };
     std::map<int64_t, std::unique_ptr<Embedding>> embeddings;
@@ -1842,14 +1880,21 @@ struct Game final : Platform {
         embeddings.erase(id);
     }
     int64_t embeddingImage(int64_t id) {
-        auto& it = embedding(id);
-        if (const auto frame = it.host.frame()) {
+        return embedding(id).image;
+    }
+    void takeEmbeddings() {
+        for (auto& [id, entry] : embeddings) {
+            auto& it = *entry;
+            const auto frame = it.host.frame();
+            if (!frame) continue;
             it.image = drawing.stream(it.image, frame->width, frame->height, frame->pixels);
+            it.host.release();
             it.width = frame->width;
             it.height = frame->height;
             it.age = frame->age;
+            it.number = frame->number;
+            it.steps = frame->steps;
         }
-        return it.image;
     }
     void sendEmbedding(const CvValue* a) {
         std::set<std::string> kept;
@@ -1874,7 +1919,8 @@ struct Game final : Platform {
         const auto size = it.host.canvas();
         const CvValue values[]{cv_int(it.host.attached()), cv_int(int64_t(it.host.frames())), cv_int(size.x),
                                cv_int(size.y), cv_int(it.width), cv_int(it.height), cv_int(it.age),
-                               cv_int(it.host.cursorVisible()), cv_int(it.host.relative())};
+                               cv_int(it.host.cursorVisible()), cv_int(it.host.relative()), cv_int(it.number), cv_int(it.steps), cv_int(it.host.seen()),
+                               cv_int(it.host.repeated())};
         return cv_array(ctx, int(std::size(values)), values);
     }
     // Gives the pointer the picture that the game chose, and says whether it has one.
@@ -1918,7 +1964,7 @@ struct Game final : Platform {
                 leaving = input.enteredBackground() && gpu->detach();
             }
 #endif
-            if (guest) gpu->stage(input.windowWidth, input.windowHeight, input.scaling);
+            if (guest) gpu->stage(input.windowWidth, input.windowHeight, input.scaling, guestTag());
             gpu->present(!offstage() && !gpu->detached(), input.scaling);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
@@ -1969,12 +2015,15 @@ struct Game final : Platform {
         const auto now = this->now();
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
-        const double step = opts.headless || !opts.input.empty() ? 1.0 / fixedHz : elapsedMillis / 1000;
+        const double step = opts.headless || !opts.input.empty() ? 1.0 / fixedHz
+                            : guest && guestTicks                ? guestTicks / guest->refresh()
+                                                                 : elapsedMillis / 1000;
         shading.clock(shaderTime += step, step);
         shading.width = baseWidth;
         shading.height = baseHeight;
         audio.advance(1.0 / fixedHz);
         ++frame;
+        takeEmbeddings();
         poll();
     }
     std::vector<uint8_t> canvasPNG() {

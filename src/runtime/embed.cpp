@@ -5,6 +5,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -25,7 +26,7 @@ using Clock = std::chrono::steady_clock;
 constexpr const char* variable = "CASTREL_EMBED";
 constexpr uint32_t magic = 0x43454d31;
 constexpr size_t mostPixels = size_t(5120) * 2880, frameBytes = mostPixels * 4, page = 65536;
-constexpr uint32_t queueBytes = 65536, fresh = 4;
+constexpr uint32_t queueBytes = 65536, slots = 4;
 constexpr int cursorSide = 256;
 
 void environment(const char* value) {
@@ -85,12 +86,13 @@ struct Shared {
     struct {
         int32_t width, height, x, y;
     } cursor;
-    // The slot between both sides, with a mark while its frame is new.
-    std::atomic<uint32_t> middle;
+    // Frames that the game has written and the host has taken, and the pictures of the host for
+    // each frame, or 0 if the game has its own speed.
+    std::atomic<uint32_t> written, taken, pace;
     struct {
         int32_t width, height;
-        uint32_t tick;
-    } frame[3];
+        uint32_t tick, number, steps;
+    } frame[slots];
     std::atomic<uint32_t> head, tail;
     uint8_t queue[queueBytes];
     uint8_t cursorPixels[cursorSide * cursorSide * 4];
@@ -99,7 +101,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t
 
 namespace {
 constexpr size_t headBytes = (sizeof(Shared) + page - 1) / page * page;
-constexpr size_t totalBytes = headBytes + frameBytes * 3;
+constexpr size_t totalBytes = headBytes + frameBytes * slots;
 void copyText(char* to, size_t room, std::string_view text) {
     auto length = std::min(text.size(), room - 1);
     while (length && length < text.size() && (uint8_t(text[length]) & 0xc0) == 0x80)
@@ -196,11 +198,11 @@ uint8_t* Memory::pixels(uint32_t slot) const {
 bool Memory::reserve(size_t size) {
     if (size > frameBytes) return false;
 #ifdef _WIN32
-    for (uint32_t i = 0; i < 3; ++i)
+    for (uint32_t i = 0; i < slots; ++i)
         if (!VirtualAlloc(pixels(i), size, MEM_COMMIT, PAGE_READWRITE)) return false;
 #elif !defined(__APPLE__)
     // Without the room, a write would end the program.
-    for (size_t i = 0; i < 3; ++i)
+    for (size_t i = 0; i < slots; ++i)
         if (::posix_fallocate(file, off_t(headBytes + frameBytes * i), off_t(size))) return false;
 #endif
     return true;
@@ -256,32 +258,30 @@ bool Guest::read(Message& message) {
     memory->tail.store(at, std::memory_order_release);
     return true;
 }
-void Guest::follow(Clock::time_point latest) {
-    while (Clock::now() < latest) {
-        if (const uint32_t now = memory->tick; now != tick) {
-            tick = now;
-            return;
-        }
+uint32_t Guest::follow(Clock::time_point latest, uint32_t pictures) {
+    while (memory->tick - tick < pictures && Clock::now() < latest)
         std::this_thread::sleep_for(std::chrono::microseconds(250));
-    }
-    tick = memory->tick;
+    const uint32_t now = memory->tick;
+    return now - std::exchange(tick, now);
 }
+void Guest::pace(uint32_t pictures) { memory->pace = pictures; }
 uint8_t* Guest::draw(int width, int height) {
     if (width <= 0 || height <= 0 || size_t(width) * size_t(height) > mostPixels) return nullptr;
     // The host makes room before it asks for a size, and only it knows the largest one.
     const auto wanted = size();
     if (width != wanted.x || height != wanted.y) return nullptr;
-    return memory.pixels(back);
+    const uint32_t at = memory->written;
+    if (at - memory->taken.load(std::memory_order_acquire) >= slots) return nullptr;
+    return memory.pixels(at % slots);
 }
-void Guest::publish(int width, int height) {
-    memory->frame[back] = {width, height, seen};
-    back = memory->middle.exchange(back | fresh, std::memory_order_acq_rel) & 3;
-    seen = memory->tick;
+void Guest::publish(int width, int height, uint32_t began, uint32_t steps) {
+    const uint32_t at = memory->written;
+    memory->frame[at % slots] = {width, height, began, uint32_t(memory->frames + 1), steps};
+    memory->written.store(at + 1, std::memory_order_release);
     ++memory->frames;
 }
 void Guest::describe(const std::string& title, int width, int height) {
     if (!memory->titled) {
-        back = 0;
         copyText(memory->title, sizeof(memory->title), title);
         memory->titled = 1;
     }
@@ -309,8 +309,6 @@ void Guest::cursor(const Picture& picture) {
 }
 
 Host::Host() {
-    // The game owns slot 0, the host slot 1, and slot 2 waits between them.
-    memory->middle = 2;
     environment(memory.id().c_str());
 }
 Host::~Host() {
@@ -334,13 +332,41 @@ void Host::next() {
     if (memory->attached) memory.forget();
 }
 std::optional<Host::Frame> Host::frame() {
-    if (!(memory->middle.load(std::memory_order_acquire) & fresh)) return std::nullopt;
-    front = memory->middle.exchange(front, std::memory_order_acq_rel) & 3;
-    const auto& frame = memory->frame[front];
-    if (frame.width <= 0 || frame.height <= 0 || size_t(frame.width) * size_t(frame.height) > mostPixels)
+    const uint32_t now = memory->tick, written = memory->written.load(std::memory_order_acquire);
+    const bool still = memory->held;
+    for (; arrived != written; ++arrived) {
+        const uint32_t wait = std::min(now - memory->frame[arrived % slots].tick, uint32_t(lagged.size() - 1));
+        for (uint32_t i = 1; !still && i <= wait; ++i)
+            ++lagged[i];
+    }
+    // A single late frame changes nothing. Several of them make all frames wait longer.
+    uint32_t wanted = 0;
+    for (uint32_t i = 1; i < lagged.size(); ++i) {
+        lagged[i] *= 0.99f;
+        if (lagged[i] > (delay >= i ? 0.2f : 2.5f)) wanted = i;
+    }
+    delay = still ? 0 : wanted;
+    uint32_t next = memory->taken;
+    std::optional<uint32_t> found;
+    while (next != written && now - memory->frame[next % slots].tick >= delay)
+        found = next++;
+    if (!found) {
+        const uint32_t pace = memory->pace;
+        if (displayed && pace && !still && now - delay - shown >= pace && now - delay - shown < 1u << 31) ++missed;
         return std::nullopt;
-    return Frame{memory.pixels(front), frame.width, frame.height, int(memory->tick - frame.tick)};
+    }
+    memory->taken.store(*found, std::memory_order_release);
+    const auto& frame = memory->frame[*found % slots];
+    shown = frame.tick;
+    ++displayed;
+    if (frame.width <= 0 || frame.height <= 0 || size_t(frame.width) * size_t(frame.height) > mostPixels) {
+        release();
+        return std::nullopt;
+    }
+    return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1, frame.number,
+                 frame.steps};
 }
+void Host::release() { memory->taken.fetch_add(1, std::memory_order_release); }
 void Host::put(const Message& message) {
     const auto length = uint16_t(std::min<size_t>(message.text.size(), 4096));
     const uint32_t size = 11 + length, head = memory->head;

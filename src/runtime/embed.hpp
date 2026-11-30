@@ -13,7 +13,7 @@
 #include <vector>
 
 // A game that shows its picture inside another program, such as an editor. Both processes share
-// one block of memory with three frames, a queue of input and a few settings.
+// one block of memory with a few frames, a queue of input and a few settings.
 namespace rook::embed {
 struct Shared;
 
@@ -58,7 +58,7 @@ struct Message {
 // The side of the game.
 class Guest {
     Memory memory;
-    uint32_t back = 0, seen = 0, stepped = 0, tick = 0;
+    uint32_t stepped = 0, tick = 0;
     std::chrono::steady_clock::time_point checked;
     explicit Guest(std::string name);
 
@@ -73,12 +73,16 @@ class Guest {
     bool held();
     bool gone();
     bool read(Message& message);
-    // Waits for the next picture of the host, at most until then.
-    void follow(std::chrono::steady_clock::time_point latest);
+    // Waits until the host has shown this many more pictures, at most until then. Returns how many
+    // it was.
+    uint32_t follow(std::chrono::steady_clock::time_point latest, uint32_t pictures);
+    // The picture of the host that the current frame of the game began with.
+    uint32_t began() const { return tick; }
+    void pace(uint32_t pictures);
     double refresh() const;
-    // Where the rows of the next frame go, from the first one.
+    // Where the rows of the next frame go, from the first one. Nothing while the host takes none.
     uint8_t* draw(int width, int height);
-    void publish(int width, int height);
+    void publish(int width, int height, uint32_t tick, uint32_t steps);
     void describe(const std::string& title, int width, int height);
     void cursor(bool visible, bool relative);
     void cursor(std::string_view shape);
@@ -88,7 +92,9 @@ class Guest {
 // The side of the program around it.
 class Host {
     Memory memory;
-    uint32_t front = 1, pictures = 0;
+    uint32_t arrived = 0, pictures = 0, shown = 0, delay = 0, missed = 0, displayed = 0;
+    // How often frames came one or two pictures late, where older ones count less.
+    std::array<float, 3> lagged{};
     std::set<std::string> sent;
     bool active = false, waiting = false;
     float x = -1e9f, y = -1e9f;
@@ -99,8 +105,10 @@ class Host {
     struct Frame {
         const uint8_t* pixels;
         int width, height;
-        // Pictures of the host since it sent the input that this frame shows.
+        // Pictures of the host from the input to this frame.
         int age;
+        // Its place among the pictures of the game, and the steps of the game up to it.
+        uint32_t number, steps;
     };
     // The next program that this one starts shows its picture here.
     Host();
@@ -110,7 +118,14 @@ class Host {
     void refresh(double rate);
     // Once for each picture of the host.
     void next();
+    // Takes the frame for the next picture. Frames wait here for a moment, so that each one shows
+    // for the same time even if the game needs longer for some of them.
     std::optional<Frame> frame();
+    // Gives the memory of that frame back to the game.
+    void release();
+    // Frames that came to the screen, and pictures for which the next one was not ready.
+    uint32_t seen() const { return displayed; }
+    uint32_t repeated() const { return missed; }
     struct Input {
         const std::set<std::string>&keys, &hit, &up;
         const std::string &edits, &composing;

@@ -1,5 +1,6 @@
 #include "shading.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cstddef>
@@ -1374,7 +1375,7 @@ Device::Stage::~Stage() {
     for (auto& copy : copies)
         if (copy.done && !LostNames::dropping()) glDeleteSync(copy.done);
 }
-void Device::stage(int w, int h, rook::Scaling mode) {
+void Device::stage(int w, int h, rook::Scaling mode, uint64_t tag) {
     flush();
     if (!staged) staged.emplace();
     auto& own = *staged;
@@ -1415,26 +1416,28 @@ void Device::stage(int w, int h, rook::Scaling mode) {
     copy.done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     copy.width = w;
     copy.height = h;
+    copy.tag = tag;
     glFlush();
     bindCanvas();
     checkFrame("copying the canvas");
 }
-bool Device::collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room) {
-    if (!staged) return false;
+void Device::collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room,
+                     const std::function<void(int, int, uint64_t)>& done) {
+    if (!staged) return;
+    using Clock = std::chrono::steady_clock;
+    const auto latest = Clock::now() + std::chrono::nanoseconds(nanoseconds);
     auto& copies = staged->copies;
-    // The newest one first. It makes the older ones useless.
-    for (size_t back = 1; back <= copies.size(); ++back) {
-        auto& copy = copies[(staged->next + copies.size() - back) % copies.size()];
+    // The oldest one first, so that none is left out.
+    for (size_t i = 0; i < copies.size(); ++i) {
+        auto& copy = copies[(staged->next + i) % copies.size()];
         if (!copy.done) continue;
-        const auto result = glClientWaitSync(copy.done, GL_SYNC_FLUSH_COMMANDS_BIT, back == 1 ? nanoseconds : 0);
-        if (result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED) continue;
-        for (size_t old = back; old <= copies.size(); ++old) {
-            auto& done = copies[(staged->next + copies.size() - old) % copies.size()].done;
-            if (done) glDeleteSync(done);
-            done = nullptr;
-        }
+        const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(latest - Clock::now()).count();
+        const auto result = glClientWaitSync(copy.done, GL_SYNC_FLUSH_COMMANDS_BIT, uint64_t(std::max<int64_t>(0, left)));
+        if (result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED) return;
+        glDeleteSync(copy.done);
+        copy.done = nullptr;
         auto* to = room(copy.width, copy.height);
-        if (!to) return false;
+        if (!to) continue;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, copy.buffer);
         const auto* from = static_cast<const uint8_t*>(
             glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(copy.room), GL_MAP_READ_BIT));
@@ -1444,9 +1447,8 @@ bool Device::collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int
         const bool whole = from && glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         checkFrame("reading a copy of the canvas");
-        return whole;
+        if (whole) done(copy.width, copy.height, copy.tag);
     }
-    return false;
 }
 
 std::vector<uint8_t> Device::pixels() {

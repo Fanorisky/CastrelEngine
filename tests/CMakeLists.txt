@@ -72,6 +72,13 @@ target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform rook_c
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
 
+if(NOT ANDROID AND NOT EMSCRIPTEN)
+    add_executable(embed_tests embed.cpp)
+    target_include_directories(embed_tests PRIVATE ../src/runtime)
+    target_link_libraries(embed_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3)
+    add_test(NAME embed_order COMMAND embed_tests)
+endif()
+
 add_executable(viewport_tests viewport.cpp)
 target_include_directories(viewport_tests PRIVATE ../src/graphics ../src/runtime)
 target_link_libraries(viewport_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3 OpenGL::GL)

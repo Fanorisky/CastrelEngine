@@ -265,6 +265,7 @@ class Device {
         struct Copy {
             Buffer buffer;
             GLsync done = nullptr;
+            uint64_t tag = 0;
             int width = 0, height = 0;
             size_t room = 0;
         };
@@ -405,10 +406,12 @@ class Device {
     void line(int x, int y, int x2, int y2, uint32_t rgb);
     // Filters an image that is drawn larger or smaller.
     void smooth(int64_t handle);
-    // Copies the canvas as a window of this size would show it, without waiting for the GPU.
-    void stage(int w, int h, rook::Scaling mode);
-    // Hands out the last copy that is ready, from the first row. Waits for one at most this long.
-    bool collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room);
+    // Copies the canvas as a window of this size would show it, without waiting for the GPU. The tag
+    // comes back with the copy.
+    void stage(int w, int h, rook::Scaling mode, uint64_t tag);
+    // Hands out the copies that are ready, the oldest one first, and waits for them at most this long.
+    void collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room,
+                 const std::function<void(int, int, uint64_t)>& done);
     // The pixels of an image, from its first row.
     std::vector<uint8_t> read(int64_t handle, int width, int height);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);

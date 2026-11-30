@@ -21,7 +21,7 @@ extern fn castrelHostPointer(host: Int) -> Bool
 // size and start the game with `process.start`. Then call `launched`.
 class Host {
     private var handle: Int = 0
-    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0]
+    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
     // The last picture, or 0 before the first one.
     var image: Int = 0
     var paused: Bool = false
@@ -37,7 +37,7 @@ class Host {
     fn resize(width: Int, height: Int, scale: Float = 1) -> Bool {
         return this.open() && castrelHostResize(this.handle, width, height, scale)
     }
-    // Takes the newest picture. Call this once for each frame.
+    // Learns the state of the game. Its pictures arrive by themselves, one for each frame of this program.
     fn update() {
         if !this.open() { return }
         this.image = castrelHostImage(this.handle)
@@ -79,6 +79,12 @@ class Host {
     fn height() -> Int { return this.state[5] }
     // How many frames of this program lie between input and the picture that shows it.
     fn delay() -> Int { return this.state[6] }
+    // Which picture of the game this is, and how many steps the game had done for it.
+    fn number() -> Int { return this.state[9] }
+    fn steps() -> Int { return this.state[10] }
+    // How many pictures came to the screen, and how often the same one stayed because the next was not ready.
+    fn shown() -> Int { return this.state[11] }
+    fn repeated() -> Int { return this.state[12] }
     fn title() -> String { return match this.open() { true => castrelHostTitle(this.handle), false => "" } }
     // The game ends by itself when its host is gone.
     fn close() {
