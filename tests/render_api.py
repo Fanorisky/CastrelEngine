@@ -404,6 +404,11 @@ def editor():
         assert image.getpixel((30, 5)) == (24, 34, 54)
         keyword = [image.getpixel((x, y)) for x in range(34, 46) for y in range(1, 11)]
         assert (255, 154, 107) in keyword, "a keyword has its color"
+    replay = repo / "tests/cases/code_tabs.input"
+    for _, image, _ in compare("code_tabs", Path.cwd(), ("--input", replay), frames=14):
+        background = image.getpixel((315, 1))
+        rows = [[image.getpixel((x, y)) != background for y in range(row * 11, row * 11 + 11) for x in range(30, 200)] for row in range(5)]
+        assert any(rows[0]) and all(row == rows[0] for row in rows), "tabs and spaces look the same"
 
 
 def controls():

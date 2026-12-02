@@ -697,9 +697,19 @@ class CodeArea extends ui.Control {
         this.row = this.spacing + 7
         for font in this.font() { this.row = ceil(font.height("M", 0) + this.spacing) }
     }
-    private fn flat(text: String) -> String {
+    // Tabs reach to the next stop. The text begins at this column.
+    private fn flat(text: String, column: Int = 0) -> String {
         if !strings.contains(text, "\t") { return text }
-        return strings.replace(text, "\t", "    ")
+        let size = this.document.language.indent
+        let parts = strings.split(text, "\t")
+        var at = column
+        for i in 0..parts.length - 1 {
+            at += parts[i].length
+            let gap = size - at % size
+            parts[i] += strings.repeat(" ", gap)
+            at += gap
+        }
+        return strings.join(parts, "")
     }
     // Whether all characters are as wide as the others.
     private fn simple(text: String) -> Bool {
@@ -1140,7 +1150,8 @@ class CodeArea extends ui.Control {
         let document = this.document
         let size = document.language.indent
         if direction > 0 && !document.selected() {
-            document.insert(strings.repeat(" ", size - document.caret.column % size), 1)
+            let column = this.flat(substring(document.line(document.caret.line), 0, document.caret.column)).length
+            document.insert(strings.repeat(" ", size - column % size), 1)
             return
         }
         this.indentLines(direction)
@@ -1153,7 +1164,9 @@ class CodeArea extends ui.Control {
             if direction > 0 {
                 if document.line(line).length > 0 { document.replace(Place(line, 0), Place(line, 0), strings.repeat(" ", size), 3) }
             } else {
-                let count = int(min(size, this.leading(line)))
+                var count = int(min(size, this.leading(line)))
+                let tab = strings.indexOf(document.line(line), "\t") ?? size
+                if tab < count { count = tab + 1 }
                 if count > 0 { document.replace(Place(line, 0), Place(line, count), "", 3) }
             }
         })
@@ -1399,16 +1412,20 @@ class CodeArea extends ui.Control {
         // The part of the line on the screen.
         let left = this.x + this.gutter()
         let right = this.x + this.width
-        var at = x
+        // The runs leave out the space before the first letter.
+        let indent = this.flat(substring(line, 0, runs[0]))
+        var column = indent.length
+        var at = x + this.raw(indent)
         var i = 0
         while i < runs.length && at < right {
             let start = runs[i]
             let end = match i + 2 < runs.length { true => runs[i + 2], false => line.length }
-            let piece = substring(line, start, end - start)
+            let piece = this.flat(substring(line, start, end - start), column)
+            column += piece.length
             var width = 0.0
             if simple { at = x + start * this.advance; width = piece.length * this.advance }
-            else { width = this.raw(this.flat(piece)) }
-            if at + width > left && at < right { this.letters(this.flat(strings.trimEnd(piece)), at, y, this.colors[runs[i + 1]]) }
+            else { width = this.raw(piece) }
+            if at + width > left && at < right { this.letters(strings.trimEnd(piece), at, y, this.colors[runs[i + 1]]) }
             at += width
             i += 2
         }
