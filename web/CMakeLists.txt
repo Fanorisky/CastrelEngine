@@ -49,6 +49,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/runtime/input.cpp"
     "${CASTREL_ROOT}/src/runtime/audio.cpp"
     "${CASTREL_ROOT}/src/runtime/documents.cpp"
+    "${CASTREL_ROOT}/src/runtime/embed.cpp"
     "${CASTREL_ROOT}/src/runtime/files.cpp"
     "${CASTREL_ROOT}/src/runtime/panel.cpp"
     "${CASTREL_ROOT}/src/runtime/text.cpp"

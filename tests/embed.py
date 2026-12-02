@@ -138,7 +138,8 @@ class Tool extends App {
 }
 fn main() { run(Tool(), 640, 400, "Tool", 1) }
 """
-
+# Notes of the graphics driver are not errors of the game.
+os.environ["EGL_LOG_LEVEL"] = "fatal"
 
 
 def replay():
