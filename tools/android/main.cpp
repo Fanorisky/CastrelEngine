@@ -132,15 +132,21 @@ struct Toolchain {
         for (auto* name : {"ANDROID_HOME", "ANDROID_SDK_ROOT"})
             if (!env(name).empty()) candidates.push_back(file(env(name)));
 #if defined(_WIN32)
-        candidates.push_back(file(env("LOCALAPPDATA")) / "Android/Sdk");
+        const auto usual = file(env("LOCALAPPDATA")) / "Android/Sdk";
+        candidates.push_back(usual);
 #else
-        candidates.push_back(file(env("HOME")) / "Android/Sdk");
+        const auto usual = file(env("HOME")) / "Android/Sdk";
+        candidates.push_back(usual);
         candidates.push_back(file(env("HOME")) / "Library/Android/sdk");
+        // The packages of Arch Linux and Debian.
+        candidates.push_back("/opt/android-sdk");
+        candidates.push_back("/usr/lib/android-sdk");
 #endif
         for (auto& path : candidates)
             if (sdk.empty() && fs::is_directory(path)) sdk = path;
         add(!sdk.empty(), "Android SDK", text(sdk),
-            "install the command line tools from developer.android.com/studio and set ANDROID_HOME");
+            "install the command line tools from developer.android.com/studio in " + text(usual) +
+                ", or set ANDROID_HOME");
 
         buildTools = newest(sdk / "build-tools", "", 35,
                             {std::string("aapt2") + exe, std::string("zipalign") + exe,

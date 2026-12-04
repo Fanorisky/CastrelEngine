@@ -103,7 +103,7 @@ A replay records held inputs by tick. Optional tokens describe pointer, touches,
 
 Held arrow keys, Backspace, Delete, Tab and directions of a gamepad repeat. Every connected gamepad moves the focus with its direction pad or left stick, unless `root.focus.navigation` is `false`. `Button.held` is sent after half a second instead of `clicked`, `Label.wrap` breaks lines at a width, and `ScrollView.scrollbar` can hide the bar.
 
-`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, C, X and V, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
+`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, C, X and V, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `secret` shows dots for a password and keeps it out of the clipboard. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
 
 On desktop, text input is active from the moment the window opens, so a game can poll `typedText()` directly. Where text entry would open an on-screen keyboard, it starts on request. A `ui.Root` requests it while a `TextInput` has focus and stops it when focus leaves. Call `root.dispose()` when a scene stops updating its root. Without `game.ui`, call `startTextInput()` and `stopTextInput()`, and pass the edited area to `textInputArea(x, y, width, height, cursor)` to keep it visible above the keyboard. `textInputActive()` reports the current state. Replays deliver recorded text in either state.
 

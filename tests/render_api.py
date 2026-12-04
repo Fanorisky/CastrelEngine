@@ -412,6 +412,11 @@ def editor():
 
 
 def controls():
+    replay = Path("secret.input")
+    replay.write_text("0 text=two%20words\n1 ctrl a\n2 ctrl c\n3 left\n4 ctrl right\n5 backspace\n6\n")
+    for _, image, _ in compare("secret", Path.cwd(), ("--input", replay), frames=8):
+        rows = [image.crop((0, y, 160, y + 30)).tobytes() for y in (0, 30)]
+        assert rows[0] == rows[1], "other letters look different"
     replay = repo / "tests/cases/edit.input"
     for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):
         assert image.getpixel((22, 18)) != (24, 34, 54), "selection highlight"

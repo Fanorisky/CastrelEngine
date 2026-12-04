@@ -816,13 +816,15 @@ class TextInput extends Control {
     var maxBytes: Int = 256
     // The keyboard of a phone, such as input.NUMBER. It does not check what is typed.
     var keyboard: Int = input.TEXT
+    // Shows dots, as for a password, and keeps the text out of the clipboard.
+    var secret: Bool = false
     var changed: events.Signal<String> = events.Signal<String>()
     var submitted: events.Signal<String> = events.Signal<String>()
     constructor(x: Float, y: Float, width: Float, height: Float) {
         this.place(x, y, width, height)
         this.focusable = true
     }
-    override fn keyboardKind() -> Int { return this.keyboard }
+    override fn keyboardKind() -> Int { return match this.secret { true => input.PASSWORD, false => this.keyboard } }
     protected var caret: Int = 0
     protected var mark: Int = 0
     protected var observed: String = ""
@@ -880,8 +882,9 @@ class TextInput extends Control {
         return substring(this.value, first, this.selectionEnd() - first)
     }
     protected fn prefix(offset: Int) -> Float {
-        return this.theme.measure(substring(this.value, 0, offset))
+        return this.theme.measure(this.seen(substring(this.value, 0, offset)))
     }
+    private fn seen(text: String) -> String { return match this.secret { true => strings.repeat("•", text.length), false => text } }
     private fn byteLength(value: String) -> Int {
         match bytes.encodeUtf8(value) {
             Ok(data) => { return data.length }
@@ -957,13 +960,13 @@ class TextInput extends Control {
         let cursorX = this.prefix(this.caret)
         let room = max(0, this.width - 14)
         this.scroll = clamp(this.scroll, max(0, cursorX - room), cursorX)
-        this.scroll = min(this.scroll, max(0, this.theme.measure(this.value) - room))
+        this.scroll = min(this.scroll, max(0, this.prefix(this.value.length) - room))
         return cursorX
     }
     // Shows the word that an input method still puts together at the cursor. Returns whether there is one.
     protected fn drawComposing(x: Float, y: Float) -> Bool {
         let word = input.composingText()
-        if !this.focused || word == "" { return false }
+        if !this.focused || word == "" || this.secret { return false }
         let width = this.theme.measure(word)
         let height = this.theme.lineHeight()
         rect(x, y - 1, width + 2, height + 3, this.theme.field)
@@ -975,6 +978,7 @@ class TextInput extends Control {
     }
     // The next edge of a word.
     protected fn wordFrom(offset: Int, direction: Int) -> Int {
+        if this.secret { return match direction > 0 { true => this.value.length, false => 0 } }
         let inside = fn(at: Int) -> Bool {
             let c = strings.codePoints(substring(this.value, at, 1))[0]
             return c == 95 || c > 127 || c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
@@ -1005,7 +1009,7 @@ class TextInput extends Control {
         if ctrl && typed("y") { this.redo(); return }
         let before = Edit(this.value, this.caret, this.mark)
         var change = 0
-        if ctrl && (pressed("c") || pressed("x")) && this.caret != this.mark {
+        if ctrl && (pressed("c") || pressed("x")) && this.caret != this.mark && !this.secret {
             system.setClipboard(this.selection())
             if pressed("x") { this.replaceSelection("") }
         }
@@ -1063,7 +1067,7 @@ class TextInput extends Control {
                 let finish = this.prefix(this.selectionEnd())
                 gfx.rectangle(x + start, y, finish - start, height, gfx.Color(this.theme.accent, 0.35))
             }
-            this.theme.write(this.value, x, y, this.foreground())
+            this.theme.write(this.seen(this.value), x, y, this.foreground())
             if !this.drawComposing(x + cursorX, y) && this.focused && frame() % 60 < 36 {
                 rect(x + cursorX + 1, y, 1, height, this.theme.accent)
             }

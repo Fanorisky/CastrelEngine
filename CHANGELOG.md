@@ -6,6 +6,9 @@
   Tabs reach to the next stop.
 - The web and Android runtimes contain what the new modules need, and build again.
 - `graphics.view()` shows a whole picture at another place and size, with everything that it clips.
+- `TextInput.secret` shows dots for a password and keeps it out of the clipboard.
+- `rook doctor android` finds the Android SDK of the Arch Linux and Debian packages.
+- `CodeArea.suggestionArea()` gives the box of the suggestions, so that other hints can stay beside it.
 - The code editor colors `.ui` and `.style` files, and levels and tables in JSON.
 - `shader.problems()` finds what is wrong in every function of a shader without drawing it, and the package `panels`
   has `mistakes()` for pages and styles. Both are for editors.

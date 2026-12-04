@@ -819,6 +819,8 @@ class CodeArea extends ui.Control {
     /// Shows what may stand in place of the word before the cursor. The next change hides it.
     fn suggest(items: [Suggestion]) { this.suggestions = items; this.picked = 0 }
     fn suggesting() -> Bool { return this.suggestions.length > 0 }
+    /// Where the suggestions are, or a box without a size.
+    fn suggestionArea() -> Box { return match this.suggesting() { true => this.suggestionBox(), false => Box(0, 0, 0, 0) } }
     private fn accept(index: Int) {
         let text = this.suggestions[index].text
         this.suggestions = []
