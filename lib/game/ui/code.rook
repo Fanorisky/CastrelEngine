@@ -611,6 +611,64 @@ class Mark {
 class Suggestion {
     var text: String
     var detail: String = ""
+    /// What the list shows instead of the text.
+    var name: String = ""
+    /// "function", "method", "local", "field", "class", "struct", "interface", "enum", "variant", "constant",
+    /// "module" or "keyword" puts a sign in front of the name.
+    var kind: String = ""
+    /// Where in the text the cursor goes, or -1 for its end.
+    var caret: Int = -1
+    /// Stands beside the list while this one is picked.
+    var note: String = ""
+    fn shown() -> String { return match this.name { "" => this.text, _ => this.name } }
+}
+
+// How well a name fits to typed letters. The lowest rank fits best.
+class Fit {
+    var rank: Int
+    // The letters of the name that were typed.
+    var places: [Int]
+}
+private fn begins(letters: [String], at: Int) -> Bool {
+    if at == 0 { return true }
+    let one = letters[at]
+    let before = letters[at - 1]
+    if before == "_" || before == "." { return true }
+    return strings.lower(one) != one && strings.upper(before) != before
+}
+private fn trace(letters: [String], low: [String], word: [String], at: Int, from: Int, places: [Int]) -> Bool {
+    if at == word.length { return true }
+    if places.length > 0 && from < low.length && low[from] == word[at] {
+        places.push(from)
+        if trace(letters, low, word, at + 1, from + 1, places) { return true }
+        _ = places.pop()
+    }
+    for i in from..low.length {
+        if low[i] != word[at] || !begins(letters, i) { continue }
+        places.push(i)
+        if trace(letters, low, word, at + 1, i + 1, places) { return true }
+        _ = places.pop()
+    }
+    return false
+}
+/// Looks for typed letters in a name: `drt` fits to `drawText`. Nothing if it does not fit.
+fn fit(name: String, typed: String) -> [Fit] {
+    if typed == "" { return [Fit(0, [])] }
+    if typed.length > name.length { return [] }
+    let low = strings.lower(name)
+    let word = strings.lower(typed)
+    let at = strings.indexOf(low, word) ?? -1
+    if at != 0 {
+        if !strings.contains(low, substring(word, 0, 1)) { return [] }
+        if typed.length > 1 && typed.length <= 24 {
+            let places: [Int] = []
+            if trace(strings.chars(name), strings.chars(low), strings.chars(word), 0, 0, places) { return [Fit(2, places)] }
+        }
+        if at < 0 || typed.length < 2 { return [] }
+    }
+    let places: [Int] = []
+    for i in at..at + word.length { places.push(i) }
+    return [Fit(match at { 0 => match strings.startsWith(name, typed) { true => 0, false => 1 }, _ => 3 }, places)]
 }
 
 private const SLACK = 6
@@ -618,7 +676,10 @@ private const HOLD_TIME = 0.45
 private const TOOLS = "Cut|Copy|Paste|All"
 private const KEYS = "Undo|Tab|{|}|(|)|[|]|\"|=|.|:|<|>|^|v|Redo"
 private const KEY_HEIGHT = 30
-private const ROWS = 6
+private const ROWS = 10
+private const NOTE_WIDTH = 340.0
+/// The kind of changes that belong to an accepted suggestion. They are undone together.
+const ACCEPTED = 6
 private const PAIRS = "()[]{}\"\""
 
 // An editor for code. Only the lines on the screen are drawn, and `document` can be exchanged at any time.
@@ -637,6 +698,11 @@ class CodeArea extends ui.Control {
     var symbolKeys: Bool = true
     private var suggestions: [Suggestion] = []
     private var picked: Int = 0
+    // The first suggestion on the screen, and how wide the list is, or -1.
+    private var listTop: Int = 0
+    private var listWidth: Float = -1
+    /// A suggestion was put into the text. Changes made here must lie above the cursor.
+    var accepted: events.Signal<Suggestion> = events.Signal<Suggestion>()
     var changed: events.Signal<Document> = events.Signal<Document>()
     private var scrollX: Float = 0
     private var scrollY: Float = 0
@@ -817,31 +883,67 @@ class CodeArea extends ui.Control {
         this.showTools(this.fromX, this.fromY)
     }
     /// Shows what may stand in place of the word before the cursor. The next change hides it.
-    fn suggest(items: [Suggestion]) { this.suggestions = items; this.picked = 0 }
+    fn suggest(items: [Suggestion]) {
+        this.suggestions = items
+        this.picked = 0
+        this.listTop = 0
+        this.listWidth = -1
+    }
     fn suggesting() -> Bool { return this.suggestions.length > 0 }
     /// Where the suggestions are, or a box without a size.
     fn suggestionArea() -> Box { return match this.suggesting() { true => this.suggestionBox(), false => Box(0, 0, 0, 0) } }
     private fn accept(index: Int) {
-        let text = this.suggestions[index].text
+        let item = this.suggestions[index]
         this.suggestions = []
-        this.document.replace(this.document.wordStart(), this.document.caret, text)
+        let document = this.document
+        let start = document.wordStart()
+        document.pause()
+        var end = document.replace(start, document.caret, item.text, ACCEPTED)
+        if item.caret >= 0 {
+            let lines = strings.split(substring(item.text, 0, item.caret), "\n")
+            end = Place(start.line + lines.length - 1, lines[lines.length - 1].length)
+            if lines.length == 1 { end.column += start.column }
+        }
+        let count = document.lineCount()
+        this.accepted.emit(item)
+        end.line += document.lineCount() - count
+        document.select(end, end)
+        document.pause()
     }
+    private fn signs() -> Float {
+        for item in this.suggestions { if item.kind != "" { return this.row + 2 } }
+        return 0
+    }
+    private fn listed(room: Float) -> Int { return int(clamp(floor(room / (this.row + 4)), 1, min(ROWS, this.suggestions.length))) }
     private fn suggestionBox() -> Box {
         let place = this.boxAt(this.document.wordStart())
-        var width = 80.0
-        for item in this.suggestions { width = max(width, this.raw(item.text + "  " + item.detail) + 16) }
-        let height = min(ROWS, this.suggestions.length) * (this.row + 4)
-        var top = place.y + this.row
-        if top + height > this.y + this.room() { top = place.y - height }
-        return Box(clamp(place.x - 6, this.x, max(this.x, this.x + this.width - width)), top, width, height)
+        if this.listWidth < 0 {
+            this.listWidth = 80
+            for item in this.suggestions { this.listWidth = max(this.listWidth, this.raw(item.shown() + "  " + item.detail) + 20 + this.signs()) }
+        }
+        let width = min(this.listWidth, max(120, min(560, this.width - 8)))
+        let below = this.y + this.room() - place.y - this.row
+        let above = place.y - this.y
+        let under = this.listed(below) >= this.listed(above)
+        let height = this.listed(match under { true => below, false => above }) * (this.row + 4)
+        return Box(clamp(place.x - 6 - this.signs(), this.x, max(this.x, this.x + this.width - width)),
+                   match under { true => place.y + this.row, false => place.y - height }, width, height)
     }
-    private fn topRow() -> Int { return int(max(0, this.picked - ROWS + 1)) }
+    private fn rows() -> Int { return this.listed(this.suggestionBox().h + 1) }
+    private fn topRow() -> Int { return int(clamp(this.listTop, 0, max(0, this.suggestions.length - this.rows()))) }
+    private fn pick(index: Int) {
+        this.picked = index
+        this.listTop = int(clamp(this.topRow(), index - this.rows() + 1, index))
+    }
+    private fn overList() -> Bool { return this.suggestions.length > 0 && this.suggestionBox().contains(mouseX(), mouseY()) }
     // Returns whether the list used the keys.
     private fn choose() -> Bool {
         if this.suggestions.length == 0 { return false }
         let count = this.suggestions.length
-        if ui.typed("up") { this.picked = (this.picked + count - 1) % count; return true }
-        if ui.typed("down") { this.picked = (this.picked + 1) % count; return true }
+        if ui.typed("up") { this.pick((this.picked + count - 1) % count); return true }
+        if ui.typed("down") { this.pick((this.picked + 1) % count); return true }
+        if ui.typed("pageup") { this.pick(int(max(0, this.picked - this.rows()))); return true }
+        if ui.typed("pagedown") { this.pick(int(min(count - 1, this.picked + this.rows()))); return true }
         // Letters of the same frame came first, and the suggestions do not know them yet.
         if input.typedText() == "" && (pressed("enter") || pressed("tab")) { this.accept(this.picked); return true }
         if pressed("escape") { this.suggestions = []; input.claim("escape"); return true }
@@ -1344,7 +1446,8 @@ class CodeArea extends ui.Control {
         this.document.color(60)
         this.pan()
         if this.hovered && touch.count() == 0 {
-            if this.shift() { this.scrollX -= mouseWheelY() * this.row * 3 } else { this.scrollY -= mouseWheelY() * this.row * 3 }
+            if this.overList() { this.listTop = this.topRow() - int(clamp(mouseWheelY() * 3, -30, 30)) }
+            else if this.shift() { this.scrollX -= mouseWheelY() * this.row * 3 } else { this.scrollY -= mouseWheelY() * this.row * 3 }
             this.scrollX += mouseWheelX() * this.row * 3
         }
         let version = this.document.version
@@ -1456,6 +1559,113 @@ class CodeArea extends ui.Control {
         gfx.roundedRect(box.x, box.y, box.w, box.h, 4, gfx.Color(match lit { true => this.theme.hover, false => this.theme.surface }))
         this.letters(label, box.x + (box.w - this.raw(label)) / 2, box.y + (box.h - this.row + this.spacing) / 2, this.theme.foreground)
     }
+    private fn short(text: String, width: Float) -> String {
+        if this.raw(text) <= width { return text }
+        var length = text.length
+        if this.advance > 0 { length = int(clamp(width / this.advance, 1, length)) }
+        while length > 1 && this.raw(substring(text, 0, length) + "…") > width { length -= 1 }
+        return substring(text, 0, length) + "…"
+    }
+    private fn sheet(box: Box) {
+        gfx.roundedRect(box.x - 1, box.y - 1, box.w + 2, box.h + 2, 4, gfx.Color(this.theme.hover))
+        gfx.roundedRect(box.x, box.y, box.w, box.h, 4, gfx.Color(this.theme.surface))
+    }
+    private fn sign(kind: String, x: Float, y: Float) {
+        let look = match kind {
+            "function" => ("f", CALL),
+            "method" => ("f", CALL),
+            "local" => ("v", PLAIN),
+            "field" => ("v", PLAIN),
+            "class" => ("C", TYPE),
+            "struct" => ("S", TYPE),
+            "interface" => ("I", TYPE),
+            "enum" => ("E", TYPE),
+            "variant" => ("e", NUMBER),
+            "constant" => ("c", NUMBER),
+            "module" => ("m", TEXT),
+            _ => ("k", KEYWORD)
+        }
+        let size = this.row - 2
+        let color = this.colors[look.1]
+        gfx.roundedRect(x, y + 3, size, size, 3, gfx.Color(color, 0.16))
+        this.letters(look.0, x + (size - this.raw(look.0)) / 2, y + 2 + this.spacing / 2, color)
+    }
+    private fn drawSuggestions() {
+        let box = this.suggestionBox()
+        let word = this.document.textBetween(this.document.wordStart(), this.document.caret)
+        let rows = this.rows()
+        let first = this.topRow()
+        this.sheet(box)
+        for index in first..first + rows {
+            let item = this.suggestions[index]
+            let y = box.y + (index - first) * (this.row + 4)
+            let line = Box(box.x, y, box.w, this.row + 4)
+            if index == this.picked { rect(box.x, y, box.w, this.row + 4, this.theme.hover) }
+            else if this.hovered && line.contains(mouseX(), mouseY()) { gfx.rectangle(box.x, y, box.w, this.row + 4, gfx.Color(this.theme.hover, 0.5)) }
+            if item.kind != "" { this.sign(item.kind, box.x + 4, y) }
+            let x = box.x + 6 + this.signs()
+            let top = y + 2 + this.spacing / 2
+            let name = this.short(item.shown(), box.x + box.w - 6 - x)
+            this.letters(name, x, top, this.theme.foreground)
+            // Drawn again beside itself, a letter looks bold.
+            for fit in fit(item.shown(), word) {
+                for place in fit.places {
+                    if place >= name.length { break }
+                    let at = x + this.raw(substring(name, 0, place))
+                    this.letters(substring(name, place, 1), at, top, this.colors[KEYWORD])
+                    this.letters(substring(name, place, 1), at + 0.5, top, this.colors[KEYWORD])
+                }
+            }
+            let room = box.x + box.w - 8 - x - this.raw(name + "  ")
+            if item.detail == "" || room < this.raw("mmmm") { continue }
+            let detail = this.short(item.detail, room)
+            this.letters(detail, box.x + box.w - 8 - this.raw(detail), top, this.theme.muted)
+        }
+        if rows < this.suggestions.length {
+            let size = max(12, box.h * rows / this.suggestions.length)
+            gfx.roundedRect(box.x + box.w - 4, box.y + (box.h - size) * first / (this.suggestions.length - rows), 3, size, 1.5, gfx.Color(this.theme.muted, 0.6))
+        }
+        this.drawNote(box, this.suggestions[this.picked].note)
+    }
+    private fn drawNote(list: Box, text: String) {
+        if text == "" { return }
+        let right = this.x + this.width - list.x - list.w - 6
+        let left = list.x - this.x - 6
+        let beside = max(right, left) >= 180
+        let most = min(NOTE_WIDTH, match beside { true => match right >= 180 { true => right, false => left }, false => this.width - 8 }) - 16
+        let lines = this.wrapped(text, most)
+        var width = 0.0
+        for line in lines { width = max(width, this.raw(line)) }
+        let box = Box(list.x + list.w + 4, list.y, width + 16, lines.length * this.row + 10)
+        if beside {
+            if right < 180 { box.x = list.x - 4 - box.w }
+            box.y = max(this.y, min(box.y, this.y + this.room() - box.h))
+        } else {
+            box.x = clamp(list.x, this.x, max(this.x, this.x + this.width - box.w))
+            box.y = list.y + list.h + 4
+            let word = this.boxAt(this.document.wordStart())
+            if list.y < word.y { box.y = list.y - 4 - box.h }
+            if box.y < this.y || box.y + box.h > this.y + this.room() { return }
+        }
+        this.sheet(box)
+        for i in 0..lines.length { this.letters(lines[i], box.x + 8, box.y + 5 + i * this.row + this.spacing / 2, this.theme.foreground) }
+    }
+    // Breaks behind spaces. The lines after the first are indented.
+    private fn wrapped(text: String, width: Float) -> [String] {
+        let lines: [String] = []
+        for part in strings.split(text, "\n") {
+            var line = ""
+            for word in strings.split(part, " ") {
+                let longer = match line { "" => word, _ => line + " " + word }
+                if line == "" || this.raw(longer) <= width { line = longer; continue }
+                lines.push(this.short(line, width))
+                line = "  " + word
+            }
+            lines.push(this.short(line, width))
+            if lines.length > 9 { break }
+        }
+        return lines
+    }
     private fn drawTools() {
         if this.handles && this.document.selected() {
             for end in 1..3 { let at = this.handleAt(end); gfx.roundedRect(at.x - 7, at.y - 7, 14, 14, 7, gfx.Color(this.theme.accent)) }
@@ -1463,17 +1673,7 @@ class CodeArea extends ui.Control {
         let names = strings.split(TOOLS, "|")
         for i in 0..this.tools.length { this.button(names[i], this.tools[i], this.hovered && this.tools[i].contains(mouseX(), mouseY())) }
         if this.suggestions.length > 0 && this.focused {
-            let box = this.suggestionBox()
-            gfx.roundedRect(box.x - 1, box.y - 1, box.w + 2, box.h + 2, 4, gfx.Color(this.theme.hover))
-            gfx.roundedRect(box.x, box.y, box.w, box.h, 4, gfx.Color(this.theme.surface))
-            for i in 0..int(min(ROWS, this.suggestions.length)) {
-                let index = this.topRow() + i
-                let item = this.suggestions[index]
-                let y = box.y + i * (this.row + 4)
-                if index == this.picked { rect(box.x, y, box.w, this.row + 4, this.theme.hover) }
-                this.letters(item.text, box.x + 6, y + 2 + this.spacing / 2, this.theme.foreground)
-                this.letters(item.detail, box.x + box.w - 6 - this.raw(item.detail), y + 2 + this.spacing / 2, this.theme.muted)
-            }
+            this.drawSuggestions()
         }
         if this.keyRows() == 0 { return }
         let keys = strings.split(KEYS, "|")
