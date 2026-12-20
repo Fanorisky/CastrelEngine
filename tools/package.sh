@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Usage from the repository root: tools/package.sh [release build dir] [output dir]
+set -euo pipefail
+build=$(realpath "${1:-build}")
+dest=$(realpath -m "${2:-dist}")
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+version=$(<"$build/castrel-version.txt")
+name="castrel-$version"
+sdk="$name-linux-$(uname -m)"
+mkdir -p "$dest"
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+source_tree="$temp/$name"
+prefix="$temp/$sdk"
+mkdir "$source_tree"
+
+# Ship only project files from a checkout. The fallback also permits running
+# this script in a freshly extracted source archive without Git installed.
+files=(CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md .gitignore .editorconfig .clang-format
+       .github cmake deps docs examples templates lib src tests tools)
+if [[ -e .git ]] && command -v git >/dev/null; then
+    git ls-files -z -- "${files[@]}" | tar -cf - --no-recursion --null -T - | tar -C "$source_tree" -xf -
+else
+    tar --exclude=out --exclude=dist --exclude='*.rbc' --exclude=__pycache__ \
+        --exclude='*.o' --exclude='*.a' -cf - "${files[@]}" | tar -C "$source_tree" -xf -
+fi
+
+cmake --install "$build" --prefix "$prefix" --strip
+cp -R "$source_tree"/{examples,docs,src,tests,tools,CONTRIBUTING.md,CHANGELOG.md} "$prefix/"
+mkdir -p "$prefix/lib"
+cp -R "$source_tree/lib/." "$prefix/lib/"
+cp "$source_tree/README.md" "$prefix/BUILD.md"
+cp "$source_tree/SDK.md" "$prefix/README.md"
+cp -R "$source_tree/templates" "$prefix/"
+
+for project in moonkeep relay citadel.rook; do
+    game=${project%.rook}
+    ROOK_HOME="$prefix" "$prefix/bin/rook" bundle "$prefix/examples/$project" -o "$prefix/games/$game"
+    strip "$prefix/games/$game/$game"
+done
+
+tar -C "$temp" -czf "$dest/$sdk.tar.gz" "$sdk"
+tar -C "$temp" -czf "$dest/$name-source.tar.gz" "$name"
+(cd "$dest" && sha256sum "$sdk.tar.gz" "$name-source.tar.gz" > "$name-SHA256SUMS.txt")
+echo "Created $dest/$sdk.tar.gz and $dest/$name-source.tar.gz"
