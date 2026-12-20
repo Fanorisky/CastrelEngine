@@ -22,15 +22,16 @@
   <a href="examples/citadel.rook"><img src="docs/media/citadel.png" width="32%" alt="Citadel's 3D towers against a sunset sky"></a>
 </p>
 
-Castrel provides a fixed-step game loop, scene management, sprite animation, tile maps, audio, input replays, and a software renderer for 2D drawing and 3D meshes. The SDK builds the Rook compiler and CastleVM with the same platform implementation, so you can develop, test, and package a game from this repository alone.
+Castrel provides a fixed-step game loop, scene management, sprite animation, tile maps, audio, input replays, and OpenGL and software renderers for 2D drawing and 3D meshes. The SDK builds the Rook compiler and CastleVM with the same platform implementation, so you can develop, test, and package a game from this repository alone.
 
 ## Build on Linux
 
-Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL2, libpng, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer. On Debian or Ubuntu, install the dependencies with the following command.
+Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL2, libpng, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer. On Debian or Ubuntu, install the dependencies with the following command.
 
 ```sh
 sudo apt install build-essential cmake ninja-build python3 \
-  libsdl2-dev libpng-dev nlohmann-json3-dev
+  libsdl2-dev libpng-dev libgl-dev libegl-dev nlohmann-json3-dev \
+  libgl1-mesa-dri xvfb xauth
 ```
 
 Build the SDK and run a game.
@@ -65,6 +66,10 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Moonkeep](examples/moonkeep) | `rook run examples/moonkeep` | Platform movement, tile collisions, camera tracking, and animated sprites |
 | [Neon Relay](examples/relay) | `rook run examples/relay` | A rhythm game with typed events, scheduled tasks, and a recorded perfect run |
 | [Citadel](examples/citadel.rook) | `rook run examples/citadel.rook` | A 3D scene with an orbit camera, flat shading, and depth testing |
+
+## Select a renderer
+
+Run `rook run examples/citadel.rook --renderer gl --render-stats` to request OpenGL 3.3 Core and print the driver and draw counts. Windowed games try OpenGL automatically. Headless runs default to the software renderer for repeatable captures. See the [renderer guide](docs/game.md#renderer-selection) for offscreen OpenGL.
 
 ## Run a headless replay
 

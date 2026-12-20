@@ -1,6 +1,6 @@
 # Castrel Engine SDK for Linux
 
-The SDK contains the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and three native demos with source and assets. Keep the extracted directory intact. The executables require compatible SDL2, libpng, and C++ runtime libraries.
+The SDK contains the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and three native demos with source and assets. Keep the extracted directory intact. The executables require compatible OpenGL, SDL2, libpng, and C++ runtime libraries.
 
 <p align="center">
   <img src="docs/media/gameplay.png" width="32%" alt="Moonkeep">
@@ -38,7 +38,7 @@ rook test demo
 rook run demo --watch
 ```
 
-For native builds, install a C11 and C++20 toolchain with the SDL2 and libpng development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libsdl2-dev libpng-dev`.
+For native builds, install a C11 and C++20 toolchain with the OpenGL, SDL2, and libpng development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libgl-dev libsdl2-dev libpng-dev`.
 
 ```sh
 rook bundle demo -o dist/demo

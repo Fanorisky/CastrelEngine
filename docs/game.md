@@ -149,6 +149,28 @@ Asset paths resolve relative to the project's `assets/` directory. For a standal
 
 The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-example-assets) to reproduce them from C++.
 
+## Renderer selection
+
+Pass the same options to `rook run`, `castlevm`, or a bundled game.
+
+| Option | Behavior |
+| --- | --- |
+| `--renderer auto` | Default. Try OpenGL in a window and fall back to software if context creation fails. Headless runs use software. |
+| `--renderer gl` | Require OpenGL 3.3 Core. A missing context produces an error. |
+| `--renderer software` | Draw into an SDL surface on the CPU. |
+| `--render-stats` | Write the selected backend, frame count, and available driver and draw statistics to standard error. |
+
+The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering. Only a requested screenshot reads the pixels back to the CPU.
+
+To exercise the shaders without a window, run the following command on Linux with an EGL driver.
+
+```sh
+rook run examples/citadel.rook --renderer gl --headless --frames 8 \
+  --render-stats --screenshot build/citadel-gl.png
+```
+
+Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an offscreen driver. Mesa llvmpipe runs OpenGL shaders on the CPU and is useful for automated tests. Check the renderer string before collecting GPU measurements. Compare screenshots on the same backend and driver. Edge coverage, floating-point precision, and alpha rounding can vary across renderers.
+
 ## 3D meshes
 
 The [three module](../lib/three.rook) provides `Vec3`, `Face3D`, `Mesh3D`, and `OrbitCamera`. In camera space, positive Z points forward and positive Y points up. Construct geometry once and update the camera each frame.
@@ -180,7 +202,7 @@ fn main() { run(Scene3D(), 320, 180, "Orbit", 3) }
 
 `block(x, y, z, w, h, depth, rgb)` adds a box centered at the given position. For custom geometry, populate `mesh.vertices` and add `Face3D(a, b, c, rgb)` to `mesh.faces` using zero-based vertex indices. `quad` builds two triangles.
 
-The underlying `triangle3D` primitive takes three camera-space positions, a focal length in pixels, and a color. The [rasterizer](../src/runtime/raster.hpp) clips geometry at Z = 0.05 and compares reciprocal depth per pixel. Triangles are double-sided with flat colors. See [Citadel](../examples/citadel.rook) for a complete scene.
+The underlying `triangle3D` primitive takes three camera-space positions, a focal length in pixels, and a color. The [software rasterizer](../src/runtime/raster.hpp) and [OpenGL pipeline](../src/graphics/gl.cpp) clip geometry at Z = 0.05. Triangles are double-sided with flat colors. Each `clear` resets depth. See [Citadel](../examples/citadel.rook) for a complete scene.
 
 ## Typed events
 

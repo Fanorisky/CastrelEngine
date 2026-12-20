@@ -10,6 +10,7 @@ Start with the [build instructions](README.md#build-on-linux). The engine combin
 | [lib/game](lib/game) | Typed signals and a cooperative task scheduler |
 | [lib/three.rook](lib/three.rook) | 3D geometry and projection through an orbit camera |
 | [src/runtime/platform.cpp](src/runtime/platform.cpp) | SDL2 window, input, frame pacing, textures, and screenshots |
+| [src/graphics](src/graphics) | OpenGL context, shader programs, framebuffers, and drawing |
 | [src/runtime/raster.hpp](src/runtime/raster.hpp) | Triangle clipping, rasterization, and depth testing |
 | [src/runtime/audio.hpp](src/runtime/audio.hpp) | WAV playback and tone mixing |
 | [templates/game.rook](templates/game.rook) | Starter program for `rook new --game` |
@@ -33,7 +34,7 @@ To package a committed Rook revision, run `tools/pin-rook.sh ../RookLang HEAD` o
 ## Test rendering and behavior
 
 ```sh
-ctest --test-dir build -R 'game|relay|graphics' --output-on-failure
+ctest --test-dir build -R 'game|relay|graphics|opengl' --output-on-failure
 ctest --test-dir build -R 'template|documentation' --output-on-failure
 ctest --test-dir build --output-on-failure -j 2
 ```
@@ -76,7 +77,7 @@ build/sdk/bin/rook build examples/citadel.rook -o build/citadel.rbc
 build/host/render build/citadel.rbc build/citadel.png
 ```
 
-The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL2, and PNG dependencies through CMake.
+The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL2, OpenGL, and PNG dependencies through CMake.
 
 ## Package a Linux SDK
 
