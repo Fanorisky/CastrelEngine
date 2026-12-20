@@ -2,7 +2,7 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 function(add_graphics_test name file)
     find_program(XVFB_RUN xvfb-run)
     find_program(XAUTH xauth)
-    if(XVFB_RUN AND XAUTH)
+    if(XVFB_RUN AND XAUTH AND NOT CASTREL_SANITIZE)
         set(display_command "${XVFB_RUN}" -a)
         set(video x11)
     else()
@@ -12,8 +12,25 @@ function(add_graphics_test name file)
         ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${name} PROPERTIES TIMEOUT 300 RESOURCE_LOCK castrel_gl
         ENVIRONMENT "SDL_VIDEODRIVER=${video};SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+    if(CASTREL_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Retain Mesa's EGL globals until LeakSanitizer inspects them. SDL
+        # normally unloads the driver when the last context closes.
+        set(preload "libEGL.so.1:libEGL_mesa.so.0")
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libasan.so
+                OUTPUT_VARIABLE asan OUTPUT_STRIP_TRAILING_WHITESPACE)
+            set(preload "${asan}:${preload}")
+        endif()
+        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "LD_PRELOAD=${preload}")
+    endif()
 endfunction()
 add_graphics_test(opengl opengl.py)
+
+add_executable(geometry_tests geometry.cpp)
+target_include_directories(geometry_tests PRIVATE ../src/graphics)
+target_link_libraries(geometry_tests PRIVATE CastrelEngine::castrel_platform)
+add_test(NAME geometry COMMAND geometry_tests)
+
 foreach(suite template game relay graphics)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)

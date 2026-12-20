@@ -1,0 +1,26 @@
+#pragma once
+#include "math.hpp"
+#include <filesystem>
+#include <vector>
+
+namespace castrel {
+struct Vertex {
+    Vec3 position;
+    Vec3 normal;
+    float u, v;
+};
+struct Geometry {
+    static constexpr size_t maxVertices = 1000000;
+    static constexpr size_t maxIndices = 3000000;
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    Sphere validate();
+};
+
+Geometry readObj(const std::filesystem::path& path);
+Geometry cube();
+Geometry plane();
+Geometry sphere(int segments, int rings);
+Geometry cylinder(int segments, float top);
+Geometry torus(int segments, int sides, float tube);
+} // namespace castrel
