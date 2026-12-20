@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Build against Rook with native scalar and record optimizations, contiguous local buffers, and optional single-precision `Float32` values.
+- Run RBC 4 games on CastleVM with reusable call frames and specialized value operations.
+- Support `-O2`, `-O3`, `--lto`, and `--cpu-native` for native builds and bundles.
+
 ## 1.0.0
 
 Castrel Engine provides a Linux game SDK with a Rook compiler, a game-enabled CastleVM, and a native build toolchain.

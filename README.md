@@ -56,6 +56,8 @@ Move the purple square with **Left** and **Right**. Change the movement speed in
 
 The [starter project](templates/game.rook) includes an input handler, drawing code, and a test for the screen edges. To create a native executable with its assets, run `rook bundle demo -o dist/demo` and start `dist/demo/demo`.
 
+Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` with a matching compiler and linker. Compare frame times on a recorded run before choosing release flags. Reserve `--cpu-native` for machines with the same processor features as the build host.
+
 ## Examples
 
 | Project | Run from the repository root | What to explore |

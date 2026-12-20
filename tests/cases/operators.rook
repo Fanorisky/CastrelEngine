@@ -13,6 +13,8 @@ fn main() {
     assert(pos == Vec2(12, 25), "compound add")
     assert(pos != -pos, "negation")
     assert((Vec3(0, 4, 2) - Vec3(0, 2, 0)) / 2 == Vec3(0, 1, 1), "3D")
+    let step: Float32 = float32(0.25)
+    assert(Vec3(8, 4, 2) * step == Vec3(2, 1, 0.5), "single-precision step")
     assert(Rank(1) < Rank(3) && !Rank(0), "comparison")
     print("ok")
 }
