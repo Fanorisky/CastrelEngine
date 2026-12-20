@@ -1,4 +1,5 @@
 #include "../graphics/gl.hpp"
+#include "../graphics/scene.hpp"
 #include "audio.hpp"
 #include "font.hpp"
 #include "raster.hpp"
@@ -94,6 +95,7 @@ struct Game final : Platform {
     Surface canvas{nullptr, SDL_FreeSurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
     std::unique_ptr<castrel::Device> gpu;
+    std::unique_ptr<castrel::Scene> scene3d;
     struct Sprite {
         int width, height;
         Texture texture;
@@ -463,6 +465,50 @@ struct Game final : Platform {
                 SDL_RenderFlush(render.get());
                 raster.draw(*canvas, a);
             }
+            break;
+        case CV_MeshLoad: {
+            if (!scene3d)
+                scene3d = std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+            return cv_int(scene3d->upload(castrel::readObj(asset(cv_chars(a[0])))));
+        }
+        case CV_MeshFree:
+            if (!scene3d) throw std::runtime_error("no mesh has been loaded");
+            scene3d->release(a[0].i);
+            break;
+        case CV_SceneBegin3D: {
+            if (!scene3d)
+                scene3d = std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+            if (!gpu) sdlCheck(SDL_RenderFlush(render.get()) == 0);
+            auto color3 = [](int64_t value) { return castrel::rgb(uint32_t(value)); };
+            scene3d->begin({{float(a[0].f), float(a[1].f), float(a[2].f)},
+                            {float(a[3].f), float(a[4].f), float(a[5].f)}, float(a[6].f),
+                            float(a[7].f), float(a[8].f)},
+                           {{float(a[11].f), float(a[12].f), float(a[13].f)},
+                            {1, 1, 1}, float(a[14].f), float(a[15].f), color3(a[9].i),
+                            color3(a[10].i), float(a[16].f), float(a[18].f), int(a[17].i),
+                            bool(a[19].i)});
+            break;
+        }
+        case CV_SceneLight3D:
+            if (!scene3d) throw std::runtime_error("begin a 3D scene before adding a light");
+            scene3d->illuminate({{float(a[0].f), float(a[1].f), float(a[2].f)},
+                                 float(a[3].f), castrel::rgb(uint32_t(a[4].i)), float(a[5].f)});
+            break;
+        case CV_SceneDraw3D: {
+            if (!scene3d) throw std::runtime_error("load a mesh before drawing it");
+            castrel::Material material{castrel::rgb(uint32_t(a[10].i)), float(a[11].f),
+                                       float(a[12].f), float(a[13].f), float(a[14].f),
+                                       a[15].i, bool(a[16].i)};
+            scene3d->submit(a[0].i,
+                            {{float(a[1].f), float(a[2].f), float(a[3].f)},
+                             {float(a[4].f), float(a[5].f), float(a[6].f)},
+                             {float(a[7].f), float(a[8].f), float(a[9].f)}},
+                            material);
+            break;
+        }
+        case CV_SceneEnd3D:
+            if (!scene3d) throw std::runtime_error("begin a 3D scene before ending it");
+            scene3d->end();
             break;
         case CV_Tone:
             audio.tone(a[0].f, a[1].f, opts.headless);

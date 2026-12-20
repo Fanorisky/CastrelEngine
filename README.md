@@ -20,6 +20,7 @@
   <a href="examples/moonkeep"><img src="docs/media/gameplay.png" width="32%" alt="Moonkeep platforming among rooftops and lanterns"></a>
   <a href="examples/relay"><img src="docs/media/relay-play.png" width="32%" alt="A Neon Relay courier collecting a gold cell"></a>
   <a href="examples/citadel.rook"><img src="docs/media/citadel.png" width="32%" alt="Citadel's 3D towers against a sunset sky"></a>
+  <a href="examples/gpu-scene.rook"><img src="docs/media/citadel.png" width="32%" alt="A grid of colored 3D cubes rendered as mesh instances"></a>
 </p>
 
 Castrel provides a fixed-step game loop, scene management, sprite animation, tile maps, audio, input replays, and OpenGL and software renderers for 2D drawing and 3D meshes. The SDK builds the Rook compiler and CastleVM with the same platform implementation, so you can develop, test, and package a game from this repository alone.
@@ -66,6 +67,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Moonkeep](examples/moonkeep) | `rook run examples/moonkeep` | Platform movement, tile collisions, camera tracking, and animated sprites |
 | [Neon Relay](examples/relay) | `rook run examples/relay` | A rhythm game with typed events, scheduled tasks, and a recorded perfect run |
 | [Citadel](examples/citadel.rook) | `rook run examples/citadel.rook` | A 3D scene with an orbit camera, flat shading, and depth testing |
+| [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 
 ## Select a renderer
 

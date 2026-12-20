@@ -119,6 +119,20 @@ def graphics():
     assert render(5, crossing) != render(6, "clear(0)")
     assert render(7, near, "clear(0)", far) == render(8, far)
 
+    indexed = repo / "examples/gpu-scene.rook"
+    assets = repo / "examples/gpu-scene/assets"
+    run(rook, "build", indexed, "-o", "indexed.rbc")
+    run(rook, "build", indexed, "--native", "-o", "indexed")
+    scene_flags = ["--headless", "--frames", 1, "--renderer", "software",
+                   "--assets", assets, "--screenshot"]
+    paths = []
+    for index, command in enumerate(((rook, "run", indexed), (vm, "indexed.rbc"),
+                                     ("./indexed",))):
+        path = f"indexed-{index}.png"
+        run(*command, *scene_flags, path)
+        paths.append(Path(path).read_bytes())
+    assert paths[0] == paths[1] == paths[2]
+
 
 with tempfile.TemporaryDirectory(prefix="rook test ") as tmp:
     os.chdir(tmp)

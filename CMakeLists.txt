@@ -20,7 +20,7 @@ if(CASTREL_SANITIZE)
 endif()
 
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/graphics/gl.cpp
-    src/graphics/geometry.cpp)
+    src/graphics/geometry.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL)

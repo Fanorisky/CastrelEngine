@@ -104,3 +104,79 @@ class OrbitCamera {
         }
     }
 }
+
+// GPU-backed indexed meshes and instanced 3D scenes.
+class Mesh3DModel {
+    var handle: Int = 0
+    fn load(path: String) { this.release(); this.handle = meshLoad(path) }
+    fn release() { if this.handle != 0 { meshFree(this.handle); this.handle = 0 } }
+}
+
+class Camera3D {
+    var eye: Vec3 = Vec3(0, 2, -6)
+    var target: Vec3 = Vec3()
+    var fov: Float = 60
+    var nearPlane: Float = 0.05
+    var farPlane: Float = 500
+}
+
+class Sky3D {
+    var sun: Vec3 = Vec3(-0.4, 0.8, -0.3)
+    var light: Int = 0xffffff
+    var intensity: Float = 2
+    var ambient: Float = 0.35
+    var zenith: Int = 0x233e68
+    var horizon: Int = 0xe5a77d
+    var fog: Float = 0.004
+    var shadowRadius: Float = 24
+    var shadowSize: Int = 1024
+    var background: Bool = true
+}
+
+class Light3D {
+    var position: Vec3 = Vec3()
+    var radius: Float = 8
+    var color: Int = 0xffffff
+    var power: Float = 20
+}
+
+class Material3D {
+    var color: Int = 0xffffff
+    var emission: Float = 0
+    var roughness: Float = 0.65
+    var metallic: Float = 0
+    var repeat: Float = 1
+    var texture: Int = 0
+    var castsShadow: Bool = true
+}
+
+class GpuScene3D {
+    var camera: Camera3D = Camera3D()
+    var sky: Sky3D = Sky3D()
+
+    fn begin() {
+        sceneBegin3D(this.camera.eye.x, this.camera.eye.y, this.camera.eye.z,
+                     this.camera.target.x, this.camera.target.y, this.camera.target.z,
+                     this.camera.fov, this.camera.nearPlane, this.camera.farPlane,
+                     this.sky.zenith, this.sky.horizon,
+                     this.sky.sun.x, this.sky.sun.y, this.sky.sun.z,
+                     this.sky.intensity, this.sky.ambient, this.sky.fog,
+                     this.sky.shadowSize, this.sky.shadowRadius, this.sky.background)
+    }
+
+    fn light(source: Light3D) {
+        sceneLight3D(source.position.x, source.position.y, source.position.z,
+                     source.radius, source.color, source.power)
+    }
+
+    fn draw(mesh: Mesh3DModel, position: Vec3, rotation: Vec3, scale: Vec3,
+            material: Material3D) {
+        sceneDraw3D(mesh.handle, position.x, position.y, position.z,
+                    rotation.x, rotation.y, rotation.z, scale.x, scale.y, scale.z,
+                    material.color, material.emission, material.roughness,
+                    material.metallic, material.repeat, material.texture,
+                    material.castsShadow)
+    }
+
+    fn end() { sceneEnd3D() }
+}

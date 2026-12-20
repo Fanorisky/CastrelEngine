@@ -7,6 +7,8 @@
 - Build against Rook with native scalar and record optimizations, contiguous local buffers, and optional single-precision `Float32` values.
 - Run RBC 4 games on CastleVM with reusable call frames and specialized value operations.
 - Support `-O2`, `-O3`, `--lto`, and `--cpu-native` for native builds and bundles.
+- Load indexed OBJ meshes and render 3D scenes with instances, materials, lighting, fog, and directional shadows.
+- Preview indexed 3D scenes with the software renderer using perspective projection, depth testing, and lighting.
 
 ## 1.0.0
 

@@ -171,6 +171,46 @@ rook run examples/citadel.rook --renderer gl --headless --frames 8 \
 
 Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an offscreen driver. Mesa llvmpipe runs OpenGL shaders on the CPU and is useful for automated tests. Check the renderer string before collecting GPU measurements. Compare screenshots on the same backend and driver. Edge coverage, floating-point precision, and alpha rounding can vary across renderers.
 
+## Indexed 3D scenes
+
+The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to four point lights can be added during a scene pass.
+
+```rook
+import game
+import three
+
+class Gallery extends App {
+    var world: GpuScene3D = GpuScene3D()
+    var model: Mesh3DModel = Mesh3DModel()
+    var material: Material3D = Material3D()
+
+    override fn init() {
+        this.model.load("cube.obj")
+        this.world.camera.eye = Vec3(0, 3, -9)
+        this.world.camera.target = Vec3(0, 0, 2)
+        this.world.sky.shadowSize = 0
+        this.material.color = 0x7dbca4
+    }
+
+    override fn draw() {
+        this.world.begin()
+        for i in 0..12 {
+            let x = (i % 4 - 1.5) * 2.2
+            let y = (i / 4 - 1) * 2.1
+            this.world.draw(this.model, Vec3(x, y, 2), Vec3(0, frame() * 0.01, 0),
+                            Vec3(0.8, 0.8, 0.8), this.material)
+        }
+        this.world.end()
+    }
+
+    override fn shutdown() { this.model.release() }
+}
+
+fn main() { run(Gallery(), 384, 216, "Gallery", 1) }
+```
+
+Run the checked-in example with `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets`. The OBJ is indexed and uploaded at load time. The software renderer applies perspective projection, depth testing, flat directional and point lighting, and fog. It does not draw the GPU directional shadow map.
+
 ## 3D meshes
 
 The [three module](../lib/three.rook) provides `Vec3`, `Face3D`, `Mesh3D`, and `OrbitCamera`. In camera space, positive Z points forward and positive Y points up. Construct geometry once and update the camera each frame.
