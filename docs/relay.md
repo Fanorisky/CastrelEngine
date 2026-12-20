@@ -1,30 +1,58 @@
 # Neon Relay
 
-| ![Judul Neon Relay](media/relay.png) | ![Kapal di jalur kiri mengambil sel](media/relay-play.png) |
-|---|---|
+[Engine guide](game.md) · [Game source](../examples/relay/src) · [Perfect replay](../examples/relay/perfect.input)
 
-Neon Relay adalah game tiga jalur yang seluruh logikanya ditulis dalam Rook. Ambil 12 sel emas dan hindari palang merah. Setiap tabrakan mengurangi satu dari tiga poin energi kapal. Melewatkan sel atau menabrak palang memutus combo. Pindah jalur langsung berlaku saat tombol ditekan. Kapal meluncur ke jalur baru selama beberapa frame berikutnya.
+<p align="center">
+  <img src="media/relay.png" width="48%" alt="Neon Relay title screen">
+  <img src="media/relay-play.png" width="48%" alt="The courier lining up with a gold cell in the left lane">
+</p>
 
-Jalankan `rook run examples/relay`. Tekan Space atau Enter untuk mulai. Gunakan ← dan → atau A dan D untuk bergeser satu jalur per ketukan tombol. P untuk jeda atau lanjut, R untuk mulai ulang, dan Esc untuk keluar.
+Collect 12 gold cells while avoiding red barriers. Each collision costs one of the ship's three energy points. A missed cell or a collision ends the current combo. The selected lane changes as soon as a key press arrives. The ship's position on screen eases toward that lane over the next few frames.
 
-## Cara kerja satu ketukan
+## Play
 
-1. [course.rook](../examples/relay/src/course.rook) menetapkan tempo 90 BPM. Fungsi `comptime fn beatFrames` menghitung 40 frame per ketukan pada 60 Hz. Nilai itu tersimpan dalam `const Beat`.
-2. Constructor `Course()` mendaftarkan coroutine privat `stream` ke [Scheduler](../lib/game/tasks.rook). Setiap ketukan memunculkan satu penanda. Setelah tiga ketukan, penanda melewati posisi kapal.
-3. `Course.update` menerima interface `Pilot` dan memeriksa jalur yang dipilih. Hasil dikirim sebagai enum `Contact` lewat [Signal<Contact>](../lib/game/events.rook). Varian `Collect(index)` membawa nomor sel.
-4. [main.rook](../examples/relay/src/main.rook) menghubungkan method `ship.respond` dan satu closure untuk menyalakan efek cahaya. Kedua listener menerima event yang sama. `match` membedakan sel, benturan, dan palang yang berhasil dihindari. Trait `Shield` menyumbang method `alive()` untuk mengecek kondisi kalah.
-5. [art.rook](../examples/relay/src/art.rook) menerima koordinat dari struct `Point`. Operator `+` menggabungkan titik hilang dan perpindahan relatif. Kode rendering memakai alias namespace `track` untuk mengakses definisi lintasan.
-6. Macro `tally` menyusun teks hasil dari jumlah sel dan combo tertinggi menggunakan interpolasi. Mengganti judul atau warna tidak mengubah aturan main.
+Run `rook run examples/relay` from the repository root with Castrel's `rook` on your path.
 
-## Replay dan build
+| Key | Action |
+| --- | --- |
+| Space or Enter | Start |
+| Left or A | Move one lane left |
+| Right or D | Move one lane right |
+| P | Pause or resume |
+| R | Restart |
+| Esc | Exit |
 
-Dari direktori repo, jalankan replay tanpa layar.
+## Follow one beat
+
+1. [course.rook](../examples/relay/src/course.rook) computes the beat length at compile time. At 90 beats per minute and 60 simulation frames per second, `Beat` is 40 frames. A marker travels for three beats, or 120 frames.
+2. The `Course` constructor registers the `stream` coroutine with a [scheduler](../lib/game/tasks.rook). It places one marker on the track per beat. Pausing the scene skips updates, keeping the chart and moving objects in sync.
+3. When a marker reaches the pilot, `Course.update` checks the selected lane and emits a `Contact` through a [typed signal](../lib/game/events.rook). A cell can produce `Collect(index)` or `Miss`. A barrier produces `Impact` or `Dodge`.
+4. [main.rook](../examples/relay/src/main.rook) connects the ship's `respond` method and a separate flash effect to the same signal. The ship updates its energy, score, and combo. The effect reacts only to a collected cell.
+5. [art.rook](../examples/relay/src/art.rook) draws the track and ship. A marker's scale increases with age. Its screen position combines a fixed vanishing point with an offset for the lane and travel distance.
+
+To change the rhythm, edit the argument to `beatFrames` and restart the game. The supplied replay uses absolute frame numbers, so timing changes can alter its result.
+
+## Verify a run
 
 ```sh
+rook test examples/relay
 rook run examples/relay --headless --frames 820 \
-  --input examples/relay/perfect.input --screenshot /tmp/relay.png
+  --input examples/relay/perfect.input --screenshot relay.png
 ```
 
-Hasilnya `Neon Relay clear: 12/12 CELLS    BEST COMBO 12`. Ubah jumlah frame ke 155 untuk memeriksa posisi kapal saat sel kedua mendekat. Gunakan `rook bundle examples/relay -o out/relay` untuk menghasilkan executable dengan aset di sampingnya.
+The tests cover timing, collision events, and player state. The replay prints the final score.
 
-PNG yang diperlukan sudah disertakan. Untuk membuatnya ulang di direktori lain, jalankan `cmake --build build --target relay_art` dan `build/relay_art /tmp/relay-art`. [Generator](../tools/relay_art.cpp) membuat latar, bentuk huruf, dan kapal dengan C++ dan libpng.
+```text
+Neon Relay clear: 12/12 CELLS    BEST COMBO 12
+```
+
+For an intermediate frame, change `--frames 820` to `--frames 155`. To check the native build against the VM, run the following commands after the full replay.
+
+```sh
+rook bundle examples/relay -o dist/relay
+dist/relay/relay --headless --frames 820 \
+  --input examples/relay/perfect.input --screenshot native.png
+cmp relay.png native.png
+```
+
+A successful comparison prints nothing. The [integration suite](../tests/integration.py) also checks bytecode execution, a failed run, and pause timing.

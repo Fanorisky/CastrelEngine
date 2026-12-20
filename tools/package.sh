@@ -32,6 +32,7 @@ mkdir -p "$prefix/lib"
 cp -R "$source_tree/lib/." "$prefix/lib/"
 cp "$source_tree/README.md" "$prefix/BUILD.md"
 cp "$source_tree/SDK.md" "$prefix/README.md"
+sed -i 's/(README.md#build-on-linux)/(BUILD.md#build-on-linux)/g' "$prefix/CONTRIBUTING.md"
 cp -R "$source_tree/templates" "$prefix/"
 
 for project in moonkeep relay citadel.rook; do

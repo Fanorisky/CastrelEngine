@@ -1,17 +1,12 @@
-<p align="center">
-  <img src="media/castrel.svg" alt="Logo Castrel Engine" width="96" height="96">
-</p>
+# Engine guide
 
-<h1 align="center">Castrel Engine</h1>
+[Overview](../README.md) · [Neon Relay walkthrough](relay.md) · [Rook language guide](https://github.com/Fanorisky/RookLang/blob/main/docs/language.md)
 
-<p align="center">
-  <img src="media/moonkeep.png" width="48%" alt="Layar judul Moonkeep">
-  <img src="media/relay-play.png" width="48%" alt="Pemain mengumpulkan sel energi di Neon Relay">
-</p>
+Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game module](../lib/game.rook), the [3D module](../lib/three.rook), and a CastleVM build with SDL2 and PNG support.
 
-Castrel Engine adalah mesin game 2D dan 3D untuk Rook. Modul [game](../lib/game.rook) menyediakan siklus permainan, pengelolaan scene, sprite, dan tilemap. Modul [three](../lib/three.rook) menambahkan mesh dan kamera orbit. Keduanya memakai renderer perangkat lunak yang sama di CastleVM dan executable native.
+## Your first scene
 
-Buat proyek, jalankan tes bawaan, lalu buka jendela permainan.
+Create a project and check the starter test.
 
 ```sh
 rook new demo --game
@@ -19,11 +14,7 @@ rook test demo
 rook run demo --watch
 ```
 
-Tekan panah kiri atau kanan untuk menggerakkan kotak ungu. Ubah kecepatan di `demo/src/main.rook` dan simpan file untuk mencoba hot reload. Tekan Esc untuk keluar.
-
-Untuk melihat contoh yang memadukan input, event, timer, dan coroutine, ikuti [alur satu ketukan di Neon Relay](relay.md).
-
-## Siklus game
+The [template](../templates/game.rook) draws a square that moves with the arrow keys. Press **Esc** to quit. Replace `demo/src/main.rook` with this example and restart it with `rook run demo`. The circle moves horizontally at a fixed simulation rate.
 
 ```rook
 import game
@@ -52,22 +43,36 @@ fn main() {
 }
 ```
 
-`run(app, width, height, title, scale)` membuka window dengan resolusi logis dan skala integer. Setelah `init()`, setiap frame menjalankan `update(delta())`, mereset kamera, memanggil `draw()`, lalu `present()`. Escape keluar dari loop. `shutdown()` dipanggil setelah loop berhenti.
+`run(app, width, height, title, scale)` creates the window, calls `init()`, and enters the game loop. Each frame calls `update(delta())`, resets the 2D camera, calls `draw()`, and presents the canvas. The loop calls `shutdown()` on exit.
 
-`App.setScene(next)` memanggil `leave()` pada scene sebelumnya dan `enter()` pada scene baru. Implementasi default `App.update` dan `App.draw` meneruskan panggilan ke scene aktif. Untuk game satu layar cukup override kedua method itu langsung di `App`.
+`App.setScene(next)` calls `leave()` on the active scene and `enter()` on its replacement. The default `App.update` and `App.draw` delegate to the active scene. A single-screen game can override those methods directly on `App`.
 
-Semua fungsi platform memerlukan window. Muat aset di `init()`, di `enter()`, atau di objek yang dibuat sesudah window dibuka. Argumen `Demo()` dievaluasi sebelum `run` sehingga default field pada objek app belum bisa memanggil `texture` atau `sound`.
+Load textures and sounds in `init()`, `enter()`, or objects constructed after the window opens. The argument `Demo()` is evaluated before `run`, so an app's field initializers run too early to load assets.
 
-Untuk membuat loop sendiri, gunakan `window(w, h, title, scale)`, `while running() { ... }`, dan `present()`. `quit()` membuat `running()` bernilai false. Hanya satu window per eksekusi. Resolusi tiap sisi 1–4096, skala 1–16, dan hasil skala maksimal 8192 piksel tiap sisi.
+For a custom loop, call `window(w, h, title, scale)` once, check `running()` every iteration, and end each frame with `present()`. Calling `quit()` makes `running()` false. Each logical dimension must be 1–4096 pixels. The integer scale must be 1–16, with a maximum of 8192 physical pixels per dimension.
 
-## Waktu dan input
+## Hot reload
 
-- `delta()` bernilai 1/60 detik simulasi per frame. `frame()` dimulai dari 0. Mode window menargetkan 60 frame per detik. Bila pemrosesan terlalu lambat, simulasi dapat tertinggal dari waktu nyata.
-- `down("left")` bernilai true selama tombol ditahan. `pressed("space")` hanya true pada frame awal penekanan. Nama tombol mengikuti SDL, misalnya `"a"`, `"enter"`, `"escape"`, `"up"`. Huruf besar dan kecil dianggap sama.
-- `mouseX()` dan `mouseY()` mengembalikan koordinat logis layar. Gunakan `down("mouse1")` untuk tombol kiri atau `pressed("mouse3")` untuk tombol kanan.
-- `--headless` meniadakan window fisik, keluaran suara, dan penundaan antarframe. Secara default game berhenti setelah satu frame. `--frames N` membatasi jumlah panggilan `present()` yang membuat `running()` tetap true. Untuk kode yang tidak memeriksa `running()`, gunakan juga `--limit N`.
+With `rook run demo --watch`, the VM checks loaded source files at frame boundaries about every 150 ms. Try changing the circle's radius while the game runs. Compatible edits preserve the window, live objects, and score. A changed field initializer affects new objects.
 
-Replay `--input FILE` menggantikan input tombol interaktif. Setiap baris memberi nomor frame dan seluruh tombol yang sedang ditekan. Status bertahan sampai baris perubahan berikutnya. Baris berisi nomor saja melepas semua tombol. Komentar dimulai dengan `#`.
+A change to the module list, signatures, class layouts, declaration order, active functions, or suspended coroutine code can require a restart. If compilation fails, the VM prints a diagnostic and keeps running the last working program. Hot reload applies to source execution. Cached PNG and WAV assets stay loaded for the session.
+
+## Time and input
+
+| API | Behavior |
+| --- | --- |
+| `delta()` | Returns 1/60 second per simulation step |
+| `frame()` | Counts completed frames, starting at zero |
+| `down("left")` | True while a key is held |
+| `pressed("space")` | True on the first frame of a key press |
+| `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates |
+| `down("mouse1")`, `pressed("mouse3")` | Read the left and right mouse buttons |
+
+Key names follow SDL and ignore case. Examples include `"a"`, `"enter"`, `"escape"`, and `"up"`. Windowed execution targets 60 frames per second. A slow frame can put the simulation behind real time.
+
+## Replays and screenshots
+
+Use `--input FILE` to supply a recorded set of pressed keys. Each line starts with a zero-based frame number and lists **all** keys held at that point. The state persists until the next entry. A number on its own releases all keys. A hash starts a comment.
 
 ```text
 0 right
@@ -76,27 +81,41 @@ Replay `--input FILE` menggantikan input tombol interaktif. Setiap baris memberi
 70
 ```
 
-`--screenshot FILE.png` menulis canvas logis saat program berakhir. Lihat [replay Moonkeep](../examples/moonkeep/perfect.input) dan [tes integrasi](../tests/integration.py) untuk membandingkan VM dan native.
+This replay holds Right for 70 frames and presses Space for one frame. The [Moonkeep replay](../examples/moonkeep/perfect.input) completes a full level.
 
-## Menggambar
+```sh
+rook run examples/moonkeep --headless --frames 550 \
+  --input examples/moonkeep/perfect.input --screenshot moonkeep.png
+```
 
-Titik (0, 0) berada di kiri atas. X bertambah ke kanan dan Y ke bawah. Warna primitif memakai integer RGB `0xRRGGBB`. Koordinat pecahan dibulatkan saat menggambar.
+Expect `Moonkeep cleared: 9/9, falls: 0`. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
 
-| Panggilan | Efek |
-|---|---|
-| `clear(rgb)` | Mengisi seluruh canvas dan mereset depth buffer |
-| `camera(x, y)` | Menggeser semua gambar 2D sebesar (-x, -y) |
-| `pixel(x, y, rgb)` | Titik satu piksel |
-| `line(x1, y1, x2, y2, rgb)` | Garis tipis |
-| `rect(x, y, w, h, rgb)` | Persegi panjang terisi |
-| `circle(x, y, r, rgb)` | Lingkaran terisi |
-| `text(label, x, y, rgb, scale)` | Font bitmap 5×7, huruf kapital, angka, dan tanda baca dasar |
-| `texture(path)` | Membaca PNG RGBA dan mengembalikan handle `Int` |
-| `blit(id, sx, sy, w, h, x, y, scale, flip)` | Memotong persegi panjang sumber lalu menggambar sprite, opsional dibalik horizontal |
+## 2D drawing
 
-`Vec2` memiliki `add`, `scale`, `unit`, dan `length`. `Camera.follow(target, view, world)` menerima tiga `Vec2` untuk posisi target, ukuran layar, dan ukuran dunia. Panggil `apply()` sebelum gambar dunia, lalu `reset()` sebelum HUD.
+The origin is the top-left corner. X increases to the right and Y increases downwards. Primitives take integer `0xRRGGBB` colors. The renderer rounds fractional drawing positions to pixels.
 
-## Sprite dan collision
+| Function | Effect |
+| --- | --- |
+| `clear(rgb)` | Fill the canvas and clear the depth buffer |
+| `camera(x, y)` | Offset 2D drawing by (−x, −y) |
+| `pixel(x, y, rgb)` | Plot a pixel |
+| `line(x1, y1, x2, y2, rgb)` | Draw a thin line |
+| `rect(x, y, w, h, rgb)` | Fill a rectangle |
+| `circle(x, y, r, rgb)` | Fill a circle |
+| `text(label, x, y, rgb, scale)` | Render a 5×7 bitmap font with capital letters, digits, and basic punctuation |
+| `texture(path)` | Load a PNG and return an integer handle |
+| `blit(id, sx, sy, w, h, x, y, scale, flip)` | Copy a source rectangle with scaling and optional horizontal flipping |
+
+`Vec2` supports arithmetic, `add`, `scale`, `unit`, and `length`. Pass the target position, viewport size, and world size to `Camera.follow(target, view, world)` as vectors. Call `apply()` before drawing world objects and `reset()` before drawing the HUD.
+
+## Sprites and collisions
+
+<p align="center">
+  <img src="media/moonkeep.png" width="48%" alt="Moonkeep title screen">
+  <img src="media/gameplay.png" width="48%" alt="A Moonkeep jump across a gap above the city">
+</p>
+
+Save this example as `sprite.rook` and run `rook run sprite.rook --assets examples/moonkeep/assets` from the repository root.
 
 ```rook
 import game
@@ -106,6 +125,7 @@ fn main() {
     let hero = Sprite(texture("sprites.png"), 24, 24, 52, 52)
     hero.animate(0, 4, 10)
     while running() {
+        if pressed("escape") { break }
         clear(0x171633)
         hero.flipped = down("left")
         hero.update(delta())
@@ -115,33 +135,54 @@ fn main() {
 }
 ```
 
-Contoh ini menggunakan atlas Moonkeep. Jalankan dari root repo dengan `rook run sprite.rook --assets examples/moonkeep/assets`.
+Animation frames occupy horizontal strips in a zero-indexed atlas. Call `animate(row, count, fps)` when changing animations. Calling it every frame resets the animation clock. `bounds()` returns a scaled `Box(x, y, w, h)`. `contains(x, y)` excludes the right and bottom edges, and `overlaps(other)` returns false for boxes that only touch.
 
-Frame animasi berjajar horizontal pada baris atlas berbasis nol. `animate(row, count, fps)` mereset waktu animasi. Cukup panggil sekali saat berubah animasi. `bounds()` menghasilkan `Box(x, y, w, h)` termasuk skala sprite. `box.contains(x, y)` dan `box.overlaps(other)` menggunakan sisi kanan serta bawah eksklusif. Dua kotak yang hanya bersentuhan tidak dianggap bertabrakan.
+`TileMap(cols, rows, size, cells, image, atlasCols)` takes a row-major integer array with one ID per cell. Zero means empty. Positive IDs select solid tiles starting at one. `at(col, row)` returns zero outside the map. `solid(x, y)` takes world coordinates. `collides(box)` checks overlapping tiles and `draw(view)` restricts work to the visible area. [Moonkeep's movement code](../examples/moonkeep/src/level.rook) resolves horizontal and vertical collisions separately.
 
-`TileMap(cols, rows, size, cells, image, atlasCols)` membaca array `[Int]` sepanjang cols × rows dalam urutan per baris. Angka 0 menandai sel kosong. ID positif mulai dari 1 dan menandai tile solid. `at(col, row)` mengembalikan 0 di luar peta. `solid(x, y)` memakai koordinat dunia. `collides(box)` menguji tile yang beririsan dan `draw(view)` hanya menggambar bagian di dalam kotak pandang. Pemisahan gerak X dan Y ada di [Courtyard.move](../examples/moonkeep/src/level.rook).
+## Assets and audio
 
-## Aset dan audio
+Asset paths resolve relative to the project's `assets/` directory. For a standalone source file, put that directory beside the file. Bytecode and native executables look beside the program first, then one level up for programs in `out/`. Select another root with `--assets DIR`. PNG and WAV assets are cached by path until the runtime exits.
 
-Path aset relatif ke folder `assets/` milik proyek. Untuk satu file tanpa manifest, folder ini ada di samping source. Executable dan `.rbc` mencari `assets/` di sebelahnya, lalu satu tingkat ke atas bila berada di `out/`. Ubah dengan `--assets DIR`. PNG dan WAV dimuat sekali per path serta dipertahankan sampai runtime selesai.
+- `tone(frequencyHz, seconds)` plays a sine wave at 10–20,000 Hz for up to 10 seconds. The duration must be positive.
+- `sound("chime.wav")` loads a WAV clip. Pass the handle to `play(handle, volume)` with a volume from 0 to 1.
+- The mixer supports 16 simultaneous voices. A missing audio device leaves the game playable in silence.
 
-`tone(frequencyHz, seconds)` memainkan sinyal sinus pendek. Frekuensi 10–20000 Hz dan durasi lebih dari 0 hingga 10 detik. `sound("chime.wav")` memuat klip WAV. `play(handle, volume)` memainkannya dengan volume 0–1. Mixer mendukung 16 suara bersamaan. Jika perangkat audio tidak tersedia, game tetap berjalan dalam keadaan senyap.
+The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-example-assets) to reproduce them from C++.
 
-Aset Moonkeep sudah tersedia di repo. Untuk membuat ulang ke folder terpisah dari root repo gunakan perintah berikut.
+## 3D meshes
 
-```sh
-cmake --build build --target moonkeep_art
-build/moonkeep_art build/art-check
-diff -qr examples/moonkeep/assets build/art-check
+The [three module](../lib/three.rook) provides `Vec3`, `Face3D`, `Mesh3D`, and `OrbitCamera`. In camera space, positive Z points forward and positive Y points up. Construct geometry once and update the camera each frame.
+
+```rook
+import game
+import three
+
+class Scene3D extends App {
+    var mesh: Mesh3D = Mesh3D()
+    var view: OrbitCamera = OrbitCamera()
+
+    override fn init() {
+        this.mesh.block(0, 0, 0, 3, 2, 3, 0x8054e8)
+    }
+
+    override fn update(dt: Float) {
+        this.view.yaw += dt
+    }
+
+    override fn draw() {
+        clear(0x161328)
+        this.view.draw(this.mesh)
+    }
+}
+
+fn main() { run(Scene3D(), 320, 180, "Orbit", 3) }
 ```
 
-## 3D
+`block(x, y, z, w, h, depth, rgb)` adds a box centered at the given position. For custom geometry, populate `mesh.vertices` and add `Face3D(a, b, c, rgb)` to `mesh.faces` using zero-based vertex indices. `quad` builds two triangles.
 
-`import three` menambahkan `Vec3`, `Face3D`, `Mesh3D`, dan `OrbitCamera`. Kamera melihat ke arah +Z dalam ruang kamera, sumbu Y mengarah ke atas. `mesh.block(x, y, z, w, h, depth, rgb)` menambahkan balok dengan pusat (x, y, z). Buat mesh satu kali. Di setiap `draw`, panggil `clear`, lalu `camera3d.draw(mesh)`.
+The underlying `triangle3D` primitive takes three camera-space positions, a focal length in pixels, and a color. The [rasterizer](../src/runtime/raster.hpp) clips geometry at Z = 0.05 and compares reciprocal depth per pixel. Triangles are double-sided with flat colors. See [Citadel](../examples/citadel.rook) for a complete scene.
 
-Untuk geometri sendiri, isi `mesh.vertices` dengan `Vec3` dan `mesh.faces` dengan `Face3D(a, b, c, rgb)` menggunakan indeks titik dari nol. `quad` menyusun dua segitiga. Fungsi dasar `triangle3D` menerima tiga tripel XYZ di ruang kamera, panjang fokus dalam piksel, dan warna. Rasterizer software memotong pada z = 0,05 dan membandingkan kedalaman terbalik per piksel. Kedua sisi segitiga terlihat. Material memakai warna datar. Lihat [Citadel](../examples/citadel.rook).
-
-## Event bertipe
+## Typed events
 
 ```rook
 import game.events as events
@@ -150,17 +191,17 @@ fn main() {
     let score = events.Signal<Int>()
     var total = 0
     let id = score.connect(fn(points: Int) { total += points })
-    score.once(fn(points: Int) { print("Pertama ${points}") })
+    score.once(fn(points: Int) { print("First pickup ${points}") })
     score.emit(3)
     score.emit(5)
     score.disconnect(id)
-    print(total)
+    assert(total == 8, "score")
 }
 ```
 
-`connect` dan `once` mengembalikan ID milik signal tersebut. Listener dipanggil sesuai urutan pendaftaran. `once` dilepas sebelum callback dipanggil, termasuk bila callback memicu event lain. `disconnect(id)` langsung menonaktifkan listener dan mengembalikan true bila ID masih aktif. `clear()` melepas semuanya. Listener yang ditambahkan saat pemrosesan baru aktif pada `emit` berikutnya. Lihat [implementasi](../lib/game/events.rook).
+[Signals](../lib/game/events.rook) call listeners in registration order. `connect` and `once` return IDs local to that signal. A one-shot listener disconnects before its callback executes, including during nested emissions. `disconnect(id)` removes a listener immediately and returns true if it was active. `clear()` removes all listeners. Listeners added during delivery participate in the next emission.
 
-## Timer dan coroutine per frame
+## Timers and coroutines
 
 ```rook
 import game.tasks as tasks
@@ -173,4 +214,6 @@ fn main() {
 }
 ```
 
-Panggil `jobs.update()` di dalam `update(dt)` untuk memajukan jadwal satu tick. Gunakan `start(job)` untuk `Coroutine<Void>` buatan sendiri. `after(n, callback)` menjalankan callback sekali pada tick ke-n, sedangkan `every(n, callback)` mengulang setiap n tick. Keduanya menerima n minimal 1. Simpan hasilnya untuk memeriksa `active()` atau memanggil `cancel()`. `clear()` membatalkan seluruh tugas. Tugas yang ditambahkan saat update mulai berjalan pada update berikutnya. Untuk jeda game, lewatkan pemanggilan update. Lihat [implementasi](../lib/game/tasks.rook).
+This prints three ticks. Call `jobs.update()` once inside `update(dt)` to advance the [scheduler](../lib/game/tasks.rook). Skip that call to pause scheduled work. `after(n, callback)` fires once on tick n and `every(n, callback)` repeats every n ticks. Both require n ≥ 1.
+
+Pass a custom `Coroutine<Void>` to `start(job)`. A task handle supports `active()` and `cancel()`. `clear()` cancels all jobs. Tasks added during an update begin on the next update. See how [Neon Relay](relay.md) combines tasks with typed events.
