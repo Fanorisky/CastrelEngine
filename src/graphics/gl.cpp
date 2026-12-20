@@ -207,7 +207,22 @@ void checkTarget(const char* name) {
         throw std::runtime_error(std::string("incomplete OpenGL framebuffer: ") + name);
 }
 
+namespace {
+class Compiling {
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+  public:
+    ~Compiling() {
+        ++compiles.count;
+        compiles.millis +=
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                .count();
+    }
+};
+} // namespace
+
 Program::Program(const char* vertex, const char* fragment, int captured) {
+    const Compiling measured;
     Shader vs(GL_VERTEX_SHADER, vertex), fs(GL_FRAGMENT_SHADER, fragment);
     id = glCreateProgram();
     if (!id) throw std::runtime_error("OpenGL could not create a program");
@@ -424,6 +439,7 @@ bool Context::replaced() const {
 
 // Phones can discard the context of a game in the background.
 Program::Program(const char* source) {
+    const Compiling measured;
     Shader stage(0x91B9 /* GL_COMPUTE_SHADER */, source);
     id = glCreateProgram();
     if (!id) throw std::runtime_error("OpenGL could not create a program");
@@ -614,6 +630,7 @@ void Device::recover() {
             if (texture) texture.emplace();
     }
     initialize();
+    gauge.forget();
 }
 
 void Device::loseContext() {
@@ -717,8 +734,56 @@ void Device::scissor(const SDL_Rect& clip) {
     const int left = across(clip.x), bottom = up(clip.y + clip.h);
     glScissor(left, bottom, across(clip.x + clip.w) - left, up(clip.y) - bottom);
 }
+uint32_t batchColor(size_t index) {
+    static constexpr std::array<uint32_t, 8> colors{0xe05561, 0x4aa5f0, 0x8cc265, 0xd18f52,
+                                                    0xc162de, 0x42b3c2, 0xe6c34a, 0x8c96b0};
+    return colors[index % colors.size()];
+}
+void Device::disguise() {
+    std::vector<Vertex> all;
+    std::vector<Command> next;
+    const auto weight = rgba(0x381c09);
+    for (size_t i = 0; i < commands.size(); ++i) {
+        auto command = commands[i];
+        const size_t end = i + 1 < commands.size() ? commands[i + 1].first : batch.size();
+        const auto* from = batch.data();
+        const size_t first = std::exchange(command.first, all.size());
+        const auto put = [&](Vertex v, std::array<uint8_t, 4> color) {
+            v.u = v.v = solid;
+            v.color = color;
+            all.push_back(v);
+        };
+        for (size_t at = first; at + 2 < end; at += 3) {
+            if (look == Look::Wireframe) {
+                for (size_t j = 0; j < 3; ++j) {
+                    put(from[at + j], rgba(0xffffff));
+                    put(from[at + (j + 1) % 3], rgba(0xffffff));
+                }
+            } else {
+                for (size_t j = 0; j < 3; ++j)
+                    put(from[at + j],
+                        look == Look::Overdraw ? weight : rgba(batchColor(stats.draws + i)));
+            }
+        }
+        command.image = 0;
+        command.blend = look == Look::Overdraw ? 11 : 0;
+        command.shader = 0;
+        command.own = false;
+        command.edge = 0;
+        command.tone = 0;
+        next.push_back(command);
+    }
+    if (own)
+        for (auto& values : own->values)
+            values.clear();
+    batch.clear();
+    std::ranges::copy(all, batch.add(all.size()));
+    commands = std::move(next);
+}
 void Device::flush() {
     if (commands.empty()) return;
+    const Gauge::Scope measured(gauge, Gauge::Flat);
+    if (look != Look::Picture) disguise();
     if (!target && std::ranges::any_of(commands, &Command::spatial)) keepDepth();
     state.sampler(0, 0);
     state.toggle(GL_CULL_FACE, false);
@@ -770,8 +835,10 @@ void Device::flush() {
         state.blend(command.blend);
         state.toggle(GL_DEPTH_TEST, command.spatial);
         scissor(command.clip);
-        glDrawArrays(GL_TRIANGLES, GLint(command.first), GLsizei(end - command.first));
-        stats.triangles += (end - command.first) / 3;
+        const bool lines = look == Look::Wireframe;
+        glDrawArrays(lines ? GL_LINES : GL_TRIANGLES, GLint(command.first),
+                     GLsizei(end - command.first));
+        stats.triangles += (end - command.first) / (lines ? 6 : 3);
         ++stats.draws;
     }
     state.toggle(GL_SCISSOR_TEST, false);
@@ -812,7 +879,7 @@ void Device::clear(uint32_t rgb, float alpha) {
     if (own)
         for (auto& values : own->values)
             values.clear();
-    auto c = rgba(rgb);
+    auto c = rgba(look == Look::Picture ? rgb : 0);
     glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, std::clamp(alpha, 0.f, 1.f));
     state.depthMask(true);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
@@ -1171,6 +1238,23 @@ TileWindow& Device::tileWindow(const void* map) {
 }
 void Device::tiles(TileWindow& window, const TileGrid& grid, const Placement& at, float opacity,
                    uint32_t color, int mode, SDL_Rect clip) {
+    if (look != Look::Picture) {
+        const float w = float(grid.columns * grid.tileWidth),
+                    h = float(grid.rows * grid.tileHeight);
+        const auto corner = [&](float x, float y) {
+            return Vertex{at.x + at.ax * x + at.bx * y,
+                          at.y + at.ay * x + at.by * y,
+                          0,
+                          solid,
+                          0,
+                          rgba(0xffffff)};
+        };
+        flush();
+        prepare(false, 0, 1, clip);
+        const auto a = corner(0, 0), b = corner(w, 0), c = corner(w, h), d = corner(0, h);
+        std::ranges::copy(std::array{a, b, c, a, c, d}, batch.add(6));
+        return flush();
+    }
     const auto atlas = whole(grid.image);
     flush();
     if (!tileProgram) {
@@ -1331,6 +1415,8 @@ static void fitPage(int& w, int& h, rook::Scaling mode, int width, int height, i
 
 void Device::present(bool visible, rook::Scaling mode) {
     flush();
+    swapping = {};
+    const Gauge::Scope measured(gauge, Gauge::Screen);
     step();
     // Forget maps that are no longer drawn.
     ++presents;
@@ -1362,12 +1448,17 @@ void Device::present(bool visible, rook::Scaling mode) {
         const bool fine = wide != width && view.w != wide;
         glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h,
                           GL_COLOR_BUFFER_BIT, view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
+        gauge.end();
+        const auto start = std::chrono::steady_clock::now();
         SDL_GL_SwapWindow(context.window);
+        swapping = std::chrono::steady_clock::now() - start;
         // Android can pause and resume the game inside the swap.
         if (recoverable && lost()) return;
         bindCanvas();
-    } else
+    } else {
+        gauge.end();
         glFlush();
+    }
     checkFrame("presenting the canvas");
 }
 

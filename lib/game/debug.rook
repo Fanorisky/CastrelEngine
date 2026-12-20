@@ -8,6 +8,17 @@ extern fn castrelFrameMillis() -> Float
 extern fn castrelDriver() -> String
 extern fn castrelTextureMemory() -> Int
 extern fn castrelWatching() -> Bool
+extern fn castrelFrameTimes() -> [Float]
+extern fn castrelTimed(name: String)
+extern fn castrelTimedEnd()
+extern fn castrelCount(name: String, value: Float)
+extern fn castrelMark(text: String)
+extern fn castrelRecord(seconds: Float)
+extern fn castrelMonitor(on: Bool)
+extern fn castrelLook(name: String) -> Bool
+extern fn castrelReport() -> String
+extern fn castrelProcessMemory() -> Int
+extern fn castrelDevice() -> String
 extern fn castrelTune(kind: Int, name: String, value: Float, low: Float, high: Float) -> Float
 extern fn castrelCommand(name: String) -> Bool
 extern fn castrelCommandWords() -> String
@@ -74,6 +85,54 @@ fn supports(feature: String) -> Bool {
 }
 
 fn frameMillis() -> Float { return castrelFrameMillis() }
+
+// Where the time of the last frames went, in milliseconds.
+class FrameTimes {
+    var fps: Float
+    // The average, and the slowest frame of a hundred.
+    var millis: Float
+    var slowest: Float
+    // The code of the game with what it draws, and what the engine adds.
+    var game: Float
+    var engine: Float
+    // Below zero when the driver cannot tell.
+    var gpu: Float
+    // Until the display took the picture, or until the frame rate of the game allowed the next one.
+    var wait: Float
+    // "gpu", "game", "engine", "display" when frames are on time, or "unknown".
+    var limit: String
+}
+// The first call starts to measure, so the first answers are empty.
+fn frameTimes() -> FrameTimes {
+    let t = castrelFrameTimes()
+    let limits = ["unknown", "gpu", "game", "engine", "display"]
+    return FrameTimes(t[0], t[1], t[2], t[3], t[4], t[5], t[6], limits[int(t[7])])
+}
+// Runs the work, and shows how long it takes in the monitor and in reports.
+fn measure(name: String, work: fn()) {
+    castrelTimed(name)
+    work()
+    castrelTimedEnd()
+}
+// A number of the game beside the measures, such as how many enemies there are.
+fn count(name: String, value: Float) { castrelCount(name, value) }
+// Notes in a report what happened at this moment.
+fn mark(text: String) { castrelMark(text) }
+
+// F3 or a tap with four fingers opens the monitor under `rook run`. This works in finished games too.
+fn monitor(on: Bool) { castrelMonitor(on) }
+// Shows how the picture is made. "wireframe" draws the edges of all triangles, "overdraw" gets brighter where
+// pixels are drawn many times, and "batches" gives each draw call a color. An empty name shows the game again.
+// Without a graphics card it returns false. Meshes only have edges on computers.
+fn view(name: String) -> Bool { return castrelLook(name) }
+// Measures every frame for some time and then writes a report to send to someone.
+fn record(seconds: Float = 10) { castrelRecord(seconds) }
+// The device, the times and what limits them, as text.
+fn report() -> String { return castrelReport() }
+// The memory of the whole program in bytes, or zero where the system does not tell.
+fn memory() -> Int { return castrelProcessMemory() }
+// The system, the display and the graphics card, one on each line.
+fn device() -> String { return castrelDevice() }
 
 fn bounds(box: Box, color: Int) {
     let x = box.x

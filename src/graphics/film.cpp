@@ -294,6 +294,7 @@ GLuint Film::glow(const Lens& settings) {
     return levels[0].color;
 }
 void Film::develop(const Lens& settings) {
+    const Gauge::Scope measured(device.gauge, Gauge::Effects);
     auto& state = device.state;
     if (current->frame) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, *current->frame);

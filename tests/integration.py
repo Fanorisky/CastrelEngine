@@ -1008,7 +1008,7 @@ fn main() {
                        ([f"5 {three} touch3=70,99", "9"], False),
                        ([f"5 {three}", "7 touch0=80,20 touch1=40,60 touch2=60,90", "9"], False),
                        (["2 touch0=20,20", f"14 {three}", "40"], False)):
-        out, errors = play([*tap, "50 touch0=240,88", "52 touch0=240,88 touch1=20,20", "53 touch1=20,20", "54"], 70)
+        out, errors = play([*tap, "50 touch0=240,88", "52 touch0=240,88 touch1=20,170", "53 touch1=20,170", "54"], 70)
         assert any("1000" in line for line in out) == works, (tap, out)
         assert ("50 fingers 1" in out, "52 fingers 1" in out) == ((False, True) if works else (True, False)), out
 

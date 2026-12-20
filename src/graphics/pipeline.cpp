@@ -216,6 +216,7 @@ void Pipeline::open(DepthMap& to, int width, int height) {
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 void Pipeline::castShadows(const View& frame) {
+    const Gauge::Scope measured(device.gauge, Gauge::Shadows);
     auto& state = device.state;
     const auto pass = [&](const Matrix& way, uint32_t bit) {
         if (std::ranges::none_of(frame.draws, [&](const Draw& d) { return d.shadow & bit; })) return;
@@ -610,6 +611,7 @@ void Pipeline::outline(const View& frame) {
 }
 
 void Pipeline::render(const View& frame) {
+    const Gauge::Scope measured(device.gauge, Gauge::World);
     device.flush();
     ++frames;
     auto& state = device.state;

@@ -27,6 +27,7 @@
 #ifndef APIENTRY
 #define APIENTRY
 #endif
+#include "gauge.hpp"
 
 namespace castrel {
 
@@ -205,6 +206,9 @@ struct Tone {
     std::array<std::array<float, 4>, most> moves{};
     bool operator==(const Tone&) const = default;
 };
+// Shows how a picture is made instead of the picture.
+enum class Look { Picture, Wireframe, Overdraw, Batches };
+uint32_t batchColor(size_t index);
 class Device {
   public:
     struct Vertex {
@@ -343,6 +347,8 @@ class Device {
     bool deep = true, stale = false;
 
     bool pending(GLuint texture) const;
+    // Replaces the waiting shapes with what `look` shows of them.
+    void disguise();
     void prepare(bool perspective, GLuint texture, int mode = 1,
                  SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false, float edge = 0,
                  size_t tone = 0);
@@ -370,6 +376,10 @@ class Device {
     std::optional<Compute> compute;
     Shading* shading = nullptr;
     RenderStats stats;
+    Look look = Look::Picture;
+    Gauge gauge;
+    // How long the last present() waited for the display.
+    std::chrono::nanoseconds swapping{};
     State state;
     Device(SDL_Window*, int w, int h, bool compute = false);
     ~Device();

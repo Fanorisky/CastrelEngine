@@ -237,6 +237,7 @@ class Scene {
     void previewLines(const std::vector<Segment>&, bool hidden);
     const Tree& tree(const Mesh&, bool moving, std::optional<Tree>& temporary) const;
     void requirePass() const;
+    void disguise();
     void queue(int64_t handle, size_t part, const Mesh&, const Sphere& bounds, const Matrix&, const Material&,
                int bones = 0);
     void clearTextures(Model&);

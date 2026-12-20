@@ -54,6 +54,7 @@ add_graphics_test(world_api world.py)
 add_graphics_test(textures textures.py)
 add_graphics_test(effects_api effects.py)
 add_graphics_test(embed embed.py)
+add_graphics_test(monitor monitor.py)
 add_graphics_test(shader shader.py $<TARGET_FILE:rkslc>)
 add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/physics.py $<TARGET_FILE:rook>)

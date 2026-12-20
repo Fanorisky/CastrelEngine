@@ -256,6 +256,7 @@ void Effects::copyCanvas(bool flipped) {
 void Effects::apply(int64_t shader) {
     device.shading->require(shader, rksl::Kind::Screen);
     device.flush();
+    const Gauge::Scope measured(device.gauge, Gauge::Effects);
     for (size_t pass = 0, count = device.shading->passes(shader); pass < count; ++pass) {
         // Images start at the top left, unlike the canvas.
         copyCanvas(true);
@@ -279,6 +280,7 @@ void Effects::apply(const Grade& settings) {
           settings.contrast <= 4 && settings.saturation >= 0 && settings.saturation <= 4))
         throw std::runtime_error("invalid post-processing settings");
     device.flush();
+    const Gauge::Scope measured(device.gauge, Gauge::Effects);
     auto& state = device.state;
     if (!filter) {
         filter = std::make_unique<Filter>();

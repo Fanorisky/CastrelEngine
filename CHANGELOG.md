@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- F3 or a tap with four fingers opens a monitor over every game under `rook run` and in APKs for testing. It shows how long
+  the game, the engine and the graphics card work on a frame, and which of them limits the frame rate. Its button records
+  ten seconds and writes a report to send to someone. `CASTREL_DEBUG_REPORT=FILE` records a whole run.
+- `game.debug` has `frameTimes()`, `measure()`, `count()`, `mark()`, `record()`, `report()`, `device()`, `memory()` and
+  `monitor()`, and `view()` shows the triangles, the overdraw or the draw calls of a picture.
 - The code editor draws lines with tabs or letters such as é where its cursor is. It left out the space before them.
   Tabs reach to the next stop.
 - The web and Android runtimes contain what the new modules need, and build again.

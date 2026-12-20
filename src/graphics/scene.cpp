@@ -578,6 +578,44 @@ void Scene::outline(Vec3 color, float width, bool onTop) {
     contour = int(found - frame.contours.begin());
     if (found == frame.contours.end()) frame.contours.push_back(next);
 }
+void Scene::disguise() {
+    const auto look = device->look;
+    frame.sky.background = false;
+    frame.sky.fog = 0;
+    frame.sky.reflections = 0;
+    frame.sky.lens = {};
+    for (auto& draw : frame.draws) {
+        // Only its own shader knows the places of many copies.
+        if (draw.many) continue;
+        const auto& m = draw.maps;
+        size_t mix = std::hash<const void*>{}(draw.mesh) >> 4;
+        for (const int64_t value :
+             {m.shader, m.base, m.surface, m.normal, m.emission, m.occlusion, int64_t(m.alphaMode)})
+            mix = mix * 31 + size_t(value);
+        const auto color = batchColor(mix ^ mix >> 7);
+        const auto rules = m.rules;
+        draw.maps = {};
+        draw.maps.unlit = true;
+        draw.maps.wireframe = look == Look::Wireframe;
+        draw.maps.mirrored = m.mirrored;
+        draw.own = -1;
+        auto& copy = draw.instance;
+        copy.emission = 0;
+        copy.emissive = {};
+        copy.opacity = 1;
+        copy.albedo = {1, 1, 1};
+        if (look == Look::Batches) {
+            draw.maps.rules = rules;
+            copy.albedo = {float(color >> 16 & 255) / 255, float(color >> 8 & 255) / 255,
+                           float(color & 255) / 255};
+        } else if (look == Look::Overdraw) {
+            draw.maps.alphaMode = Blend;
+            draw.maps.rules.depthTest = Always;
+            draw.maps.rules.depthWrite = false;
+            copy.opacity = 0.12f;
+        }
+    }
+}
 void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Sphere& bounds, const Matrix& transform,
                   const Material& material, int bones) {
     material.validate();
@@ -842,9 +880,10 @@ void Scene::end() {
     };
     if (!std::is_sorted(frame.draws.begin(), frame.draws.end(), order))
         std::stable_sort(frame.draws.begin(), frame.draws.end(), order);
-    if (pipeline)
+    if (pipeline) {
+        if (device->look != Look::Picture && frame.pass == Pass::Color) disguise();
         pipeline->render(frame);
-    else
+    } else
         preview();
     frame.draws.clear();
     copies = 0;

@@ -13,7 +13,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.assets` | Typed asset tickets, asynchronous preloading, caching, reference counts, and reload |
 | `game.audio` | 32-voice stereo mixer, streaming music, buses, panning, pitch, seeking, and fades |
 | `game.camera` | Smooth follow, zoom, screen and world conversion, and camera shake |
-| `game.debug` | Frame time, renderer capabilities, draw counts, and bounds overlays |
+| `game.debug` | Frame time, what limits it, reports, renderer capabilities, draw counts, and [overlays](#finding-what-is-slow) |
 | `game.display` | Window size, fullscreen, vsync, screenshots, and the safe area of the display |
 | `game.events` | Typed signals with one-shot subscriptions and owner or group management |
 | `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, thick lines, and window scaling |
@@ -583,3 +583,48 @@ fn main() {
 This prints three ticks. Call `jobs.update()` once inside `update(dt)` to advance the [scheduler](../lib/game/tasks.rook). Skip that call to pause scheduled work. `after(n, callback)` fires once on tick n and `every(n, callback)` repeats every n ticks. Both require n ≥ 1.
 
 Pass a custom `Coroutine<Void>` to `start(job)`. A task handle supports `active()` and `cancel()`. `clear()` cancels all jobs. Tasks added during an update begin on the next update.
+
+## Finding what is slow
+
+Press F3 under `rook run`, or tap with four fingers on a phone. The monitor needs no change in the game. Finished games do not have it, but APKs for testing do.
+
+| Line | Meaning |
+|---|---|
+| `FPS`, `AVG`, `1%` | Frames per second, the average time of a frame and the time of the slowest hundredth, in milliseconds |
+| `GAME`, `ENGINE` | Processor time of your code and of the engine |
+| `GPU`, `WAIT` | Time of the graphics card, and time until the display takes the next picture |
+| `LIMIT` | What keeps the frame rate down: `GPU`, `CPU, GAME CODE`, `CPU, ENGINE`, or nothing when frames are on time |
+
+Some drivers do not measure the graphics card. The monitor then says `NOT AVAILABLE`, and `PROBABLY GPU` when the processor mostly stood still inside the driver.
+
+`RECORD 10 S` writes `castrel-report-….json` into the current folder and copies a short summary. A phone keeps the file in Downloads and opens the menu for sharing. The report names the device, the driver and the times of every frame, and the slowest frames with what happened in them. It holds no names of people or folders, and nothing is sent by itself. Names that you give to `measure`, `count` and `mark` are part of it. To record a whole run from its first frame:
+
+```sh
+CASTREL_DEBUG_REPORT=report.json rook run .
+```
+
+A game can add its own parts to the monitor and to reports:
+
+```rook
+import game
+import game.debug as debug
+
+class Arena extends App {
+    var enemies: [Vec2] = [Vec2(20, 20), Vec2(60, 40)]
+    var rich: Bool = true
+    fn think() { for enemy in this.enemies { enemy.x += 1 } }
+    override fn update(dt: Float) {
+        debug.measure("ai", fn() { this.think() })
+        debug.count("enemies", this.enemies.length)
+        if frame() == 60 { debug.mark("boss appears") }
+        if debug.frameTimes().limit == "gpu" { this.rich = false }
+    }
+    override fn draw() {
+        clear(0x203040)
+        for enemy in this.enemies { rect(enemy.x, enemy.y, 8, 8, 0xff5d73) }
+    }
+}
+fn main() { run(Arena(), 320, 180, "Arena", 2) }
+```
+
+`debug.view("overdraw")` gets brighter where pixels are drawn many times, `debug.view("batches")` gives each draw call a color, and `debug.view("wireframe")` shows the edges of triangles. `debug.view("")` shows the game again.

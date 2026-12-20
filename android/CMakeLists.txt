@@ -43,10 +43,13 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/runtime/embed.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/files.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/panel.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/monitor.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/report.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/text.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/aseprite.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/images.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/assets.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/gauge.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/gl.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/canvas.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/shapes.cpp"
@@ -72,6 +75,10 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/rksl/optimize.cpp"
     "${CASTREL_SOURCE_ROOT}/src/rksl/emit.cpp"
     "${CASTREL_SOURCE_ROOT}/src/rksl/artifact.cpp")
+file(STRINGS "${CASTREL_SOURCE_ROOT}/CMakeLists.txt" castrel_version REGEX "^project\\(CastrelEngine VERSION")
+string(REGEX MATCH "[0-9.]+" castrel_version "${castrel_version}")
+set_source_files_properties("${CASTREL_SOURCE_ROOT}/src/runtime/monitor.cpp" PROPERTIES
+    COMPILE_DEFINITIONS CASTREL_VERSION="${castrel_version}")
 target_include_directories(castrel_platform PRIVATE "${castle_source}/include"
     "${CASTREL_SOURCE_ROOT}/extensions/frame/native")
 target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)

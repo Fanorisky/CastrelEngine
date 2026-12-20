@@ -4,7 +4,6 @@
 #include "assets.hpp"
 #include "audio.hpp"
 #include "bridge.hpp"
-#include "keyboard.hpp"
 #include "castrel/frame.h"
 #include "device.hpp"
 #include "documents.hpp"
@@ -12,9 +11,12 @@
 #include "font.hpp"
 #include "images.hpp"
 #include "input.hpp"
+#include "keyboard.hpp"
+#include "monitor.hpp"
 #include "panel.hpp"
 #include "presenter.hpp"
 #include "raster.hpp"
+#include "report.hpp"
 #include "rook/runtime.hpp"
 #if defined(__linux__)
 #include <EGL/egl.h>
@@ -925,13 +927,38 @@ struct Game final : Platform {
         std::vector<CvValue> values;
         for (size_t i = 0; i < input.touches.size(); ++i) {
             auto& t = input.touches[i];
-            if (!t.active() || panel.blocksTouch(i)) continue;
+            if (!t.active() || panel.blocksTouch(i) || monitor.blocksTouch(i)) continue;
             for (double n : {double(i), double(t.position.x), double(t.position.y),
                              double(t.start.x), double(t.start.y),
                              double(t.held + 2 * t.pressed + 4 * t.released)})
                 values.push_back(cv_float(n));
         }
         return cv_array(ctx, int(values.size()), values.data());
+    }
+    CvValue frameTimes(CvContext* ctx) {
+        const auto s = monitor.ask();
+        const CvValue values[]{cv_float(s.fps()), cv_float(s.millis),       cv_float(s.slow),
+                               cv_float(s.game),  cv_float(s.engine),       cv_float(s.card),
+                               cv_float(s.wait),  cv_float(double(s.limit))};
+        return cv_array(ctx, int(std::size(values)), values);
+    }
+    bool debugLook(std::string_view name) {
+        static constexpr std::array<std::string_view, 4> names{"", "wireframe", "overdraw",
+                                                               "batches"};
+        const auto at = std::ranges::find(names, name);
+        if (at == names.end())
+            throw std::runtime_error(
+                "debug.view knows \"wireframe\", \"overdraw\" and \"batches\"");
+        if (!gpu) return false;
+        gpu->flush();
+        gpu->look = castrel::Look(at - names.begin());
+        return true;
+    }
+    std::string deviceText() const {
+        std::string text;
+        for (const auto& [key, value] : describeDevice())
+            text += key + ": " + value + "\n";
+        return text;
     }
     CvValue counters(CvContext* ctx) const {
         const auto s = stats();
@@ -957,10 +984,60 @@ struct Game final : Platform {
                     return SDL_getenv("ROOK_RUN") && !opts.headless && opts.input.empty();
                 }(),
                 [this](const char* text) { return device.copy(text); }};
+    CvContext* program = nullptr;
+    Monitor monitor{
+        panel.enabled,
+        SDL_getenv("CASTREL_DEBUG_REPORT") ? SDL_getenv("CASTREL_DEBUG_REPORT") : "",
+        {[this] { return describeDevice(); },
+         [this] { return report::warnings(gpu ? gpu->driver() : ""); },
+         [this] { return gpu ? gpu->gauge.messages() : std::vector<std::string>{}; },
+         [this] { return uint64_t(drawing.memory()); },
+         [this](const char* text) { return device.copy(text); },
+         [this](const std::string& name, const std::string& data, const std::string& text) {
+             return !offstage() && report::share(name, data, text);
+         },
+         [this] { return gpu.get() ? &gpu->gauge : nullptr; }, [this] { return wantedMillis(); },
+         [this] { return gpu && gpu->driver().find("llvmpipe") != std::string::npos; }}};
+    double refreshRate() const {
+        if (guest) return guest->refresh();
+        const auto* mode =
+            win ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get())) : nullptr;
+        return mode ? mode->refresh_rate : 0;
+    }
+    double wantedMillis() const {
+        double wanted = targetFPS > 0 && !opts.headless ? 1000. / targetFPS : 0;
+        if ((synced || guest) && refreshRate() > 0) wanted = std::max(wanted, 1000 / refreshRate());
+        return wanted;
+    }
+    std::vector<std::pair<std::string, std::string>> describeDevice() const {
+        auto all = report::system();
+        const char* driver = SDL_GetCurrentVideoDriver();
+        char text[160];
+        SDL_snprintf(text, sizeof text,
+                     "%dx%d canvas, %dx%d drawn, %.0f Hz, vsync %s, limit %d fps, %s%s", width,
+                     height, gpu ? gpu->wide : width, gpu ? gpu->high : height, refreshRate(),
+                     synced ? "on" : "off", targetFPS, driver ? driver : "no display",
+                     guest           ? ", inside another program"
+                     : opts.headless ? ", headless"
+                                     : "");
+        all.emplace_back("display", text);
+        all.emplace_back("renderer", gpu ? "OpenGL" : "software, on the CPU");
+        if (gpu) {
+            gpu->activate();
+            all.emplace_back("GPU", gpu->driver());
+            GLint side = 0, samples = 0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &side);
+            glGetIntegerv(GL_MAX_SAMPLES, &samples);
+            all.emplace_back("GPU limits", "images " + std::to_string(side) + ", samples " +
+                                               std::to_string(samples) + ", timing " +
+                                               gpu->gauge.reach());
+        }
+        return all;
+    }
     int touchCount() const {
         int count = input.touchCount();
         for (size_t i = 0; i < input.touches.size(); ++i)
-            count -= input.touches[i].held && panel.blocksTouch(i);
+            count -= input.touches[i].held && (panel.blocksTouch(i) || monitor.blocksTouch(i));
         return count;
     }
 #ifdef __ANDROID__
@@ -1469,6 +1546,7 @@ struct Game final : Platform {
         // Keep the last frame for the screenshot when no other will be drawn.
         if (live) fitCanvas();
         if (width) panel.update(input, width, height, preserveEdges);
+        if (width) monitor.update(input, width, height, preserveEdges);
         if (panel.visible() != panelShown) {
             panelShown = panel.visible();
             applyCursor();
@@ -1479,6 +1557,7 @@ struct Game final : Platform {
             previous = lastPresent = deadline = now();
             accumulator = elapsedMillis = 0;
             preserveEdges = false;
+            monitor.skip();
         }
         if (watch && Clock::now() >= nextRefresh) {
             assets.refresh(&std::cerr, true);
@@ -1786,7 +1865,9 @@ struct Game final : Platform {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                         "Castrel: no key is named \"%s\", so this binding never fires", name.c_str());
     }
-    bool blocked(const std::string& key) const { return panel.blocks(input, key); }
+    bool blocked(const std::string& key) const {
+        return panel.blocks(input, key) || monitor.blocks(input, key);
+    }
     uint64_t guestTag() const { return uint64_t(guest->began()) << 32 | stepped; }
     void publish(std::chrono::nanoseconds patience) {
         const auto room = [this](int w, int h) { return guest->draw(w, h); };
@@ -1952,10 +2033,17 @@ struct Game final : Platform {
     }
     void present() {
         requireScreen();
+        monitor.leave();
         // Tools read what the game prints through a pipe, which would keep it until the end.
         if (developing) std::fflush(stdout), std::cout.flush();
         followEmbeddings();
+        const auto look = gpu ? gpu->look : castrel::Look::Picture;
+        if (gpu && look != castrel::Look::Picture) {
+            gpu->flush();
+            gpu->look = castrel::Look::Picture;
+        }
         if (panel.visible()) drawing.overlay([this] { panel.draw(drawing); });
+        if (monitor.visible() || monitor.busy()) drawing.overlay([this] { monitor.draw(drawing); });
         if (gpu) {
 #ifdef __ANDROID__
             // Swapping blocks in the background, before the game could save its progress.
@@ -1966,6 +2054,8 @@ struct Game final : Platform {
 #endif
             if (guest) gpu->stage(input.windowWidth, input.windowHeight, input.scaling, guestTag());
             gpu->present(!offstage() && !gpu->detached(), input.scaling);
+            monitor.swapped(gpu->swapping);
+            gpu->look = look;
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
@@ -1990,6 +2080,7 @@ struct Game final : Platform {
             if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaling));
 #endif
         }
+        const auto waiting = Clock::now();
 #ifdef __EMSCRIPTEN__
         const auto s = stats();
         if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software", baseWidth,
@@ -2012,6 +2103,7 @@ struct Game final : Platform {
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
 #endif
+        monitor.idle(Clock::now() - waiting);
         const auto now = this->now();
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
@@ -2025,6 +2117,11 @@ struct Game final : Platform {
         ++frame;
         takeEmbeddings();
         poll();
+        if (monitor.active()) {
+            const auto s = stats();
+            monitor.arrive({s.draws, s.triangles, s.uploads, s.uploadBytes, s.readbacks},
+                           program ? program->heap.size() : 0);
+        }
     }
     std::vector<uint8_t> canvasPNG() {
         if (gpu) {
@@ -2057,6 +2154,7 @@ struct Game final : Platform {
         requireScreen();
         if (gpu) gpu->activate();
         if (!opts.screenshot.empty()) capture();
+        monitor.finish();
         if (opts.renderStats) {
             std::cerr << "Castrel renderer=" << (gpu ? "gl" : "software") << " frames=" << frame;
             {

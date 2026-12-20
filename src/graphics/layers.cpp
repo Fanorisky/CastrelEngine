@@ -371,6 +371,7 @@ void Layers::begin() {
 }
 void Layers::end(std::span<const filter::Record> filters, SDL_Rect area, SDL_Rect clip, int blend,
                  float opacity, const std::function<void(const filter::Record&)>& shape) {
+    const Gauge::Scope measured(device.gauge, Gauge::Effects);
     auto& stage = *stages[--open];
     resolve(stage, stage.picture);
     const auto leave = [&] {

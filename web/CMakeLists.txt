@@ -52,10 +52,13 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/runtime/embed.cpp"
     "${CASTREL_ROOT}/src/runtime/files.cpp"
     "${CASTREL_ROOT}/src/runtime/panel.cpp"
+    "${CASTREL_ROOT}/src/runtime/monitor.cpp"
+    "${CASTREL_ROOT}/src/runtime/report.cpp"
     "${CASTREL_ROOT}/src/runtime/text.cpp"
     "${CASTREL_ROOT}/src/runtime/aseprite.cpp"
     "${CASTREL_ROOT}/src/runtime/images.cpp"
     "${CASTREL_ROOT}/src/runtime/assets.cpp"
+    "${CASTREL_ROOT}/src/graphics/gauge.cpp"
     "${CASTREL_ROOT}/src/graphics/gl.cpp"
     "${CASTREL_ROOT}/src/graphics/canvas.cpp"
     "${CASTREL_ROOT}/src/graphics/shapes.cpp"
@@ -84,6 +87,10 @@ add_library(castrel_platform STATIC
 )
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
+file(STRINGS "${CASTREL_ROOT}/CMakeLists.txt" castrel_version REGEX "^project\\(CastrelEngine VERSION")
+string(REGEX MATCH "[0-9.]+" castrel_version "${castrel_version}")
+set_source_files_properties("${CASTREL_ROOT}/src/runtime/monitor.cpp" PROPERTIES
+    COMPILE_DEFINITIONS CASTREL_VERSION="${castrel_version}")
 target_include_directories(castrel_platform PRIVATE
     "${CASTREL_ROOT}/extensions/frame/native"
     "${castle_source}/include"
