@@ -1,0 +1,27 @@
+"""Execute each language example through all targets and check expected diagnostics."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+rook, vm, name = sys.argv[1:]
+cases = Path(__file__).parent / "cases"
+
+
+def run(*args, status=0):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    if p.returncode != status:
+        raise AssertionError(f"{args} returned {p.returncode}\n{p.stdout}\n{p.stderr}")
+    return p
+
+
+with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
+    path = cases / (name + ".rook")
+    rbc = Path(tmp) / "sample.rbc"
+    executable = Path(tmp) / "sample"
+    run(rook, "build", path, "-o", rbc)
+    run(rook, "build", rbc, "--native", "-o", executable)
+    for command in ((rook, "run", path), (vm, rbc), (executable,)):
+        result = run(*command, "--limit", "5000000", "--headless")
+        if result.stdout != "ok\n":
+            raise AssertionError(f"{command} emitted {result.stdout!r}")

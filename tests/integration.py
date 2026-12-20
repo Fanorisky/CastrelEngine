@@ -1,0 +1,125 @@
+"""Compare Castrel programs across source, bytecode and native builds."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+suite, rook, vm = sys.argv[1:]
+repo = Path(__file__).resolve().parents[1]
+game_dir = repo / "examples/moonkeep"
+
+
+def run(*args, code=0, stdin=None):
+    p = subprocess.run(list(map(str, args)), capture_output=True, input=stdin,
+                       text=True, timeout=120)
+    if p.returncode != code:
+        raise AssertionError(f"{args} returned {p.returncode}, expected {code}\n{p.stdout}\n{p.stderr}")
+    return p
+
+
+def source(text):
+    path = Path("test.rook")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def template():
+    run(rook, "new", "sample", "--game")
+    assert "1 passed, 0 failed" in run(rook, "test", "sample").stdout
+    run(rook, "run", "sample", "--frames", "4", "--screenshot", "window.png")
+    run(rook, "run", "sample", "--headless", "--screenshot", "offline.png")
+    assert Path("window.png").read_bytes() == Path("offline.png").read_bytes()
+    assert "Castrel Engine" in Path("sample/src/main.rook").read_text()
+    assert "3 passed, 0 failed" in run(rook, "test", repo / "examples/relay").stdout
+    path = source("""
+test "first" { window(8, 8, "first", 1); present(); assert(frame() == 1, "tick") }
+test "second" { window(8, 8, "second", 1); assert(frame() == 0, "fresh VM") }
+""")
+    assert "2 passed, 0 failed" in run(rook, "test", path).stdout
+
+
+def game():
+    replay = game_dir / "perfect.input"
+    flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]
+    expected = "Moonkeep cleared: 9/9, falls: 0\n"
+    assert run(rook, "run", game_dir, *flags, "vm.png").stdout == expected
+    run(rook, "build", game_dir, "-o", "demo.rbc")
+    assert run(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
+    run(rook, "bundle", game_dir, "-o", "release")
+    assert run("release/moonkeep", *flags, "aot.png").stdout == expected
+    image = Path("vm.png").read_bytes()
+    assert image.startswith(b"\x89PNG") and len(image) > 5000
+    assert image == Path("aot.png").read_bytes() == Path("rbc.png").read_bytes()
+    run("release/moonkeep", "--frames", "4", "--input", replay, "--screenshot", "start.png")
+    assert image != Path("start.png").read_bytes()
+    Path("pause.input").write_text("0 enter\n1\n3 p\n4\n8 p\n9\n10 r\n")
+    for n in (4, 10, 14):
+        options = ["--headless", "--frames", n, "--input", "pause.input", "--screenshot"]
+        run(rook, "run", game_dir, *options, f"state{n}.png")
+        run("release/moonkeep", *options, "aot.png")
+        assert Path("aot.png").read_bytes() == Path(f"state{n}.png").read_bytes()
+    assert Path("state4.png").read_bytes() != Path("state10.png").read_bytes()
+    # A real SDL audio callback and video surface via the dummy drivers.
+    path = source('fn main() { window(16,16,"test",1); tone(220,0.05); play(sound("chime.wav"),0.2); present() }')
+    run(rook, "run", path, "--assets", game_dir / "assets", "--frames", 1)
+    path = source('fn main() { window(16,16,"test",1); texture("../rook.json") }')
+    assert "asset unavailable" in run(rook, "run", path, "--assets", game_dir / "assets", "--headless", code=1).stderr
+
+
+def relay():
+    project = repo / "examples/relay"
+    perfect = project / "perfect.input"
+    shutil.copytree(project / "assets", "assets")
+    run(rook, "build", project, "-o", "out/relay.rbc")
+    bad = run(rook, "bundle", "out/relay.rbc", "-o", "assets/nested", code=1)
+    assert "outside assets" in bad.stderr
+    run(rook, "bundle", "out/relay.rbc", "-o", "game")
+    assert Path("game/assets/horizon.png").read_bytes() == Path("assets/horizon.png").read_bytes()
+    commands = ((rook, "run", project), (vm, "out/relay.rbc"), ("game/relay",))
+    Path("idle.input").write_text("0 space\n1\n")
+    Path("pause.input").write_text("0 space\n1\n3 p\n4\n42 p\n43\n")
+
+    def replay(command, frames, controls, expected=""):
+        output = run(*command, "--headless", "--frames", frames, "--input", controls,
+                     "--screenshot", "result.png")
+        assert output.stdout == expected, output.stdout
+        return Path("result.png").read_bytes()
+
+    for n, keys, msg in (
+        (315, perfect, ""),
+        (820, perfect, "Neon Relay clear: 12/12 CELLS    BEST COMBO 12\n"),
+        (660, "idle.input", "Neon Relay down: 4/12 CELLS    BEST COMBO 1\n"),
+    ):
+        images = [replay(command, n, keys, msg) for command in commands]
+        assert len(images[0]) > 5000 and images[0] == images[1] == images[2]
+    assert replay(commands[0], 10, "pause.input") == replay(commands[2], 40, "pause.input")
+    assert replay(commands[2], 80, "pause.input") == replay(commands[0], 41, "idle.input")
+
+
+def graphics():
+    scene = repo / "examples/citadel.rook"
+    run(rook, "build", scene, "--native", "-o", "citadel")
+    for frames in (1, 8):
+        flags = ["--headless", "--frames", frames, "--screenshot"]
+        run(rook, "run", scene, *flags, f"view{frames}.png")
+        run("./citadel", *flags, "native.png")
+        assert Path(f"view{frames}.png").read_bytes() == Path("native.png").read_bytes()
+    assert Path("view1.png").read_bytes() != Path("view8.png").read_bytes()
+    near = "triangle3D(-1,-1,2, 0,1,2, 1,-1,2, 20, 0xff0000)"
+    far = "triangle3D(-2,-2,4, 0,2,4, 2,-2,4, 20, 0x00ff00)"
+    crossing = "triangle3D(-1,-1,2, 0,1,-1, 1,-1,2, 20, 0x0000ff)"
+    def render(index, *calls):
+        path = source('fn main() { window(32,32,"z",1); clear(0); ' + '; '.join(calls) + '; present() }')
+        run(rook, "run", path, "--headless", "--screenshot", f"z{index}.png")
+        return Path(f"z{index}.png").read_bytes()
+    assert render(0, near, far) == render(1, far, near) == render(2, near)
+    assert render(3, far) != render(4, near)
+    assert render(5, crossing) != render(6, "clear(0)")
+    assert render(7, near, "clear(0)", far) == render(8, far)
+
+
+with tempfile.TemporaryDirectory(prefix="rook test ") as tmp:
+    os.chdir(tmp)
+    globals()[suite]()
