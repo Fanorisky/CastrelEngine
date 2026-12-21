@@ -40,6 +40,64 @@ test "second" { window(8, 8, "second", 1); assert(frame() == 0, "fresh VM") }
     assert "2 passed, 0 failed" in run(rook, "test", path).stdout
 
 
+def input_api():
+    path = source('''
+import game.input as input
+fn main() {
+    window(8, 8, "input", 1)
+    let actions = input.InputMap()
+    actions.bind("jump", "space")
+    actions.bindGamepad("jump", 0, "a")
+    actions.bindAxis("move", "left", "right")
+    actions.bindGamepadAxis("move", 0, "leftx", 1)
+    assert(actions.bindingsCount() == 4, "binding count")
+    assert(actions.wasPressed("jump") && actions.isDown("jump"), "pressed action")
+    assert(actions.axis("move") == 1, "keyboard axis")
+    assert(mouseWheelX() == 1 && mouseWheelY() == 1, "wheel")
+    present()
+    assert(released("space") && !actions.isDown("jump"), "released action")
+    assert(actions.axis("move") == 0 && mouseWheelY() == 0, "axis released")
+    present()
+    assert(actions.wasPressed("jump") && actions.isDown("jump"), "replay gamepad")
+    assert(gamepadCount() == 1 && gamepadDown(0, "a"), "gamepad count")
+    assert(mouseX() == 6 && mouseY() == 3 && input.mouseDeltaX() == 6, "mouse")
+    assert(input.typedText() == "Ab é", "text")
+    actions.stickDeadzone = 0.25
+    assert(abs(actions.axis("move") - 0.5) < 0.00001, "rescaled analog input")
+    actions.rebind("jump", "gamepad.a")
+    present()
+    assert(!actions.pressed("jump") && actions.down("jump"), "no repeated edges")
+    assert(input.mouseDeltaX() == 0 && input.typedText() == "", "single tick input")
+    assert(mouseY() == 3 && actions.axis("move") == 0.5, "held state")
+    present()
+    assert(!actions.down("jump") && actions.released("jump"), "button release")
+    assert(input.mouseDeltaY() == -2 && actions.axis("move") == 0, "deadzone")
+    input.cursor(false, true)
+    input.cursor(true, false)
+    present()
+    assert(gamepadCount() == 0 && !actions.released("jump"), "disconnect")
+    actions.clearAction("jump")
+    assert(actions.bindingsCount() == 2 && !actions.isDown("jump"), "clear action")
+    actions.clear()
+    assert(actions.bindingsCount() == 0, "clear bindings")
+    print("ok")
+}
+''')
+    Path("controls.input").write_text("0 space right wheelup wheelright\n1\n"
+                                     "2 pad0_a pad0_leftx=0.625 mouse=6,3 text=Ab%20é\n"
+                                     "4 pad0_leftx=-0.2 mouse=6,1\n5\n")
+    flags = ["--headless", "--frames", "6", "--input", "controls.input"]
+    run(rook, "build", path, "-o", "input.rbc")
+    run(rook, "build", path, "--native", "-o", "input-app")
+    for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
+        assert run(*cmd, *flags).stdout == "ok\n"
+    assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
+    Path("controls.input").write_text("0 pad1_leftx=nan\n")
+    assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
+    path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
+    assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
+
+
 def game():
     replay = game_dir / "perfect.input"
     flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]

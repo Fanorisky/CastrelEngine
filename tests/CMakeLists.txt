@@ -31,7 +31,13 @@ target_include_directories(geometry_tests PRIVATE ../src/graphics)
 target_link_libraries(geometry_tests PRIVATE CastrelEngine::castrel_platform)
 add_test(NAME geometry COMMAND geometry_tests)
 
-foreach(suite template game relay graphics)
+add_executable(input_tests input.cpp)
+target_include_directories(input_tests PRIVATE ../src/runtime)
+target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL2::SDL2)
+add_test(NAME controller COMMAND input_tests)
+set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
+foreach(suite template game relay graphics input_api)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300
