@@ -103,6 +103,7 @@ class Scene {
     std::optional<Frustum> cameraVolume, sunVolume;
     bool active = false;
     std::vector<Matrix> transforms;
+    std::optional<Mesh> particle;
 
     void preview();
     void requirePass() const;

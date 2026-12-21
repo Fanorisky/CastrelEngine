@@ -43,7 +43,7 @@ class Canvas {
     void solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_Color ink);
 
   public:
-    uint64_t calls = 0, triangleCount = 0;
+    uint64_t calls = 0, triangleCount = 0, uploads = 0, uploadBytes = 0;
     double cameraX = 0, cameraY = 0;
     void open(Device* device, SDL_Renderer* software, int width, int height);
     int64_t upload(Bitmap bitmap, int64_t replace = 0);

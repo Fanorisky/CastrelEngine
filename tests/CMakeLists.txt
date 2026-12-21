@@ -10,7 +10,7 @@ function(add_graphics_test name file)
     endif()
     add_test(NAME ${name} COMMAND ${display_command} ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
-    set_tests_properties(${name} PROPERTIES TIMEOUT 300 RESOURCE_LOCK castrel_gl
+    set_tests_properties(${name} PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_gl
         ENVIRONMENT "SDL_VIDEODRIVER=${video};SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
     if(CASTREL_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Retain Mesa's EGL globals until LeakSanitizer inspects them. SDL

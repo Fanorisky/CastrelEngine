@@ -85,3 +85,8 @@ EXT(castrelNodeName, "ii", cv_string(c,g.modelNode(a[0].i,a[1].i).name.c_str()))
 EXT(castrelNodeParent, "ii", cv_int(g.modelNode(a[0].i,a[1].i).parent))
 EXT(castrelNodeMatrix, "ii", g.floats(c,g.modelNode(a[0].i,a[1].i).local.v))
 EXT(castrelModelRetain, "i", (g.scene().retain(a[0].i),cv_void()))
+
+EXT(castrelBillboard, "ffffifi", (g.billboard(a),cv_void()))
+EXT(castrelStats, "", g.counters(c))
+EXT(castrelFrameMillis, "", cv_float(g.elapsedMillis))
+EXT(castrelDriver, "", cv_string(c,g.gpu?g.gpu->driver().c_str():"SDL software"))

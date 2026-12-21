@@ -30,6 +30,12 @@ def world():
             assert stats["instances"] == 8 and stats["culled"] == 1
             assert stats["shadow_draws"] == 2
 
+    for renderer, image, stats in compare("particles3d", folder):
+        assert image.getpixel((2, 2)) == (0, 255, 0)
+        assert image.getpixel((240, 10)) == (255, 0, 0)
+        assert stats["instances"] == 6
+        assert sum(1 for r, g, b in image.crop((113, 49, 142, 78)).getdata()
+                   if g > 210 and b > 160) > 2
     for calls, expected in [
         ("let node=scene.Node3D(); node.addChild(node)", "cycle"),
         ("let w=scene.World(); for i in 0..17 { w.addLight(Light3D()) }\nw.draw()", "16 local"),

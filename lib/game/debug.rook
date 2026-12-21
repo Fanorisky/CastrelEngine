@@ -1,0 +1,68 @@
+namespace game.debug
+import game
+import game.graphics as gfx
+
+extern fn castrelStats() -> [Int]
+extern fn castrelFrameMillis() -> Float
+extern fn castrelDriver() -> String
+
+class Stats {
+    var draws: Int
+    var triangles: Int
+    var instances: Int
+    var culled: Int
+    var uploads: Int
+    var uploadBytes: Int
+    var shadowDraws: Int
+    var readbacks: Int
+    fn since(previous: Stats) -> Stats {
+        return Stats(this.draws - previous.draws, this.triangles - previous.triangles,
+                     this.instances - previous.instances, this.culled - previous.culled,
+                     this.uploads - previous.uploads, this.uploadBytes - previous.uploadBytes,
+                     this.shadowDraws - previous.shadowDraws, this.readbacks - previous.readbacks)
+    }
+}
+
+fn stats() -> Stats {
+    let s = castrelStats()
+    return Stats(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7])
+}
+fn driver() -> String { return castrelDriver() }
+fn supports(feature: String) -> Bool {
+    if feature == "renderTargets" || feature == "postProcessing" ||
+       feature == "shadows" || feature == "pbrMaps" { return hasGPU() }
+    return feature == "software" && !hasGPU() || feature == "3d" ||
+           feature == "text" || feature == "audio" || feature == "particles"
+}
+
+fn frameMillis() -> Float { return castrelFrameMillis() }
+
+fn bounds(box: Box, color: Int) {
+    let x = box.x
+    let y = box.y
+    let w = box.w
+    let h = box.h
+    line(x, y, x + w, y, color)
+    line(x, y, x, y + h, color)
+    line(x + w, y, x + w, y + h, color)
+    line(x, y + h, x + w, y + h, color)
+}
+
+fn cross(at: Vec2, size: Float, color: Int) {
+    line(at.x - size, at.y, at.x + size, at.y, color)
+    line(at.x, at.y - size, at.x, at.y + size, color)
+}
+
+class Overlay {
+    private var previous: Stats = Stats(0,0,0,0,0,0,0,0)
+    fn draw(x: Float, y: Float) {
+        let current = stats()
+        let s = current.since(this.previous)
+        this.previous = current
+        gfx.rectangle(x, y, 208, 42, gfx.Color(0x080b14, 0.85))
+        let tenths = int(frameMillis() * 10)
+        text("${tenths / 10}.${tenths % 10} MS    FRAME ${frame()}", x + 6, y + 6, 0xf7c786, 1)
+        text("DRAWS ${s.draws}   TRIS ${s.triangles}", x + 6, y + 17, 0x9ae3ee, 1)
+        text("MODELS ${s.instances}   CULLED ${s.culled}", x + 6, y + 28, 0x9ae3ee, 1)
+    }
+}
