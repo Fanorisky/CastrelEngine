@@ -70,6 +70,28 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
     return int64_t(images.size());
 }
 
+void Canvas::update(int64_t handle, const Bitmap& bitmap, SDL_Rect area) {
+    const auto& dest = image(handle);
+    if (bitmap.width != dest.width || bitmap.height != dest.height ||
+        bitmap.pixels.size() != size_t(dest.width) * dest.height * 4 || area.x < 0 || area.y < 0 ||
+        area.w <= 0 || area.h <= 0 || area.x > dest.width - area.w || area.y > dest.height - area.h)
+        throw std::runtime_error("invalid texture update region");
+    int pitch = dest.width * 4;
+    int offset = area.y * pitch + area.x * 4;
+    auto* data = bitmap.pixels.data() + offset;
+    if (gpu) {
+        gpu->activate();
+        gpu->update(handle, area, data, dest.width);
+        return;
+    }
+    check(SDL_UpdateTexture(dest.texture.get(), &area, data, pitch) == 0);
+    auto* pixels = images[handle - 1].pixels.data() + offset;
+    for (int row = 0; row < area.h; ++row)
+        std::copy_n(data + row * pitch, area.w * 4, pixels + row * pitch);
+    ++uploads;
+    uploadBytes += uint64_t(area.w) * area.h * 4;
+}
+
 void Canvas::release(int64_t handle) {
     image(handle);
     if (gpu) {

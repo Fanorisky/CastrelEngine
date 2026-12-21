@@ -115,6 +115,7 @@ class Device {
     void rectangle(int x, int y, int w, int h, uint32_t rgb);
     void line(int x, int y, int x2, int y2, uint32_t rgb);
     void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
+    void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;

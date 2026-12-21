@@ -47,6 +47,7 @@ class Canvas {
     double cameraX = 0, cameraY = 0;
     void open(Device* device, SDL_Renderer* software, int width, int height);
     int64_t upload(Bitmap bitmap, int64_t replace = 0);
+    void update(int64_t handle, const Bitmap& bitmap, SDL_Rect area);
     void release(int64_t handle);
     const Sprite& image(int64_t handle) const;
     bool active() const {

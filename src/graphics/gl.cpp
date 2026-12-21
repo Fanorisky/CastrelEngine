@@ -308,6 +308,20 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     stats.uploadBytes += uint64_t(w) * h * 4;
 }
 
+void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength) {
+    auto id = texture(handle);
+    if (id == image) flush();
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, area.x, area.y, area.w, area.h, GL_RGBA, GL_UNSIGNED_BYTE,
+                    rgba);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    checkGL("updating a texture region");
+    ++stats.uploads;
+    stats.uploadBytes += uint64_t(area.w) * area.h * 4;
+}
+
 GLuint Device::texture(int64_t handle) const {
     if (handle <= 0 || uint64_t(handle) > textures.size() || !textures[handle - 1])
         throw std::runtime_error("invalid texture handle");

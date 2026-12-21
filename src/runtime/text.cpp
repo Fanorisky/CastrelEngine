@@ -21,7 +21,7 @@ struct Atlas {
     castrel::Bitmap data{side, side, std::vector<uint8_t>(side* side * 4)};
     int64_t handle = 0;
     int x = 1, y = 1, row = 0;
-    bool dirty = true;
+    SDL_Rect dirty{};
 
     bool insert(const FT_Bitmap& bitmap, Glyph& glyph) {
         if (x + glyph.w + 1 > side) {
@@ -45,7 +45,8 @@ struct Atlas {
         }
         x += glyph.w + 1;
         row = std::max(row, glyph.h);
-        dirty = true;
+        SDL_Rect added{glyph.x, glyph.y, glyph.w, glyph.h};
+        SDL_UnionRect(&dirty, &added, &dirty);
         return true;
     }
 };
@@ -173,9 +174,12 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     }
     if (draw) {
         for (auto& page : font.pages) {
-            if (!page.dirty) continue;
-            page.handle = canvas.upload(page.data, page.handle);
-            page.dirty = false;
+            if (!page.dirty.w) continue;
+            if (page.handle)
+                canvas.update(page.handle, page.data, page.dirty);
+            else
+                page.handle = canvas.upload(page.data);
+            page.dirty = {};
         }
     }
     Layout result{};
