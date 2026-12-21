@@ -43,6 +43,26 @@ struct Matrix {
                 v[1] * p.x + v[5] * p.y + v[9] * p.z + v[13],
                 v[2] * p.x + v[6] * p.y + v[10] * p.z + v[14]};
     }
+    static Matrix identity() { return {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}; }
+    static Matrix orthographic(float height, float aspect, float near, float far) {
+        return {{2 / (height * aspect), 0, 0, 0, 0, 2 / height, 0, 0, 0, 0, 2 / (far - near), 0, 0,
+                 0, -(far + near) / (far - near), 1}};
+    }
+    // Bound the largest singular value by the maximum absolute row sum of A^T A.
+    // This is exact for orthogonal columns and conservative for scene graph shear.
+    float radiusScale() const {
+        Vec3 x{v[0], v[1], v[2]}, y{v[4], v[5], v[6]}, z{v[8], v[9], v[10]};
+        float xy = std::abs(x.dot(y)), xz = std::abs(x.dot(z)), yz = std::abs(y.dot(z));
+        return std::sqrt(std::max({x.dot(x) + xy + xz, y.dot(y) + xy + yz, z.dot(z) + xz + yz}));
+    }
+    void validate() const {
+        for (float value : v)
+            if (!(std::abs(value) <= 1e6f)) throw std::runtime_error("invalid mesh transform");
+        Vec3 x{v[0], v[1], v[2]}, y{v[4], v[5], v[6]}, z{v[8], v[9], v[10]};
+        if (v[3] != 0 || v[7] != 0 || v[11] != 0 || v[15] != 1 ||
+            std::abs(x.cross(y).dot(z)) < 1.e-16f)
+            throw std::runtime_error("expected a non-singular affine transform");
+    }
     static Matrix transform(Vec3 p, Vec3 angles, Vec3 scale) {
         const float cx = std::cos(angles.x), sx = std::sin(angles.x);
         const float cy = std::cos(angles.y), sy = std::sin(angles.y);

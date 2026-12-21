@@ -67,3 +67,13 @@ EXT(castrelReload, "i", cv_bool(g.assets.reload(a[0].i)))
 EXT(castrelRefresh, "", cv_int(g.assets.refresh()))
 EXT(castrelAssets, "", cv_int(g.assets.count()))
 EXT(castrelLoadTime, "i", cv_float(g.assets.loadTime(a[0].i)))
+
+EXT(castrelModelDraw, "ifffffffff", (g.scene().drawModel(a[0].i,{{float(a[1].f),float(a[2].f),float(a[3].f)},{float(a[4].f),float(a[5].f),float(a[6].f)},{float(a[7].f),float(a[8].f),float(a[9].f)}}),cv_void()))
+EXT(castrelModelDrawTransform, "ia", (g.drawModelTransform(a[0].i,a[1]),cv_void()))
+EXT(castrelPrimitive, "iiif", cv_int(g.scene().primitive(a[0].i,a[1].i,a[2].i,a[3].f)))
+EXT(castrelOrthoHeight, "f", (g.sceneOrthoHeight = float(a[0].f), cv_void()))
+EXT(castrelSpotLight, "ffffiffffff",
+    (g.scene().illuminate({{float(a[0].f),float(a[1].f),float(a[2].f)},float(a[3].f),
+                           castrel::rgb(uint32_t(a[4].i)),float(a[5].f),
+                           {float(a[6].f),float(a[7].f),float(a[8].f)},float(a[9].f),
+                           float(a[10].f)}),cv_void()))

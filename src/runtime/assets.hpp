@@ -15,6 +15,7 @@ class Assets {
            SceneFactory);
     ~Assets();
     std::filesystem::path resolve(const std::filesystem::path& relative) const;
+    const std::filesystem::path& root() const;
     int64_t permanent(Kind kind, const std::string& path);
     int64_t load(int64_t kind, const std::string& path, bool async);
     bool ready(int64_t id);

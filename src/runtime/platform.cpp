@@ -98,9 +98,23 @@ struct Game final : Platform {
     castrel::Scene& scene() {
         if (gpu) gpu->activate();
         if (!scene3d)
-            scene3d =
-                std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+            scene3d = std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(),
+                                                       raster, drawing);
         return *scene3d;
+    }
+    void drawModelTransform(int64_t handle, CvValue values) {
+        if (values.tag != CV_ARRAY)
+            throw std::runtime_error("model transform must be a float array");
+        auto& items = static_cast<HeapObject*>(values.obj)->values;
+        if (items.size() != 16) throw std::runtime_error("model transform needs sixteen values");
+        castrel::Matrix transform;
+        for (size_t i = 0; i < transform.v.size(); ++i) {
+            if (items[i].tag != CV_FLOAT || !std::isfinite(items[i].f) ||
+                std::abs(items[i].f) > 1e6)
+                throw std::runtime_error("invalid model transform");
+            transform.v[i] = float(items[i].f);
+        }
+        scene().draw(handle, transform, nullptr);
     }
     Raster raster;
     Input input;
@@ -113,6 +127,7 @@ struct Game final : Platform {
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
     bool preserveEdges = false;
+    float sceneOrthoHeight = 0;
     void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
@@ -488,7 +503,8 @@ struct Game final : Platform {
             }
             break;
         case CV_MeshLoad:
-            return cv_int(scene().upload(castrel::readObj(assets.resolve(cv_chars(a[0])))));
+            return cv_int(
+                scene().upload(castrel::readModel(assets.resolve(cv_chars(a[0])), assets.root())));
         case CV_MeshFree:
             if (!scene3d) throw std::runtime_error("no mesh has been loaded");
             scene3d->release(a[0].i);
@@ -501,7 +517,8 @@ struct Game final : Platform {
                             {float(a[3].f), float(a[4].f), float(a[5].f)},
                             float(a[6].f),
                             float(a[7].f),
-                            float(a[8].f)},
+                            float(a[8].f),
+                            sceneOrthoHeight},
                            {{float(a[11].f), float(a[12].f), float(a[13].f)},
                             {1, 1, 1},
                             float(a[14].f),
@@ -512,6 +529,7 @@ struct Game final : Platform {
                             float(a[18].f),
                             int(a[17].i),
                             bool(a[19].i)});
+            sceneOrthoHeight = 0;
             break;
         }
         case CV_SceneLight3D:

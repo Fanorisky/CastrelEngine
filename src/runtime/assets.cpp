@@ -13,10 +13,10 @@ namespace fs = std::filesystem;
 namespace {
 using Clock = std::chrono::steady_clock;
 using Decoded =
-    std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::Geometry>;
+    std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::ModelData>;
 using Key = std::pair<Assets::Kind, fs::path>;
 
-Decoded decode(const Key& key) {
+Decoded decode(const Key& key, const fs::path& root) {
     auto& [kind, path] = key;
     switch (kind) {
     case Assets::Texture:
@@ -29,7 +29,7 @@ Decoded decode(const Key& key) {
     case Assets::Json:
         return Documents::decode(path);
     case Assets::Mesh:
-        return castrel::readObj(path);
+        return castrel::readModel(path, root);
     }
     throw std::runtime_error("unknown asset kind");
 }
@@ -61,12 +61,12 @@ class Workers {
         }
         wake.notify_all();
     }
-    std::future<Decoded> start(const Key& key) {
+    std::future<Decoded> start(const Key& key, const fs::path& root) {
         if (pool.empty()) {
             for (int i = 0; i < 2; ++i)
                 pool.emplace_back([this] { run(); });
         }
-        std::packaged_task<Decoded()> fn([key] { return decode(key); });
+        std::packaged_task<Decoded()> fn([key, root] { return decode(key, root); });
         auto result = fn.get_future();
         {
             std::lock_guard lock(mutex);
@@ -85,6 +85,7 @@ struct Record {
     std::future<Decoded> task;
     std::string error;
     fs::file_time_type modified;
+    std::map<fs::path, fs::file_time_type> dependencies;
     Clock::time_point start;
     double millis = 0;
 };
@@ -128,9 +129,15 @@ struct Assets::Storage {
         case Json:
             handle = docs.add(std::get<Documents::Data>(std::move(result)), old);
             break;
-        case Mesh:
-            handle = scene().upload(std::get<castrel::Geometry>(std::move(result)), old);
+        case Mesh: {
+            auto& model = std::get<castrel::ModelData>(result);
+            std::map<fs::path, fs::file_time_type> times;
+            for (const auto& path : model.dependencies)
+                times.emplace(path, fs::last_write_time(path));
+            handle = scene().upload(std::move(model), old);
+            record.dependencies = std::move(times);
             break;
+        }
         }
         record.handle = handle;
         record.error.clear();
@@ -183,6 +190,9 @@ Assets::Assets(const fs::path& path, castrel::Canvas& canvas, Audio& audio, Font
           audio, fonts, docs, std::move(scene))) {}
 Assets::~Assets() = default;
 
+const fs::path& Assets::root() const {
+    return store->root;
+}
 fs::path Assets::resolve(const fs::path& name) const {
     auto path = fs::weakly_canonical(store->root / name);
     auto rel = path.lexically_relative(store->root);
@@ -208,9 +218,9 @@ int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
     record.start = Clock::now();
     record.modified = fs::last_write_time(key.second);
     if (async)
-        record.task = store->workers.start(key);
+        record.task = store->workers.start(key, store->root);
     else
-        store->publish(record, decode(key));
+        store->publish(record, decode(key, store->root));
     auto id = record.id;
     store->paths.emplace(key, id);
     store->assets.emplace(id, std::move(record));
@@ -254,7 +264,7 @@ bool Assets::reload(int64_t id) {
         auto canonical = resolve(record.key.second.lexically_relative(store->root));
         if (canonical != record.key.second) throw std::runtime_error("asset path changed");
         auto modified = fs::last_write_time(canonical);
-        store->publish(record, decode(record.key));
+        store->publish(record, decode(record.key, store->root));
         record.modified = modified;
         return true;
     } catch (const std::exception& e) {
@@ -268,7 +278,12 @@ int Assets::refresh() {
         if (record.task.valid() && !ready(id)) continue;
         std::error_code ec;
         auto timestamp = fs::last_write_time(record.key.second, ec);
-        if ((ec || timestamp != record.modified) && reload(id)) ++changed;
+        bool dirty = ec || timestamp != record.modified;
+        for (const auto& [path, previous] : record.dependencies) {
+            if (dirty) break;
+            dirty = fs::last_write_time(path, ec) != previous || ec;
+        }
+        if (dirty && reload(id)) ++changed;
     }
     return changed;
 }

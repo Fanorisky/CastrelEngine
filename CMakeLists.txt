@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelEngine VERSION 1.0.0 LANGUAGES C CXX)
+project(CastrelEngine VERSION 1.1.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")
@@ -27,7 +27,7 @@ endif()
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp
-    src/graphics/geometry.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
+    src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
