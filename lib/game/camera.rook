@@ -1,0 +1,57 @@
+namespace game.camera
+import game
+import game.math as math
+import game.graphics as gfx
+
+class Camera2D {
+    var center: Vec2 = Vec2()
+    var width: Float
+    var height: Float
+    var zoom: Float = 1
+    private var shakeOffset: Vec2 = Vec2()
+    private var strength: Float = 0
+    private var remaining: Float = 0
+    private var random: math.RandomStream = math.RandomStream(42)
+
+    constructor(width: Float, height: Float) {
+        this.width = width
+        this.height = height
+        assert(width > 0 && height > 0, "invalid viewport")
+        this.center = Vec2(width * 0.5, height * 0.5)
+    }
+
+    fn follow(target: Vec2, response: Float, dt: Float) {
+        assert(dt >= 0 && response >= 0, "negative camera response or delta")
+        let amount = 1 - pow(2.718281828459045, -response * dt)
+        this.center = this.center + (target - this.center) * amount
+    }
+    fn shake(pixels: Float, duration: Float) {
+        assert(pixels >= 0 && duration >= 0, "negative shake strength or duration")
+        this.strength = pixels
+        this.remaining = duration
+    }
+    fn update(dt: Float) {
+        assert(dt >= 0, "negative camera delta")
+        this.remaining = max(0, this.remaining - dt)
+        if this.remaining == 0 { this.shakeOffset = Vec2(); return }
+        this.shakeOffset = Vec2(this.random.nextFloat() * 2 - 1,
+                                this.random.nextFloat() * 2 - 1) * this.strength
+    }
+    fn worldToScreen(p: Vec2) -> Vec2 {
+        assert(this.zoom > 0, "camera zoom must be positive")
+        return (p - this.center) * this.zoom + Vec2(this.width / 2, this.height / 2) + this.shakeOffset
+    }
+    fn screenToWorld(p: Vec2) -> Vec2 {
+        assert(this.zoom > 0, "camera zoom must be positive")
+        return (p - this.shakeOffset - Vec2(this.width / 2, this.height / 2)) / this.zoom + this.center
+    }
+    fn view() -> Box {
+        let origin = this.screenToWorld(Vec2())
+        return Box(origin.x, origin.y, this.width / this.zoom, this.height / this.zoom)
+    }
+    fn begin() {
+        let origin = this.worldToScreen(Vec2())
+        gfx.transform(origin.x, origin.y, 0, this.zoom, this.zoom)
+    }
+    fn end() { gfx.pop() }
+}

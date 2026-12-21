@@ -1,4 +1,4 @@
-#include "../graphics/gl.hpp"
+#include "../graphics/canvas.hpp"
 #include "../graphics/scene.hpp"
 #include "audio.hpp"
 #include "font.hpp"
@@ -20,7 +20,6 @@ using Clock = std::chrono::steady_clock;
 using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
 using Window = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>;
 using Renderer = std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)>;
-using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
 void sdlCheck(bool ok) {
     if (!ok) throw std::runtime_error(std::string("SDL: ") + SDL_GetError());
 }
@@ -89,11 +88,7 @@ struct Game final : Platform {
     Renderer render{nullptr, SDL_DestroyRenderer};
     std::unique_ptr<castrel::Device> gpu;
     std::unique_ptr<castrel::Scene> scene3d;
-    struct Sprite {
-        int width, height;
-        Texture texture;
-    };
-    std::vector<Sprite> images;
+    castrel::Canvas drawing;
     std::map<fs::path, int> cache;
     Audio audio;
     Raster raster;
@@ -165,18 +160,28 @@ struct Game final : Platform {
         std::vector<unsigned char> bytes(PNG_IMAGE_SIZE(img));
         if (!png_image_finish_read(&img, nullptr, bytes.data(), 0, nullptr))
             throw std::runtime_error("invalid PNG: " + file.string());
-        Texture tex(nullptr, SDL_DestroyTexture);
-        if (gpu) {
-            gpu->upload(int(img.width), int(img.height), bytes.data());
-        } else {
-            tex.reset(SDL_CreateTexture(render.get(), SDL_PIXELFORMAT_RGBA32,
-                                        SDL_TEXTUREACCESS_STATIC, int(img.width), int(img.height)));
-            sdlCheck(tex != nullptr);
-            sdlCheck(SDL_UpdateTexture(tex.get(), nullptr, bytes.data(), int(img.width) * 4) == 0);
-            sdlCheck(SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND) == 0);
+        return cache[file] =
+                   int(drawing.upload({int(img.width), int(img.height), std::move(bytes)}));
+    }
+    void polygon(CvValue coords, uint32_t rgb, double alpha) {
+        auto& values = static_cast<HeapObject*>(coords.obj)->values;
+        if (values.size() < 6 || values.size() > 2048 || values.size() % 2)
+            throw std::runtime_error("expected 3..1024 pairs of coordinates");
+        std::vector<castrel::Point2> points;
+        points.reserve(values.size() / 2);
+        for (size_t i = 0; i < values.size(); i += 2) {
+            if (values[i].tag != CV_FLOAT || values[i + 1].tag != CV_FLOAT ||
+                !(std::abs(values[i].f) <= 1.e7 && std::abs(values[i + 1].f) <= 1.e7))
+                throw std::runtime_error("invalid polygon coordinate");
+            points.push_back({values[i].f, values[i + 1].f});
         }
-        images.push_back({int(img.width), int(img.height), std::move(tex)});
-        return cache[file] = int(images.size());
+        drawing.polygon(points, rgb, alpha);
+    }
+    void sprite(const CvValue* a) {
+        SDL_Rect source{dim(a[1].i, 0, 8192), dim(a[2].i, 0, 8192), dim(a[3].i, 1, 8192),
+                        dim(a[4].i, 1, 8192)};
+        drawing.sprite(a[0].i, source, a[5].f, a[6].f, a[7].f, a[8].f, a[9].f, a[10].f, a[11].f,
+                       a[12].i, a[13].i, a[14].i, a[15].f);
     }
     void poll() {
         input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live, preserveEdges);
@@ -247,6 +252,7 @@ struct Game final : Platform {
             render.reset(SDL_CreateSoftwareRenderer(canvas.get()));
             sdlCheck(render != nullptr);
         }
+        drawing.open(gpu.get(), render.get(), width, height);
         live = true;
         deadline = Clock::now();
         poll();
@@ -304,15 +310,14 @@ struct Game final : Platform {
     }
     void color(int64_t rgb) {
         uint32_t value = uint32_t(rgb);
-        if (gpu) {
-            ink = value;
-            return;
-        }
+        ink = value;
+        if (gpu) return;
         SDL_SetRenderDrawColor(render.get(), Uint8(value >> 16), Uint8(value >> 8), Uint8(value),
                                255);
     }
     void box(int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
+        if (drawing.active()) return drawing.rect(x + camX, y + camY, w, h, 0, ink, 1);
         if (gpu) return gpu->rectangle(x, y, w, h, ink);
         SDL_Rect dst{x, y, w, h};
         SDL_RenderFillRect(render.get(), &dst);
@@ -325,8 +330,8 @@ struct Game final : Platform {
                 y += size * 9;
                 continue;
             }
-            if (y >= height) return;
-            if (x >= width) continue;
+            if (!drawing.active() && y >= height) return;
+            if (!drawing.active() && x >= width) continue;
             auto rows = glyph(*s);
             for (int j = 0; j < 7; ++j)
                 for (int i = 0; i < 5; ++i)
@@ -380,8 +385,8 @@ struct Game final : Platform {
         case CV_GamepadAxis:
             return cv_float(input.axis(a[0].i, cv_chars(a[1])));
         case CV_Camera:
-            camX = a[0].f;
-            camY = a[1].f;
+            drawing.cameraX = camX = a[0].f;
+            drawing.cameraY = camY = a[1].f;
             break;
         case CV_ClearScreen:
             if (gpu) {
@@ -393,6 +398,10 @@ struct Game final : Platform {
             SDL_RenderClear(render.get());
             break;
         case CV_Pixel:
+            if (drawing.active()) {
+                drawing.rect(a[0].f, a[1].f, 1, 1, 0, a[2].i, 1);
+                break;
+            }
             color(a[2].i);
             if (gpu)
                 gpu->rectangle(x(0), y(1), 1, 1, ink);
@@ -400,10 +409,18 @@ struct Game final : Platform {
                 SDL_RenderDrawPoint(render.get(), x(0), y(1));
             break;
         case CV_Rect:
+            if (drawing.active()) {
+                drawing.rect(a[0].f, a[1].f, a[2].f, a[3].f, 0, a[4].i, 1);
+                break;
+            }
             color(a[4].i);
             box(x(0), y(1), pixel(a[2].f), pixel(a[3].f));
             break;
         case CV_Line:
+            if (drawing.active()) {
+                drawing.segment({a[0].f, a[1].f}, {a[2].f, a[3].f}, 1, a[4].i, 1);
+                break;
+            }
             color(a[4].i);
             if (gpu)
                 gpu->line(x(0), y(1), x(2), y(3), ink);
@@ -411,6 +428,11 @@ struct Game final : Platform {
                 SDL_RenderDrawLine(render.get(), x(0), y(1), x(2), y(3));
             break;
         case CV_Circle: {
+            if (drawing.active()) {
+                double r = a[2].f;
+                drawing.rect(a[0].f - r, a[1].f - r, 2 * r, 2 * r, r, a[3].i, 1);
+                break;
+            }
             color(a[3].i);
             int cx = x(0), cy = y(1), r = dim(pixel(a[2].f), 0, 8192);
             for (int j = std::max(-r, -cy); j <= std::min(r, height - 1 - cy); ++j) {
@@ -430,9 +452,7 @@ struct Game final : Platform {
             return cv_int(texture(asset(cv_chars(a[0]))));
         case CV_Blit: {
             auto id = a[0].i;
-            if (id <= 0 || uint64_t(id) > images.size())
-                throw std::runtime_error("invalid texture handle");
-            auto& sprite = images[id - 1];
+            auto& sprite = drawing.image(id);
             int w = sprite.width, h = sprite.height;
             SDL_Rect src{dim(a[1].i, 0, w), dim(a[2].i, 0, h), dim(a[3].i, 1, w),
                          dim(a[4].i, 1, h)};
@@ -441,6 +461,11 @@ struct Game final : Platform {
             int z = dim(a[7].i, 1, 32);
             SDL_Rect dst{x(5), y(6), src.w * z, src.h * z};
             if (dst.w > 8192 || dst.h > 8192) throw std::runtime_error("scaled sprite too large");
+            if (drawing.active()) {
+                drawing.sprite(id, src, a[5].f, a[6].f, dst.w, dst.h, 0, 0, 0, a[8].i, false,
+                               0xffffff, 1);
+                break;
+            }
             if (gpu) {
                 gpu->sprite(id, w, h, src, dst, a[8].i);
                 break;

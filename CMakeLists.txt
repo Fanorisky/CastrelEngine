@@ -19,7 +19,7 @@ if(CASTREL_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/graphics/gl.cpp
+add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/graphics/gl.cpp src/graphics/canvas.cpp
     src/graphics/geometry.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)

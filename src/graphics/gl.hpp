@@ -4,6 +4,8 @@
 #include <SDL_opengl.h>
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,13 +88,16 @@ class Device {
     Program basic;
     Layout layout;
     Buffer stream;
-    std::vector<Texture> textures;
+    std::vector<std::optional<Texture>> textures;
     GLint modeUniform, textureUniform;
     std::vector<Vertex> batch;
     bool spatial = false;
     GLuint image = 0;
+    int blend = 0;
+    SDL_Rect clip{-1, -1, -1, -1};
 
-    void prepare(bool perspective, GLuint texture);
+    void prepare(bool perspective, GLuint texture, int mode = 0,
+                 SDL_Rect bounds = {-1, -1, -1, -1});
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
 
@@ -108,7 +113,9 @@ class Device {
     void clear(uint32_t rgb);
     void rectangle(int x, int y, int w, int h, uint32_t rgb);
     void line(int x, int y, int x2, int y2, uint32_t rgb);
-    void upload(int w, int h, const unsigned char* rgba);
+    void upload(int w, int h, const unsigned char* rgba, int64_t replace = 0);
+    void release(int64_t handle);
+    void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);

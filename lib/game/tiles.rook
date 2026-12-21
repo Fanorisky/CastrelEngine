@@ -1,0 +1,96 @@
+namespace game.tiles
+import game
+import game.graphics as gfx
+
+class TileSet {
+    var image: Int
+    var width: Int
+    var height: Int
+    var columns: Int
+    var count: Int
+
+    constructor(image: Int, width: Int, height: Int) {
+        this.image = image
+        this.width = width
+        this.height = height
+        assert(width > 0 && height > 0, "invalid tile size")
+        this.columns = gfx.imageWidth(image) / width
+        this.count = this.columns * (gfx.imageHeight(image) / height)
+        assert(this.count > 0, "tile exceeds image")
+    }
+}
+
+// IDs start at one. Zero marks an empty cell.
+class TileLayer {
+    var tiles: TileSet
+    var cols: Int
+    var rows: Int
+    var offset: Vec2 = Vec2()
+    var visible: Bool = true
+    var opacity: Float = 1
+    var drawn: Int = 0
+    private var cells: [Int] = []
+
+    constructor(tiles: TileSet, cols: Int, rows: Int) {
+        this.tiles = tiles
+        this.cols = cols
+        this.rows = rows
+        assert(cols > 0 && rows > 0 && cols <= 4194304 / rows, "invalid layer size")
+        for i in 0..cols * rows { this.cells.push(0) }
+    }
+
+    fn at(col: Int, row: Int) -> Int {
+        if col < 0 || row < 0 || col >= this.cols || row >= this.rows { return 0 }
+        return this.cells[row * this.cols + col]
+    }
+    fn set(col: Int, row: Int, id: Int) {
+        assert(col >= 0 && row >= 0 && col < this.cols && row < this.rows, "cell outside layer")
+        assert(id >= 0 && id <= this.tiles.count, "unknown tile")
+        this.cells[row * this.cols + col] = id
+    }
+    fn fill(id: Int) {
+        assert(id >= 0 && id <= this.tiles.count, "unknown tile")
+        for i in 0..this.cells.length { this.cells[i] = id }
+    }
+
+    // Select a tile from a north/east/south/west mask table.
+    fn autotile(col: Int, row: Int, variants: [Int]) {
+        assert(variants.length == 16, "autotile needs sixteen variants")
+        if this.at(col, row) == 0 { return }
+        var mask = 0
+        if this.at(col, row - 1) > 0 { mask += 1 }
+        if this.at(col + 1, row) > 0 { mask += 2 }
+        if this.at(col, row + 1) > 0 { mask += 4 }
+        if this.at(col - 1, row) > 0 { mask += 8 }
+        this.set(col, row, variants[mask])
+    }
+
+    fn draw(view: Box) {
+        this.drawn = 0
+        if !this.visible || this.opacity <= 0 { return }
+        let s = this.tiles
+        let x = view.x - this.offset.x
+        let y = view.y - this.offset.y
+        let left = int(max(0, floor(x / s.width)))
+        let top = int(max(0, floor(y / s.height)))
+        let right = int(min(this.cols, ceil((x + view.w) / s.width)))
+        let bottom = int(min(this.rows, ceil((y + view.h) / s.height)))
+        if this.opacity < 1 { gfx.push(); gfx.opacity(this.opacity) }
+        for row in top..bottom {
+            for col in left..right {
+                let id = this.cells[row * this.cols + col] - 1
+                if id < 0 { continue }
+                blit(s.image, id % s.columns * s.width, id / s.columns * s.height, s.width, s.height,
+                     this.offset.x + col * s.width, this.offset.y + row * s.height, 1, false)
+                this.drawn += 1
+            }
+        }
+        if this.opacity < 1 { gfx.pop() }
+    }
+}
+
+class Map {
+    var layers: [TileLayer] = []
+    fn add(layer: TileLayer) { this.layers.push(layer) }
+    fn draw(view: Box) { for layer in this.layers { layer.draw(view) } }
+}

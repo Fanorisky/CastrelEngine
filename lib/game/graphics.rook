@@ -1,0 +1,71 @@
+namespace game.graphics
+import game
+
+extern fn castrelClip(x: Float, y: Float, width: Float, height: Float)
+extern fn castrelBlend(mode: Int)
+extern fn castrelOpacity(alpha: Float)
+extern fn castrelRect(x: Float, y: Float, width: Float, height: Float, radius: Float, rgb: Int, alpha: Float)
+extern fn castrelLine(x: Float, y: Float, endX: Float, endY: Float, thickness: Float, rgb: Int, alpha: Float)
+extern fn castrelPolygon(points: [Float], rgb: Int, alpha: Float)
+extern fn castrelSprite(handle: Int, sx: Int, sy: Int, sw: Int, sh: Int,
+                        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+                        pivotX: Float, pivotY: Float, flipX: Bool, flipY: Bool, rgb: Int, alpha: Float)
+extern fn castrelImageWidth(handle: Int) -> Int
+extern fn castrelImageHeight(handle: Int) -> Int
+
+const ALPHA = 1
+const ADD = 2
+const MULTIPLY = 3
+const OPAQUE = 4
+
+class Color {
+    var rgb: Int = 0xffffff
+    var alpha: Float = 1
+    fn red() -> Int { return this.rgb / 65536 % 256 }
+    fn green() -> Int { return this.rgb / 256 % 256 }
+    fn blue() -> Int { return this.rgb % 256 }
+    fn mix(other: Color, amount: Float) -> Color {
+        let t = clamp(amount, 0, 1)
+        return rgba(this.red() * (1 - t) + other.red() * t,
+                    this.green() * (1 - t) + other.green() * t,
+                    this.blue() * (1 - t) + other.blue() * t,
+                    this.alpha * (1 - t) + other.alpha * t)
+    }
+}
+
+fn rgba(red: Float, green: Float, blue: Float, alpha: Float) -> Color {
+    let r = int(clamp(red + 0.5, 0, 255))
+    let g = int(clamp(green + 0.5, 0, 255))
+    let b = int(clamp(blue + 0.5, 0, 255))
+    return Color(r * 65536 + g * 256 + b, clamp(alpha, 0, 1))
+}
+
+fn push() { castrelPush(1, 0, 0, 1, 0, 0) }
+fn pop() { castrelPop() }
+fn transform(x: Float, y: Float, angle: Float, sx: Float, sy: Float) {
+    let c = cos(angle)
+    let s = sin(angle)
+    castrelPush(c * sx, s * sx, -s * sy, c * sy, x, y)
+}
+fn clip(x: Float, y: Float, width: Float, height: Float) { castrelClip(x, y, width, height) }
+fn blend(mode: Int) { castrelBlend(mode) }
+fn opacity(alpha: Float) { castrelOpacity(alpha) }
+fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {
+    castrelRect(x, y, w, h, 0, color.rgb, color.alpha)
+}
+fn roundedRect(x: Float, y: Float, w: Float, h: Float, radius: Float, color: Color) {
+    castrelRect(x, y, w, h, radius, color.rgb, color.alpha)
+}
+fn disk(x: Float, y: Float, radius: Float, color: Color) {
+    castrelRect(x - radius, y - radius, radius * 2, radius * 2, radius, color.rgb, color.alpha)
+}
+fn thickLine(x: Float, y: Float, x2: Float, y2: Float, thickness: Float, color: Color) {
+    castrelLine(x, y, x2, y2, thickness, color.rgb, color.alpha)
+}
+fn polygon(points: [Vec2], color: Color) {
+    let coords: [Float] = []
+    for p in points { coords.push(p.x); coords.push(p.y) }
+    castrelPolygon(coords, color.rgb, color.alpha)
+}
+fn imageWidth(handle: Int) -> Int { return castrelImageWidth(handle) }
+fn imageHeight(handle: Int) -> Int { return castrelImageHeight(handle) }
