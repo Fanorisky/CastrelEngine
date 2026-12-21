@@ -90,6 +90,6 @@ A perfect run prints `Neon Relay clear: 12/12 CELLS    BEST COMBO 12`. The PNG c
 
 ## Test and integrate
 
-Run `ctest --test-dir build --output-on-failure -j 2` to test the runtime and compare source, bytecode, optimized native, and checked native executions. Graphics suites capture both software and OpenGL output. They run with virtual displays or headless drivers, without a physical display or speakers.
+Run `ctest --test-dir build --output-on-failure -j 2` to test the runtime and compare source, bytecode, optimized native, and checked native executions. Graphics suites capture both software and OpenGL output. They run with virtual displays or headless drivers, without a physical display or speakers. See the [measured game replay results](docs/performance.md) for the 1.0.0 and 1.1.0 comparison.
 
 For embedding, the [C++ host](examples/host) renders bytecode using the installed SDK. See the [development guide](CONTRIBUTING.md) for dependency pins, sanitizers, and packaging.
