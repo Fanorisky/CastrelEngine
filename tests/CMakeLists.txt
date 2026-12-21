@@ -38,7 +38,12 @@ target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL2::
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
-foreach(suite template game relay graphics input_api)
+add_executable(mixer_tests audio.cpp)
+target_include_directories(mixer_tests PRIVATE ../src/runtime)
+target_link_libraries(mixer_tests PRIVATE CastrelEngine::castrel_platform)
+add_test(NAME mixer COMMAND mixer_tests ${CMAKE_CURRENT_SOURCE_DIR}/../examples/moonkeep/assets/chime.wav)
+
+foreach(suite template game relay graphics input_api audio)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300
