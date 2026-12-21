@@ -1,0 +1,21 @@
+# Focus, type UTF-8, choose the warm palette and lower the rate.
+0 tab
+1 ctrl a
+2 text=Étoile
+3 tab
+4 right
+5 pad0_dpad_down
+6 pad0_dpad_left
+7 mouse=118,307 mouse1
+8 mouse=160,307 mouse1
+9 mouse=160,307
+10 mouse=35,351 mouse1
+11 mouse=35,351
+12 space
+13 mouse=71,414 mouse1
+14 mouse=71,414
+15 pad0_b
+16 right
+22 pad0_leftx=0.6
+24 pad0_a
+25

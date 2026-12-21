@@ -1,0 +1,184 @@
+import game
+import game.debug as debug
+import game.graphics as gfx
+import game.input as input
+import game.math as math
+import game.text as fonts
+import three
+import three.effects as effects
+import three.camera as camera
+import three.light as lights
+import three.environment as environment
+import three.particles as particles
+import three.scene as scene
+
+const Paper = 0xf2e7dc
+const Muted = 0xb9b7d0
+const Night = 0x10172a
+const Gilt = 0xffd494
+
+class Gallery extends App {
+    var world: scene.World = scene.World()
+    var sky: environment.Environment = environment.Environment()
+    var model: Mesh3DModel = Mesh3DModel()
+    var stage: [scene.Node3D] = []
+    var orbit: camera.Orbit = camera.Orbit()
+    var sparkle: particles.Emitter3D = particles.Emitter3D(4107)
+    var post: effects.PostProcess = effects.PostProcess()
+    var overlay: debug.Overlay = debug.Overlay()
+    var body: fonts.Font = fonts.Font(0, 13)
+    var heading: fonts.Font = fonts.Font(0, 20)
+    var color: Float = 0
+    var inspecting: Bool = false
+    var filter: Bool = false
+    var showStats: Bool = false
+    var elapsed: Float = 0
+    var distance: Float = 28
+    var initialYaw: Float = 0.32
+    var initialPitch: Float = 0.37
+
+    override fn init() {
+        this.model.load("cloudstep.glb")
+        let root = scene.Node3D()
+        root.imported = true
+        root.mesh = this.model.share()
+        root.rotation.y = 0.015
+        this.stage = [root]
+        this.world.addChild(root)
+
+        this.orbit.target = Vec3(0, -0.25, 0)
+        this.orbit.distance = this.distance
+        this.orbit.yaw = this.initialYaw
+        this.orbit.pitch = this.initialPitch
+        this.orbit.fov = 40
+        this.world.camera = this.orbit
+        this.sky.skybox(texture("dusk.png"))
+        this.sky.light = 0xffddb5
+        this.sky.intensity = 2.1
+        this.sky.ambient = 0.47
+        this.sky.shadows(512, 24, 0.26)
+        this.sky.linearFog(31, 69, 0x877caa)
+        this.world.sky = this.sky
+
+        let sun = lights.Spot(Vec3(-10, 14, 1), Vec3(0.52, -0.74, -0.39),
+                                   0xffe0bd, 185, 46)
+        sun.cone(0.74, 1.12)
+        this.world.addSpotLight(sun)
+        let fill = lights.Point(Vec3(4, 5, -11), 0x6b9bff, 86, 24)
+        this.world.addLight(fill)
+        let bounce = lights.Point(Vec3(-9, 1, 8), 0xff8f70, 48, 19)
+        this.world.addLight(bounce)
+
+        this.sparkle.position = Vec3(0, 4.25, 0)
+        this.sparkle.rate = 11
+        this.sparkle.capacity = 128
+        this.sparkle.speed = 0.22
+        this.sparkle.lifetime = 2.4
+        this.sparkle.size = 0.08
+        this.sparkle.endSize = 0.025
+        this.sparkle.gravity = 0.008
+        this.sparkle.color = gfx.Color(0xffe1a4, 0.94)
+        this.sparkle.endColor = gfx.Color(0xb5ccff, 0)
+        this.world.addChild(this.sparkle)
+
+        this.body = fonts.load("DejaVuSans.ttf", 13)
+        this.heading = fonts.Font(this.body.handle, 20)
+        this.post.bloom = 0.34
+        this.post.threshold = 0.55
+        this.post.vignette = 0.26
+        this.post.exposure = 1.04
+        this.post.contrast = 1.035
+        this.post.saturation = 1.12
+        this.post.fxaa = true
+        this.post.tint = 0xfff2e1
+    }
+
+    override fn update(dt: Float) {
+        this.elapsed += dt
+        if pressed("escape") || gamepadPressed(0, "b") { quit() }
+        if pressed("space") || gamepadPressed(0, "a") { this.inspecting = !this.inspecting }
+        if pressed("f") { this.filter = !this.filter }
+        if pressed("i") { this.showStats = !this.showStats }
+        if down("mouse1") {
+            this.orbit.yaw -= input.mouseDeltaX() * 0.006
+            this.orbit.pitch -= input.mouseDeltaY() * 0.006
+        }
+        this.orbit.yaw += (gamepadAxis(0, "leftx") * 1.4) * dt
+        if down("left") || gamepadDown(0, "dpad_left") { this.orbit.yaw -= dt * 0.75 }
+        if down("right") || gamepadDown(0, "dpad_right") { this.orbit.yaw += dt * 0.75 }
+        if down("up") || gamepadDown(0, "dpad_up") { this.orbit.pitch += dt * 0.45 }
+        if down("down") || gamepadDown(0, "dpad_down") { this.orbit.pitch -= dt * 0.45 }
+        if mouseWheelY() > 0 || pressed("equals") { this.distance -= 1.1 }
+        if mouseWheelY() < 0 || pressed("minus") { this.distance += 1.1 }
+        this.distance = clamp(this.distance, 17, 43)
+        this.orbit.pitch = clamp(this.orbit.pitch, 0.1, 0.95)
+        if !this.inspecting { this.orbit.yaw += dt * 0.11 }
+        this.orbit.distance = this.distance
+        this.orbit.apply()
+        this.sparkle.emitting = this.distance <= 33
+        this.world.update(dt)
+    }
+
+    private fn compass() {
+        let mx = 806
+        let my = 75
+        gfx.disk(mx, my, 25, gfx.Color(0x12172d, 0.82))
+        gfx.disk(mx, my, 21, gfx.Color(0x292c48, 0.9))
+        gfx.thickLine(mx - 15, my, mx + 15, my, 1, gfx.Color(0x74748d, 0.7))
+        gfx.thickLine(mx, my - 15, mx, my + 15, 1, gfx.Color(0x74748d, 0.7))
+        let dx = sin(this.orbit.yaw) * 13
+        let dy = cos(this.orbit.yaw) * 13
+        gfx.thickLine(mx, my, mx + dx, my + dy, 2, gfx.Color(Gilt))
+        gfx.disk(mx, my, 2, gfx.Color(Paper))
+    }
+
+    override fn draw() {
+        clear(Night)
+        this.world.draw()
+        if this.filter { this.post.apply() }
+        rect(0, 0, 880, 62, 0x0c1120)
+        rect(0, 61, 880, 1, 0x34334b)
+        gfx.rectangle(0, 62, 880, 407, gfx.Color(0x10172a, 0.17))
+        this.heading.draw("CLOUDSTEP", 24, 12, gfx.Color(Paper))
+        this.body.draw("THE FLOATING OBSERVATORY", 26, 38, gfx.Color(Muted))
+        gfx.disk(332, 32, 3, gfx.Color(0x98edce))
+        this.body.draw("STATIC GLTF 2.0   /   153 NODES   /   PBR", 346, 25, gfx.Color(Paper))
+        this.compass()
+
+        gfx.rectangle(0, 469, 880, 51, gfx.Color(0x0b1020, 0.92))
+        rect(0, 469, 880, 1, 0x34334b)
+        this.body.draw("ARROWS / STICK   ORBIT", 23, 482, gfx.Color(Paper))
+        this.body.draw("DRAG   LOOK AROUND", 23, 500, gfx.Color(Muted))
+        rect(198, 484, 1, 25, 0x34334b)
+        this.body.draw("WHEEL   ZOOM", 217, 482, gfx.Color(Paper))
+        this.body.draw("SPACE   PAUSE ORBIT", 217, 500, gfx.Color(Muted))
+        rect(394, 484, 1, 25, 0x34334b)
+        if hasGPU() {
+            this.body.draw("F   GPU POST PROCESS", 412, 482, gfx.Color(Paper))
+            this.body.draw("BLOOM   FXAA   GRADE", 412, 500, gfx.Color(Muted))
+        } else {
+            this.body.draw("SOFTWARE PREVIEW", 412, 482, gfx.Color(Paper))
+            this.body.draw("DEPTH   LIGHT   FOG", 412, 500, gfx.Color(Muted))
+        }
+        rect(611, 484, 1, 25, 0x34334b)
+        this.body.draw("I   RENDER STATS", 629, 482, gfx.Color(Paper))
+        this.body.draw("${int(300 + 52 * sin(this.elapsed))} m ABOVE THE CLOUDS", 629, 500,
+                       gfx.Color(0xc3b8ee))
+        if this.filter && hasGPU() {
+            gfx.disk(856, 46, 3, gfx.Color(0x85e3c1))
+        }
+        if this.showStats { this.overlay.draw(22, 72) }
+    }
+
+    override fn shutdown() {
+        this.world.dispose()
+        this.sparkle.dispose()
+        this.model.release()
+    }
+}
+
+fn main() {
+    let config = GameConfig(880, 520, "Cloudstep Observatory  /  Castrel Engine", 1)
+    config.quitOnEscape = false
+    runWithConfig(Gallery(), config)
+}

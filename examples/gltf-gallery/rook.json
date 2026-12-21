@@ -1,0 +1,5 @@
+{
+  "name": "cloudstep",
+  "entry": "gallery.rook",
+  "dependencies": {}
+}

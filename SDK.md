@@ -1,35 +1,40 @@
 # Castrel Engine SDK for Linux
 
-The SDK contains the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and three native demos with source and assets. Keep the extracted directory intact. The executables require compatible OpenGL, SDL2, libpng, and C++ runtime libraries.
+The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and five native demos with their source and assets. Keep the extracted directory intact. Executables need compatible SDL2, OpenGL, PNG, JPEG, FreeType, libsndfile, and C++ runtime libraries.
 
 <p align="center">
-  <img src="docs/media/gameplay.png" width="32%" alt="Moonkeep">
-  <img src="docs/media/relay-play.png" width="32%" alt="Neon Relay">
-  <img src="docs/media/citadel.png" width="32%" alt="Citadel">
+  <img src="docs/media/gameplay.png" width="31%" alt="Moonkeep platform game">
+  <img src="docs/media/workshop.png" width="31%" alt="Castrel Workshop with a glowing particle emitter">
+  <img src="docs/media/cloudstep.png" width="31%" alt="Cloudstep floating observatory">
 </p>
 
 ## Play a demo
 
-Run a command from the extracted SDK directory.
+Run commands from the extracted SDK directory.
 
 | Command | Controls |
 | --- | --- |
 | `games/moonkeep/moonkeep` | Enter to start, Left and Right to move, Space to jump |
 | `games/relay/relay` | Enter to start, Left and Right to change lanes |
 | `games/citadel/citadel` | Arrow keys to orbit, Space to toggle automatic rotation |
+| `games/workshop/workshop` | Tab to focus controls, arrows or a controller stick to move, Space or A to pulse |
+| `games/cloudstep/cloudstep` | Arrow keys or a controller stick to orbit, drag to look, wheel to zoom, F to apply OpenGL filters |
 
-In Moonkeep and Neon Relay, press **P** to pause and **R** to restart. **Esc** exits any demo.
+In Moonkeep and Neon Relay, press **P** to pause and **R** to restart. **Esc** exits the demos.
 
-For a machine without a display, render a recorded run to a PNG.
+For a machine without a display, render a recorded run to PNG.
 
 ```sh
 games/relay/relay --headless --frames 820 \
   --input examples/relay/perfect.input --screenshot relay.png
+
+games/cloudstep/cloudstep --headless --renderer gl --frames 42 \
+  --input examples/gltf-gallery/orbit.input --screenshot cloudstep.png
 ```
 
 ## Create a game
 
-Set your shell's path to the tools in this SDK. Leave `ROOK_HOME` unset for automatic detection.
+Set your shell path to the tools in this SDK. Leave `ROOK_HOME` unset for automatic detection.
 
 ```sh
 export PATH="$PWD/bin:$PATH"
@@ -38,11 +43,11 @@ rook test demo
 rook run demo --watch
 ```
 
-For native builds, install a C11 and C++20 toolchain with the OpenGL, SDL2, and libpng development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libgl-dev libsdl2-dev libpng-dev`.
+For native development, install a C11 and C++20 toolchain with the SDL2, OpenGL, PNG, JPEG, FreeType, and libsndfile development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libgl-dev libsdl2-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev`.
 
 ```sh
 rook bundle demo -o dist/demo
 dist/demo/demo
 ```
 
-Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), and [release notes](CHANGELOG.md). For a different CPU architecture or incompatible system libraries, use the source archive and follow its README.
+Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), and [release notes](CHANGELOG.md). Workshop and Cloudstep include the DejaVu Sans font and its license in their asset directories. For a different CPU architecture or incompatible system libraries, rebuild from the [source archive](README.md).

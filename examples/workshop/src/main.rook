@@ -1,0 +1,198 @@
+import game
+import game.animation as animation
+import game.graphics as gfx
+import game.input as input
+import game.math as math
+import game.particles as particles
+import game.text as fonts
+import game.ui as ui
+
+const Ink = 0xf0f1fd
+const Subtle = 0xacb1cd
+const Border = 0x323451
+
+// One rotated ellipse passes behind the emitter, another passes in front.
+fn orbit(x: Float, y: Float, radius: Float, tilt: Float, phase: Float, color: Int) {
+    let ink = gfx.Color(color, 0.46)
+    gfx.transform(x, y, tilt, 1, 1)
+    var px = radius
+    var py = 0.0
+    for i in 1..97 {
+        let angle = math.TAU * i / 96
+        let nextX = radius * cos(angle)
+        let nextY = radius * 0.32 * sin(angle)
+        gfx.thickLine(px, py, nextX, nextY, 1.1, ink)
+        px = nextX
+        py = nextY
+    }
+    let sx = radius * cos(phase)
+    let sy = radius * 0.32 * sin(phase)
+    gfx.disk(sx, sy, 12, gfx.Color(color, 0.12))
+    gfx.disk(sx, sy, 6, gfx.Color(color, 0.4))
+    gfx.disk(sx, sy, 3, gfx.Color(Ink))
+    gfx.pop()
+}
+
+class Workshop extends App {
+    var controls: input.InputMap = input.InputMap()
+    var root: ui.Root = ui.Root()
+    var name: ui.TextInput = ui.TextInput(26, 117, 230, 36)
+    var palette: ui.Tabs = ui.Tabs(["Polar", "Solar", "Iris"], 26, 201, 230, 37)
+    var intensity: ui.Slider = ui.Slider(26, 298, 230)
+    var autoEmit: ui.CheckBox = ui.CheckBox("Continuous emission", 26, 343)
+    var burst: ui.Button = ui.Button("Send pulse", 26, 394, 230, 42)
+    var emitter: particles.Emitter2D = particles.Emitter2D(827)
+    var pulse: animation.Tween = animation.Tween(0, 1, 0.9)
+    var body: fonts.Font = fonts.Font(0, 15)
+    var small: fonts.Font = fonts.Font(0, 13)
+    var heading: fonts.Font = fonts.Font(0, 20)
+    var logo: Int = 0
+    var elapsed: Float = 0
+    var x: Float = 581
+    var colors: [Int] = [0x61e4de, 0xffbd70, 0xc3a0ff]
+    var accents: [Int] = [0x9b84ff, 0xff618a, 0xff89e4]
+
+    private fn send() {
+        this.emitter.emit(96)
+        this.pulse.reset()
+    }
+
+    override fn init() {
+        this.controls.bindAxis("move", "left", "right")
+        this.controls.bindGamepadAxis("move", 0, "leftx", 1)
+        this.controls.bind("pulse", "space")
+        this.controls.bindGamepad("pulse", 0, "a")
+        this.controls.stickDeadzone = 0.2
+        this.logo = texture("castrel.png")
+        this.body = fonts.load("DejaVuSans.ttf", 15)
+        this.small = fonts.Font(this.body.handle, 13)
+        this.heading = fonts.Font(this.body.handle, 20)
+        let theme = this.root.theme
+        theme.surface = 0x414566
+        theme.field = 0x0e1022
+        theme.foreground = Ink
+        theme.muted = Subtle
+        theme.hover = 0x98eff2
+        theme.focus = 0xffd78d
+        theme.radius = 6
+        theme.useFont(this.body)
+        this.root.width = 880
+        this.root.height = 520
+        this.name.value = "Aurora"
+        this.name.maxBytes = 32
+        this.name.placeholder = "Untitled"
+        this.root.add(this.name)
+        this.root.add(this.palette)
+        this.intensity.value = 0.72
+        this.root.add(this.intensity)
+        this.autoEmit.checked = true
+        this.root.add(this.autoEmit)
+        this.burst.style.foreground = 0x101329
+        this.burst.clicked.connect(fn(unused: Int) { this.send() })
+        this.root.add(this.burst)
+
+        this.emitter.x = this.x
+        this.emitter.y = 268
+        this.emitter.speed = 148
+        this.emitter.lifetime = 1.22
+        this.emitter.size = 6
+        this.emitter.endSize = 1
+        this.emitter.capacity = 384
+        this.pulse.easing = animation.OUT_QUAD
+        this.send()
+    }
+
+    override fn update(dt: Float) {
+        this.elapsed += dt
+        if pressed("escape") || gamepadPressed(0, "b") {
+            if this.root.focus.focused() { this.root.focus.clear() }
+            else { quit() }
+        }
+        this.root.update()
+        if !this.root.focus.focused() {
+            this.x = clamp(this.x + this.controls.axis("move") * dt * 180, 450, 712)
+            this.emitter.x = this.x
+            if this.controls.wasPressed("pulse") { this.send() }
+        }
+        this.pulse.update(dt)
+        let color = this.colors[this.palette.selected]
+        this.root.theme.accent = color
+        this.burst.style.fill = color
+        this.emitter.color = color
+        this.emitter.endColor = this.accents[this.palette.selected]
+        this.emitter.active = this.autoEmit.checked
+        this.emitter.rate = this.intensity.value * 180
+        this.emitter.update(dt)
+    }
+
+    private fn preview() {
+        let x = this.x
+        let y = this.emitter.y
+        let color = this.emitter.color
+        let accent = this.emitter.endColor
+        let t = this.elapsed
+        gfx.push()
+        gfx.clip(283, 64, 597, 407)
+        for i in 0..19 { rect(293 + i * 32, 64, 1, 407, 0x191c34) }
+        for i in 0..13 { rect(283, 76 + i * 32, 597, 1, 0x191c34) }
+        for i in 0..16 {
+            gfx.disk(x, y, 188 - i * 11, gfx.Color(accent, 0.023 + i * 0.003))
+        }
+        let radius = 38 + this.pulse.value * 131
+        gfx.disk(x, y, radius, gfx.Color(color, (1 - this.pulse.value) * 0.15))
+        orbit(x, y, 138, t * 0.19 - 0.72, t * 1.8, color)
+        orbit(x, y, 118, t * 0.19 + 0.62, -t * 2.3, accent)
+        orbit(x, y, 104, t * 0.19 + 1.7, t * 2.4, color)
+        this.emitter.draw()
+        let glow = 22 + sin(t * 3) * 2 + (1 - this.pulse.value) * 12
+        for i in 0..12 {
+            gfx.disk(x, y, glow + (12 - i) * 4, gfx.Color(color, i * 0.013))
+        }
+        gfx.disk(x, y, glow, gfx.Color(color))
+        gfx.disk(x - 2, y - 2, glow * 0.77, gfx.Color(0xf2ffff))
+        gfx.pop()
+    }
+
+    override fn draw() {
+        clear(0x111329)
+        rect(0, 0, 282, 471, 0x1c1e36)
+        this.preview()
+        rect(0, 0, 880, 64, 0x191b32)
+        rect(282, 64, 1, 407, Border)
+        rect(0, 63, 880, 1, Border)
+        rect(0, 471, 880, 1, Border)
+        blit(this.logo, 0, 0, 40, 40, 18, 12, 1, false)
+        this.heading.draw("Castrel Workshop", 68, 19, gfx.Color(Ink))
+        this.body.draw("Particle editor", 306, 22, gfx.Color(Subtle))
+        let accent = gfx.Color(this.emitter.color)
+        this.small.draw("Emitter name", 26, 91, gfx.Color(Subtle))
+        this.small.draw("Palette", 26, 176, gfx.Color(Subtle))
+        this.small.draw("Emission rate", 26, 269, gfx.Color(Subtle))
+        this.small.drawBox("${int(this.emitter.rate)} / s", 26, 269, 230, fonts.RIGHT, accent)
+        this.root.draw()
+        var title = this.name.value
+        if title.length == 0 { title = this.name.placeholder }
+        gfx.push()
+        gfx.clip(306, 84, 380, 30)
+        this.heading.draw(title, 306, 83, gfx.Color(Ink))
+        gfx.pop()
+        this.small.drawBox("${this.emitter.count()} particles", 646, 87, 208, fonts.RIGHT, accent)
+        var status = "Live"
+        if !this.autoEmit.checked { status = "Idle" }
+        gfx.disk(810, 32, 4, accent)
+        this.body.draw(status, 822, 22, gfx.Color(Ink))
+        this.small.draw("Tab   Switch control", 26, 488, gfx.Color(Subtle))
+        if this.root.focus.focused() {
+            this.small.draw("Enter / A   Activate         Esc / B   Return to preview", 306, 488, gfx.Color(Ink))
+        } else {
+            this.small.draw("← → / Stick   Move        Space / A   Pulse        Esc   Quit", 306, 488, gfx.Color(Ink))
+        }
+    }
+}
+
+fn main() {
+    let config = GameConfig(880, 520, "Castrel Workshop", 1)
+    config.quitOnEscape = false
+    config.resizable = true
+    runWithConfig(Workshop(), config)
+}

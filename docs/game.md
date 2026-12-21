@@ -2,7 +2,133 @@
 
 [Overview](../README.md) · [Neon Relay walkthrough](relay.md) · [Rook language guide](https://github.com/Fanorisky/RookLang/blob/main/docs/language.md)
 
-Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game module](../lib/game.rook), the [3D module](../lib/three.rook), and a CastleVM build with SDL2 and PNG support.
+Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game modules](../lib), the [`three` module](../lib/three.rook), and a CastleVM build with Castrel's shared platform runtime.
+
+## Rook API modules
+
+Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, while the native platform handles graphics, audio, files, and input.
+
+| Module | API |
+| --- | --- |
+| `game` | Fixed-step loop, scene lifecycle, 2D scene graph, vectors, sprites, and legacy drawing |
+| `game.animation` | Scalar tweens, easing, sequences, parallel tracks, and completion signals |
+| `game.assets` | Typed asset tickets, asynchronous preloading, caching, reference counts, and reload |
+| `game.audio` | 32-voice stereo mixer, streaming music, buses, panning, pitch, seeking, and fades |
+| `game.camera` | Smooth follow, zoom, screen and world conversion, and camera shake |
+| `game.debug` | Frame time, renderer capabilities, draw counts, and bounds overlays |
+| `game.events` | Typed signals with one-shot subscriptions and owner or group management |
+| `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, and thick lines |
+| `game.input` | Keyboard, mouse, text, gamepads, action maps, analog axes, and deterministic replay |
+| `game.math` | Interpolation, movement, angles, and reproducible random streams |
+| `game.particles` | Bounded 2D emitters with lifetime, gravity, and color and size curves |
+| `game.save` | Typed save slots, JSON access, and user preferences |
+| `game.sprites` | Atlas regions, nine-slice panels, scene sprites, and animation clips |
+| `game.state` | Scene stack transitions, state machines, stopwatches, countdowns, and object pools |
+| `game.tasks` | Tick-based callbacks and coroutine scheduling with owner and group controls |
+| `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
+| `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
+| `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |
+| `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
+| `three.camera` | Perspective, orthographic, orbit, and free cameras |
+| `three.debug` | Renderer features, per-frame counters, and 2D and 3D debug drawing |
+| `three.effects` | OpenGL render targets, bloom, FXAA, vignette, color grading, and tint |
+| `three.environment` | Sky gradients and panorama backgrounds, fog, and shadow controls |
+| `three.light` | Sun, point lights, and cone-configured spotlights |
+| `three.material` | Reusable PBR materials and texture map settings |
+| `three.math` | Quaternions, 4x4 transforms, vectors, and planes |
+| `three.mesh` | Static mesh loading and cube, plane, sphere, cylinder, cone, and torus primitives |
+| `three.particles` | Camera-facing 3D billboards and bounded particle emitters |
+| `three.scene` | Hierarchical 3D worlds, node lifecycle, lights, visibility, and level-of-detail selection |
+
+Import a module through an alias, for example `import game.input as input`. Existing functions such as `rect`, `blit`, `text`, and `triangle3D` remain usable. Rendering, resources, audio, and input run through the same platform for source, CastleVM, and native builds.
+
+### Lifecycle and simulation
+
+`GameConfig` controls logical resolution, window title, fullscreen, vsync, resizability, presentation rate, and fixed simulation rate. `runWithConfig` calls `init`, `resize`, `pause`, `resume`, `shutdown`, and `dispose` at their corresponding lifecycle points. Its simulation defaults to 60 updates per second. Replays and headless runs advance exactly one simulation tick per presented frame.
+
+`Node2D` stores local position, rotation, and scale and resolves its global transform through its parent chain. Add and remove nodes during update safely. `Node3D` provides the same parent transform model for 3D. Scene stacks handle push, pop, replace, and cross fades. The task scheduler, signal connections, pools, and animation timelines let gameplay own and cancel work explicitly.
+
+### Input and rendering
+
+`InputMap` supports keyboard, mouse, gamepad buttons, and analog axes. The replay format records held keys and controller buttons alongside per frame wheel, pointer, text, resize, and controller axis data. Replay does not depend on attached hardware. Call `consume()` between multiple simulation ticks that share one presentation frame.
+
+The 2D renderer accepts nested transforms, rectangular clipping, opacity and alpha, additive and multiply blends, rounded rectangles, thick lines, polygons, rotated or flipped sprites, and nine slice images. `TileLayer.draw(view)` limits work to the visible tile region and reports how many cells it drew. `Camera2D` offers smooth following, zoom, coordinate conversion, and shake.
+
+`game.text` supports TTF and OTF fonts. `measure` reports dimensions, while `drawBox` takes a top-left position, optional wrap width, and left, center, or right alignment. UTF-8 input comes from `typedText()` and `TextInput` handles caret movement, selection, deletion, and cursor display.
+
+### Assets, audio, and saves
+
+`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to check file timestamps. Release a ticket when its owner is finished.
+
+`Sound` exposes loaded effects and `Music` streams longer tracks. `Voice` controls volume, pan, pitch, and playback position. `AudioBus` has independent volume, pause, resume, and stop controls. Fades and crossfades advance on simulation ticks, so recorded tests can reproduce voice state. The built-in `tone` function remains available for short synthesized cues.
+
+`SaveData` and `Preferences` store typed values as JSON under the platform user data directory. Writes replace the previous file atomically. JSON asset tickets also use atomic reload behavior.
+
+### 3D models
+
+`Mesh3DModel` loads OBJ, glTF 2.0, and GLB assets. glTF import retains static node hierarchy, indexed triangle geometry, UV coordinates, base color, metallic and roughness factors, and embedded or external base color images. The GPU renderer uses instancing and physically based lighting with up to 16 point or spot lights. Static meshes can also use normal, surface, emissive, and occlusion maps when loaded from glTF.
+
+The software renderer draws 3D meshes with depth testing, perspective or orthographic projection, base color, UV base color textures, basic lighting, and fog. It does not apply GPU shadow maps or the additional PBR texture channels. glTF skeletal animation, morph targets, and Draco compression are outside this static model loader.
+
+## Input maps and UTF-8 text
+
+An `InputMap` keeps gameplay controls separate from specific keys and controllers. Keyboard and mouse sources can be combined with named gamepad buttons. Analog stick bindings use a configurable dead zone. A button binding can be rebound at runtime, and `pressed()` and `released()` report simulation-tick edges.
+
+```rook
+import game
+import game.input as input
+
+fn main() {
+    window(96, 64, "Input", 1)
+    let actions = input.InputMap()
+    actions.bind("confirm", "enter")
+    actions.bind("confirm", "mouse1")
+    actions.bindGamepad("confirm", 0, "a")
+    actions.bindAxis("move", "left", "right")
+    actions.bindGamepadAxis("move", 0, "leftx", 1)
+    actions.stickDeadzone = 0.2
+    present()
+}
+```
+
+A replay records held inputs by tick. Optional tokens describe pointer, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
+
+`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` expose byte-offset ranges. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
+
+## Compose 2D interfaces
+
+A `ui.Root` lays out children and manages pointer hit tests, modal focus, keyboard navigation, and controller navigation. Containers reflow when their controls or available geometry change. Each control can override fill, text color, radius, or padding through its style.
+
+```rook
+import game
+import game.ui as ui
+
+fn main() {
+    window(160, 96, "Menu", 1)
+    let root = ui.Root()
+    root.width = 160
+    root.height = 96
+    root.add(ui.Button("Continue", 12, 12, 136, 26))
+    root.add(ui.CheckBox("Sound", 12, 48))
+    root.update()
+    clear(0x101522)
+    root.draw()
+    present()
+}
+```
+
+See [Castrel Workshop](../examples/workshop) for a running text editor, palette tabs, a rate slider, continuous and burst particle emission, and the same controls through keyboard or gamepad input.
+
+## Render a 3D world
+
+`three.scene.World` owns a camera, environment, local lights, and a node tree. A loaded static glTF scene keeps its imported node hierarchy and can share GPU geometry across instances. `three.environment.Environment` accepts an equirectangular panorama. Software rendering previews scene geometry, textures, lighting, and fog. `three.effects` render targets and post-processing currently require OpenGL.
+
+<p align="center">
+  <img src="media/cloudstep-software.png" width="48%" alt="Cloudstep Observatory in the software renderer">
+  <img src="media/cloudstep.png" width="48%" alt="Cloudstep Observatory with OpenGL shadows and post-processing">
+</p>
+
+[Cloudstep Observatory](../examples/gltf-gallery) demonstrates the full scene path with 153 static nodes and embedded base, surface, normal, emissive, and occlusion textures. Use the keyboard, gamepad, pointer, and replay in that project to inspect the scene.
 
 ## Your first scene
 
@@ -173,7 +299,7 @@ Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an of
 
 ## Indexed 3D scenes
 
-The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to four point lights can be added during a scene pass.
+The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to 16 local point or spot lights can be submitted in one scene pass.
 
 ```rook
 import game

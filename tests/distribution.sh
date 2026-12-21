@@ -59,3 +59,18 @@ done
 "$prefix/games/citadel/citadel" --headless --frames 8 --screenshot citadel.png
 test -s citadel.png
 cmp bytecode.png citadel.png
+for project in workshop gltf-gallery; do
+    if [[ "$project" == workshop ]]; then
+        folder=workshop
+        binary=workshop
+        replay="$prefix/tests/cases/workshop.input"
+    else
+        folder=gltf-gallery
+        binary=cloudstep
+        replay="$prefix/examples/gltf-gallery/orbit.input"
+    fi
+    flags=(--headless --renderer software --frames 42 --input "$replay")
+    rook run "$prefix/examples/$project" "${flags[@]}" --screenshot "$project-source.png"
+    "$prefix/games/$binary/$binary" "${flags[@]}" --screenshot "$project-bundle.png"
+    cmp "$project-source.png" "$project-bundle.png"
+done

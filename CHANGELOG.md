@@ -1,14 +1,36 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-- Render windowed games through OpenGL 3.3 Core with batched canvas commands, depth-tested triangles, and logical-resolution screenshots. Select `auto`, `gl`, or `software` with `--renderer`.
+Version 1.1 expands Castrel's Rook game API across input, lifecycle, 2D, UI, audio, assets, persistence, 3D scenes, and post-processing. The same game scripts run in the Rook runner, CastleVM, and native bundles.
 
-- Build against Rook with native scalar and record optimizations, contiguous local buffers, and optional single-precision `Float32` values.
-- Run RBC 4 games on CastleVM with reusable call frames and specialized value operations.
-- Support `-O2`, `-O3`, `--lto`, and `--cpu-native` for native builds and bundles.
-- Load indexed OBJ meshes and render 3D scenes with instances, materials, lighting, fog, and directional shadows.
-- Preview indexed 3D scenes with the software renderer using perspective projection, depth testing, and lighting.
+### Game API
+
+- Add input action maps for keyboard, mouse, and gamepad buttons and axes, with analog dead zones, edge events, Unicode text entry, relative cursor control, and deterministic input replay.
+- Add fixed-step simulation, configurable presentation rate, window resize and focus lifecycle, pause and resume callbacks, and scene stacks with fade transitions.
+- Add hierarchical 2D nodes, local and global transforms, named atlas regions, nine-slice sprites, animation clips, visible tile layers, orthogonal autotiling, and camera follow, zoom, and shake.
+- Add color- and alpha-aware drawing, nested affine transforms, clipping, blend modes, rounded rectangles, thick lines, polygons, rotated and flipped sprites, and tinting.
+- Add tween sequences and timelines, easing, typed signals, cancellable coroutine tasks, cooldowns, timers, state machines, reusable pools, and bounded 2D particle emitters.
+- Add themed UI, row, column and grid layouts, scroll views, menus, modal dialogs, tabs, dropdowns, text input with UTF-8 caret movement and selection, and keyboard and gamepad focus navigation.
+- Add stereo sound and streamed music, 32 mixer voices, playback control, four audio buses, fades, panning, pitch adjustment, WAV and OGG decoding, and deterministic headless audio state.
+- Add FreeType text measurement, wrapping, kerning and glyph atlases, typed asynchronous asset tickets with main-thread publication, reference counts, reload, and JSON save data and preferences with atomic file replacement.
+
+### 3D and rendering
+
+- Add quaternion and matrix math, hierarchical 3D nodes and worlds, perspective and orthographic cameras, cube, plane, sphere, cylinder, cone and torus meshes, and colored point and spot lights.
+- Import static glTF 2.0 and GLB scenes with node hierarchies, indexed primitives, PBR materials, external and embedded textures, alpha modes, and unlit materials. Animated, skinned and morph-target models are outside this release.
+- Extend the OpenGL renderer with PBR material maps, transparent materials, wireframe, and up to 16 local lights. Software rendering previews static model geometry, base textures, lighting, and fog. GPU shadow maps, advanced PBR texture channels, and post-processing require OpenGL.
+- Add reusable OpenGL render targets, bloom, FXAA, vignette, color grading, 3D billboards, particle emitters, and renderer diagnostics.
+- Keep existing source, RBC 4 bytecode, native builds, indexed meshes, instancing, and headless replay workflows available.
+
+### Examples and verification
+
+- Add **Castrel Workshop**, a keyboard and gamepad-driven UI and particle editor, and **Cloudstep Observatory**, a generated 153-node glTF gallery with embedded textures.
+- Test Rook, bytecode, and optimized and checked native builds across the software and OpenGL renderers.
+- Reduce the software 3D rasterizer's per-pixel edge work while preserving exact baseline PNG output. Measure native and VM game replays against identical seeded frame inputs.
+- Upload changed font glyph regions instead of the full atlas on every text edit. Workshop's 43-frame replay uploads 1.13 MB instead of 22.03 MB while producing the same PNG for each renderer.
+- Reuse CastleVM frame storage for nested game calls. In Neon Relay's replay, recorded gameplay allocation counts fall from 6,923 to 1,611 in native builds and from 8,563 to 3,258 in CastleVM.
+- Preserve upstream source pins and include the DejaVu font license with the two demos that ship the font.
 
 ## 1.0.0
 

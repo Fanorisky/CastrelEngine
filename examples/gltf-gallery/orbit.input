@@ -1,0 +1,18 @@
+# Orbit with the keyboard, drag, scroll and a gamepad before enabling filters.
+0
+1 right
+14
+16 mouse=390,240 mouse1
+17 mouse=410,232 mouse1
+18 mouse=410,232
+20 wheelup
+21
+23 space
+24
+25 f
+33 left
+38
+40 pad0_leftx=0.55
+41
+42 pad0_a
+43

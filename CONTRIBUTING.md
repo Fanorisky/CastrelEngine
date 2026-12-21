@@ -6,18 +6,17 @@ Start with the [build instructions](README.md#build-on-linux). The engine combin
 
 | Component | Responsibility |
 | --- | --- |
-| [lib/game.rook](lib/game.rook) | Game loop, scenes, 2D geometry, cameras, sprites, tile maps |
-| [lib/game](lib/game) | Typed signals and a cooperative task scheduler |
-| [lib/three.rook](lib/three.rook) | 3D geometry and projection through an orbit camera |
-| [src/runtime/platform.cpp](src/runtime/platform.cpp) | SDL2 window, input, frame pacing, textures, and screenshots |
-| [src/graphics](src/graphics) | OpenGL context, shader programs, framebuffers, and drawing |
-| [src/runtime/raster.hpp](src/runtime/raster.hpp) | Triangle clipping, rasterization, and depth testing |
-| [src/runtime/audio.hpp](src/runtime/audio.hpp) | WAV playback and tone mixing |
+| [lib/game.rook](lib/game.rook) | Game loop, lifecycle, 2D scene graph, geometry, transforms, sprites, and tiles |
+| [lib/game](lib/game) | Input, animation, assets, audio, cameras, events, graphics, math, particles, saves, states, tasks, text, tiles, and UI |
+| [lib/three.rook](lib/three.rook) and [lib/three](lib/three) | 3D models, scene graphs, cameras, lights, PBR, particles, environments, and post-processing |
+| [src/runtime](src/runtime) | SDL2 input, simulation pacing, audio mixing, asynchronous asset decoding, fonts, persistence, and Rook extensions |
+| [src/graphics](src/graphics) | Software canvas, OpenGL 3.3 pipeline, indexed geometry, scene batching, glTF import, shaders, and render targets |
+| [src/runtime/raster.hpp](src/runtime/raster.hpp) | Triangle clipping, software rasterization, and depth testing |
 | [templates/game.rook](templates/game.rook) | Starter program for `rook new --game` |
 
 ## Dependencies
 
-The default configuration verifies the SHA-256 digest in `deps/RookLang.cmake` before extracting `deps/RookLang.tar.gz` into the build tree. The archive includes the compiler build inputs, standard library, and Rook's own CastleVM source pin. With the system prerequisites installed, a build needs no access to another repository.
+The default configuration verifies the SHA-256 digest in `deps/RookLang.cmake` before extracting `deps/RookLang.tar.gz` into the build tree. The archive includes the compiler build inputs, standard library, and Rook's own CastleVM source pin. cgltf is vendored in `deps/cgltf` with its upstream license. With the system prerequisites installed, a build needs no access to another repository.
 
 For changes across projects, select local checkouts explicitly. Either override can be omitted to keep its pinned dependency.
 
@@ -34,12 +33,12 @@ To package a committed Rook revision, run `tools/pin-rook.sh ../RookLang HEAD` o
 ## Test rendering and behavior
 
 ```sh
-ctest --test-dir build -R 'game|relay|graphics|opengl' --output-on-failure
+ctest --test-dir build -R 'game|relay|graphics|opengl|workshop_demo|gltf_gallery' --output-on-failure
 ctest --test-dir build -R 'template|documentation' --output-on-failure
 ctest --test-dir build --output-on-failure -j 2
 ```
 
-[Integration tests](tests/integration.py) compare the final game state and PNG output for source, bytecode, and native runs. They also use SDL dummy drivers to exercise window and audio paths without a display or speakers. The [module tests](tests/cases) cover events, tasks, and vector operators. Include a short replay when changing timing or input handling so the behavior can be reproduced.
+[Integration tests](tests/integration.py) compare input replays and output for Rook source, CastleVM bytecode, optimized native, and checked native runs. Graphics suites exercise the software and OpenGL paths. The [API suites](tests/cases) cover renderer output, UTF-8 editing, assets, input and controller replays, events, UI, and task lifecycles. Keep changes deterministic with a checked-in replay when possible.
 
 Run the instrumented build separately.
 
@@ -52,7 +51,7 @@ ctest --test-dir build-asan --output-on-failure -j 2
 
 ## Regenerate example assets
 
-The PNG and WAV assets are checked in. Their generators are optional targets. Generate into a separate directory to inspect changes before replacing assets.
+Moonkeep and Neon Relay contain generated PNG and WAV assets. Their native generators write to a separate directory so you can inspect the result before replacing checked-in files.
 
 ```sh
 cmake --build build --target moonkeep_art relay_art
@@ -64,6 +63,13 @@ diff -qr examples/relay/assets build/relay-assets
 
 The generators use [shared drawing routines](tools/pixel_art.hpp), [Moonkeep art](tools/moonkeep_art.cpp), and [Neon Relay art](tools/relay_art.cpp).
 
+Workshop and Cloudstep include DejaVu Sans and `DejaVu-LICENSE.txt` in their asset directories. Regenerate Cloudstep's GLB and panorama with Python and Pillow.
+
+```sh
+python3 examples/gltf-gallery/build_asset.py
+```
+
+Keep the license file with DejaVu Sans when redistributing either demo.
 ## Install and embed
 
 Install into a dedicated prefix so that the game-enabled compiler, VM, modules, and platform are selected together. The [C++ example](examples/host/render.cpp) uses the installed CastleVM package to render eight frames of Citadel.
@@ -77,8 +83,8 @@ build/sdk/bin/rook build examples/citadel.rook -o build/citadel.rbc
 build/host/render build/citadel.rbc build/citadel.png
 ```
 
-The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL2, OpenGL, and PNG dependencies through CMake.
+The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL2, OpenGL, PNG, JPEG, FreeType, libsndfile, and JSON dependencies through CMake.
 
 ## Package a Linux SDK
 
-Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all three native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.0.0-SHA256SUMS.txt)`. The `sdk_distribution` test moves the extracted SDK, builds a project and an external C++ host, and runs both recorded games.
+Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.1.0-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game.
