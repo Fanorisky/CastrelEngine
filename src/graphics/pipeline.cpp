@@ -43,7 +43,8 @@ GpuMesh::GpuMesh(const Geometry& g, GLuint instances) : count(GLsizei(g.indices.
 }
 
 Pipeline::Pass::Pass(const Program& p)
-    : matrix(p.uniform("viewProjection")), textured(p.uniform("textured")) {
+    : matrix(p.uniform("viewProjection")), textured(p.uniform("textured")),
+      alphaMode(p.uniform("alphaMode")) {
     p.use();
     glUniform1i(p.uniform("baseMap"), 0);
 }
@@ -66,14 +67,15 @@ Pipeline::Pipeline(Device& d)
       directions(lit.uniform("lightDirection[0]")), shadows(lit.uniform("shadows")),
       lightMatrix(lit.uniform("lightMatrix")), ambient(lit.uniform("ambient")),
       fog(lit.uniform("fog")), view(sky.uniform("view")),
-      baseMapEnabled(lit.uniform("baseMapEnabled")),
       surfaceMapEnabled(lit.uniform("surfaceMapEnabled")),
       normalMapEnabled(lit.uniform("normalMapEnabled")),
       emissionMapEnabled(lit.uniform("emissionMapEnabled")),
-      occlusionMapEnabled(lit.uniform("occlusionMapEnabled")), alphaMode(lit.uniform("alphaMode")),
-      alphaCutoff(lit.uniform("alphaCutoff")), normalScale(lit.uniform("normalScale")),
-      occlusionStrength(lit.uniform("occlusionStrength")), unlit(lit.uniform("unlit")),
-      slope(sky.uniform("slope")) {
+      occlusionMapEnabled(lit.uniform("occlusionMapEnabled")), unlit(lit.uniform("unlit")),
+      slope(sky.uniform("slope")), inner(lit.uniform("lightInner[0]")),
+      fogRange(lit.uniform("fogRange")), shadowBias(lit.uniform("shadowBias")),
+      usePanorama(sky.uniform("usePanorama")) {
+    sky.use();
+    glUniform1i(sky.uniform("panorama"), 0);
     lit.use();
     glUniform1i(lit.uniform("shadowMap"), 1);
     glUniform1i(lit.uniform("surfaceMap"), 2);
@@ -120,6 +122,10 @@ void Pipeline::setupShadow(int size) {
 void Pipeline::batches(const View& frame, bool casting) {
     const auto& pass = casting ? shadowPass : colorPass;
     glBindBuffer(GL_ARRAY_BUFFER, instances);
+    glBindSampler(0, tile);
+    if (!casting)
+        for (unsigned i = 2; i <= 5; ++i)
+            glBindSampler(i, tile);
     size_t i = 0;
     while (i < frame.draws.size()) {
         const auto& first = frame.draws[i];
@@ -135,7 +141,7 @@ void Pipeline::batches(const View& frame, bool casting) {
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(staging.size() * sizeof(Instance)), staging.data(),
                      GL_STREAM_DRAW);
         glUniform1i(pass.textured, first.maps.base != 0);
-        if (!casting) glUniform1i(baseMapEnabled, first.maps.base != 0);
+        glUniform1i(pass.alphaMode, first.maps.alphaMode);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, first.maps.base ? device.texture(first.maps.base) : 0);
         if (!casting) {
@@ -148,13 +154,13 @@ void Pipeline::batches(const View& frame, bool casting) {
                 glActiveTexture(GL_TEXTURE0 + GLenum(j + 2));
                 glBindTexture(GL_TEXTURE_2D, maps[j] ? device.texture(maps[j]) : 0);
             }
-            glUniform1i(alphaMode, first.maps.alphaMode);
             glUniform1i(unlit, first.maps.unlit);
-            glUniform1f(alphaCutoff, 0);
-            glUniform1f(normalScale, 1);
-            glUniform1f(occlusionStrength, 1);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if (first.maps.alphaMode == Blend) {
+                glEnable(GL_BLEND);
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
+                                    GL_ONE_MINUS_SRC_ALPHA);
+            } else
+                glDisable(GL_BLEND);
             glDepthMask(first.maps.alphaMode == Blend ? GL_FALSE : GL_TRUE);
             glPolygonMode(GL_FRONT_AND_BACK, first.maps.wireframe ? GL_LINE : GL_FILL);
         }
@@ -169,7 +175,12 @@ void Pipeline::batches(const View& frame, bool casting) {
     }
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
     glBindSampler(0, 0);
+    if (!casting)
+        for (unsigned i = 2; i <= 5; ++i)
+            glBindSampler(i, 0);
+    glActiveTexture(GL_TEXTURE0);
 }
 
 void Pipeline::render(const View& frame) {
@@ -196,6 +207,9 @@ void Pipeline::render(const View& frame) {
         matrix(view, frame.view);
         glUniform2f(slope, 1 / frame.projection.v[0], 1 / frame.projection.v[5]);
         background.set(env);
+        glUniform1i(usePanorama, env.panorama != 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, env.panorama ? device.texture(env.panorama) : 0);
         glBindVertexArray(fullscreen);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         ++device.stats.draws;
@@ -209,11 +223,14 @@ void Pipeline::render(const View& frame) {
     colors.set(env);
     glUniform1f(ambient, env.ambient);
     glUniform1f(fog, env.fog);
+    glUniform2f(fogRange, env.fogStart, env.fogEnd);
+    glUniform1f(shadowBias, env.shadowBias);
     glUniform1i(shadows, env.shadowSize != 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, env.shadowSize ? GLuint(shadow) : 0);
     glActiveTexture(GL_TEXTURE0);
 
+    std::array<GLfloat, 16> cones{};
     std::array<GLfloat, 64> pos{}, power{}, direction{};
     for (int i = 0; i < frame.count; ++i) {
         const auto& light = frame.lights[i];
@@ -226,18 +243,21 @@ void Pipeline::render(const View& frame) {
         power[o + 1] = light.color.y;
         power[o + 2] = light.color.z;
         power[o + 3] = light.power;
+        direction[o + 3] = -1;
         if (light.outer >= 0) {
             const auto d = light.direction.unit();
             direction[o] = d.x;
             direction[o + 1] = d.y;
             direction[o + 2] = d.z;
-            direction[o + 3] = std::cos(light.outer);
+            direction[o + 3] = std::max(0.f, std::cos(light.outer));
+            cones[i] = std::max(direction[o + 3] + 1e-6f, std::cos(light.inner));
         }
     }
     glUniform1i(lightCount, frame.count);
     glUniform4fv(positions, frame.count, pos.data());
     glUniform4fv(powers, frame.count, power.data());
     glUniform4fv(directions, frame.count, direction.data());
+    glUniform1fv(inner, frame.count, cones.data());
     batches(frame, false);
     checkGL("rendering the scene");
 }

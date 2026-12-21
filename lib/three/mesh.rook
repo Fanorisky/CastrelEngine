@@ -1,0 +1,40 @@
+namespace three.mesh
+import three
+import three.scene as scene
+import three.math as math
+
+fn load(path: String) -> scene.Node3D {
+    let node = scene.Node3D()
+    node.mesh.load(path)
+    node.imported = true
+    return node
+}
+
+fn instance(original: Mesh3DModel) -> scene.Node3D {
+    let node = scene.Node3D()
+    node.mesh = original.share()
+    node.imported = original.nodeCount() > 0
+    return node
+}
+
+fn nodeTransform(model: Mesh3DModel, index: Int) -> math.Matrix4 {
+    let local = math.Matrix4(model.localMatrix(index))
+    let parent = model.parentIndex(index)
+    if parent < 0 { return local }
+    return nodeTransform(model, parent).multiply(local)
+}
+
+private fn shape(kind: Int, segments: Int, rings: Int, size: Float) -> scene.Node3D {
+    let node = scene.Node3D()
+    node.mesh.loadPrimitive(kind, segments, rings, size)
+    return node
+}
+
+fn cube() -> scene.Node3D { return shape(0, 0, 0, 0) }
+fn plane() -> scene.Node3D { return shape(1, 0, 0, 0) }
+fn sphere(segments: Int, rings: Int) -> scene.Node3D { return shape(2, segments, rings, 0) }
+fn cylinder(segments: Int) -> scene.Node3D { return shape(3, segments, 0, 1) }
+fn cone(segments: Int) -> scene.Node3D { return shape(3, segments, 0, 0) }
+fn torus(segments: Int, sides: Int, tube: Float) -> scene.Node3D {
+    return shape(4, segments, sides, tube)
+}

@@ -1,0 +1,42 @@
+namespace three.material
+import three
+
+const OPAQUE = 0
+const MASK = 1
+const BLEND = 2
+
+class Material extends Material3D {
+    fn tint(rgb: Int) -> Material { this.color = rgb; return this }
+    fn baseMap(image: Int) -> Material { this.texture = image; return this }
+    fn surface(roughness: Float, metallic: Float) -> Material {
+        this.roughness = roughness
+        this.metallic = metallic
+        return this
+    }
+    fn glow(rgb: Int, strength: Float) -> Material {
+        this.emissive = rgb
+        this.emissiveStrength = strength
+        return this
+    }
+    fn transparent(alpha: Float) -> Material {
+        this.alphaMode = BLEND
+        this.opacity = alpha
+        this.castsShadow = false
+        return this
+    }
+    fn mask(cutoff: Float) -> Material {
+        this.alphaMode = MASK
+        this.alphaCutoff = cutoff
+        return this
+    }
+}
+
+fn flat(rgb: Int) -> Material {
+    let m = Material().tint(rgb)
+    m.unlit = true
+    return m
+}
+
+fn pbr(rgb: Int, roughness: Float, metallic: Float) -> Material {
+    return Material().tint(rgb).surface(roughness, metallic)
+}

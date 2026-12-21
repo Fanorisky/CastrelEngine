@@ -68,12 +68,20 @@ EXT(castrelRefresh, "", cv_int(g.assets.refresh()))
 EXT(castrelAssets, "", cv_int(g.assets.count()))
 EXT(castrelLoadTime, "i", cv_float(g.assets.loadTime(a[0].i)))
 
-EXT(castrelModelDraw, "ifffffffff", (g.scene().drawModel(a[0].i,{{float(a[1].f),float(a[2].f),float(a[3].f)},{float(a[4].f),float(a[5].f),float(a[6].f)},{float(a[7].f),float(a[8].f),float(a[9].f)}}),cv_void()))
-EXT(castrelModelDrawTransform, "ia", (g.drawModelTransform(a[0].i,a[1]),cv_void()))
+EXT(castrelModelDraw, "ifffffffff", (g.scene().drawModel(a[0].i,g.pose(a+1)),cv_void()))
 EXT(castrelPrimitive, "iiif", cv_int(g.scene().primitive(a[0].i,a[1].i,a[2].i,a[3].f)))
-EXT(castrelOrthoHeight, "f", (g.sceneOrthoHeight = float(a[0].f), cv_void()))
+EXT(castrelScene, "fffffffffiiffffffifbfiifff", (g.beginScene(a,true),cv_void()))
 EXT(castrelSpotLight, "ffffiffffff",
-    (g.scene().illuminate({{float(a[0].f),float(a[1].f),float(a[2].f)},float(a[3].f),
-                           castrel::rgb(uint32_t(a[4].i)),float(a[5].f),
-                           {float(a[6].f),float(a[7].f),float(a[8].f)},float(a[9].f),
-                           float(a[10].f)}),cv_void()))
+    (g.scene().illuminate({g.vector(a),float(a[3].f),castrel::rgb(uint32_t(a[4].i)),
+                           float(a[5].f),g.vector(a+6),float(a[9].f),float(a[10].f)}),cv_void()))
+EXT(castrelNode, "fffffffff", cv_float(g.scene().push(g.pose(a))))
+EXT(castrelNodeEnd, "", (g.scene().pop(),cv_void()))
+EXT(castrelImported, "ib", (g.scene().draw(a[0].i,g.scene().current(),nullptr,a[1].i),cv_void()))
+EXT(castrelSurface, "iiffffibiiiiifffiffbb", (g.drawSurface(a),cv_void()))
+EXT(castrelModelBounds, "i", g.modelBounds(c,a[0].i))
+EXT(castrelNodeCount, "i", cv_int(g.scene().model(a[0].i).nodes.size()))
+EXT(castrelPartCount, "i", cv_int(g.scene().model(a[0].i).parts.size()))
+EXT(castrelNodeName, "ii", cv_string(c,g.modelNode(a[0].i,a[1].i).name.c_str()))
+EXT(castrelNodeParent, "ii", cv_int(g.modelNode(a[0].i,a[1].i).parent))
+EXT(castrelNodeMatrix, "ii", g.floats(c,g.modelNode(a[0].i,a[1].i).local.v))
+EXT(castrelModelRetain, "i", (g.scene().retain(a[0].i),cv_void()))

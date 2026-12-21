@@ -1,14 +1,17 @@
 import three
+import three.scene as scene
+import three.mesh as mesh
+import three.math as math
 import game.assets as assets
 
 fn main() {
-    let turn = quaternionAxis(Vec3(0, 0, 1), 1.5707963267948966)
+    let turn = math.quaternionAxis(Vec3(0, 0, 1), 1.5707963267948966)
     let moved = turn.rotate(Vec3(1, 0, 0))
     assert(abs(moved.x) < 0.000001 && abs(moved.y - 1) < 0.000001, "quaternion rotation")
-    let halfway = quaternionSlerp(Quaternion(), turn, 0.5)
+    let halfway = math.quaternionSlerp(math.Quaternion(), turn, 0.5)
     assert(abs(halfway.rotate(Vec3(1, 0, 0)).y - 0.7071067811865476) < 0.000001,
            "quaternion interpolation")
-    let transform = transformMatrix(Vec3(2, 3, 4), Vec3(), Vec3(1, 1, 1))
+    let transform = math.transformMatrix(Vec3(2, 3, 4), Vec3(), Vec3(1, 1, 1))
     assert(transform.point(Vec3()).x == 2 && transform.point(Vec3()).z == 4,
            "matrix translation")
 
@@ -16,37 +19,44 @@ fn main() {
     let shape = Mesh3DModel()
     shape.loadPrimitive(0, 8, 8, 0.1)
     shape.release()
-    let scene = World()
-    scene.camera.eye = Vec3(0, 0, 0)
-    scene.camera.target = Vec3(0, 0, 1)
-    scene.camera.fov = 60
-    scene.sky.background = false
-    scene.sky.shadowSize = 0
+    let world = scene.World()
+    world.camera.eye = Vec3(0, 0, 0)
+    world.camera.target = Vec3(0, 0, 1)
+    world.camera.fov = 60
+    world.sky.background = false
+    world.sky.shadowSize = 0
     let spot = SpotLight3D()
     spot.position = Vec3(12, 8, 0)
     spot.direction = Vec3(0, 0, 1)
     spot.outerAngle = 0.8
     spot.innerAngle = 0.4
-    scene.addSpotLight(spot)
+    world.addSpotLight(spot)
     let point = Light3D()
     point.position = Vec3(12, 8, 0)
-    scene.addLight(point)
-    let parent = Node3D()
+    world.addLight(point)
+    let parent = scene.Node3D()
     parent.position = Vec3(0, 0, 1)
-    let node = Node3D()
+    let node = scene.Node3D()
     node.position = Vec3(0, 0, -1)
     let library = assets.AssetManager()
     let ticket = library.preload(assets.MESH, "model.glb")
-    node.mesh.handle = ticket.handle()
+    node.mesh = ticket.mesh()
+    node.imported = true
+    assert(node.mesh.partCount() == 2 && node.mesh.nodeCount() == 3, "scene hierarchy")
+    assert(node.mesh.parentIndex(1) == 0 && node.mesh.nodeName(2) == "right", "names and parents")
+    let left = mesh.nodeTransform(node.mesh, 1).point(Vec3())
+    assert(abs(left.x + 0.62) < 0.00001 && left.z == 3, "imported world position")
     assert(ticket.ready() && node.mesh.handle > 0, "publish imported model")
     parent.addChild(node)
-    scene.addChild(parent)
+    world.addChild(parent)
     let origin = node.globalTransform().point(Vec3())
     assert(origin == Vec3(0, 0, 0), "world transform")
     assert(node.globalTransform().values[0] == 1 && node.globalTransform().values[5] == 1,
            "world scale")
-    scene.draw()
-    present()
     library.clear()
+    world.draw()
+    present()
+    world.dispose()
+    assert(node.mesh.handle == 0, "released mesh")
     print("ok")
 }

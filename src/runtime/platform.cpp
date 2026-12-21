@@ -102,19 +102,77 @@ struct Game final : Platform {
                                                        raster, drawing);
         return *scene3d;
     }
-    void drawModelTransform(int64_t handle, CvValue values) {
-        if (values.tag != CV_ARRAY)
-            throw std::runtime_error("model transform must be a float array");
-        auto& items = static_cast<HeapObject*>(values.obj)->values;
-        if (items.size() != 16) throw std::runtime_error("model transform needs sixteen values");
-        castrel::Matrix transform;
-        for (size_t i = 0; i < transform.v.size(); ++i) {
-            if (items[i].tag != CV_FLOAT || !std::isfinite(items[i].f) ||
-                std::abs(items[i].f) > 1e6)
-                throw std::runtime_error("invalid model transform");
-            transform.v[i] = float(items[i].f);
+    static castrel::Vec3 vector(const CvValue* a) {
+        return {float(a[0].f), float(a[1].f), float(a[2].f)};
+    }
+    static castrel::Pose pose(const CvValue* a) {
+        return {vector(a), vector(a + 3), vector(a + 6)};
+    }
+    static castrel::Material surface(const CvValue* a) {
+        castrel::Material material{castrel::rgb(uint32_t(a[0].i)),
+                                   float(a[1].f),
+                                   float(a[2].f),
+                                   float(a[3].f),
+                                   float(a[4].f),
+                                   a[5].i,
+                                   bool(a[6].i)};
+        material.surfaceMap = a[7].i;
+        material.normalMap = a[8].i;
+        material.emissiveMap = a[9].i;
+        material.occlusionMap = a[10].i;
+        material.emissive = castrel::rgb(uint32_t(a[11].i)) * float(a[12].f);
+        material.opacity = float(a[13].f);
+        material.cutoff = float(a[14].f);
+        material.alphaMode = dim(a[15].i, 0, 2);
+        material.normalScale = float(a[16].f);
+        material.occlusionStrength = float(a[17].f);
+        material.wireframe = a[18].i;
+        material.unlit = a[19].i;
+        return material;
+    }
+    void drawSurface(const CvValue* a) {
+        auto material = surface(a + 1);
+        scene().draw(a[0].i, scene().current(), &material);
+    }
+    void beginScene(const CvValue* a, bool extended) {
+        if (!gpu) sdlCheck(SDL_RenderFlush(render.get()) == 0);
+        castrel::Camera view{vector(a), vector(a + 3), float(a[6].f), float(a[7].f), float(a[8].f)};
+        castrel::Sky sky{vector(a + 11),
+                         {1, 1, 1},
+                         float(a[14].f),
+                         float(a[15].f),
+                         castrel::rgb(uint32_t(a[9].i)),
+                         castrel::rgb(uint32_t(a[10].i)),
+                         float(a[16].f),
+                         float(a[18].f),
+                         dim(a[17].i, 0, 4096),
+                         bool(a[19].i)};
+        if (extended) {
+            view.orthoHeight = float(a[20].f);
+            sky.light = castrel::rgb(uint32_t(a[21].i));
+            sky.panorama = a[22].i;
+            sky.fogStart = float(a[23].f);
+            sky.fogEnd = float(a[24].f);
+            sky.shadowBias = float(a[25].f);
         }
-        scene().draw(handle, transform, nullptr);
+        scene().begin(view, sky);
+    }
+    const castrel::ModelNode& modelNode(int64_t id, int64_t index) {
+        auto& nodes = scene().model(id).nodes;
+        if (index < 0 || size_t(index) >= nodes.size())
+            throw std::runtime_error("invalid model node");
+        return nodes[size_t(index)];
+    }
+    static CvValue floats(CvContext* ctx, std::span<const float> numbers) {
+        std::array<CvValue, 16> values;
+        if (numbers.size() > values.size()) throw std::runtime_error("invalid vector length");
+        for (size_t i = 0; i < numbers.size(); ++i)
+            values[i] = cv_float(numbers[i]);
+        return cv_array(ctx, int(numbers.size()), values.data());
+    }
+    CvValue modelBounds(CvContext* ctx, int64_t handle) {
+        const auto& b = scene().model(handle).bounds;
+        return floats(ctx, std::array{b.center.x, b.center.y, b.center.z, b.radius});
     }
     Raster raster;
     Input input;
@@ -127,7 +185,6 @@ struct Game final : Platform {
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
     bool preserveEdges = false;
-    float sceneOrthoHeight = 0;
     void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
@@ -509,29 +566,9 @@ struct Game final : Platform {
             if (!scene3d) throw std::runtime_error("no mesh has been loaded");
             scene3d->release(a[0].i);
             break;
-        case CV_SceneBegin3D: {
-            scene();
-            if (!gpu) sdlCheck(SDL_RenderFlush(render.get()) == 0);
-            auto color3 = [](int64_t value) { return castrel::rgb(uint32_t(value)); };
-            scene3d->begin({{float(a[0].f), float(a[1].f), float(a[2].f)},
-                            {float(a[3].f), float(a[4].f), float(a[5].f)},
-                            float(a[6].f),
-                            float(a[7].f),
-                            float(a[8].f),
-                            sceneOrthoHeight},
-                           {{float(a[11].f), float(a[12].f), float(a[13].f)},
-                            {1, 1, 1},
-                            float(a[14].f),
-                            float(a[15].f),
-                            color3(a[9].i),
-                            color3(a[10].i),
-                            float(a[16].f),
-                            float(a[18].f),
-                            int(a[17].i),
-                            bool(a[19].i)});
-            sceneOrthoHeight = 0;
+        case CV_SceneBegin3D:
+            beginScene(a, false);
             break;
-        }
         case CV_SceneLight3D:
             if (!scene3d) throw std::runtime_error("begin a 3D scene before adding a light");
             scene3d->illuminate({{float(a[0].f), float(a[1].f), float(a[2].f)},

@@ -1,0 +1,40 @@
+namespace three.light
+import three
+
+const MAX_LOCAL = 16
+
+class Sun {
+    var direction: Vec3
+    var color: Int = 0xffffff
+    var power: Float = 2
+    fn apply(sky: Sky3D) {
+        sky.sun = this.direction
+        sky.light = this.color
+        sky.intensity = this.power
+    }
+}
+
+class Point extends Light3D {
+    constructor(position: Vec3, color: Int, power: Float, radius: Float) {
+        this.position = position
+        this.color = color
+        this.power = power
+        this.radius = radius
+    }
+}
+
+class Spot extends SpotLight3D {
+    constructor(position: Vec3, direction: Vec3, color: Int, power: Float, radius: Float) {
+        this.position = position
+        this.direction = direction
+        this.color = color
+        this.power = power
+        this.radius = radius
+    }
+    fn cone(inner: Float, outer: Float) {
+        assert(inner >= 0 && outer > 0 && inner <= outer && outer <= 1.5707963267948966,
+               "invalid spot cone")
+        this.innerAngle = inner
+        this.outerAngle = outer
+    }
+}

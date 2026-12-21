@@ -12,7 +12,7 @@ class Pipeline {
     int resolution = 0;
     Program lit, depth, sky;
     struct Pass {
-        GLint matrix, textured;
+        GLint matrix, textured, alphaMode;
         explicit Pass(const Program&);
     } colorPass, shadowPass;
     struct Atmosphere {
@@ -21,9 +21,8 @@ class Pipeline {
         void set(const Sky&) const;
     } colors, background;
     GLint eye, lightCount, positions, powers, directions, shadows, lightMatrix, ambient, fog, view;
-    GLint baseMapEnabled, surfaceMapEnabled, normalMapEnabled, emissionMapEnabled,
-        occlusionMapEnabled;
-    GLint alphaMode, alphaCutoff, normalScale, occlusionStrength, unlit, slope;
+    GLint surfaceMapEnabled, normalMapEnabled, emissionMapEnabled, occlusionMapEnabled;
+    GLint unlit, slope, inner, fogRange, shadowBias, usePanorama;
     std::vector<Instance> staging;
 
     void setupShadow(int size);

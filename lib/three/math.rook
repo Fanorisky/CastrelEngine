@@ -1,0 +1,146 @@
+namespace three.math
+import three
+
+class Quaternion {
+    var x: Float = 0
+    var y: Float = 0
+    var z: Float = 0
+    var w: Float = 1
+
+    fn normalized() -> Quaternion {
+        let magnitude = sqrt(this.x * this.x + this.y * this.y +
+                             this.z * this.z + this.w * this.w)
+        assert(magnitude > 1e-12, "cannot normalize a zero quaternion")
+        return Quaternion(this.x / magnitude, this.y / magnitude,
+                          this.z / magnitude, this.w / magnitude)
+    }
+    fn conjugate() -> Quaternion { return Quaternion(-this.x, -this.y, -this.z, this.w) }
+    fn multiply(other: Quaternion) -> Quaternion {
+        return Quaternion(this.w * other.x + this.x * other.w + this.y * other.z - this.z * other.y,
+                          this.w * other.y - this.x * other.z + this.y * other.w + this.z * other.x,
+                          this.w * other.z + this.x * other.y - this.y * other.x + this.z * other.w,
+                          this.w * other.w - this.x * other.x - this.y * other.y - this.z * other.z)
+    }
+    fn rotate(point: Vec3) -> Vec3 {
+        let q = this.normalized()
+        let vector = Quaternion(point.x, point.y, point.z, 0)
+        let result = q.multiply(vector).multiply(q.conjugate())
+        return Vec3(result.x, result.y, result.z)
+    }
+}
+
+fn quaternionAxis(axis: Vec3, angle: Float) -> Quaternion {
+    assert(axis.length() > 1e-12, "zero rotation axis")
+    let unit = axis.unit()
+    let half = angle * 0.5
+    let scale = sin(half)
+    return Quaternion(unit.x * scale, unit.y * scale, unit.z * scale, cos(half))
+}
+
+fn quaternionEuler(rotation: Vec3) -> Quaternion {
+    return quaternionAxis(Vec3(0, 0, 1), rotation.z)
+        .multiply(quaternionAxis(Vec3(0, 1, 0), rotation.y))
+        .multiply(quaternionAxis(Vec3(1, 0, 0), rotation.x)).normalized()
+}
+
+fn quaternionSlerp(from: Quaternion, to: Quaternion, amount: Float) -> Quaternion {
+    let a = from.normalized()
+    var b = to.normalized()
+    var cosine = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    if cosine < 0 {
+        b = Quaternion(-b.x, -b.y, -b.z, -b.w)
+        cosine = -cosine
+    }
+    let t = clamp(amount, 0, 1)
+    if cosine > 0.9995 {
+        return Quaternion(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                          a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t).normalized()
+    }
+    let angle = atan2(sqrt(max(0, 1 - cosine * cosine)), cosine)
+    let denominator = sin(angle)
+    let left = sin((1 - t) * angle) / denominator
+    let right = sin(t * angle) / denominator
+    return Quaternion(a.x * left + b.x * right, a.y * left + b.y * right,
+                      a.z * left + b.z * right, a.w * left + b.w * right)
+}
+
+class Matrix4 {
+    var values: [Float]
+
+    constructor(values: [Float]) {
+        assert(values.length == 16, "a 4 by 4 matrix needs sixteen values")
+        this.values = values
+    }
+
+    fn multiply(other: Matrix4) -> Matrix4 {
+        let out: [Float] = []
+        for i in 0..16 { out.push(0) }
+        for col in 0..4 {
+            for row in 0..4 {
+                for k in 0..4 {
+                    out[col * 4 + row] += this.values[k * 4 + row] * other.values[col * 4 + k]
+                }
+            }
+        }
+        return Matrix4(out)
+    }
+
+    fn inverse() -> Matrix4 {
+        let m = this.values
+        assert(m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1, "expected affine matrix")
+        let u = Vec3(m[0],m[1],m[2])
+        let v = Vec3(m[4],m[5],m[6])
+        let w = Vec3(m[8],m[9],m[10])
+        let t = Vec3(m[12],m[13],m[14])
+        let det = u.dot(v.cross(w))
+        assert(abs(det) > 1e-16, "singular transform")
+        let a = v.cross(w) / det
+        let b = w.cross(u) / det
+        let c = u.cross(v) / det
+        return Matrix4([a.x,b.x,c.x,0, a.y,b.y,c.y,0, a.z,b.z,c.z,0,
+                        -a.dot(t),-b.dot(t),-c.dot(t),1])
+    }
+    fn vector(value: Vec3) -> Vec3 { return this.point(value) - this.point(Vec3()) }
+    fn point(point: Vec3) -> Vec3 {
+        return Vec3(this.values[0] * point.x + this.values[4] * point.y +
+                    this.values[8] * point.z + this.values[12],
+                    this.values[1] * point.x + this.values[5] * point.y +
+                    this.values[9] * point.z + this.values[13],
+                    this.values[2] * point.x + this.values[6] * point.y +
+                    this.values[10] * point.z + this.values[14])
+    }
+}
+
+fn identity() -> Matrix4 {
+    return Matrix4([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
+}
+
+fn transformMatrix(position: Vec3, rotation: Vec3, scale: Vec3) -> Matrix4 {
+    return compose(position, quaternionEuler(rotation), scale)
+}
+
+fn compose(position: Vec3, rotation: Quaternion, scale: Vec3) -> Matrix4 {
+    let q = rotation.normalized()
+    let x = q.x
+    let y = q.y
+    let z = q.z
+    let w = q.w
+    let xx = 1 - 2 * (y * y + z * z)
+    let xy = 2 * (x * y + z * w)
+    let xz = 2 * (x * z - y * w)
+    let yy = 1 - 2 * (x * x + z * z)
+    let yz = 2 * (y * z + x * w)
+    let zz = 1 - 2 * (x * x + y * y)
+    return Matrix4([xx * scale.x, xy * scale.x, xz * scale.x, 0,
+                    (2 * (x * y - z * w)) * scale.y, yy * scale.y,
+                    yz * scale.y, 0, (2 * (x * z + y * w)) * scale.z,
+                    (2 * (y * z - x * w)) * scale.z, zz * scale.z, 0,
+                    position.x, position.y, position.z, 1])
+}
+
+class Transform {
+    var position: Vec3 = Vec3()
+    var rotation: Quaternion = Quaternion()
+    var scale: Vec3 = Vec3(1, 1, 1)
+    fn matrix() -> Matrix4 { return compose(this.position, this.rotation, this.scale) }
+}
