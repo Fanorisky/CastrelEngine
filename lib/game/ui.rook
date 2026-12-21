@@ -1,0 +1,694 @@
+namespace game.ui
+import game
+import game.events as events
+import game.graphics as gfx
+import game.input as input
+import game.sprites as sprites
+import game.text as fonts
+
+class Padding {
+    var left: Float = 0
+    var top: Float = 0
+    var right: Float = 0
+    var bottom: Float = 0
+}
+class Anchor {
+    var x: Float
+    var y: Float
+    var offsetX: Float = 0
+    var offsetY: Float = 0
+}
+class Theme {
+    var surface: Int = 0x243047
+    var field: Int = 0x182236
+    var foreground: Int = 0xeaf0ff
+    var muted: Int = 0x8797ad
+    var accent: Int = 0x60e2bb
+    var hover: Int = 0x354662
+    var focus: Int = 0xefbd74
+    var radius: Float = 4
+    var typeface: [fonts.Font] = []
+
+    fn useFont(font: fonts.Font) { this.typeface = [font] }
+    fn measure(value: String) -> Float {
+        if this.typeface.length > 0 { return this.typeface[0].width(value) }
+        return value.length * 6
+    }
+    fn lineHeight() -> Float {
+        if this.typeface.length > 0 { return this.typeface[0].height("M", 0) }
+        return 7
+    }
+    fn write(value: String, x: Float, y: Float, color: Int) {
+        if this.typeface.length > 0 { this.typeface[0].draw(value, x, y, gfx.Color(color)) }
+        else { text(value, x, y, color, 1) }
+    }
+}
+class Style {
+    var fill: Int = -1
+    var foreground: Int = -1
+    var radius: Float = -1
+    var padding: Padding = Padding()
+}
+
+class Control {
+    var x: Float = 0
+    var y: Float = 0
+    var width: Float = 0
+    var height: Float = 0
+    var visible: Bool = true
+    var enabled: Bool = true
+    var focused: Bool = false
+    var hovered: Bool = false
+    var focusable: Bool = false
+    var modal: Bool = false
+    var clipChildren: Bool = false
+    var style: Style = Style()
+    var anchor: [Anchor] = []
+    var theme: Theme = Theme()
+    protected var children: [Control] = []
+    private var parent: [Control] = []
+
+    fn place(x: Float, y: Float, width: Float, height: Float) {
+        this.x = x
+        this.y = y
+        this.width = width
+        this.height = height
+    }
+    fn bounds() -> Box { return Box(this.x, this.y, this.width, this.height) }
+    fn hit(px: Float, py: Float) -> Bool {
+        return this.visible && this.enabled && px >= this.x && py >= this.y &&
+               px < this.x + this.width && py < this.y + this.height
+    }
+    fn add(child: Control) -> Control {
+        var node = this
+        while true {
+            assert(node != child, "cycle in control hierarchy")
+            if node.parent.length == 0 { break }
+            node = node.parent[0]
+        }
+        if child.parent.length > 0 { child.parent[0].remove(child) }
+        child.parent.push(this)
+        this.children.push(child)
+        return child
+    }
+    fn remove(child: Control) -> Bool {
+        for i in 0..this.children.length {
+            if this.children[i] == child {
+                this.children.remove(i)
+                child.parent.clear()
+                child.blur()
+                return true
+            }
+        }
+        return false
+    }
+    fn blur() {
+        this.focused = false
+        this.hovered = false
+        for child in this.children { child.blur() }
+    }
+    fn clear() {
+        for child in this.children { child.parent.clear(); child.blur() }
+        this.children.clear()
+    }
+    fn length() -> Int { return this.children.length }
+    fn childAt(index: Int) -> Control { return this.children[index] }
+    fn setAnchor(anchor: Anchor) { this.anchor = [anchor] }
+    fn measure() {}
+    fn arrange() {}
+    fn layout(theme: Theme) {
+        this.theme = theme
+        for child in this.children {
+            if child.visible { child.layout(theme) }
+        }
+        this.measure()
+    }
+    fn positionChildren() {
+        this.arrange()
+        for child in this.children {
+            if !child.visible { continue }
+            if child.anchor.length > 0 {
+                let a = child.anchor[0]
+                child.x = this.x + (this.width - child.width) * a.x + a.offsetX
+                child.y = this.y + (this.height - child.height) * a.y + a.offsetY
+            }
+            child.positionChildren()
+        }
+    }
+    fn focusOrder(items: [Control], pointer: Bool) {
+        this.hovered = false
+        if !this.enabled || !this.visible { this.blur(); return }
+        this.hovered = pointer && this.hit(mouseX(), mouseY())
+        if this.focusable { items.push(this) }
+        let inside = pointer && (!this.clipChildren || this.hovered)
+        var modalIndex = -1
+        for i in 0..this.children.length {
+            let child = this.children[i]
+            if child.visible && child.enabled && child.modal { modalIndex = i }
+        }
+        for i in 0..this.children.length {
+            if modalIndex < 0 || i == modalIndex { this.children[i].focusOrder(items, inside) }
+            else { this.children[i].blur() }
+        }
+    }
+    fn reveal(child: Control) {
+        if this.parent.length > 0 { this.parent[0].reveal(child) }
+    }
+    fn activate() {}
+    fn adjust(step: Int) {}
+    fn navigate(step: Int) -> Bool { return false }
+    fn pointerClick(x: Float, y: Float) { this.activate() }
+    fn update() {}
+    fn updateTree() {
+        if !this.visible || !this.enabled { return }
+        this.update()
+        for child in this.children { child.updateTree() }
+    }
+    fn draw() {}
+    fn drawTree() {
+        if !this.visible { return }
+        if !this.enabled { gfx.push(); gfx.opacity(0.45) }
+        this.draw()
+        if this.clipChildren { gfx.push(); gfx.clip(this.x, this.y, this.width, this.height) }
+        for child in this.children { child.drawTree() }
+        if this.clipChildren { gfx.pop() }
+        if !this.enabled { gfx.pop() }
+    }
+    protected fn background() -> Int {
+        if this.hovered && this.enabled { return this.theme.hover }
+        if this.style.fill >= 0 { return this.style.fill }
+        return this.theme.surface
+    }
+    protected fn foreground() -> Int {
+        if this.style.foreground >= 0 { return this.style.foreground }
+        return this.theme.foreground
+    }
+    protected fn surface(fill: Int) {
+        var radius = this.theme.radius
+        if this.style.radius >= 0 { radius = this.style.radius }
+        if this.focused {
+            gfx.roundedRect(this.x - 1, this.y - 1, this.width + 2, this.height + 2, radius + 1,
+                            gfx.Color(this.theme.focus))
+        }
+        gfx.roundedRect(this.x, this.y, this.width, this.height, radius, gfx.Color(fill))
+    }
+    protected fn caption(value: String, left: Float) {
+        gfx.push()
+        gfx.clip(this.x, this.y, this.width, this.height)
+        this.theme.write(value, this.x + left, this.y + (this.height - this.theme.lineHeight()) * 0.5,
+                         this.foreground())
+        gfx.pop()
+    }
+}
+
+class Panel extends Control {
+    constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
+    override fn draw() {
+        var fill = this.theme.surface
+        if this.style.fill >= 0 { fill = this.style.fill }
+        this.surface(fill)
+    }
+}
+
+class Label extends Control {
+    var value: String
+    constructor(value: String, x: Float, y: Float) {
+        this.value = value
+        this.x = x
+        this.y = y
+    }
+    override fn measure() {
+        this.width = this.theme.measure(this.value)
+        this.height = this.theme.lineHeight()
+    }
+    override fn draw() { this.theme.write(this.value, this.x, this.y, this.foreground()) }
+}
+
+class Image extends Control {
+    var region: sprites.Region
+    var tint: gfx.Color = gfx.Color()
+    constructor(region: sprites.Region, x: Float, y: Float) {
+        this.region = region
+        this.place(x, y, region.width, region.height)
+    }
+    override fn draw() { this.region.stretch(this.x, this.y, this.width, this.height, this.tint) }
+}
+
+class Button extends Control {
+    var label: String
+    var clicked: events.Signal<Int> = events.Signal<Int>()
+    constructor(label: String, x: Float, y: Float, width: Float, height: Float) {
+        this.label = label
+        this.place(x, y, width, height)
+        this.focusable = true
+    }
+    override fn activate() { this.clicked.emit(0) }
+    override fn draw() {
+        this.surface(this.background())
+        this.caption(this.label, max(2, (this.width - this.theme.measure(this.label)) * 0.5))
+    }
+}
+
+class ProgressBar extends Control {
+    var value: Float = 0
+    constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
+    override fn draw() {
+        this.surface(this.theme.field)
+        let fill = this.width * clamp(this.value, 0, 1)
+        if fill > 0 {
+            gfx.roundedRect(this.x, this.y, fill, this.height, this.theme.radius, gfx.Color(this.theme.accent))
+        }
+    }
+}
+
+class CheckBox extends Control {
+    var checked: Bool = false
+    var label: String
+    var changed: events.Signal<Bool> = events.Signal<Bool>()
+    constructor(label: String, x: Float, y: Float) {
+        this.label = label
+        this.x = x
+        this.y = y
+        this.focusable = true
+    }
+    override fn measure() {
+        this.height = max(14, this.theme.lineHeight())
+        this.width = this.height + 7 + this.theme.measure(this.label)
+    }
+    override fn activate() { this.checked = !this.checked; this.changed.emit(this.checked) }
+    override fn draw() {
+        var color = this.background()
+        if this.focused { color = this.theme.focus }
+        gfx.roundedRect(this.x, this.y, this.height, this.height, 3, gfx.Color(color))
+        if this.checked {
+            gfx.roundedRect(this.x + 3, this.y + 3, this.height - 6, this.height - 6, 2,
+                            gfx.Color(this.theme.accent))
+        }
+        this.caption(this.label, this.height + 7)
+    }
+}
+
+class Slider extends Control {
+    var minimum: Float = 0
+    var maximum: Float = 1
+    var value: Float = 0
+    var step: Float = 0.05
+    var changed: events.Signal<Float> = events.Signal<Float>()
+    private var dragging: Bool = false
+    constructor(x: Float, y: Float, width: Float) {
+        this.place(x, y, width, 16)
+        this.focusable = true
+    }
+    private fn setValue(value: Float) {
+        let next = clamp(value, this.minimum, this.maximum)
+        if next != this.value { this.value = next; this.changed.emit(next) }
+    }
+    override fn adjust(step: Int) { this.setValue(this.value + step * this.step) }
+    override fn pointerClick(x: Float, y: Float) {
+        this.dragging = true
+        this.setValue(this.minimum + (x - this.x) / this.width * (this.maximum - this.minimum))
+    }
+    override fn update() {
+        assert(this.maximum > this.minimum && this.width > 0, "invalid slider range or width")
+        if !this.focused || !down("mouse1") { this.dragging = false }
+        if this.dragging { this.pointerClick(mouseX(), mouseY()) }
+    }
+    override fn draw() {
+        let amount = clamp((this.value - this.minimum) / (this.maximum - this.minimum), 0, 1)
+        let fill = this.width * amount
+        let middle = this.y + this.height * 0.5
+        rect(this.x, middle - 2, this.width, 4, this.theme.field)
+        rect(this.x, middle - 2, fill, 4, this.theme.accent)
+        var color = this.foreground()
+        if this.focused { color = this.theme.focus }
+        gfx.disk(this.x + fill, middle, 6, gfx.Color(color))
+    }
+}
+
+class TextInput extends Control {
+    var value: String = ""
+    var placeholder: String = ""
+    var maxBytes: Int = 256
+    var changed: events.Signal<String> = events.Signal<String>()
+    var submitted: events.Signal<String> = events.Signal<String>()
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        this.place(x, y, width, height)
+        this.focusable = true
+    }
+    override fn update() {
+        if !this.focused { return }
+        let old = this.value
+        if pressed("backspace") { this.value = fonts.backspace(this.value) }
+        let typed = input.typedText()
+        if typed.length > 0 && this.value.length + typed.length <= this.maxBytes {
+            this.value += typed
+        }
+        if this.value != old { this.changed.emit(this.value) }
+        if pressed("enter") { this.submitted.emit(this.value) }
+    }
+    override fn draw() {
+        this.surface(this.theme.field)
+        let y = this.y + (this.height - this.theme.lineHeight()) * 0.5
+        gfx.push()
+        gfx.clip(this.x + 4, this.y, this.width - 8, this.height)
+        if this.value.length == 0 && !this.focused {
+            this.theme.write(this.placeholder, this.x + 6, y, this.theme.muted)
+        } else {
+            let width = this.theme.measure(this.value)
+            let x = this.x + 6 - max(0, width - this.width + 14)
+            this.theme.write(this.value, x, y, this.foreground())
+            if this.focused && frame() % 60 < 36 {
+                rect(x + width + 1, y, 1, this.theme.lineHeight(), this.theme.accent)
+            }
+        }
+        gfx.pop()
+    }
+}
+
+class Tooltip extends Control {
+    var target: Control
+    var value: String
+    var delay: Int = 24
+    private var ticks: Int = 0
+    constructor(target: Control, value: String) { this.target = target; this.value = value }
+    override fn update() {
+        if this.target.hovered || this.target.focused { this.ticks += 1 }
+        else { this.ticks = 0 }
+    }
+    override fn draw() {
+        if this.ticks <= this.delay { return }
+        let h = this.theme.lineHeight() + 10
+        this.place(this.target.x, this.target.y - h - 4, this.theme.measure(this.value) + 12, h)
+        this.surface(this.theme.hover)
+        this.caption(this.value, 6)
+    }
+}
+
+class Container extends Control {
+    var spacing: Float = 0
+    var columns: Int = 1
+    var contentWidth: Float = 0
+    var contentHeight: Float = 0
+    var scrollY: Float = 0
+    var autoSize: Bool = true
+    private var widths: [Float] = []
+    private var heights: [Float] = []
+
+    override fn measure() {
+        let p = this.style.padding
+        let cols = int(max(1, this.columns))
+        this.widths.clear()
+        this.heights.clear()
+        var index = 0
+        for child in this.children {
+            if !child.visible { continue }
+            let row = index / cols
+            let col = index % cols
+            if col == this.widths.length { this.widths.push(0) }
+            if row == this.heights.length { this.heights.push(0) }
+            this.widths[col] = max(this.widths[col], child.width)
+            this.heights[row] = max(this.heights[row], child.height)
+            index += 1
+        }
+        this.contentWidth = p.left + p.right + max(0, this.widths.length - 1) * this.spacing
+        this.contentHeight = p.top + p.bottom + max(0, this.heights.length - 1) * this.spacing
+        for w in this.widths { this.contentWidth += w }
+        for h in this.heights { this.contentHeight += h }
+        if this.autoSize { this.width = this.contentWidth; this.height = this.contentHeight }
+        this.scrollY = clamp(this.scrollY, 0, max(0, this.contentHeight - this.height))
+    }
+    override fn arrange() {
+        var x = this.x + this.style.padding.left
+        var y = this.y + this.style.padding.top - this.scrollY
+        var index = 0
+        let cols = int(max(1, this.columns))
+        for child in this.children {
+            if !child.visible { continue }
+            let col = index % cols
+            if col == 0 && index > 0 {
+                x = this.x + this.style.padding.left
+                y += this.heights[index / cols - 1] + this.spacing
+            }
+            child.x = x
+            child.y = y
+            x += this.widths[col] + this.spacing
+            index += 1
+        }
+    }
+}
+
+class Row extends Container {
+    constructor(x: Float, y: Float, spacing: Float) {
+        this.x = x
+        this.y = y
+        this.spacing = spacing
+        this.columns = 2147483647
+    }
+}
+class Column extends Container {
+    constructor(x: Float, y: Float, spacing: Float) {
+        this.x = x
+        this.y = y
+        this.spacing = spacing
+    }
+}
+class Grid extends Container {
+    constructor(x: Float, y: Float, columns: Int, spacing: Float) {
+        assert(columns > 0, "expected positive grid column count")
+        this.x = x
+        this.y = y
+        this.columns = columns
+        this.spacing = spacing
+    }
+}
+class ScrollView extends Container {
+    var wheelStep: Float = 22
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        this.place(x, y, width, height)
+        this.autoSize = false
+        this.clipChildren = true
+    }
+    override fn update() {
+        if this.hovered {
+            this.scrollY = clamp(this.scrollY - mouseWheelY() * this.wheelStep,
+                                 0, max(0, this.contentHeight - this.height))
+        }
+    }
+    override fn reveal(child: Control) {
+        if child.y < this.y { this.scrollY -= this.y - child.y }
+        else if child.y + child.height > this.y + this.height {
+            this.scrollY += child.y + child.height - this.y - this.height
+        }
+        super.reveal(child)
+    }
+}
+
+class Choice extends Control {
+    var items: [String]
+    var selected: Int = 0
+    var changed: events.Signal<Int> = events.Signal<Int>()
+    constructor(items: [String]) {
+        this.items = items
+        assert(items.length > 0, "empty choice")
+        this.focusable = true
+    }
+    fn select(index: Int) {
+        let next = (index % this.items.length + this.items.length) % this.items.length
+        if this.selected != next { this.selected = next; this.changed.emit(next) }
+    }
+    override fn adjust(step: Int) { this.select(this.selected + step) }
+    fn value() -> String { return this.items[this.selected] }
+}
+
+class Tabs extends Choice {
+    constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
+        super(items)
+        this.place(x, y, width, height)
+    }
+    override fn activate() { this.adjust(1) }
+    override fn pointerClick(x: Float, y: Float) {
+        this.select(int((x - this.x) * this.items.length / this.width))
+    }
+    override fn draw() {
+        this.surface(this.theme.field)
+        let w = this.width / this.items.length
+        for i in 0..this.items.length {
+            let x = this.x + i * w
+            var color = this.theme.muted
+            if i == this.selected {
+                color = this.theme.accent
+                rect(x + 2, this.y + this.height - 2, w - 4, 2, color)
+            }
+            let label = this.items[i]
+            this.theme.write(label, x + (w - this.theme.measure(label)) * 0.5,
+                             this.y + (this.height - this.theme.lineHeight()) * 0.5, color)
+        }
+    }
+}
+
+// Expansion participates in layout, so the choices push following controls down.
+class Dropdown extends Choice {
+    var open: Bool = false
+    var rowHeight: Float
+    constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
+        super(items)
+        this.rowHeight = height
+        this.place(x, y, width, height)
+    }
+    override fn measure() {
+        this.height = this.rowHeight
+        if this.open { this.height *= this.items.length + 1 }
+    }
+    override fn activate() { this.open = !this.open }
+    override fn update() {
+        if !this.focused || pressed("escape") || gamepadPressed(0, "b") { this.open = false }
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        let row = int((y - this.y) / this.rowHeight)
+        if row == 0 { this.activate() }
+        else { this.select(row - 1); this.open = false }
+    }
+    override fn navigate(step: Int) -> Bool {
+        if !this.open { return false }
+        this.adjust(step)
+        return true
+    }
+    override fn draw() {
+        this.surface(this.background())
+        let baseline = this.y + (this.rowHeight - this.theme.lineHeight()) * 0.5
+        this.theme.write(this.value(), this.x + 6, baseline, this.foreground())
+        let x = this.x + this.width - 12
+        let y = this.y + this.rowHeight * 0.5
+        gfx.polygon([Vec2(x - 4, y - 2), Vec2(x + 4, y - 2), Vec2(x, y + 3)], gfx.Color(this.theme.accent))
+        if this.open {
+            for i in 0..this.items.length {
+                var color = this.foreground()
+                if i == this.selected { color = this.theme.accent }
+                this.theme.write(this.items[i], this.x + 8, baseline + (i + 1) * this.rowHeight, color)
+            }
+        }
+    }
+}
+
+class Menu extends Column {
+    var chosen: events.Signal<String> = events.Signal<String>()
+    constructor(x: Float, y: Float, spacing: Float) { super(x, y, spacing) }
+    fn item(label: String, width: Float, height: Float) -> Button {
+        let button = Button(label, 0, 0, width, height)
+        let choices = this.chosen
+        button.clicked.connect(fn(unused: Int) { choices.emit(label) })
+        this.add(button)
+        return button
+    }
+}
+
+class Dialog extends Panel {
+    var closed: events.Signal<Bool> = events.Signal<Bool>()
+    constructor(x: Float, y: Float, width: Float, height: Float) {
+        super(x, y, width, height)
+        this.modal = true
+        this.visible = false
+    }
+    fn show() { this.visible = true }
+    fn close(accepted: Bool) {
+        if !this.visible { return }
+        this.visible = false
+        this.blur()
+        this.closed.emit(accepted)
+    }
+    override fn update() {
+        if pressed("escape") || gamepadPressed(0, "b") { this.close(false) }
+    }
+}
+
+class FocusManager {
+    private var order: [Control] = []
+    private var current: [Control] = []
+    fn focused() -> Bool { return this.current.length > 0 }
+    fn clear() {
+        if this.focused() { this.current[0].focused = false }
+        this.current.clear()
+    }
+    fn focus(control: Control) {
+        this.clear()
+        if !control.focusable || !control.enabled || !control.visible { return }
+        this.current.push(control)
+        control.focused = true
+        control.reveal(control)
+    }
+    private fn index() -> Int {
+        if this.focused() {
+            for i in 0..this.order.length {
+                if this.order[i] == this.current[0] { return i }
+            }
+        }
+        return -1
+    }
+    fn move(step: Int) {
+        if this.order.length == 0 { this.clear(); return }
+        var index = this.index()
+        if index < 0 && step < 0 { index = 0 }
+        let length = this.order.length
+        this.focus(this.order[(index + step + length) % length])
+    }
+    fn update(root: Control) {
+        this.order.clear()
+        root.focusOrder(this.order, true)
+        if this.index() < 0 { this.clear() }
+        if pressed("mouse1") {
+            this.clear()
+            var i = this.order.length
+            while i > 0 {
+                i -= 1
+                let target = this.order[i]
+                if target.hovered {
+                    this.focus(target)
+                    target.pointerClick(mouseX(), mouseY())
+                    return
+                }
+            }
+            return
+        }
+        var step = 0
+        if pressed("up") || gamepadPressed(0, "dpad_up") { step -= 1 }
+        if pressed("down") || gamepadPressed(0, "dpad_down") { step += 1 }
+        if pressed("tab") {
+            if down("left shift") || down("right shift") || down("shift") { this.move(-1) }
+            else { this.move(1) }
+        } else if step != 0 {
+            if !this.focused() || !this.current[0].navigate(step) { this.move(step) }
+        }
+        if !this.focused() { return }
+        let control = this.current[0]
+        if pressed("left") || gamepadPressed(0, "dpad_left") { control.adjust(-1) }
+        if pressed("right") || gamepadPressed(0, "dpad_right") { control.adjust(1) }
+        if pressed("enter") || pressed("space") || gamepadPressed(0, "a") { control.activate() }
+    }
+}
+
+class Root extends Control {
+    var focus: FocusManager = FocusManager()
+    fn reflow() { this.layout(this.theme); this.positionChildren() }
+    override fn update() {
+        if !this.visible || !this.enabled { this.focus.clear(); return }
+        this.reflow()
+        this.focus.update(this)
+        var start = -1
+        for i in 0..this.children.length {
+            let control = this.children[i]
+            if control.visible && control.modal { start = i }
+        }
+        if start >= 0 { this.children[start].updateTree(); return }
+        for i in 0..this.children.length {
+            if i >= this.children.length { break }
+            this.children[i].updateTree()
+        }
+    }
+    override fn draw() {
+        if !this.visible { return }
+        this.reflow()
+        for control in this.children { if !control.modal { control.drawTree() } }
+        for control in this.children { if control.modal { control.drawTree() } }
+    }
+    override fn clear() { this.focus.clear(); super.clear() }
+}

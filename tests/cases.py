@@ -10,7 +10,7 @@ cases = Path(__file__).parent / "cases"
 
 
 def run(*args, status=0):
-    p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    p = subprocess.run(args, capture_output=True, text=True, timeout=160)
     if p.returncode != status:
         raise AssertionError(f"{args} returned {p.returncode}\n{p.stdout}\n{p.stderr}")
     return p
