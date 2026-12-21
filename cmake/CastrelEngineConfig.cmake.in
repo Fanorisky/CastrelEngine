@@ -2,6 +2,8 @@
 include(CMakeFindDependencyMacro)
 find_dependency(SDL2 CONFIG)
 find_dependency(PNG)
+find_dependency(JPEG)
+find_dependency(Freetype)
 find_dependency(nlohmann_json 3.9)
 find_dependency(OpenGL)
 find_dependency(PkgConfig)

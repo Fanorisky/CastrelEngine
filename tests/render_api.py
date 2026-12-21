@@ -3,6 +3,7 @@ import io
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,23 @@ def canvas():
         assert expected in run(rook, "run", path, "--headless", status=1).stderr
 
 
+def resources():
+    folder = Path.cwd() / "assets"
+    folder.mkdir()
+    Image.new("RGB", (260, 140), (16, 22, 46)).save(folder / "sky.jpg")
+    (folder / "project.json").write_text('{"levels":[{"score":50}]}')
+    shutil.copy(repo / "examples/moonkeep/assets/chime.wav", folder)
+    shutil.copy("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", folder / "test.ttf")
+    for renderer, image, stats in compare("resources", folder):
+        assert image.getpixel((0, 0))[2] > 40
+        assert image.crop((50, 6, 210, 36)).getextrema()[0][1] > 200
+        assert image.crop((0, 42, 80, 96)).getextrema()[0][1] < 30
+        assert image.crop((170, 42, 260, 96)).getextrema()[0][1] > 220
+        if renderer == "gl":
+            assert stats["uploads"] < 6, "glyphs should share pages"
+
+
 with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
     os.chdir(directory)
     canvas()
+    resources()

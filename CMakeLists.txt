@@ -7,6 +7,8 @@ include(CMakePackageConfigHelpers)
 include(CTest)
 find_package(SDL2 CONFIG REQUIRED)
 find_package(PNG REQUIRED)
+find_package(JPEG REQUIRED)
+find_package(Freetype REQUIRED)
 find_package(nlohmann_json 3.9 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -23,11 +25,13 @@ if(CASTREL_SANITIZE)
 endif()
 
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
-    src/runtime/documents.cpp src/graphics/gl.cpp src/graphics/canvas.cpp
+    src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
+    src/graphics/gl.cpp src/graphics/canvas.cpp
     src/graphics/geometry.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
-target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL PkgConfig::SNDFILE nlohmann_json::nlohmann_json)
+target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
+    PkgConfig::SNDFILE nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
@@ -38,7 +42,7 @@ set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
-set(ROOK_EXTRA_NATIVE_FLAGS -lSDL2 -lpng -lGL -lsndfile)
+set(ROOK_EXTRA_NATIVE_FLAGS -lSDL2 -lpng -lGL -lsndfile -ljpeg -lfreetype)
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)
 rook_dependency(RookLang CASTREL_ROOK_SOURCE rook_source)

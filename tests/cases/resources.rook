@@ -1,0 +1,36 @@
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.text as fonts
+
+fn main() {
+    window(260, 140, "Resources", 1)
+    let manager = assets.AssetManager()
+    let image = manager.preload(assets.TEXTURE, "sky.jpg")
+    let type = manager.preload(assets.FONT, "test.ttf")
+    let metadata = manager.preload(assets.JSON, "project.json")
+    let audio = manager.preload(assets.SOUND, "chime.wav")
+    let music = manager.preload(assets.MUSIC, "chime.wav")
+    let copy = manager.texture("./sky.jpg")
+    assert(image.ready() && copy.handle == image.handle() && image.references() == 2, "cache")
+    assert(manager.unload(assets.TEXTURE, "./sky.jpg") && image.references() == 1, "release one")
+    assert(copy.width() == 260 && copy.height() == 140, "JPEG dimensions")
+    assert(metadata.json().getInt("/levels/0/score", 0) == 50, "nested JSON")
+    assert(music.music().duration() == audio.sound().duration(), "separate asset types")
+    let font = type.font(21)
+    assert(manager.ready() && assets.cached() == 5 && image.loadMillis() >= 0, "async publication")
+    assert(font.width("W") > font.width("i") && font.width("") == 0, "glyph metrics")
+    assert(font.lines("world world", font.width("world") + 2) == 2, "word wrapping")
+    assert(font.lines("one\ntwo\n", 0) == 3, "newlines")
+    assert(font.height("a\nb", 0) == font.height("a", 0) * 2, "line height")
+    assert(fonts.backspace("éβ😀") == "éβ" && fonts.backspace("é") == "", "UTF-8 deletion")
+    clear(0x202a40)
+    copy.draw(0, 0, 1)
+    font.drawBox("Castrel · éclair", 0, 6, 260, fonts.CENTER, gfx.Color(0xffffff))
+    font.drawBox("Αθήνα\nПривет", 8, 40, 244, fonts.RIGHT, gfx.Color(0xffddaa))
+    font.draw("中文", 8, 104, gfx.Color(0x55ebdf, 0.75))
+    present()
+    manager.clear()
+    assert(manager.count() == 0 && assets.cached() == 0, "release every reference")
+    print("ok")
+}

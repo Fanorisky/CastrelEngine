@@ -31,7 +31,8 @@ Scene::~Scene() {
     }
 }
 
-int64_t Scene::upload(Geometry data) {
+int64_t Scene::upload(Geometry data, int64_t replace) {
+    if (replace && !meshes.contains(replace)) throw std::runtime_error("invalid mesh handle");
     if (active) throw std::runtime_error("finish the scene before uploading a mesh");
     if (meshes.size() >= 65536 || next == std::numeric_limits<int64_t>::max())
         throw std::runtime_error("mesh limit exceeded");
@@ -41,6 +42,10 @@ int64_t Scene::upload(Geometry data) {
         model.gpu = pipeline->upload(data);
     else
         model.cpu = std::make_unique<Geometry>(std::move(data));
+    if (replace) {
+        meshes.at(replace) = std::move(model);
+        return replace;
+    }
     meshes.emplace(++next, std::move(model));
     return next;
 }

@@ -1,5 +1,6 @@
 #include "../graphics/canvas.hpp"
 #include "../graphics/scene.hpp"
+#include "assets.hpp"
 #include "audio.hpp"
 #include "documents.hpp"
 #include "font.hpp"
@@ -90,15 +91,16 @@ struct Game final : Platform {
     std::unique_ptr<castrel::Device> gpu;
     std::unique_ptr<castrel::Scene> scene3d;
     castrel::Canvas drawing;
-    std::map<fs::path, int> cache;
     Documents documents;
     Audio audio;
-    std::map<std::pair<fs::path, bool>, int64_t> sounds;
-    int64_t sound(const char* name, bool music) {
-        auto key = std::make_pair(asset(name), music);
-        auto it = sounds.find(key);
-        if (it != sounds.end()) return it->second;
-        return sounds[key] = audio.store(Audio::decode(key.first, music));
+    Fonts fonts{drawing};
+    Assets assets;
+    castrel::Scene& scene() {
+        if (gpu) gpu->activate();
+        if (!scene3d)
+            scene3d =
+                std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+        return *scene3d;
     }
     Raster raster;
     Input input;
@@ -138,7 +140,10 @@ struct Game final : Platform {
         preserveEdges = count == 0;
         return count;
     }
-    explicit Game(const Options& o) : opts(o), audio(o.headless), input(o.input) {
+    explicit Game(const Options& o)
+        : opts(o), audio(o.headless), assets(o.assets, drawing, audio, fonts, documents,
+                                             [this]() -> castrel::Scene& { return scene(); }),
+          input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
             throw std::runtime_error("expected --renderer auto, gl or software");
     }
@@ -148,29 +153,15 @@ struct Game final : Platform {
         sdlCheck(SDL_SetRelativeMouseMode(relative ? SDL_TRUE : SDL_FALSE) == 0);
         sdlCheck(SDL_ShowCursor(visible ? SDL_ENABLE : SDL_DISABLE) >= 0);
     }
-    fs::path asset(const std::string& name) const {
-        auto root = fs::weakly_canonical(
-            fs::absolute(opts.assets.empty() ? fs::path("assets") : opts.assets));
-        auto path = fs::weakly_canonical(root / name);
-        auto rel = path.lexically_relative(root);
-        if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(path))
-            throw std::runtime_error("asset unavailable: " + name + " in " + root.string());
-        return path;
+    double measure(const CvValue* a) {
+        auto result = fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f);
+        if (a[4].i == 0) return result.width;
+        if (a[4].i == 1) return result.height;
+        return result.lines;
     }
-    int texture(const fs::path& file) {
-        if (cache.contains(file)) return cache.at(file);
-        Image png;
-        auto& img = png.img;
-        if (!png_image_begin_read_from_file(&img, file.string().c_str()))
-            throw std::runtime_error("cannot read PNG: " + file.string());
-        dim(img.width, 1, 8192);
-        dim(img.height, 1, 8192);
-        img.format = PNG_FORMAT_RGBA;
-        std::vector<unsigned char> bytes(PNG_IMAGE_SIZE(img));
-        if (!png_image_finish_read(&img, nullptr, bytes.data(), 0, nullptr))
-            throw std::runtime_error("invalid PNG: " + file.string());
-        return cache[file] =
-                   int(drawing.upload({int(img.width), int(img.height), std::move(bytes)}));
+    void typeset(const CvValue* a) {
+        fonts.layout(a[0].i, a[1].i, cv_chars(a[2]), a[3].f, true, a[4].f, a[5].f, a[6].i,
+                     uint32_t(a[7].i), a[8].f);
     }
     void polygon(CvValue coords, uint32_t rgb, double alpha) {
         auto& values = static_cast<HeapObject*>(coords.obj)->values;
@@ -459,7 +450,7 @@ struct Game final : Platform {
             text(cv_chars(a[0]), x(1), y(2), dim(a[4].i, 1, 128));
             break;
         case CV_Texture:
-            return cv_int(texture(asset(cv_chars(a[0]))));
+            return cv_int(assets.permanent(Assets::Texture, cv_chars(a[0])));
         case CV_Blit: {
             auto id = a[0].i;
             auto& sprite = drawing.image(id);
@@ -496,20 +487,14 @@ struct Game final : Platform {
                 raster.draw(*canvas, a);
             }
             break;
-        case CV_MeshLoad: {
-            if (!scene3d)
-                scene3d =
-                    std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
-            return cv_int(scene3d->upload(castrel::readObj(asset(cv_chars(a[0])))));
-        }
+        case CV_MeshLoad:
+            return cv_int(scene().upload(castrel::readObj(assets.resolve(cv_chars(a[0])))));
         case CV_MeshFree:
             if (!scene3d) throw std::runtime_error("no mesh has been loaded");
             scene3d->release(a[0].i);
             break;
         case CV_SceneBegin3D: {
-            if (!scene3d)
-                scene3d =
-                    std::make_unique<castrel::Scene>(gpu.get(), canvas.get(), render.get(), raster);
+            scene();
             if (!gpu) sdlCheck(SDL_RenderFlush(render.get()) == 0);
             auto color3 = [](int64_t value) { return castrel::rgb(uint32_t(value)); };
             scene3d->begin({{float(a[0].f), float(a[1].f), float(a[2].f)},
@@ -560,7 +545,7 @@ struct Game final : Platform {
             audio.tone(a[0].f, a[1].f);
             break;
         case CV_Sound:
-            return cv_int(sound(cv_chars(a[0]), false));
+            return cv_int(assets.permanent(Assets::Sound, cv_chars(a[0])));
         case CV_Play:
             audio.play(a[0].i, a[1].f);
             break;
