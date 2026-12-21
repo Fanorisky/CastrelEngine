@@ -235,13 +235,22 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     result.height = result.lines * height;
     return result;
 }
-std::string Fonts::backspace(std::string value) {
-    if (!value.empty()) {
-        auto i = value.size() - 1;
-        while (i && (uint8_t(value[i]) & 0xc0) == 0x80)
+int64_t Fonts::boundary(std::string_view text, int64_t cursor, int64_t direction) {
+    size_t i = std::clamp<int64_t>(cursor, 0, text.size());
+    auto continuation = [&] { return i < text.size() && (uint8_t(text[i]) & 0xc0) == 0x80; };
+    if (direction > 0 && i < text.size()) {
+        ++i;
+        while (continuation())
+            ++i;
+    } else {
+        if (direction < 0 && i) --i;
+        while (i && continuation())
             --i;
-        value.resize(i);
     }
+    return int64_t(i);
+}
+std::string Fonts::backspace(std::string value) {
+    value.resize(boundary(value, value.size(), -1));
     return value;
 }
 } // namespace rook

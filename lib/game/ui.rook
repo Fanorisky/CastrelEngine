@@ -335,30 +335,125 @@ class TextInput extends Control {
         this.place(x, y, width, height)
         this.focusable = true
     }
-    override fn update() {
-        if !this.focused { return }
-        let old = this.value
-        if pressed("backspace") { this.value = fonts.backspace(this.value) }
-        let typed = input.typedText()
-        if typed.length > 0 && this.value.length + typed.length <= this.maxBytes {
-            this.value += typed
+    private var caret: Int = 0
+    private var mark: Int = 0
+    private var observed: String = ""
+    private var scroll: Float = 0
+    private var dragging: Bool = false
+
+    private fn sync() {
+        if this.observed != this.value {
+            this.observed = this.value
+            this.caret = this.value.length
+            this.mark = this.caret
         }
+    }
+    fn select(start: Int, finish: Int) {
+        this.sync()
+        this.mark = fonts.boundary(this.value, start, 0)
+        this.caret = fonts.boundary(this.value, finish, 0)
+    }
+    fn selectAll() { this.select(0, this.value.length) }
+    fn cursor() -> Int { this.sync(); return this.caret }
+    fn selectionStart() -> Int { this.sync(); return int(min(this.caret, this.mark)) }
+    fn selectionEnd() -> Int { this.sync(); return int(max(this.caret, this.mark)) }
+    fn selection() -> String {
+        let first = this.selectionStart()
+        return substring(this.value, first, this.selectionEnd() - first)
+    }
+    private fn prefix(offset: Int) -> Float {
+        return this.theme.measure(substring(this.value, 0, offset))
+    }
+    private fn replaceSelection(typed: String) {
+        let first = this.selectionStart()
+        let last = this.selectionEnd()
+        let remaining = this.maxBytes - (this.value.length - last + first)
+        let amount = fonts.boundary(typed, remaining, 0)
+        if typed.length > 0 && amount == 0 { return }
+        this.value = substring(this.value, 0, first) + substring(typed, 0, amount) +
+                     substring(this.value, last, this.value.length - last)
+        this.observed = this.value
+        this.caret = first + amount
+        this.mark = this.caret
+    }
+    private fn extend() -> Bool {
+        return down("left shift") || down("right shift") || down("shift")
+    }
+    private fn move(next: Int) {
+        this.caret = next
+        if !this.extend() { this.mark = next }
+    }
+    override fn adjust(step: Int) {
+        this.sync()
+        if this.mark != this.caret && !this.extend() {
+            if step < 0 { this.move(this.selectionStart()) }
+            else { this.move(this.selectionEnd()) }
+        } else { this.move(fonts.boundary(this.value, this.caret, step)) }
+    }
+    private fn hitOffset(x: Float) -> Int {
+        let target = x - this.x - 6 + this.scroll
+        var lo = 0
+        var hi = this.value.length
+        while lo < hi {
+            let mid = fonts.boundary(this.value, (lo + hi) / 2, 0)
+            let after = fonts.boundary(this.value, mid, 1)
+            if target < (this.prefix(mid) + this.prefix(after)) * 0.5 { hi = mid }
+            else { lo = after }
+        }
+        return lo
+    }
+    override fn pointerClick(x: Float, y: Float) {
+        this.sync()
+        this.dragging = true
+        this.move(this.hitOffset(x))
+    }
+    override fn update() {
+        if !this.focused { this.dragging = false; return }
+        this.sync()
+        if !down("mouse1") { this.dragging = false }
+        if this.dragging { this.caret = this.hitOffset(mouseX()) }
+        if pressed("home") { this.move(0) }
+        if pressed("end") { this.move(this.value.length) }
+        let ctrl = down("left ctrl") || down("right ctrl") || down("ctrl")
+        if ctrl && pressed("a") { this.selectAll() }
+        let old = this.value
+        if pressed("backspace") || pressed("delete") {
+            if this.caret == this.mark {
+                var direction = 1
+                if pressed("backspace") { direction = -1 }
+                this.mark = fonts.boundary(this.value, this.caret, direction)
+            }
+            this.replaceSelection("")
+        }
+        let typed = input.typedText()
+        if typed.length > 0 && !ctrl { this.replaceSelection(typed) }
         if this.value != old { this.changed.emit(this.value) }
         if pressed("enter") { this.submitted.emit(this.value) }
     }
     override fn draw() {
+        this.sync()
         this.surface(this.theme.field)
-        let y = this.y + (this.height - this.theme.lineHeight()) * 0.5
+        let height = this.theme.lineHeight()
+        let y = this.y + (this.height - height) * 0.5
         gfx.push()
-        gfx.clip(this.x + 4, this.y, this.width - 8, this.height)
+        gfx.clip(this.x + 4, this.y, max(0, this.width - 8), this.height)
         if this.value.length == 0 && !this.focused {
             this.theme.write(this.placeholder, this.x + 6, y, this.theme.muted)
         } else {
             let width = this.theme.measure(this.value)
-            let x = this.x + 6 - max(0, width - this.width + 14)
+            let cursorX = this.prefix(this.caret)
+            let room = max(0, this.width - 14)
+            this.scroll = clamp(this.scroll, max(0, cursorX - room), cursorX)
+            this.scroll = min(this.scroll, max(0, width - room))
+            let x = this.x + 6 - this.scroll
+            if this.focused && this.mark != this.caret {
+                let start = this.prefix(this.selectionStart())
+                let finish = this.prefix(this.selectionEnd())
+                gfx.rectangle(x + start, y, finish - start, height, gfx.Color(this.theme.accent, 0.35))
+            }
             this.theme.write(this.value, x, y, this.foreground())
             if this.focused && frame() % 60 < 36 {
-                rect(x + width + 1, y, 1, this.theme.lineHeight(), this.theme.accent)
+                rect(x + cursorX + 1, y, 1, height, this.theme.accent)
             }
         }
         gfx.pop()

@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace rook {
 class Fonts {
@@ -22,6 +23,7 @@ class Fonts {
                   bool draw = false, double x = 0, double y = 0, int64_t alignment = 0,
                   uint32_t rgb = 0xffffff, double alpha = 1);
     static std::string backspace(std::string value);
+    static int64_t boundary(std::string_view text, int64_t cursor, int64_t direction);
 
   private:
     castrel::Canvas& canvas;
