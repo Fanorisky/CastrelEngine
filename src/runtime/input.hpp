@@ -51,7 +51,8 @@ class Input {
     Input(const Input&) = delete;
     Input& operator=(const Input&) = delete;
     void start();
-    void poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live);
+    void poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live,
+              bool preserve = false);
     void clearEdges();
     enum class Edge { Held, Press, Release };
     bool button(int64_t pad, const std::string& name, Edge edge) const;

@@ -1,0 +1,82 @@
+import game
+import game.state as state
+import game.math as math
+import game.events as events
+import game.tasks as tasks
+
+class Screen extends Scene {
+    var log: String = ""
+    override fn enter() { this.log += "e" }
+    override fn leave() { this.log += "l" }
+    override fn dispose() { this.log += "d" }
+    override fn pause() { this.log += "p" }
+    override fn resume() { this.log += "r" }
+    override fn resize(w: Int, h: Int) { this.log += "${w}x${h}" }
+    override fn update(dt: Float) {
+        assert(dt == 1.0 / 120, "fixed timestep")
+        this.log += "u"
+    }
+    override fn draw() { this.log += "v" }
+}
+
+class TestGame extends App {
+    var screen: Screen = Screen()
+    override fn init() { this.setScene(this.screen) }
+}
+
+fn main() {
+    let first = Screen()
+    let overlay = Screen()
+    let stack = state.SceneStack()
+    stack.push(first)
+    stack.push(overlay)
+    assert(stack.pop() && first.log == "epr" && overlay.log == "eld", "modal lifecycle")
+    stack.replace(overlay)
+    stack.dispose()
+    assert(first.log == "eprld" && overlay.log == "eldeld", "dispose once")
+    let changes = state.StateMachine<Int>(0)
+    var count = 0
+    changes.changed.subscribe("menu", "ui", fn(n: Int) { count += n })
+    changes.change(1)
+    changes.changed.pauseGroup("ui", true)
+    changes.change(2)
+    changes.changed.pauseGroup("ui", false)
+    changes.change(3)
+    changes.changed.disconnectOwner("menu")
+    changes.change(4)
+    assert(changes.previous == 3 && changes.current == 4 && count == 4, "state subscriptions")
+    let jobs = tasks.Scheduler()
+    let task = jobs.every(1, fn() { count += 1 })
+    task.owner = "boss"
+    task.group = "level"
+    jobs.pauseGroup("level", true)
+    jobs.update()
+    jobs.pauseGroup("level", false)
+    jobs.update()
+    jobs.cancelOwner("boss")
+    jobs.update()
+    assert(count == 5 && !task.active(), "task lifecycle")
+    let watch = state.Stopwatch()
+    watch.start()
+    watch.update(0.25)
+    watch.stop()
+    watch.update(1)
+    let reload = state.Cooldown()
+    assert(reload.trigger(0.25) && !reload.trigger(1), "cooldown")
+    assert(reload.update(watch.elapsed) && !reload.update(1), "countdown edge")
+    let pool = state.Pool<Screen>(fn() -> Screen { return Screen() }, 1)
+    let resource = pool.acquire()
+    pool.release(resource)
+    pool.release(Screen())
+    assert(pool.available() == 1 && pool.acquire() == resource, "bounded pool")
+    assert(abs(math.degrees(math.lerpAngle(math.radians(350), math.radians(10), 0.5)) - 360) < 1e-8,
+           "shortest rotation")
+    assert(math.RandomStream(-2147483646).nextFloat() > 0, "nonzero random state")
+    let config = GameConfig(32, 16, "lifecycle")
+    config.fixedHz = 120
+    config.targetFPS = 30
+    let app = TestGame()
+    runWithConfig(app, config)
+    assert(app.screen.log == "e32x16uvld", app.screen.log)
+    print("ok")
+}

@@ -103,7 +103,37 @@ struct Game final : Platform {
     double camX = 0, camY = 0;
     bool live = false;
     uint64_t frame = 0;
-    Clock::time_point deadline;
+    Clock::time_point deadline, previous;
+    int targetFPS = 60, fixedHz = 60;
+    double accumulator = 0;
+    bool preserveEdges = false;
+    void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
+        targetFPS = dim(fps, 0, 1000);
+        fixedHz = dim(hz, 1, 1000);
+        if (!opts.headless) {
+            SDL_SetWindowResizable(win.get(), resizable ? SDL_TRUE : SDL_FALSE);
+            if (fullscreen)
+                sdlCheck(SDL_SetWindowFullscreen(win.get(), SDL_WINDOW_FULLSCREEN_DESKTOP) == 0);
+            if (gpu) SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+        }
+    }
+    int steps(bool paused) {
+        auto now = Clock::now();
+        // Replays and headless simulations use one tick per presented frame.
+        bool deterministic = opts.headless || !opts.input.empty();
+        if (paused || !frame || deterministic) {
+            previous = deadline = now;
+            accumulator = 0;
+            preserveEdges = false;
+            return paused ? 0 : 1;
+        }
+        accumulator += std::chrono::duration<double>(now - previous).count() * fixedHz;
+        previous = now;
+        int count = int(std::min(8., accumulator));
+        accumulator -= std::floor(accumulator);
+        preserveEdges = count == 0;
+        return count;
+    }
     explicit Game(const Options& o) : opts(o), input(o.input) {
         if (o.renderer != "auto" && o.renderer != "gl" && o.renderer != "software")
             throw std::runtime_error("expected --renderer auto, gl or software");
@@ -149,7 +179,7 @@ struct Game final : Platform {
         return cache[file] = int(images.size());
     }
     void poll() {
-        input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live);
+        input.poll(opts.headless ? nullptr : win.get(), width, height, frame, live, preserveEdges);
         if (opts.frames && frame >= opts.frames) live = false;
     }
     void openGL(const char* title) {
@@ -232,8 +262,8 @@ struct Game final : Platform {
                 sdlCheck(SDL_UpdateWindowSurface(win.get()) == 0);
             }
         }
-        if (!opts.headless) {
-            deadline += std::chrono::nanoseconds(16666667);
+        if (!opts.headless && targetFPS > 0) {
+            deadline += std::chrono::nanoseconds(1000000000 / targetFPS);
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
@@ -325,7 +355,7 @@ struct Game final : Platform {
         case CV_Frame:
             return cv_int(frame);
         case CV_Delta:
-            return cv_float(1.0 / 60);
+            return cv_float(1.0 / fixedHz);
         case CV_Down:
             return cv_bool(input.keys.contains(keyName(cv_chars(a[0]))));
         case CV_Pressed:

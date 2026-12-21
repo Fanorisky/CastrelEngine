@@ -13,11 +13,15 @@ private coroutine fn timer(ticks: Int, repeat: Bool, callback: fn()) {
 // a reference to a finished task.
 class Task {
     private var job: [Coroutine<Void>]
+    var owner: String = ""
+    var group: String = ""
+    var paused: Bool = false
 
     constructor(job: Coroutine<Void>) { this.job = [job] }
     fn active() -> Bool { return this.job.length > 0 && !this.job[0].done() }
     fn cancel() { this.job.clear() }
     fn advance() {
+        if this.paused { return }
         if !this.active() || !this.job[0].resume() { this.cancel() }
     }
 }
@@ -40,6 +44,14 @@ class Scheduler {
     fn every(ticks: Int, callback: fn()) -> Task {
         assert(ticks >= 1, "every needs at least one tick")
         return this.start(timer(ticks, true, callback))
+    }
+
+    fn pauseGroup(group: String, paused: Bool) {
+        for task in this.jobs { if task.group == group { task.paused = paused } }
+    }
+
+    fn cancelOwner(owner: String) {
+        for task in this.jobs { if task.owner == owner { task.cancel() } }
     }
 
     fn clear() {

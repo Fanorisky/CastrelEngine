@@ -92,6 +92,11 @@ fn main() {
     for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
     assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
+    lifecycle = (repo / "tests/cases/lifecycle.rook").read_text()
+    path = source(lifecycle.replace("e32x16uvld", "e32x16uvpv80x60vruvuvld"))
+    Path("lifecycle.input").write_text("1 focus=lost\n2 resize=80,60\n3 focus=gained\n")
+    assert run(rook, "run", path, "--headless", "--frames", 5,
+               "--input", "lifecycle.input").stdout == "ok\n"
     Path("controls.input").write_text("0 pad1_leftx=nan\n")
     assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
     path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
