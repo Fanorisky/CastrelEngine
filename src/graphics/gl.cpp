@@ -163,10 +163,19 @@ std::string Device::driver() const {
 }
 
 void Device::bindCanvas() const {
-    glBindFramebuffer(GL_FRAMEBUFFER, canvas);
+    glBindFramebuffer(GL_FRAMEBUFFER, target ? target : GLuint(canvas));
     glViewport(0, 0, width, height);
 }
 
+void Device::setTarget(GLuint id, int w, int h) {
+    flush();
+    target = id;
+    width = w;
+    height = h;
+    bindCanvas();
+    basic.use();
+    glUniform2f(basic.uniform("scale"), 2.f / w, 2.f / h);
+}
 void Device::flush() {
     if (batch.empty()) return;
     basic.use();

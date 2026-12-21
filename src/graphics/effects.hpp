@@ -1,0 +1,42 @@
+#pragma once
+#include "gl.hpp"
+#include <map>
+#include <memory>
+
+namespace castrel {
+struct Grade {
+    float bloom, threshold, vignette, exposure, contrast, saturation;
+    bool fxaa;
+    uint32_t tint;
+};
+
+// All intermediate images remain on the GPU. A pass never samples its own attachment.
+class Effects {
+    struct Target {
+        int width, height;
+        Framebuffer frame;
+        Texture color;
+        std::optional<Renderbuffer> depth;
+        Target(int width, int height, bool depth);
+    };
+    struct Filter;
+    Device& device;
+    int screenWidth, screenHeight;
+    int64_t next = 1, active = 0;
+    std::map<int64_t, Target> targets;
+    std::unique_ptr<Filter> filter;
+    std::unique_ptr<Target> copy, bright, blur;
+    Target& get(int64_t id);
+
+  public:
+    explicit Effects(Device&);
+    ~Effects();
+    int64_t create(int width, int height);
+    void begin(int64_t id);
+    void end();
+    bool drawing() const { return active != 0; }
+    void blit(int64_t id, int x, int y, int width, int height);
+    void release(int64_t id);
+    void apply(const Grade& settings);
+};
+} // namespace castrel

@@ -26,7 +26,7 @@ endif()
 
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
-    src/graphics/gl.cpp src/graphics/canvas.cpp
+    src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)

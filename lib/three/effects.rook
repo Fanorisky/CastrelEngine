@@ -1,0 +1,61 @@
+namespace three.effects
+import game
+
+extern fn castrelTarget(width: Int, height: Int) -> Int
+extern fn castrelTargetBegin(id: Int)
+extern fn castrelTargetEnd()
+extern fn castrelTargetDraw(id: Int, x: Int, y: Int, width: Int, height: Int)
+extern fn castrelTargetFree(id: Int)
+extern fn castrelPost(bloom: Float, threshold: Float, vignette: Float,
+                      exposure: Float, contrast: Float, saturation: Float, fxaa: Bool, tint: Int)
+
+fn supported() -> Bool { return hasGPU() }
+
+class RenderTarget {
+    var width: Int
+    var height: Int
+    private var handle: Int
+    private var active: Bool = false
+
+    constructor(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        this.handle = castrelTarget(width, height)
+    }
+    fn begin() {
+        castrelTargetBegin(this.handle)
+        this.active = true
+    }
+    fn end() {
+        assert(this.active, "begin the render target first")
+        castrelTargetEnd()
+        this.active = false
+    }
+    fn draw(x: Int, y: Int) { this.drawScaled(x, y, this.width, this.height) }
+    fn drawScaled(x: Int, y: Int, width: Int, height: Int) {
+        castrelTargetDraw(this.handle, x, y, width, height)
+    }
+    fn dispose() {
+        if this.active { this.end() }
+        if this.handle != 0 { castrelTargetFree(this.handle); this.handle = 0 }
+    }
+}
+
+class PostProcess {
+    var bloom: Float = 0
+    var threshold: Float = 0.8
+    var vignette: Float = 0
+    var exposure: Float = 1
+    var contrast: Float = 1
+    var saturation: Float = 1
+    var fxaa: Bool = false
+    var tint: Int = 0xffffff
+
+    // Software previews retain the original frame.
+    fn apply() -> Bool {
+        if !supported() { return false }
+        castrelPost(this.bloom, this.threshold, this.vignette, this.exposure,
+                    this.contrast, this.saturation, this.fxaa, this.tint)
+        return true
+    }
+}

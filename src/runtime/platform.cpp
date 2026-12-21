@@ -1,4 +1,5 @@
 #include "../graphics/canvas.hpp"
+#include "../graphics/effects.hpp"
 #include "../graphics/scene.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
@@ -89,12 +90,45 @@ struct Game final : Platform {
     Surface canvas{nullptr, SDL_FreeSurface};
     Renderer render{nullptr, SDL_DestroyRenderer};
     std::unique_ptr<castrel::Device> gpu;
+    std::unique_ptr<castrel::Effects> effects;
     std::unique_ptr<castrel::Scene> scene3d;
     castrel::Canvas drawing;
     Documents documents;
     Audio audio;
     Fonts fonts{drawing};
     Assets assets;
+    int canvasWidth() const { return gpu ? gpu->width : width; }
+    int canvasHeight() const { return gpu ? gpu->height : height; }
+    void requireCompletePass() const {
+        if (scene3d && scene3d->drawing()) throw std::runtime_error("finish the 3D scene first");
+    }
+    void requireScreen() const {
+        requireCompletePass();
+        if (effects && effects->drawing())
+            throw std::runtime_error("finish the active render target");
+    }
+    castrel::Effects& filters() {
+        requireCompletePass();
+        if (!gpu) throw std::runtime_error("render targets require OpenGL");
+        gpu->activate();
+        if (!effects) effects = std::make_unique<castrel::Effects>(*gpu);
+        return *effects;
+    }
+    void switchTarget(int64_t id, bool open) {
+        auto& manager = filters();
+        if (drawing.active())
+            throw std::runtime_error("restore canvas state before switching targets");
+        if (open)
+            manager.begin(id);
+        else
+            manager.end();
+        drawing.open(gpu.get(), nullptr, gpu->width, gpu->height);
+    }
+    void post(const CvValue* a) {
+        if (!gpu) return;
+        filters().apply({float(a[0].f), float(a[1].f), float(a[2].f), float(a[3].f), float(a[4].f),
+                         float(a[5].f), bool(a[6].i), uint32_t(a[7].i)});
+    }
     castrel::Scene& scene() {
         if (gpu) gpu->activate();
         if (!scene3d)
@@ -359,6 +393,7 @@ struct Game final : Platform {
         poll();
     }
     void present() {
+        requireScreen();
         if (gpu) {
             gpu->present(!opts.headless);
         } else {
@@ -399,6 +434,7 @@ struct Game final : Platform {
             throw std::runtime_error("cannot save screenshot: " + opts.screenshot.string());
     }
     void finish() override {
+        requireScreen();
         if (gpu) gpu->activate();
         if (!opts.screenshot.empty()) capture();
         if (opts.renderStats) {
@@ -436,8 +472,8 @@ struct Game final : Platform {
                 y += size * 9;
                 continue;
             }
-            if (!drawing.active() && y >= height) return;
-            if (!drawing.active() && x >= width) continue;
+            if (!drawing.active() && y >= canvasHeight()) return;
+            if (!drawing.active() && x >= canvasWidth()) continue;
             auto rows = glyph(*s);
             for (int j = 0; j < 7; ++j)
                 for (int i = 0; i < 5; ++i)
@@ -545,7 +581,7 @@ struct Game final : Platform {
             }
             color(a[3].i);
             int cx = x(0), cy = y(1), r = dim(pixel(a[2].f), 0, 8192);
-            for (int j = std::max(-r, -cy); j <= std::min(r, height - 1 - cy); ++j) {
+            for (int j = std::max(-r, -cy); j <= std::min(r, canvasHeight() - 1 - cy); ++j) {
                 int d = int(std::sqrt(double(r * r - j * j)));
                 if (gpu)
                     gpu->rectangle(cx - d, cy + j, 2 * d + 1, 1, ink);
