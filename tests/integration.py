@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from PIL import Image
+
 suite, rook, vm = sys.argv[1:]
 repo = Path(__file__).resolve().parents[1]
 game_dir = repo / "examples/moonkeep"
@@ -201,6 +203,16 @@ def graphics():
     assert render(3, far) != render(4, near)
     assert render(5, crossing) != render(6, "clear(0)")
     assert render(7, near, "clear(0)", far) == render(8, far)
+
+    # Cover all three pixel centers of a one-pixel right triangle. The
+    # closed box must include its maximum coordinates in either winding.
+    small = "triangle3D(-0.5,0.5,1, 0.5,0.5,1, -0.5,-0.5,1, 1, 0xffffff)"
+    flipped = "triangle3D(0.5,0.5,1, -0.5,0.5,1, -0.5,-0.5,1, 1, 0xffffff)"
+    assert render(9, small) == render(10, flipped)
+    with Image.open("z9.png") as image:
+        assert {(x, y) for x in range(32) for y in range(32) if image.getpixel((x, y))[0]} == {
+            (15, 15), (15, 16), (16, 15)}
+    assert render(11, "triangle3D(-0.4,0.4,1, 0.4,0.4,1, -0.4,-0.4,1, 1, 0xffffff)") == render(12, "clear(0)")
 
     indexed = repo / "examples/gpu-scene.rook"
     assets = repo / "examples/gpu-scene/assets"
