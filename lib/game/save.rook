@@ -1,0 +1,51 @@
+namespace game.save
+
+extern fn castrelSaveOpen(gameName: String, slot: String) -> Int
+extern fn castrelSaveClose(id: Int)
+extern fn castrelSaveRead(id: Int) -> Bool
+extern fn castrelSaveWrite(id: Int) -> Bool
+extern fn castrelJson(id: Int) -> String
+extern fn castrelJsonHas(id: Int, key: String) -> Bool
+extern fn castrelJsonErase(id: Int, key: String)
+extern fn castrelGetInt(id: Int, key: String, fallback: Int) -> Int
+extern fn castrelGetFloat(id: Int, key: String, fallback: Float) -> Float
+extern fn castrelGetBool(id: Int, key: String, fallback: Bool) -> Bool
+extern fn castrelGetString(id: Int, key: String, fallback: String) -> String
+extern fn castrelSetInt(id: Int, key: String, value: Int)
+extern fn castrelSetFloat(id: Int, key: String, value: Float)
+extern fn castrelSetBool(id: Int, key: String, value: Bool)
+extern fn castrelSetString(id: Int, key: String, value: String)
+
+class Json {
+    protected var handle: Int
+    constructor(id: Int) { this.handle = id }
+
+    fn encode() -> String { return castrelJson(this.handle) }
+    fn has(key: String) -> Bool { return castrelJsonHas(this.handle, key) }
+    fn getInt(key: String, fallback: Int) -> Int { return castrelGetInt(this.handle, key, fallback) }
+    fn getFloat(key: String, fallback: Float) -> Float {
+        return castrelGetFloat(this.handle, key, fallback)
+    }
+    fn getBool(key: String, fallback: Bool) -> Bool { return castrelGetBool(this.handle, key, fallback) }
+    fn getString(key: String, fallback: String) -> String {
+        return castrelGetString(this.handle, key, fallback)
+    }
+}
+
+class SaveData extends Json {
+    constructor(gameName: String, slot: String) { super(castrelSaveOpen(gameName, slot)) }
+    fn load() -> Bool { return castrelSaveRead(this.handle) }
+    fn save() -> Bool { return castrelSaveWrite(this.handle) }
+    fn remove(key: String) { castrelJsonErase(this.handle, key) }
+    fn setInt(key: String, value: Int) { castrelSetInt(this.handle, key, value) }
+    fn setFloat(key: String, value: Float) { castrelSetFloat(this.handle, key, value) }
+    fn setBool(key: String, value: Bool) { castrelSetBool(this.handle, key, value) }
+    fn setString(key: String, value: String) { castrelSetString(this.handle, key, value) }
+    fn close() {
+        if this.handle != 0 { castrelSaveClose(this.handle); this.handle = 0 }
+    }
+}
+
+class Preferences extends SaveData {
+    constructor(gameName: String) { super(gameName, "preferences"); this.load() }
+}

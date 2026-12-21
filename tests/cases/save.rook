@@ -1,0 +1,28 @@
+import game.save as save
+
+fn main() {
+    window(8, 8, "Save", 1)
+    let slot = save.SaveData("demo", "slot_1")
+    slot.setString("title", "São \"Paulo\"")
+    slot.setFloat("volume", 0.625)
+    slot.setInt("score", 9007199254740993)
+    slot.setBool("enabled", true)
+    assert(slot.save(), "atomic write")
+    slot.setInt("score", 100)
+    slot.remove("title")
+    assert(!slot.has("title") && slot.load(), "reload")
+    assert(slot.getInt("score", 0) == 9007199254740993, "64-bit integer")
+    assert(slot.getFloat("/volume", 0) == 0.625 && slot.getBool("enabled", false), "values")
+    assert(slot.getString("title", "") == "São \"Paulo\"", "JSON string")
+    assert(slot.getInt("title", -1) == -1 && !slot.has("missing"), "type mismatch fallback")
+    slot.close()
+    slot.close()
+    let prefs = save.Preferences("demo")
+    prefs.setInt("quality", 3)
+    assert(prefs.save(), "preferences")
+    prefs.close()
+    let stored = save.Preferences("demo")
+    assert(stored.getInt("quality", 0) == 3, "auto-load")
+    stored.close()
+    print("ok")
+}

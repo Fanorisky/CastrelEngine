@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 include(CTest)
 find_package(SDL2 CONFIG REQUIRED)
 find_package(PNG REQUIRED)
+find_package(nlohmann_json 3.9 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
@@ -21,11 +22,12 @@ if(CASTREL_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp src/graphics/gl.cpp src/graphics/canvas.cpp
+add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
+    src/runtime/documents.cpp src/graphics/gl.cpp src/graphics/canvas.cpp
     src/graphics/geometry.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
-target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL PkgConfig::SNDFILE)
+target_link_libraries(castrel_platform PRIVATE SDL2::SDL2 PNG::PNG OpenGL::GL PkgConfig::SNDFILE nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
