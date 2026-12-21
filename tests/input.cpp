@@ -1,21 +1,147 @@
 #include "input.hpp"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 void check(bool result, const char* message) {
     if (!result) throw std::runtime_error(std::string(message) + ": " + SDL_GetError());
 }
 
+void testRelativeMouseAccumulation(SDL_Window* window) {
+    rook::Input input({});
+    bool live = true;
+    uint64_t tick = 0;
+
+    auto stepRelative = [&](float rx, float ry, bool preserve = false) {
+        input.poll(nullptr, 100, 100, tick++, live, preserve);
+        input.updateMouse(50, 50, true, rx, ry);
+    };
+
+    // Subpixel deltas < 1.0 accumulate accurately across polls in both directions.
+    for (int i = 0; i < 3; ++i) {
+        stepRelative(0.25f, -0.25f);
+        check(input.dx == 0 && input.dy == 0, "subpixel delta before threshold");
+    }
+    stepRelative(0.25f, -0.25f);
+    check(input.dx == 1 && input.dy == -1, "subpixel delta crosses 1.0");
+
+    // Non-binary fractional increments preserve residual across emitted integer steps.
+    stepRelative(0.4f, -0.6f);
+    check(input.dx == 0 && input.dy == 0, "fractional step 1");
+    stepRelative(0.4f, -0.6f);
+    check(input.dx == 0 && input.dy == -1, "fractional step 2");
+    stepRelative(0.4f, -0.6f);
+    check(input.dx == 1 && input.dy == 0, "fractional step 3");
+    stepRelative(0.8f, -0.2f);
+    check(input.dx == 1 && input.dy == -1, "fractional step 4");
+
+    // Direction reversals cancel pending fractional residuals before crossing zero.
+    stepRelative(0.6f, 0.0f);
+    check(input.dx == 0, "reverse step 1");
+    stepRelative(-0.4f, 0.0f);
+    check(input.dx == 0, "reverse step 2");
+    stepRelative(-0.6f, 0.0f);
+    check(input.dx == 0, "reverse step 3");
+    stepRelative(-0.6f, 0.0f);
+    check(input.dx == -1, "reverse step 4");
+
+    // preserve=true accumulates integer deltas while retaining fractional residuals.
+    stepRelative(0.6f, -0.6f, false);
+    check(input.dx == 0 && input.dy == 0, "preserve step 1");
+    stepRelative(0.6f, -0.6f, true);
+    check(input.dx == 1 && input.dy == -1, "preserve step 2");
+    stepRelative(0.9f, -0.9f, true);
+    check(input.dx == 2 && input.dy == -2, "preserve step 3");
+    stepRelative(0.9f, -0.9f, false);
+    check(input.dx == 1 && input.dy == -1, "preserve step 4");
+
+    // Leaving relative mode resets fractional residuals.
+    stepRelative(0.75f, -0.75f);
+    check(input.dx == 0 && input.dy == 0, "before leaving relative");
+    input.poll(nullptr, 100, 100, tick++, live);
+    input.updateMouse(50, 50, false);
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 0 && input.dy == 0, "residual cleared on leaving relative mode");
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 1 && input.dy == -1, "accumulates cleanly after re-entering relative mode");
+
+    // Pausing drops fractional residuals and ignores relative deltas while paused.
+    stepRelative(0.75f, -0.75f);
+    check(input.dx == 0 && input.dy == 0, "before pause");
+    input.paused = true;
+    stepRelative(0.75f, -0.75f);
+    check(input.dx == 0 && input.dy == 0, "ignored while paused");
+    input.paused = false;
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 0 && input.dy == 0, "residual cleared on pause");
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 1 && input.dy == -1, "accumulates cleanly after unpause");
+
+    // Window focus loss/gain events also reset residuals through SDL event polling.
+    if (SDL_SetWindowRelativeMouseMode(window, true)) {
+        stepRelative(0.75f, -0.75f);
+        SDL_Event lost{};
+        lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+        check(SDL_PushEvent(&lost), "push focus lost");
+        input.poll(window, 100, 100, tick++, live);
+        check(input.paused, "paused on focus lost");
+        SDL_Event gained{};
+        gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+        check(SDL_PushEvent(&gained), "push focus gained");
+        input.poll(window, 100, 100, tick++, live);
+        check(!input.paused, "resumed on focus gained");
+        stepRelative(0.5f, -0.5f);
+        check(input.dx == 0 && input.dy == 0, "residual cleared across focus loss");
+        stepRelative(0.5f, -0.5f);
+        check(input.dx == 1 && input.dy == -1, "accumulates cleanly after focus gained");
+
+        stepRelative(0.75f, -0.75f);
+        SDL_Event bg{};
+        bg.type = SDL_EVENT_WILL_ENTER_BACKGROUND;
+        check(SDL_PushEvent(&bg), "push background");
+        input.poll(window, 100, 100, tick++, live);
+        check(input.paused, "paused on enter background");
+        SDL_Event fg{};
+        fg.type = SDL_EVENT_DID_ENTER_FOREGROUND;
+        check(SDL_PushEvent(&fg), "push foreground");
+        input.poll(window, 100, 100, tick++, live);
+        check(!input.paused, "resumed on enter foreground");
+        stepRelative(0.5f, -0.5f);
+        check(input.dx == 0 && input.dy == 0, "residual cleared across background");
+        stepRelative(0.5f, -0.5f);
+        check(input.dx == 1 && input.dy == -1, "accumulates cleanly after foreground");
+        SDL_SetWindowRelativeMouseMode(window, false);
+    }
+
+    // Explicit resetRelative() clears residuals, and non-finite inputs do not poison state.
+    stepRelative(0.75f, -0.75f);
+    input.resetRelative();
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 0 && input.dy == 0, "resetRelative cleared residual");
+    stepRelative(std::numeric_limits<float>::quiet_NaN(),
+                 std::numeric_limits<float>::infinity());
+    check(input.dx == 0 && input.dy == 0, "non-finite delta ignored");
+    stepRelative(0.5f, -0.5f);
+    check(input.dx == 1 && input.dy == -1, "residual intact after non-finite delta");
+}
+
 int main() {
     using Edge = rook::Input::Edge;
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    check(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER), "SDL init");
-    auto* window = SDL_CreateWindow("input", 0, 0, 100, 100, 0);
+    check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD), "SDL init");
+    auto* window = SDL_CreateWindow("input", 100, 100, 0);
     check(window, "window");
-    int index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX,
-                                          SDL_CONTROLLER_BUTTON_MAX, 0);
-    check(index >= 0, "attach controller");
-    auto* pad = SDL_JoystickOpen(index);
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
+    desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
+    desc.name = "Castrel test gamepad";
+    SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    check(id != 0, "attach controller");
+    auto* pad = SDL_OpenJoystick(id);
     check(pad, "joystick");
     {
         rook::Input input({});
@@ -23,18 +149,19 @@ int main() {
         bool live = true;
         input.poll(window, 100, 100, 0, live);
         check(input.count() == 1, "duplicate device");
-        check(!SDL_JoystickSetVirtualButton(pad, SDL_CONTROLLER_BUTTON_A, 1), "press");
-        check(!SDL_JoystickSetVirtualAxis(pad, SDL_CONTROLLER_AXIS_LEFTX, -32768), "axis");
+        check(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, true), "press");
+        check(SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, -32768), "axis");
         input.poll(window, 100, 100, 1, live);
         check(input.button(0, "a", Edge::Press) && input.button(0, "a", Edge::Held), "edge");
         check(input.axis(0, "leftx") == -1, "minimum axis");
         input.poll(window, 100, 100, 2, live);
         check(!input.button(0, "a", Edge::Press) && input.button(0, "a", Edge::Held), "hold");
-        check(!SDL_JoystickDetachVirtual(index), "detach");
+        check(SDL_DetachVirtualJoystick(id), "detach");
         input.poll(window, 100, 100, 3, live);
         check(!input.count() && input.button(0, "a", Edge::Release), "release on disconnect");
     }
-    SDL_JoystickClose(pad);
+    testRelativeMouseAccumulation(window);
+    SDL_CloseJoystick(pad);
     SDL_DestroyWindow(window);
     SDL_Quit();
 }

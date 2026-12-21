@@ -1,0 +1,86 @@
+plugins {
+    id 'com.android.application'
+}
+
+def castrelAbi = (project.findProperty('CASTREL_ANDROID_ABI') ?: System.getenv('CASTREL_ANDROID_ABI') ?: 'arm64-v8a').toString()
+def vcpkgTriplet = (project.findProperty('VCPKG_TARGET_TRIPLET') ?: System.getenv('VCPKG_TARGET_TRIPLET') ?: (castrelAbi == 'x86_64' ? 'x64-android' : 'arm64-android')).toString()
+def vcpkgRoot = (project.findProperty('VCPKG_ROOT') ?: System.getenv('VCPKG_ROOT') ?: '').toString()
+def vcpkgInstalledDir = (project.findProperty('VCPKG_INSTALLED_DIR') ?: System.getenv('VCPKG_INSTALLED_DIR') ?: '').toString()
+def castrelSourceRoot = (project.findProperty('CASTREL_SOURCE_ROOT') ?: System.getenv('CASTREL_SOURCE_ROOT') ?: '').toString()
+def castlevmSourceRoot = (project.findProperty('CASTLEVM_SOURCE_ROOT') ?: System.getenv('CASTLEVM_SOURCE_ROOT') ?: '').toString()
+def sdl3SourceRoot = (project.findProperty('SDL3_SOURCE_ROOT') ?: System.getenv('SDL3_SOURCE_ROOT') ?: '').toString()
+def castrelAndroidSrcDir = (project.findProperty('CASTREL_ANDROID_SRC_DIR') ?: System.getenv('CASTREL_ANDROID_SRC_DIR') ?: '').toString()
+def castrelCmakePath = (project.findProperty('CASTREL_CMAKE_PATH') ?: System.getenv('CASTREL_CMAKE_PATH') ?: 'jni/CMakeLists.txt').toString()
+def castrelAppId = (project.findProperty('CASTREL_APPLICATION_ID') ?: System.getenv('CASTREL_APPLICATION_ID') ?: 'org.castrel.workshop').toString()
+def castrelNdkVersion = (project.findProperty('CASTREL_NDK_VERSION') ?: System.getenv('CASTREL_NDK_VERSION') ?: '30.0.16248370').toString()
+
+if (!vcpkgRoot || !vcpkgInstalledDir) {
+    throw new GradleException('VCPKG_ROOT and VCPKG_INSTALLED_DIR are required to build Castrel Android')
+}
+if (!castrelSourceRoot || !castlevmSourceRoot || !sdl3SourceRoot || !castrelAndroidSrcDir) {
+    throw new GradleException('CASTREL_SOURCE_ROOT, CASTLEVM_SOURCE_ROOT, SDL3_SOURCE_ROOT, and CASTREL_ANDROID_SRC_DIR must be provided')
+}
+
+def androidSdkDir = System.getenv('ANDROID_SDK_ROOT') ?: System.getenv('ANDROID_HOME') ?: ''
+def ndkToolchain = "${androidSdkDir}/ndk/${castrelNdkVersion}/build/cmake/android.toolchain.cmake"
+
+android {
+    namespace = "org.libsdl.app"
+    compileSdk = 36
+    ndkVersion = castrelNdkVersion
+
+    defaultConfig {
+        applicationId = castrelAppId
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.1.0"
+
+        externalNativeBuild {
+            cmake {
+                arguments(
+                    "-DANDROID_PLATFORM=android-28",
+                    "-DANDROID_STL=c++_static",
+                    "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
+                    "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${ndkToolchain}",
+                    "-DVCPKG_MANIFEST_MODE=OFF",
+                    "-DVCPKG_INSTALLED_DIR=${vcpkgInstalledDir}",
+                    "-DVCPKG_TARGET_TRIPLET=${vcpkgTriplet}",
+                    "-DCASTREL_SOURCE_ROOT=${castrelSourceRoot}",
+                    "-DCASTLEVM_SOURCE_ROOT=${castlevmSourceRoot}",
+                    "-DSDL3_SOURCE_ROOT=${sdl3SourceRoot}",
+                    "-DCASTREL_ANDROID_SRC_DIR=${castrelAndroidSrcDir}"
+                )
+                targets "SDL3-shared", "main"
+                abiFilters castrelAbi
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file(castrelCmakePath)
+            version "3.31.6"
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+}

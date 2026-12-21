@@ -1,7 +1,11 @@
 #pragma once
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#include <GLES3/gl3.h>
+#else
 #define GL_GLEXT_PROTOTYPES
-#include <SDL_opengl.h>
+#include <SDL3/SDL_opengl.h>
+#endif
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -70,7 +74,7 @@ class Context {
     explicit Context(SDL_Window* w);
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;
-    ~Context() { SDL_GL_DeleteContext(handle); }
+    ~Context() { SDL_GL_DestroyContext(handle); }
     void activate() const;
 };
 

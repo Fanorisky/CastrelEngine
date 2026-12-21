@@ -2,6 +2,14 @@
 
 Start with the [build instructions](README.md#build-on-linux). The engine combines Rook modules with a C++ platform linked into the compiler, VM, and native runtime.
 
+## Changes and compatibility
+
+Public gameplay modules under `lib/game` and `lib/three`, the `rook` game commands, and the installed `CastrelEngine::castrel_platform` target are compatibility surfaces. Additive changes may ship in a minor release; breaking changes require a major version and a migration note in `CHANGELOG.md`. Bug fixes that preserve those contracts may ship in a patch release.
+
+Keep pull requests focused. Include a reproduction or user-visible behavior, update the relevant example or documentation, and run the tests for the affected subsystem. Changes to shared runtime behavior should run the source, CastleVM, and native integration paths. The existing CI runs the complete suite on GCC Release and Clang with sanitizers.
+
+Castrel's original source and documentation use the [MIT license](LICENSE). Preserve the notices for vendored code and bundled assets; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the license files beside those materials. See [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
 ## Source layout
 
 | Component | Responsibility |
@@ -9,7 +17,7 @@ Start with the [build instructions](README.md#build-on-linux). The engine combin
 | [lib/game.rook](lib/game.rook) | Game loop, lifecycle, 2D scene graph, geometry, transforms, sprites, and tiles |
 | [lib/game](lib/game) | Input, animation, assets, audio, cameras, events, graphics, math, particles, saves, states, tasks, text, tiles, and UI |
 | [lib/three.rook](lib/three.rook) and [lib/three](lib/three) | 3D models, scene graphs, cameras, lights, PBR, particles, environments, and post-processing |
-| [src/runtime](src/runtime) | SDL2 input, simulation pacing, audio mixing, asynchronous asset decoding, fonts, persistence, and Rook extensions |
+| [src/runtime](src/runtime) | SDL3 input, simulation pacing, audio mixing, asynchronous asset decoding, fonts, persistence, and Rook extensions |
 | [src/graphics](src/graphics) | Software canvas, OpenGL 3.3 pipeline, indexed geometry, scene batching, glTF import, shaders, and render targets |
 | [src/runtime/raster.hpp](src/runtime/raster.hpp) | Triangle clipping, software rasterization, and depth testing |
 | [templates/game.rook](templates/game.rook) | Starter program for `rook new --game` |
@@ -83,8 +91,8 @@ build/sdk/bin/rook build examples/citadel.rook -o build/citadel.rbc
 build/host/render build/citadel.rbc build/citadel.png
 ```
 
-The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL2, OpenGL, PNG, JPEG, FreeType, libsndfile, and JSON dependencies through CMake.
+The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL3, OpenGL, PNG, JPEG, FreeType, libsndfile, and JSON dependencies through CMake.
 
 ## Package a Linux SDK
 
-Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.1.0-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game.
+Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.1.0-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` to verify that upstream dependency licenses, third-party notices, and the security reporting channel are cleared; the release workflow runs the same gate before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.

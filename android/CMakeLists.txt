@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.20)
+project(CastrelAndroid LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+
+if(NOT DEFINED CASTREL_SOURCE_ROOT OR "${CASTREL_SOURCE_ROOT}" STREQUAL "")
+    get_filename_component(CASTREL_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+endif()
+if(NOT DEFINED SDL3_SOURCE_ROOT OR "${SDL3_SOURCE_ROOT}" STREQUAL "")
+    set(SDL3_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/SDL")
+endif()
+if(NOT DEFINED CASTLEVM_SOURCE_ROOT OR "${CASTLEVM_SOURCE_ROOT}" STREQUAL "")
+    set(CASTLEVM_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/CastleVM")
+endif()
+if(NOT DEFINED CASTREL_ANDROID_SRC_DIR OR "${CASTREL_ANDROID_SRC_DIR}" STREQUAL "")
+    set(CASTREL_ANDROID_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/src")
+endif()
+
+# Keep SDL3 lean and disable desktop/test targets on Android.
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory("${SDL3_SOURCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/sdl3")
+
+find_package(PNG REQUIRED)
+find_package(JPEG REQUIRED)
+find_package(Freetype REQUIRED)
+find_package(SndFile CONFIG REQUIRED)
+find_package(nlohmann_json 3.9 CONFIG REQUIRED)
+
+set(CASTLEVM_PLATFORM_TARGET castrel_platform)
+set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
+
+add_library(castrel_platform STATIC
+    "${CASTREL_SOURCE_ROOT}/src/runtime/platform.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/input.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/audio.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/documents.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/text.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/images.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/assets.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/gl.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/canvas.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/effects.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/geometry.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/gltf.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/scene.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp")
+target_include_directories(castrel_platform PRIVATE "${CASTLEVM_SOURCE_ROOT}/include")
+target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
+target_link_libraries(castrel_platform PRIVATE
+    $<BUILD_INTERFACE:SDL3::SDL3>
+    $<BUILD_INTERFACE:PNG::PNG>
+    $<BUILD_INTERFACE:JPEG::JPEG>
+    $<BUILD_INTERFACE:Freetype::Freetype>
+    $<BUILD_INTERFACE:SndFile::sndfile>
+    $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
+    GLESv3 EGL log)
+install(TARGETS castrel_platform EXPORT CastrelEngineTargets)
+install(EXPORT CastrelEngineTargets NAMESPACE CastrelEngine:: DESTINATION "lib/cmake/CastrelEngine")
+
+add_subdirectory("${CASTLEVM_SOURCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/castlevm" EXCLUDE_FROM_ALL)
+if(TARGET castlevm)
+    set_target_properties(castlevm PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
+
+add_library(main SHARED "${CASTREL_ANDROID_SRC_DIR}/android_main.cpp")
+target_link_libraries(main PRIVATE CastleVM::castle SDL3::SDL3 android log)

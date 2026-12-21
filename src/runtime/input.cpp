@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -34,17 +35,17 @@ SDL_Point pair(std::string_view token, int min) {
 int Input::buttonIndex(const std::string& name) {
     std::string key = keyName(name);
     if (key.starts_with("dpad_")) key.erase(2, 3);
-    int button = SDL_GameControllerGetButtonFromString(key.c_str());
-    if (button == SDL_CONTROLLER_BUTTON_INVALID)
+    int button = SDL_GetGamepadButtonFromString(key.c_str());
+    if (button == SDL_GAMEPAD_BUTTON_INVALID)
         throw std::runtime_error("unknown gamepad button: " + name);
     return button;
 }
 int Input::axisIndex(const std::string& name) {
     auto key = keyName(name);
-    if (key == "lefttrigger") return SDL_CONTROLLER_AXIS_TRIGGERLEFT;
-    if (key == "righttrigger") return SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
-    int axis = SDL_GameControllerGetAxisFromString(key.c_str());
-    if (axis == SDL_CONTROLLER_AXIS_INVALID)
+    if (key == "lefttrigger") return SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    if (key == "righttrigger") return SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    int axis = SDL_GetGamepadAxisFromString(key.c_str());
+    if (axis == SDL_GAMEPAD_AXIS_INVALID)
         throw std::runtime_error("unknown gamepad axis: " + name);
     return axis;
 }
@@ -95,7 +96,7 @@ void Input::parse(Snapshot& s, std::string token) {
         else {
             auto axis = axisIndex(name);
             pad.axes[axis] =
-                number(key.substr(eq + 1), axis >= SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0. : -1., 1.);
+                number(key.substr(eq + 1), axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? 0. : -1., 1.);
         }
     } else
         s.keys.insert(key);
@@ -118,22 +119,25 @@ Input::Input(const std::filesystem::path& path) : replaying(!path.empty()) {
     }
 }
 void Input::start() {
-    if (replaying || SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) return;
+    resetRelative();
+    if (replaying || !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return;
     initialized = true;
-    for (int i = 0; i < SDL_NumJoysticks(); ++i)
-        addDevice(i);
+    int count = 0;
+    auto* joysticks = SDL_GetJoysticks(&count);
+    for (int i = 0; i < count; ++i)
+        addDevice(joysticks[i]);
+    SDL_free(joysticks);
 }
 Input::~Input() {
     for (auto d : devices)
-        SDL_GameControllerClose(d.controller);
-    if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+        SDL_CloseGamepad(d.controller);
+    if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
 }
-void Input::addDevice(int index) {
-    if (!initialized || !SDL_IsGameController(index) || devices.size() >= 16) return;
-    auto id = SDL_JoystickGetDeviceInstanceID(index);
+void Input::addDevice(SDL_JoystickID id) {
+    if (!initialized || !SDL_IsGamepad(id) || devices.size() >= 16) return;
     for (auto d : devices)
         if (d.id == id) return;
-    if (auto* pad = SDL_GameControllerOpen(index)) devices.push_back({id, pad});
+    if (auto* pad = SDL_OpenGamepad(id)) devices.push_back({SDL_GetGamepadID(pad), pad});
 }
 
 void Input::key(const std::string& name, bool down) {
@@ -152,12 +156,12 @@ void Input::padButton(int index, int button, bool down) {
 void Input::setPads(const std::map<int, Pad>& next) {
     for (auto& [i, state] : pads) {
         if (next.contains(i)) continue;
-        for (int j = 0; j < SDL_CONTROLLER_BUTTON_MAX; ++j)
+        for (int j = 0; j < SDL_GAMEPAD_BUTTON_COUNT; ++j)
             if (state.buttons[j]) released[i].buttons[j] = true;
     }
     std::erase_if(pads, [&](auto& item) { return !next.contains(item.first); });
     for (auto& [i, state] : next) {
-        for (int j = 0; j < SDL_CONTROLLER_BUTTON_MAX; ++j)
+        for (int j = 0; j < SDL_GAMEPAD_BUTTON_COUNT; ++j)
             padButton(i, j, state.buttons[j]);
         pads[i].axes = state.axes;
     }
@@ -165,49 +169,55 @@ void Input::setPads(const std::map<int, Pad>& next) {
 
 void Input::event(const SDL_Event& e) {
     switch (e.type) {
-    case SDL_KEYDOWN:
-    case SDL_KEYUP:
-        if (!e.key.repeat) key(keyName(SDL_GetKeyName(e.key.keysym.sym)), e.type == SDL_KEYDOWN);
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        if (!e.key.repeat) key(keyName(SDL_GetKeyName(e.key.key)), e.type == SDL_EVENT_KEY_DOWN);
         break;
-    case SDL_MOUSEBUTTONDOWN:
-    case SDL_MOUSEBUTTONUP:
-        key("mouse" + std::to_string(e.button.button), e.type == SDL_MOUSEBUTTONDOWN);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        key("mouse" + std::to_string(e.button.button), e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
         break;
-    case SDL_MOUSEWHEEL: {
+    case SDL_EVENT_MOUSE_WHEEL: {
         int sign = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
         wheelX += e.wheel.x * sign;
         wheelY += e.wheel.y * sign;
         break;
     }
-    case SDL_TEXTINPUT:
+    case SDL_EVENT_TEXT_INPUT:
         text += e.text.text;
         break;
-    case SDL_WINDOWEVENT:
-        if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-            paused = true;
-            up.insert(keys.begin(), keys.end());
-            keys.clear();
-            setPads({});
-        }
-        if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) paused = false;
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        paused = true;
+        up.insert(keys.begin(), keys.end());
+        keys.clear();
+        setPads({});
+        resetRelative();
         break;
-    case SDL_CONTROLLERDEVICEADDED:
-        addDevice(e.cdevice.which);
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        paused = false;
+        resetRelative();
         break;
-    case SDL_CONTROLLERDEVICEREMOVED:
+    case SDL_EVENT_GAMEPAD_ADDED:
+        addDevice(e.gdevice.which);
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
         for (auto it = devices.begin(); it != devices.end(); ++it) {
-            if (it->id != e.cdevice.which) continue;
-            SDL_GameControllerClose(it->controller);
+            if (it->id != e.gdevice.which) continue;
+            SDL_CloseGamepad(it->controller);
             devices.erase(it);
             break;
         }
         break;
-    case SDL_CONTROLLERBUTTONDOWN:
-    case SDL_CONTROLLERBUTTONUP:
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
         for (size_t i = 0; i < devices.size(); ++i)
-            if (!paused && devices[i].id == e.cbutton.which &&
-                e.cbutton.button < SDL_CONTROLLER_BUTTON_MAX)
-                padButton(int(i), e.cbutton.button, e.type == SDL_CONTROLLERBUTTONDOWN);
+            if (!paused && devices[i].id == e.gbutton.which &&
+                e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
+                padButton(int(i), e.gbutton.button, e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
         break;
     }
 }
@@ -218,6 +228,45 @@ void Input::clearEdges() {
     released.clear();
     dx = dy = wheelX = wheelY = 0;
     text.clear();
+}
+void Input::resetRelative() {
+    relX = 0;
+    relY = 0;
+}
+void Input::accumulateRelative(float rx, float ry) {
+    auto step = [](double& residual, float delta) -> int {
+        if (!std::isfinite(delta)) return 0;
+        residual += double(delta);
+        double whole = std::trunc(residual);
+        constexpr double lo = double(std::numeric_limits<int>::min());
+        constexpr double hi = double(std::numeric_limits<int>::max());
+        if (whole < lo || whole > hi) {
+            residual = 0;
+            return whole < 0 ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max();
+        }
+        residual -= whole;
+        return int(whole);
+    };
+    dx += step(relX, rx);
+    dy += step(relY, ry);
+}
+void Input::updateMouse(int logicalX, int logicalY, bool relative, float relDX, float relDY) {
+    if (relative) {
+        x = logicalX;
+        y = logicalY;
+        if (!relativeMode) {
+            relativeMode = true;
+            resetRelative();
+        }
+        if (paused)
+            resetRelative();
+        else
+            accumulateRelative(relDX, relDY);
+    } else {
+        relativeMode = false;
+        resetRelative();
+        pointer(logicalX, logicalY);
+    }
 }
 void Input::pointer(int mx, int my) {
     dx += mx - x;
@@ -235,40 +284,42 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
     if (window) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT ||
-                (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE))
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
                 live = false;
             if (!replaying) event(e);
         }
         if (!replaying) {
-            SDL_GetWindowSize(window, &windowWidth, &windowHeight);
-            int mx, my;
+            int w = 0, h = 0;
+            if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
+                windowWidth = w;
+                windowHeight = h;
+            }
+            float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
             int logicalX = int(int64_t(mx) * width / std::max(1, windowWidth));
             int logicalY = int(int64_t(my) * height / std::max(1, windowHeight));
-            if (SDL_GetRelativeMouseMode()) {
-                x = logicalX;
-                y = logicalY;
-                SDL_GetRelativeMouseState(&mx, &my);
-                dx += mx;
-                dy += my;
-            } else
-                pointer(logicalX, logicalY);
+            bool relative = SDL_GetWindowRelativeMouseMode(window);
+            float rmx = 0, rmy = 0;
+            if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);
+            updateMouse(logicalX, logicalY, relative, rmx, rmy);
             if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
                     auto& pad = next[int(i)];
                     auto* device = devices[i].controller;
-                    for (int j = 0; j < SDL_CONTROLLER_BUTTON_MAX; ++j)
+                    for (int j = 0; j < SDL_GAMEPAD_BUTTON_COUNT; ++j)
                         pad.buttons[j] =
-                            SDL_GameControllerGetButton(device, SDL_GameControllerButton(j));
-                    for (int j = 0; j < SDL_CONTROLLER_AXIS_MAX; ++j) {
-                        double value = SDL_GameControllerGetAxis(device, SDL_GameControllerAxis(j));
+                            SDL_GetGamepadButton(device, SDL_GamepadButton(j));
+                    for (int j = 0; j < SDL_GAMEPAD_AXIS_COUNT; ++j) {
+                        double value = SDL_GetGamepadAxis(device, SDL_GamepadAxis(j));
                         pad.axes[j] = value / (value < 0 ? 32768. : 32767.);
                     }
                 }
                 setPads(next);
             }
+        } else {
+            relativeMode = false;
+            resetRelative();
         }
     }
     if (auto it = replay.find(tick); it != replay.end()) {
@@ -282,7 +333,10 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
         text = s.text;
         wheelX = s.wheelX;
         wheelY = s.wheelY;
-        if (s.pause) paused = *s.pause;
+        if (s.pause) {
+            paused = *s.pause;
+            resetRelative();
+        }
         if (s.resize) {
             windowWidth = s.resize->x;
             windowHeight = s.resize->y;

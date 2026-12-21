@@ -27,11 +27,11 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 ## Build on Linux
 
-Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL2, libpng, libjpeg, FreeType, libsndfile, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer and Pillow. On Debian or Ubuntu, install the dependencies with this command.
+Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL3, libpng, libjpeg, FreeType, libsndfile, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer and Pillow. On Debian 13 or Ubuntu 26.04, install the dependencies with this command.
 
 ```sh
 sudo apt install build-essential cmake ninja-build python3 \
-  libsdl2-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev \
+  libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev \
   libgl-dev libegl-dev nlohmann-json3-dev python3-pil \
   libgl1-mesa-dri xvfb xauth
 ```
@@ -93,3 +93,9 @@ A perfect run prints `Neon Relay clear: 12/12 CELLS    BEST COMBO 12`. The PNG c
 Run `ctest --test-dir build --output-on-failure -j 2` to test the runtime and compare source, bytecode, optimized native, and checked native executions. Graphics suites capture both software and OpenGL output. They run with virtual displays or headless drivers, without a physical display or speakers. See the [measured game replay results](docs/performance.md) for the 1.0.0 and 1.1.0 comparison.
 
 For embedding, the [C++ host](examples/host) renders bytecode using the installed SDK. See the [development guide](CONTRIBUTING.md) for dependency pins, sanitizers, and packaging.
+
+## License and security
+
+Castrel Engine, [RookLang](https://github.com/Fanorisky/RookLang), and [CastleVM](https://github.com/Fanorisky/CastleVM) (including the pinned `deps/RookLang.tar.gz` and nested `deps/CastleVM.tar.gz` archives) are licensed under the [MIT license](LICENSE). Vendored `cgltf`/`jsmn`, build-time `nlohmann/json`, bundled `DejaVu Sans` fonts, and external runtime dependencies are documented in [third-party notices](THIRD_PARTY_NOTICES.md).
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.

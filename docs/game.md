@@ -58,7 +58,9 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 ### Assets, audio, and saves
 
-`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to check file timestamps. Release a ticket when its owner is finished.
+`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to check file timestamps. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
+
+`Texture2D` and sprite regions are borrowed views. Keep a live ticket or manager reference for as long as they are used, and treat their integer handles as runtime-local values that expire when the resource is released.
 
 `Sound` exposes loaded effects and `Music` streams longer tracks. `Voice` controls volume, pan, pitch, and playback position. `AudioBus` has independent volume, pause, resume, and stop controls. Fades and crossfades advance on simulation ticks, so recorded tests can reproduce voice state. The built-in `tone` function remains available for short synthesized cues.
 

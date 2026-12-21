@@ -1,0 +1,6 @@
+<resources>
+    <color name="castrelBackground">#111329</color>
+    <color name="colorPrimary">#191B32</color>
+    <color name="colorPrimaryDark">#111329</color>
+    <color name="colorAccent">#61E4DE</color>
+</resources>

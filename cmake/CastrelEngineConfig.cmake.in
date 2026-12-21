@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
-find_dependency(SDL2 CONFIG)
+find_dependency(SDL3 CONFIG)
 find_dependency(PNG)
 find_dependency(JPEG)
 find_dependency(Freetype)

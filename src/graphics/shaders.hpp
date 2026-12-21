@@ -1,9 +1,19 @@
 #pragma once
 
 namespace castrel::shader {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define CASTREL_VERT_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#define CASTREL_FRAG_HEADER                                                                        \
+    "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp "              \
+    "sampler2DShadow;\n"
+#else
+#define CASTREL_VERT_HEADER "#version 330 core\n"
+#define CASTREL_FRAG_HEADER "#version 330 core\n"
+#endif
+
 // Keep shader sources inside the platform library so a standalone executable
 // can start with only its game assets, independent of its working directory.
-constexpr auto vertex = R"glsl(#version 330 core
+constexpr auto vertex = CASTREL_VERT_HEADER R"glsl(
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec2 uv;
@@ -34,7 +44,7 @@ void main() {
 }
 )glsl";
 
-constexpr auto depth = R"glsl(#version 330 core
+constexpr auto depth = CASTREL_FRAG_HEADER R"glsl(
 in vec2 texcoord;
 uniform sampler2D baseMap;
 uniform bool textured;
@@ -47,7 +57,7 @@ void main() {
 }
 )glsl";
 
-constexpr auto fragment = R"glsl(#version 330 core
+constexpr auto fragment = CASTREL_FRAG_HEADER R"glsl(
 in vec3 world;
 in vec3 direction;
 in vec2 texcoord;
@@ -184,14 +194,14 @@ void main() {
 }
 )glsl";
 
-constexpr auto skyVertex = R"glsl(#version 330 core
+constexpr auto skyVertex = CASTREL_VERT_HEADER R"glsl(
 out vec2 screen;
 void main() {
     screen = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
     gl_Position = vec4(screen, 1.0, 1.0);
 }
 )glsl";
-constexpr auto skyFragment = R"glsl(#version 330 core
+constexpr auto skyFragment = CASTREL_FRAG_HEADER R"glsl(
 in vec2 screen;
 out vec4 pixel;
 uniform mat4 view;
@@ -217,4 +227,6 @@ void main() {
     pixel = vec4(base + radiance * (halo + disc), 1.0);
 }
 )glsl";
+#undef CASTREL_VERT_HEADER
+#undef CASTREL_FRAG_HEADER
 } // namespace castrel::shader

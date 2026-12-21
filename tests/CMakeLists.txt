@@ -39,13 +39,13 @@ add_test(NAME geometry COMMAND geometry_tests)
 
 add_executable(input_tests input.cpp)
 target_include_directories(input_tests PRIVATE ../src/runtime)
-target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL2::SDL2)
+target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3)
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(asset_tests assets.cpp)
 target_include_directories(asset_tests PRIVATE ../src/runtime)
-target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL2::SDL2)
+target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3)
 add_test(NAME asset_reload COMMAND asset_tests)
 
 add_executable(mixer_tests audio.cpp)
@@ -69,6 +69,12 @@ endforeach()
 add_test(NAME documentation COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/documentation.py $<TARGET_FILE:rook>)
 set_tests_properties(documentation PROPERTIES TIMEOUT 120)
+
+add_test(NAME extension_contract COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/extension_contract.py
+    ${PROJECT_SOURCE_DIR}/lib ${PROJECT_SOURCE_DIR}/src/runtime/extensions.inc)
+add_test(NAME extension_contract_checker COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/extension_contract_test.py)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CASTREL_SANITIZE)
     add_test(NAME sdk_distribution COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/distribution.sh"

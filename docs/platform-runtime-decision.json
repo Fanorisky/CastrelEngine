@@ -1,0 +1,125 @@
+{
+  "kind": "architecture",
+  "goal": "Keep the Castrel Rook gameplay API stable while enabling maintained desktop, web, and mobile platform backends.",
+  "proposal": "Migrate the Linux runtime directly to SDL3, preserve the Rook gameplay API, then prove browser and Android slices before platform expansion.",
+  "evidence": [
+    {
+      "source": "https://wiki.libsdl.org/SDL2/FrontPage",
+      "finding": "SDL2 has no further planned releases; SDL recommends SDL3 for new development.",
+      "level": "observed"
+    },
+    {
+      "source": "https://wiki.libsdl.org/SDL3/README-platforms",
+      "finding": "SDL3 lists Linux, Emscripten, Android, and iOS among supported platforms, with a caveat that SDL does not test every listed target.",
+      "level": "observed"
+    },
+    {
+      "source": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22",
+      "finding": "The SDL 3.4.22 source archive was checksum-verified and built locally with SDL_X11_XTEST disabled because the host lacks XTEST development files.",
+      "level": "observed"
+    },
+    {
+      "source": "https://packages.ubuntu.com/resolute/libsdl3-dev",
+      "finding": "Ubuntu 26.04 provides libsdl3-dev in its official package archive; Ubuntu 24.04 does not list that development package.",
+      "level": "observed"
+    },
+    {
+      "source": "CastrelEngine/CMakeLists.txt and src/runtime/platform.cpp",
+      "finding": "Pre-migration baseline required SDL2, desktop OpenGL 3.3, Linux EGL headers, and hard-coded desktop libraries; the Linux runtime has been migrated directly to SDL3.",
+      "level": "observed"
+    },
+    {
+      "source": "RookLang CTest (build) and CastleVM CTest (build)",
+      "finding": "RookLang passed 37/37 CTests (including benchmark_provenance, documentation, sdk_distribution) and CastleVM passed 21/21 CTests (including profile_gc_assemble, profile_gc_cli, profile_gc_quiet, runtime_gcprofile, sdk_distribution).",
+      "level": "observed"
+    },
+    {
+      "source": "CastrelEngine/tools/check-release-clearance.sh and .github/workflows/release.yml",
+      "finding": "MIT LICENSE files are committed in CastleVM (06adb4340df7171d9322ccfe48e89e3e12e9b60f) and RookLang (41e187beccd2d0bff4dc74a99bdbe31ec458be0c) and embedded in pinned deps/RookLang.tar.gz and nested deps/CastleVM.tar.gz; tools/check-release-clearance.sh passes all archive license and notice checks and continues to gate tagged releases on verifying the SECURITY.md reporting channel.",
+      "level": "observed"
+    },
+    {
+      "source": "CastrelEngine Desktop SDL3 Release build and CTest",
+      "finding": "Clean Release build (54/54 targets, 0 warnings) passed 28/28 CTests (including controller subpixel relative mouse tests, Device::present pixel-size guard, OpenGL/software replays, extension_contract, documentation, and sdk_distribution) with zero /tmp leaks in installed SDK flags.",
+      "level": "observed"
+    },
+    {
+      "source": "CastrelEngine/web (Emscripten + WebGL2 + Playwright Chromium)",
+      "finding": "Moonkeep Rook bytecode (.rbc) compiled into a WASM/WebGL2 bundle and verified in headless Chromium via web/verify.mjs: WebGL 2.0 driver active, frames advancing (17 -> 74/76), non-blank pixel readback (nonBlackRatio=1.0) and gameplay input pixel diff (0.34-0.38), zero console/page/fatal errors.",
+      "level": "observed"
+    },
+    {
+      "source": "CastrelEngine/android (SDL3 + Android NDK/Gradle + API 36 emulator)",
+      "finding": "Workshop Rook bytecode (.rbc) packaged into an arm64-v8a APK (libSDL3.so, libmain.so, staged assets including DejaVu-LICENSE.txt) and verified on a live Android API 36 emulator: cold launch, touch input UI/particle response, background/foreground pause/resume without PID loss or crash/ANR, and rendered frames post-resume.",
+      "level": "observed"
+    }
+  ],
+  "direct_check": {
+    "status": "found",
+    "source": "SDL2 and SDL3 official documentation",
+    "finding": "The maintained SDL path for new development is SDL3; it documents Emscripten and Android targets."
+  },
+  "assumptions": [
+    {
+      "claim": "The Rook gameplay API can remain stable while Castrel changes its C++ platform backend.",
+      "state": "verified",
+      "basis": "The Linux SDL3 migration preserved the existing Rook gameplay API behind CastleVM's rook::makePlatform interface and shared Rook extensions, passing extension_contract and integration suites across source, CastleVM, and native targets."
+    },
+    {
+      "claim": "Desktop Castrel behavior remains compatible after the direct SDL3 migration.",
+      "state": "verified",
+      "basis": "Clean Release build (54/54 targets, 0 warnings) passed 28/28 CTests (including SDL_GetWindowSizeInPixels guards in Device::present, fractional relative mouse accumulation tests, OpenGL/software replays, documentation, and sdk_distribution) with no /tmp paths in installed SDK flags."
+    },
+    {
+      "claim": "A real Castrel Rook game runs on Web/WASM (Emscripten + WebGL2) and Android (SDL3) without breaking the desktop build.",
+      "state": "verified",
+      "basis": "Moonkeep (.rbc on CastleVM + CastrelEngine) passed headless Chromium/WebGL2 verification via web/verify.mjs with zero console/page errors and verified framebuffer pixel changes after input; Workshop (.rbc on CastleVM + CastrelEngine) built as an arm64-v8a Android APK and passed live API 36 emulator launch, touch input, and background/foreground pause/resume verification with zero crashes; desktop Release build and tests remained green."
+    }
+  ],
+  "decision_axes": [
+    {
+      "name": "SDL API generation for the platform runtime",
+      "considered": ["SDL3 direct", "SDL2 API through sdl2-compat", "SDL2 Classic"],
+      "selected": "SDL3 direct"
+    }
+  ],
+  "alternatives": [
+    {
+      "name": "SDL3 direct",
+      "benefit": "Aligns new code with SDL's maintained API and documented Emscripten/mobile targets.",
+      "risk": "Requires a source migration, including audio, gamepad, event and CMake changes.",
+      "reversal": "Before web/mobile APIs depend on SDL3, the runtime can return to SDL2; afterward, rollback must remove those platform dependencies or keep two backends."
+    },
+    {
+      "name": "SDL2 API through sdl2-compat",
+      "benefit": "Preserves most existing SDL2 source while SDL3 provides the runtime implementation.",
+      "risk": "Adds a compatibility layer and the reviewed sources do not establish Castrel's Emscripten or Android packaging path.",
+      "reversal": "Can be removed after direct SDL3 migration, but that postpones source migration and keeps compatibility behavior in the product."
+    },
+    {
+      "name": "SDL2 Classic",
+      "benefit": "Smallest immediate change to the existing Linux runtime.",
+      "risk": "SDL has no further planned SDL2 releases, which weakens a year-long multi-platform foundation.",
+      "reversal": "Migration remains possible, but future target-specific APIs would increase the amount of SDL2-bound code to replace."
+    }
+  ],
+  "horizons": [
+    {
+      "stage": "Current Linux desktop",
+      "scenario": "Preserve software and OpenGL replay behavior while replacing the SDL API underneath the Rook runtime.",
+      "consequence": "Source, CastleVM, native, audio, controller, and SDK distribution conformance passed on Linux; repeat in CI on Ubuntu 26.04 and track supported host packages."
+    },
+    {
+      "stage": "Web and mobile milestones",
+      "scenario": "Run real Castrel Rook games in WebGL2 browsers and on Android using direct SDL3 integrations.",
+      "consequence": "Both pilots succeeded on the shared Rook gameplay API and SDL3 runtime (Moonkeep on Emscripten/WebGL2 and Workshop on Android API 36 with touch and lifecycle handling); CastrelEngine, RookLang, and CastleVM are all MIT-licensed with LICENSE embedded in pinned archives, while tagged public releases remain gated on verifying the security reporting channel and satisfying LGPL-2.1 compliance for Android libsndfile."
+    }
+  ],
+  "decision": {
+    "action": "proceed",
+    "choice": "Migrate Castrel to SDL3 directly, preserve the public Rook gameplay API, and gate web/mobile work on the Linux migration proof.",
+    "reason": "The official SDL lifecycle guidance and the requested web/mobile roadmap favor SDL3; a local SDL 3.4.22 build is feasible without installing system packages.",
+    "invalidated_by": "If Castrel cannot preserve deterministic desktop behavior on SDL3, or its Emscripten and Android pilots fail their documented support and packaging tests, pause and compare a narrower software-rendered backend or a compatibility path.",
+    "direct_path_handling": "use"
+  }
+}
