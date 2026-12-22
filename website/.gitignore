@@ -3,3 +3,6 @@
 /.vitepress/dist/
 /reference/
 /public/generated/
+
+/api/reference/
+/.vitepress/generated/
