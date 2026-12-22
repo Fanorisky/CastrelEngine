@@ -1,5 +1,9 @@
 import { defineConfig } from 'vitepress'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import rookGrammar from './rook-grammar.mjs'
+
+const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/api-index.json'), 'utf8'))
 
 export default defineConfig({
   title: 'Castrel Engine',
@@ -26,10 +30,16 @@ export default defineConfig({
         { text: 'Neon Relay walkthrough', link: '/reference/relay' },
         { text: 'Linux SDK', link: '/reference/sdk' }
       ] }],
-      '/api/': [{ text: 'Reference', items: [
-        { text: 'Module index', link: '/api/' },
-        { text: 'Source and lifecycle', link: '/api/lifecycle' }
-      ] }],
+      '/api/': [
+        { text: 'Reference', items: [
+          { text: 'Module index', link: '/api/' },
+          { text: 'Source and lifecycle', link: '/api/lifecycle' }
+        ] },
+        { text: 'Modules', items: apiModules.map(m => ({
+          text: m.name, link: m.href, collapsed: true,
+          items: m.types.map(t => ({ text: t.name, link: t.href }))
+        })) }
+      ],
       '/reference/': [{ text: 'Engine reference', items: [
         { text: 'Engine guide', link: '/reference/engine-guide' },
         { text: 'Neon Relay', link: '/reference/relay' },
