@@ -1,54 +1,72 @@
 <script setup>
 import { withBase } from 'vitepress'
+
 const demos = [
   { title: 'Moonkeep', type: '2D platformer', image: 'gameplay.png', anchor: 'moonkeep' },
-  { title: 'Castrel Workshop', type: 'UI & particles', image: 'workshop.png', anchor: 'castrel-workshop' },
-  { title: 'Cloudstep Observatory', type: '3D rendering', image: 'cloudstep.png', anchor: 'cloudstep-observatory' }
-]
-const cards = [
-  { title: '2D & 3D rendering', text: 'Sprites, tile layers, scene graphs, static glTF and OpenGL effects.', link: '/reference/engine-guide.html#render-a-3d-world', icon: '◇' },
-  { title: 'Game systems', text: 'Input maps, UI, audio, assets and fixed-step simulation.', link: '/api/index.html', icon: '▦' },
-  { title: 'One language, two paths', text: 'Iterate with CastleVM and build native executables through Rook.', link: '/ecosystem.html', icon: '⌘' }
+  { title: 'Castrel Workshop', type: 'UI & particles', image: 'workshop.png', anchor: 'castrel-workshop' }
 ]
 </script>
 
 <template>
   <main class="castrel-home">
-    <section class="castrel-hero">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="status-dot"></span> Game development SDK</div>
-        <h1>Build worlds<br>with <span>Castrel.</span></h1>
-        <p>A 2D and 3D game engine for Rook. Create, iterate with hot reload, and ship native games.</p>
-        <div class="hero-actions">
-          <a class="primary-action" :href="withBase('/guide/quick-start.html')">Get started <span>→</span></a>
-          <a class="secondary-action" :href="withBase('/api/index.html')">Explore API</a>
+    <section class="brand-banner" aria-labelledby="brand-title">
+      <div class="brand-lockup">
+        <img :src="withBase('/generated/castrel.svg')" alt="" class="brand-mark">
+        <div>
+          <h1 id="brand-title">Castrel</h1>
+          <p>Game Engine</p>
         </div>
       </div>
-      <a class="hero-art" :href="withBase('/showcase.html')" aria-label="Explore the Castrel showcase">
-        <div class="art-bar"><span class="window-dots"><i></i><i></i><i></i></span><span>Moonkeep / gameplay</span></div>
-        <img :src="withBase('/generated/gameplay.png')" alt="Moonkeep platform game against a moonlit castle skyline">
-        <div class="art-caption"><span>Castrel showcase</span><span>View demos →</span></div>
-      </a>
     </section>
-    <section class="home-capabilities">
-      <div class="section-heading"><span class="eyebrow">Engine overview</span><h2>Everything starts with a game.</h2></div>
-      <div class="cap-grid">
-        <a v-for="card in cards" :key="card.title" class="cap-card" :href="withBase(card.link)">
-          <span class="cap-icon">{{ card.icon }}</span>
-          <h3>{{ card.title }}</h3><p>{{ card.text }}</p><span class="card-arrow">↗</span>
-        </a>
+
+    <section class="intro-band">
+      <div class="home-inner intro-layout">
+        <div>
+          <h2>A game engine built around Rook.</h2>
+          <p>Build 2D and 3D games with a focused gameplay API, live code reload, and a native compilation path.</p>
+        </div>
+        <div class="intro-actions">
+          <a class="home-button" :href="withBase('/guide/quick-start.html')">Get started <span aria-hidden="true">→</span></a>
+          <a class="text-link" :href="withBase('/api/index.html')">Explore the API <span aria-hidden="true">↗</span></a>
+        </div>
       </div>
     </section>
-    <section class="home-strip">
-      <div class="strip-heading">
-        <div><span class="eyebrow">From the showcase</span><h2>Explore real projects</h2></div>
-        <a :href="withBase('/showcase.html')">See all demos →</a>
-      </div>
-      <div class="demo-grid">
-        <a v-for="demo in demos" :key="demo.title" class="demo-card" :href="withBase('/showcase.html#' + demo.anchor)">
-          <img :src="withBase('/generated/' + demo.image)" :alt="demo.title">
-          <div><strong>{{ demo.title }}</strong><span>{{ demo.type }}</span></div>
+
+    <section class="feature-band">
+      <div class="home-inner">
+        <div class="section-top">
+          <div><p class="section-label">Engine showcase</p><h2>From scene to screen</h2></div>
+          <a class="section-link" :href="withBase('/showcase.html')">All showcases <span aria-hidden="true">→</span></a>
+        </div>
+        <a class="featured-demo" :href="withBase('/showcase.html#cloudstep-observatory')">
+          <div class="featured-image">
+            <img :src="withBase('/generated/cloudstep.png')" alt="Cloudstep Observatory rendered with lighting and a floating 3D scene">
+          </div>
+          <div class="featured-copy">
+            <p class="section-label">3D rendering</p>
+            <h3>Cloudstep Observatory</h3>
+            <p>Explore a static glTF scene with PBR materials, lights and OpenGL post-processing.</p>
+            <span class="feature-link">Explore the demo →</span>
+          </div>
         </a>
+        <div class="demo-pair">
+          <a v-for="demo in demos" :key="demo.title" class="demo-tile" :href="withBase('/showcase.html#' + demo.anchor)">
+            <img :src="withBase('/generated/' + demo.image)" :alt="demo.title + ' screenshot'" loading="lazy">
+            <div><h3>{{ demo.title }}</h3><span>{{ demo.type }} →</span></div>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="toolkit-band">
+      <div class="home-inner">
+        <p class="section-label">The toolkit</p>
+        <h2>Explore the engine</h2>
+        <div class="toolkit-links">
+          <a :href="withBase('/reference/engine-guide.html')"><strong>Engine guide</strong><span>Scenes, input, rendering and assets →</span></a>
+          <a :href="withBase('/api/index.html')"><strong>API reference</strong><span>Browse the gameplay modules →</span></a>
+          <a :href="withBase('/ecosystem.html')"><strong>Rook &amp; CastleVM</strong><span>Language, runtime and native builds →</span></a>
+        </div>
       </div>
     </section>
   </main>
