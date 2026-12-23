@@ -49,6 +49,9 @@ castrel_dependency(RookLang CASTREL_ROOK_SOURCE rook_source)
 add_subdirectory("${rook_source}" "${PROJECT_BINARY_DIR}/rook-sdk")
 get_target_property(vm_root castle_runtime SOURCE_DIR)
 target_include_directories(castrel_platform PRIVATE "${vm_root}/include")
+target_include_directories(castrel_platform PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extensions/frame/native>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 set(castrel_cmake_dir "${CMAKE_INSTALL_LIBDIR}/cmake/CastrelEngine")
 configure_package_config_file(cmake/CastrelEngineConfig.cmake.in CastrelEngineConfig.cmake
@@ -60,6 +63,8 @@ install(FILES "${PROJECT_BINARY_DIR}/CastrelEngineConfig.cmake"
               "${PROJECT_BINARY_DIR}/CastrelEngineConfigVersion.cmake" DESTINATION "${castrel_cmake_dir}")
 install(DIRECTORY lib/ DESTINATION "${CMAKE_INSTALL_DATADIR}/rook" FILES_MATCHING PATTERN "*.rook")
 install(FILES templates/game.rook DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-templates")
+install(FILES extensions/frame/native/castrel/frame.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
+install(DIRECTORY extensions/frame DESTINATION extensions)
 
 foreach(name moonkeep relay)
     add_executable(${name}_art EXCLUDE_FROM_ALL tools/${name}_art.cpp)

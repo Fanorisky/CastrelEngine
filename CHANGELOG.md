@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the [Pinfall native plugin demo](docs/plugins.md) and the public
+  `castrel.frame` v1 capability for fixed updates. Include the matching plugin
+  SDK, frame adapter and locked native package inputs in the distribution.
+- Link native plugins into Android and Web builds. Android supports both RBC
+  assets and generated C11 with ARM64, ARMv7 NEON and x86_64 toolchains.
+
 - Use Rook 2.0 and CastleVM RBC 7 from recursive Git submodules on desktop,
   Web and Android. Complete source packages include the registry and Git bundle.
 - Keep the asset API compatible with the new `async` keyword.

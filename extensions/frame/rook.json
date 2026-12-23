@@ -1,0 +1,34 @@
+{
+  "name": "castrel_frame",
+  "type": "library",
+  "version": "1.0.0",
+  "entry": "src/lib.rook",
+  "rook": ">=2.0.0",
+  "description": "Game-thread presentation index and fixed timestep",
+  "license": "MIT",
+  "repository": "https://github.com/Fanorisky/CastrelEngine",
+  "dependencies": {},
+  "native": [
+    {
+      "id": "castrel_frame",
+      "abi": "1.0",
+      "root": "native",
+      "targets": [
+        "x86_64-linux-gnu",
+        "x86_64-windows-cygwin",
+        "aarch64-apple-darwin",
+        "aarch64-android-bionic28",
+        "armv7-android-bionic28",
+        "x86_64-android-bionic28",
+        "wasm32-web-emscripten"
+      ],
+      "linkage": [
+        "dynamic",
+        "static"
+      ],
+      "sources": [
+        "frame.c"
+      ]
+    }
+  ]
+}

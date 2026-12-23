@@ -1,6 +1,13 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#ifdef ROOK_EMBEDDED
+extern "C" int rook_game_main(int argc, char** argv);
+#else
 #include <rook/vm.hpp>
+#ifdef ROOK_STATIC_PLUGINS
+#include <rook_static_plugins.h>
+#endif
+#endif
 
 #include <atomic>
 #include <filesystem>
@@ -163,11 +170,13 @@ size_t stageAllAssets(const std::filesystem::path& assetRoot) {
     return count;
 }
 
+#ifndef ROOK_EMBEDDED
 rook::Program loadPackagedProgram() {
     std::string data = loadAssetText("castrel/game.rbc");
     std::istringstream input(std::move(data), std::ios::in | std::ios::binary);
     return rook::load(input);
 }
+#endif
 
 std::string selectRenderer() {
     const char* hint = SDL_GetHint("CASTREL_ANDROID_RENDERER");
@@ -210,17 +219,30 @@ int main(int, char**) {
         const size_t staged = stageAllAssets(assetRoot);
         const std::string renderer = selectRenderer();
 
+#ifdef ROOK_EMBEDDED
+        SDL_Log("CastrelAndroid: launching Rook native C11 (renderer=%s staged_assets=%zu root=%s)",
+                renderer.c_str(), staged, assetRoot.c_str());
+        std::string app = "game", assets = "--assets", path = assetRoot.string(),
+                    backend = "--renderer", driver = renderer;
+        char* args[]{app.data(), assets.data(), path.data(), backend.data(), driver.data(), nullptr};
+        result = rook_game_main(5, args);
+        SDL_Log("CastrelAndroid: native C11 finished (code=%d)", result);
+#else
         SDL_Log("CastrelAndroid: launching Rook bytecode (renderer=%s staged_assets=%zu root=%s)",
                 renderer.c_str(), staged, assetRoot.c_str());
 
         rook::Options options;
         options.renderer = renderer;
         options.assets = assetRoot;
+#ifdef ROOK_STATIC_PLUGINS
+        rook_register_vm_plugins(options);
+#endif
 
         rook::VM vm(loadPackagedProgram(), std::move(options));
         result = vm.run();
         SDL_Log("CastrelAndroid: Rook VM finished cleanly (code=%d touches=%d pauses=%d resumes=%d)",
                 result, state.touchCount.load(), state.pauseCount.load(), state.resumeCount.load());
+#endif
     } catch (const std::exception& error) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: fatal error: %s", error.what());
     }

@@ -1,0 +1,6 @@
+namespace castrel_frame
+extern plugin "castrel_frame" {
+    fn available() -> Bool
+    fn fixedSeconds() -> Float
+    fn index() -> Int
+}

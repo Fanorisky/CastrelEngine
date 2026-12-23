@@ -84,6 +84,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | --- | --- | --- |
 | [Moonkeep](examples/moonkeep) | `rook run examples/moonkeep` | Platforming, tile collision, camera tracking, and animated sprites |
 | [Neon Relay](examples/relay) | `rook run examples/relay` | A rhythm game with typed events, scheduled tasks, audio, and a perfect-run replay |
+| [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Castrel Workshop](examples/workshop) | `rook run examples/workshop` | Unicode text entry, themed UI, keyboard and gamepad focus, input maps, and particles |
 | [Cloudstep Observatory](examples/gltf-gallery) | `rook run examples/gltf-gallery` | A 153-node GLB scene, PBR materials, lights, a skybox, 3D particles, and OpenGL post-processing |
 | [Citadel](examples/citadel.rook) | `rook run examples/citadel.rook` | A software-rasterized 3D scene with an orbit camera and depth testing |

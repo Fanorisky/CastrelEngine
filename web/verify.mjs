@@ -89,6 +89,7 @@ async function run() {
   const consoleErrors = [];
   const pageErrors = [];
   const consoleLogs = [];
+  const gameplay = [];
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
@@ -97,6 +98,7 @@ async function run() {
     page.on('console', (msg) => {
       const text = msg.text();
       consoleLogs.push(`[${msg.type()}] ${text}`);
+      if (mode === 'physics' && text.includes('Pinfall ')) gameplay.push(text);
       if (msg.type() === 'error') consoleErrors.push(text);
     });
     page.on('pageerror', (err) => {
@@ -194,6 +196,14 @@ async function run() {
     const canvas = page.locator('#canvas');
     await canvas.click();
 
+    if (mode === 'physics' && !gameplay.some((line) => /Pinfall score [1-9]/.test(line))) {
+      // The initial marble must land before the input under test.
+      await page.waitForEvent('console', {
+        predicate: (msg) => /Pinfall score [1-9]/.test(msg.text()),
+        timeout: 45000,
+      });
+    }
+
     if (mode === 'moonkeep') {
       // Press Enter to start from Title -> Playing, then run right and jump to collect shards.
       await page.keyboard.press('Enter');
@@ -213,6 +223,17 @@ async function run() {
         timeout: 15000,
       });
       await page.keyboard.up('ArrowRight');
+    } else if (mode === 'physics') {
+      await page.keyboard.press('Space');
+      await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 20, before.frame, {
+        timeout: 30000,
+      });
+      if (gameplay.filter((line) => line.includes('Pinfall score ')).length < 2) {
+        await page.waitForEvent('console', {
+          predicate: (msg) => /Pinfall score [1-9]/.test(msg.text()),
+          timeout: 45000,
+        });
+      }
     } else {
       await page.keyboard.down('ArrowRight');
       await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 35, before.frame, {
@@ -264,9 +285,19 @@ async function run() {
       pageErrorCount: pageErrors.length,
       fatalError,
       screenshotPath: screenshotPath || null,
+      ...(mode === 'physics' && { gameplay }),
     };
 
     const failures = [];
+    if (mode === 'physics') {
+      const scores = gameplay.filter((line) => line.includes('Pinfall score '))
+        .map((line) => Number(line.split('Pinfall score ')[1]));
+      if (!gameplay.some((line) => line.includes('Pinfall ready')) ||
+          !gameplay.some((line) => line.includes('Pinfall drop 2')) ||
+          scores.length < 2 || !(scores[0] > 0 && scores[1] > scores[0])) {
+        failures.push('Expected a second drop and an increased SQLite score');
+      }
+    }
     if (fatalError) failures.push(`Castrel fatal error: ${fatalError}`);
     if (consoleErrors.length > 0) failures.push(`Console errors: ${consoleErrors.join('; ')}`);
     if (pageErrors.length > 0) failures.push(`Page errors: ${pageErrors.join('; ')}`);

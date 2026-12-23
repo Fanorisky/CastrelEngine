@@ -34,6 +34,8 @@ games/cloudstep/cloudstep --headless --renderer gl --frames 42 \
 
 ## Create a game
 
+For a working native plugin example, see [Pinfall](docs/plugins.md). The SDK ships its Rook sources, frame adapter and offline dependencies. The first run builds the trusted plugins with your local toolchain.
+
 Set your shell path to the tools in this SDK. Leave `ROOK_HOME` unset for automatic detection.
 
 ```sh

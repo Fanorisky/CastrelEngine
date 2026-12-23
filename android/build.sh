@@ -15,10 +15,20 @@ GAME_NAME="$(basename "$GAME_DIR")"
 ABI="${CASTREL_ANDROID_ABI:-arm64-v8a}"
 if [[ "$ABI" == "x86_64" ]]; then
     VCPKG_TRIPLET="${VCPKG_TARGET_TRIPLET:-x64-android}"
+    ROOK_TARGET=x86_64-android-bionic28
 elif [[ "$ABI" == "arm64-v8a" ]]; then
     VCPKG_TRIPLET="${VCPKG_TARGET_TRIPLET:-arm64-android}"
+    ROOK_TARGET=aarch64-android-bionic28
+elif [[ "$ABI" == "armeabi-v7a" ]]; then
+    VCPKG_TRIPLET="${VCPKG_TARGET_TRIPLET:-arm-neon-android}"
+    ROOK_TARGET=armv7-android-bionic28
 else
-    echo "error: unsupported CASTREL_ANDROID_ABI='$ABI' (expected arm64-v8a or x86_64)" >&2
+    echo "error: unsupported CASTREL_ANDROID_ABI='$ABI' (expected arm64-v8a, armeabi-v7a or x86_64)" >&2
+    exit 1
+fi
+MODE="${CASTREL_ANDROID_MODE:-bytecode}"
+if [[ "$MODE" != bytecode && "$MODE" != native ]]; then
+    echo "error: unsupported CASTREL_ANDROID_MODE='$MODE' (expected bytecode or native)" >&2
     exit 1
 fi
 
@@ -68,7 +78,7 @@ fi
 
 SDL3_SOURCE_ROOT="$(cd "$SDL3_SOURCE_ROOT" && pwd -P)"
 
-# Locate host Rook compiler to emit .rbc bytecode.
+# Locate the host Rook compiler for bytecode or C11 generation.
 if [[ -z "${ROOK_COMPILER:-}" ]]; then
     for candidate in \
         "$REPO_ROOT/build/rook" \
@@ -98,6 +108,8 @@ if [[ "$BUILD_DIR" == "/tmp/castrel-android-build" && ! -e "$BUILD_DIR" ]]; then
 fi
 mkdir -p "$BUILD_DIR"
 BUILD_DIR_REAL="$(cd "$BUILD_DIR" && pwd -P)"
+source "$REPO_ROOT/tools/stage-game.sh"
+castrel_stage_game "$ROOK_COMPILER" "$GAME_DIR" "$BUILD_DIR_REAL" "$ROOK_TARGET" "$MODE"
 
 # CMake resolves both verified pins when no explicit override is provided.
 CASTLEVM_SOURCE_ROOT="${CASTLEVM_SOURCE_ROOT:-}"
@@ -132,6 +144,12 @@ cp -f "$SCRIPT_DIR/project/app/src/main/AndroidManifest.xml" \
 mkdir -p "$STAGE_PROJECT/app/src/main/res/values"
 cp -f "$SCRIPT_DIR/project/app/src/main/res/values/"*.xml \
     "$STAGE_PROJECT/app/src/main/res/values/"
+if [[ "$GAME_NAME" != workshop ]]; then
+    # Use a plain resource label even for project paths containing XML syntax.
+    label="${GAME_NAME//[^a-zA-Z0-9 _-]/_}"
+    printf '<resources><string name="app_name">%s</string></resources>\n' \
+        "${label^}" > "$STAGE_PROJECT/app/src/main/res/values/strings.xml"
+fi
 
 cp -f "$SDL3_SOURCE_ROOT/android-project/app/src/main/java/org/libsdl/app/"*.java \
     "$STAGE_PROJECT/app/src/main/java/org/libsdl/app/"
@@ -153,13 +171,14 @@ done
     fi
 } > "$STAGE_PROJECT/local.properties"
 
-# Compile Rook game project to .rbc bytecode and stage its assets + manifest.
+# Native mode embeds the C11 program directly in libmain.so.
 CASTREL_ASSETS_DST="$STAGE_PROJECT/app/src/main/assets/castrel"
 rm -rf "$CASTREL_ASSETS_DST"
 mkdir -p "$CASTREL_ASSETS_DST/assets"
 
-echo "Compiling Rook game ($GAME_DIR) -> $CASTREL_ASSETS_DST/game.rbc"
-"$ROOK_COMPILER" build "$GAME_DIR" -o "$CASTREL_ASSETS_DST/game.rbc"
+if [[ "$MODE" == bytecode ]]; then
+    cp "$CASTREL_GAME_STAGE/game.rbc" "$CASTREL_ASSETS_DST/game.rbc"
+fi
 
 if [[ -d "$GAME_DIR/assets" ]]; then
     cp -a "$GAME_DIR/assets/." "$CASTREL_ASSETS_DST/assets/"
@@ -178,6 +197,8 @@ APP_ID="${CASTREL_APPLICATION_ID:-org.castrel.${GAME_NAME//-/_}}"
     cd "$STAGE_PROJECT"
     ./gradlew --no-daemon "$GRADLE_TASK" \
         -PCASTREL_ANDROID_ABI="$ABI" \
+        -PCASTREL_GAME_STAGE="$CASTREL_GAME_STAGE" \
+        -PCASTREL_ANDROID_MODE="$MODE" \
         -PVCPKG_TARGET_TRIPLET="$VCPKG_TRIPLET" \
         -PVCPKG_ROOT="$VCPKG_ROOT" \
         -PVCPKG_INSTALLED_DIR="$VCPKG_INSTALLED_DIR" \
@@ -195,6 +216,7 @@ if [[ "$GRADLE_TASK" == *Release* ]]; then
     APK_SRC="$STAGE_PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
 fi
 APK_OUT="$BUILD_DIR/castrel-${GAME_NAME}-${ABI}.apk"
+if [[ "$MODE" == native ]]; then APK_OUT="${APK_OUT%.apk}-native.apk"; fi
 cp -f "$APK_SRC" "$APK_OUT"
 
 echo "Built Castrel Android APK: $APK_OUT ($(du -h "$APK_OUT" | cut -f1))"

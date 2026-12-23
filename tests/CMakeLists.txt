@@ -48,6 +48,10 @@ add_graphics_test(world_api world.py)
 add_graphics_test(effects_api effects.py)
 add_graphics_test(workshop_demo demos.py workshop)
 add_graphics_test(gltf_gallery demos.py gallery)
+add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics.py $<TARGET_FILE:rook>)
+set_tests_properties(plugin_physics PROPERTIES TIMEOUT 1200
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
 add_executable(geometry_tests geometry.cpp)
 target_include_directories(geometry_tests PRIVATE ../src/graphics)

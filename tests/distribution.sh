@@ -20,6 +20,10 @@ test -x "$name/web/build.sh"
 test -x "$name/android/build.sh"
 test -s "$name/android/verify.py"
 test -s "$name/deps/RookLang/registry/index.json"
+cmp "$name/extensions/frame/native/castrel/frame.h" "$sdk/include/castrel/frame.h"
+cmp "$name/deps/RookLang/deps/CastleVM/include/rook/plugin.h" "$sdk/include/rook/plugin.h"
+test -s "$sdk/lib/cmake/RookPlugin/RookPluginConfig.cmake"
+test -s "$sdk/extensions/frame/rook.json"
 test -s "$name/deps/RookLang/deps/CastleVM/src/runtime/runtime.cpp"
 test -s "$name/deps/RookLang/deps/CastleVM/cmake/vendor/mbedtls-3.6.8.tar.gz"
 test ! -e "$name/deps/RookLang/.git"
@@ -59,6 +63,7 @@ cmake --build host
 host/render citadel.rbc host.png
 cmp bytecode.png host.png
 rook search score --offline | grep -F "scoreboard@1.0.0"
+ROOK_PKG_CACHE="$temp/plugin-cache" rook check "$prefix/examples/physics" --offline --frozen
 rook new sample --game
 (cd sample && ROOK_PKG_CACHE="$temp/empty" rook add registry:scoreboard@1.0.0 --offline &&
     ROOK_PKG_CACHE="$temp/second" rook install --frozen --offline && rook remove scoreboard)

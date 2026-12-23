@@ -3,7 +3,10 @@ plugins {
 }
 
 def castrelAbi = (project.findProperty('CASTREL_ANDROID_ABI') ?: System.getenv('CASTREL_ANDROID_ABI') ?: 'arm64-v8a').toString()
-def vcpkgTriplet = (project.findProperty('VCPKG_TARGET_TRIPLET') ?: System.getenv('VCPKG_TARGET_TRIPLET') ?: (castrelAbi == 'x86_64' ? 'x64-android' : 'arm64-android')).toString()
+def castrelTriplets = ['arm64-v8a': 'arm64-android', 'armeabi-v7a': 'arm-neon-android', 'x86_64': 'x64-android']
+def vcpkgTriplet = (project.findProperty('VCPKG_TARGET_TRIPLET') ?: System.getenv('VCPKG_TARGET_TRIPLET') ?: castrelTriplets[castrelAbi]).toString()
+def gameStage = (project.findProperty('CASTREL_GAME_STAGE') ?: '').toString()
+def gameMode = (project.findProperty('CASTREL_ANDROID_MODE') ?: 'bytecode').toString()
 def vcpkgRoot = (project.findProperty('VCPKG_ROOT') ?: System.getenv('VCPKG_ROOT') ?: '').toString()
 def vcpkgInstalledDir = (project.findProperty('VCPKG_INSTALLED_DIR') ?: System.getenv('VCPKG_INSTALLED_DIR') ?: '').toString()
 def castrelSourceRoot = (project.findProperty('CASTREL_SOURCE_ROOT') ?: System.getenv('CASTREL_SOURCE_ROOT') ?: '').toString()
@@ -41,6 +44,8 @@ android {
                 arguments(
                     "-DANDROID_PLATFORM=android-28",
                     "-DANDROID_STL=c++_static",
+                    "-DCASTREL_GAME_STAGE=${gameStage}",
+                    "-DCASTREL_ANDROID_MODE=${gameMode}",
                     "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
                     "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${ndkToolchain}",
                     "-DVCPKG_MANIFEST_MODE=OFF",

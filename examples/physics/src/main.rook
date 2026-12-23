@@ -1,0 +1,213 @@
+import game
+import game.graphics as gfx
+import box2d as physics
+import mathx
+import sqlite as sql
+import castrel_frame as clock
+
+const Cream = 0xfff5dc
+const Mint = 0x68e5c2
+const Coral = 0xff6d57
+const Honey = 0xffcb54
+const Dim = 0x94a7c3
+const Night = 0x111833
+const Surface = 0x202e51
+
+fn panel(x: Float, y: Float, w: Float, h: Float, radius: Float, ink: Int) {
+    gfx.roundedRect(x, y, w, h, radius, gfx.Color(ink))
+}
+
+fn token(x: Float, y: Float, ink: Int) {
+    circle(x, y + 2, 7, 0x0b1026)
+    circle(x, y, 7, Cream)
+    circle(x, y, 6, ink)
+    circle(x - 2, y - 2, 2, Cream)
+}
+
+class Marble {
+    var body: Handle<box2d.Body>
+    var ink: Int
+}
+
+class Pinfall extends App {
+    private var board: Handle<box2d.World> = physics.world(0.0, 24.0)
+    private var db: Handle<sqlite.Connection> = sql.open(":memory:")
+    private var pegs: [Handle<box2d.Body>] = []
+    private var balls: [Marble] = []
+    private var values: [Int] = [25, 50, 100, 50, 25]
+    private var paints: [Int] = [Mint, Coral, Honey, Coral, Mint]
+    private var history: [Int] = []
+    private var aim: Float = 164
+    private var score: Int = 0
+    private var shots: Int = 0
+    private var pulse: Int = 0
+    private var last: Int = -1
+
+    private fn barrier(x: Float, y: Float, hw: Float, hh: Float) {
+        let body = physics.body(this.board, x / 20, y / 20, false)
+        physics.box(body, hw / 20, hh / 20, 0, 0.33)
+        this.pegs.push(body)
+    }
+
+    private fn drop(x: Float) {
+        if this.balls.length >= 8 { return }
+        let body = physics.body(this.board, x / 20, 36.0 / 20, true)
+        physics.circle(body, 0.35, 1.0, 0.54)
+        var vx = 0.29
+        if this.shots % 2 == 1 { vx = -0.29 }
+        physics.setVelocity(body, vx, 2.0)
+        this.balls.push(Marble(body, this.paints[this.shots % 5]))
+        this.shots = mathx.add(this.shots, 1)
+        this.pulse = 48
+        print("Pinfall drop " + str(this.shots))
+    }
+
+    override fn init() {
+        assert(clock.available() && clock.index() == 0, "Castrel frame unavailable")
+        sql.exec(this.db, "CREATE TABLE score(points INTEGER NOT NULL)")
+        this.barrier(13, 123, 3, 120)
+        this.barrier(339, 123, 3, 120)
+        this.barrier(176, 245, 160, 3)
+        for i in 1..5 { this.barrier(16 + 64 * i, 228, 2, 14) }
+        for row in 0..5 {
+            for col in 0..(5 - row % 2) {
+                let x = 48 + col * 64 + row % 2 * 32
+                let y = 67 + row * 31
+                let peg = physics.body(this.board, x / 20.0, y / 20.0, false)
+                physics.circle(peg, 0.235, 0, 0.54)
+                this.pegs.push(peg)
+            }
+        }
+        this.drop(110)
+        print("Pinfall ready")
+    }
+
+    private fn award(bin: Int) {
+        let points = this.values[bin]
+        sql.begin(this.db)
+        let entry = sql.prepare(this.db, "INSERT INTO score VALUES(?)")
+        sql.bindInt(entry, 1, points)
+        assert(!sql.step(entry), "unexpected row")
+        sql.finalize(entry)
+        sql.commit(this.db)
+        let results = sql.prepare(this.db, "SELECT sum(points), count(*) FROM score")
+        assert(sql.step(results), "missing total")
+        this.score = mathx.add(this.score, points)
+        assert(this.score == sql.columnInt(results, 0), "score mismatch")
+        assert(sql.columnInt(results, 1) == this.history.length + 1, "missing drop")
+        sql.finalize(results)
+        this.history.push(bin)
+        this.last = bin
+        this.pulse = 48
+        print("Pinfall score " + str(this.score))
+    }
+
+    private fn reset() {
+        for ball in this.balls { physics.destroyBody(ball.body) }
+        this.balls.clear()
+        this.history.clear()
+        this.score = 0
+        this.shots = 0
+        this.last = -1
+        sql.exec(this.db, "DELETE FROM score")
+    }
+
+    override fn update(dt: Float) {
+        let seconds = clock.fixedSeconds()
+        assert(dt == seconds && clock.index() == frame(), "frame contract")
+        if down("left") { this.aim -= 180 * seconds }
+        if down("right") { this.aim += 180 * seconds }
+        if pressed("mouse1") { this.aim = mouseX() }
+        this.aim = clamp(this.aim, 26, 326)
+        if pressed("r") { this.reset() }
+        if pressed("space") || pressed("mouse1") || pressed("enter") {
+            if this.shots >= 10 && this.balls.length == 0 { this.reset() }
+            if this.shots < 10 { this.drop(this.aim) }
+        }
+        if this.pulse > 0 { this.pulse -= 1 }
+        physics.step(this.board, seconds, 4)
+        var i = 0
+        while i < this.balls.length {
+            let ball = this.balls[i]
+            let y = physics.y(ball.body) * 20
+            let x = physics.x(ball.body) * 20
+            if y >= 233 {
+                this.award(int(clamp(floor((x - 16) / 64), 0, 4)))
+                physics.destroyBody(ball.body)
+                this.balls.remove(i)
+            } else { i += 1 }
+        }
+    }
+
+    override fn draw() {
+        clear(Night)
+        panel(10, 10, 332, 250, 12, 0x435076)
+        panel(12, 12, 328, 246, 10, 0x182240)
+        for i in 0..16 {
+            for j in 0..10 { pixel(26 + i * 20, 31 + j * 20, 0x35456a) }
+        }
+        for row in 0..5 {
+            for col in 0..(5 - row % 2) {
+                let x = 48 + col * 64 + row % 2 * 32
+                let y = 67 + row * 31
+                circle(x, y + 3, 6, 0x0d1530)
+                circle(x, y, 5, 0x586e99)
+                circle(x, y - 1, 4, 0x9bb0d1)
+                circle(x - 1, y - 2, 2, Cream)
+            }
+        }
+        for i in 0..5 {
+            let x = 16 + i * 64
+            var tint = this.paints[i]
+            var dark = Surface
+            if this.last == i && this.pulse > 0 {
+                dark = tint
+                tint = Night
+            }
+            panel(x + 2, 215, 60, 39, 5, dark)
+            rect(x + 6, 215, 52, 2, this.paints[i])
+            let label = str(this.values[i])
+            text(label, x + 33 - 6 * label.length, 229, tint, 2)
+        }
+        for i in 0..5 { rect(this.aim, 27 + i * 5, 1, 2, 0x677aa3) }
+        panel(this.aim - 13, 12, 26, 9, 4, Honey)
+        rect(this.aim - 5, 19, 10, 4, Honey)
+        for ball in this.balls {
+            token(physics.x(ball.body) * 20, physics.y(ball.body) * 20, ball.ink)
+        }
+        text("PINFALL", 360, 18, Cream, 2)
+        text("DROP  " + str(this.shots) + " / 10", 360, 43, Dim, 1)
+        var fill = Surface
+        if this.pulse > 0 { fill = 0x364675 }
+        panel(352, 59, 117, 56, 9, fill)
+        text("SCORE", 361, 68, Mint, 1)
+        text(str(this.score), 361, 83, Cream, 3)
+        text("LANDINGS", 360, 131, Dim, 1)
+        for i in 0..10 {
+            let x = 367 + i % 5 * 22
+            let y = 154 + i / 5 * 22
+            circle(x, y, 7, Surface)
+            if i < this.history.length { token(x, y, this.paints[this.history[i]]) }
+        }
+        panel(352, 199, 117, 35, 7, Honey)
+        if this.shots == 10 && this.balls.length == 0 {
+            text("REPLAY", 376, 210, Night, 2)
+        } else {
+            text("DROP", 387, 210, Night, 2)
+        }
+        text("TAP OR SPACE", 375, 245, Dim, 1)
+    }
+
+    override fn dispose() {
+        for ball in this.balls { physics.destroyBody(ball.body) }
+        for peg in this.pegs { physics.destroyBody(peg) }
+        physics.close(this.board)
+        sql.close(this.db)
+        assert(!clock.available(), "frame must be unavailable after quit")
+    }
+}
+
+fn main() {
+    assert(!clock.available(), "frame published before window")
+    run(Pinfall(), 480, 270, "Pinfall", 2)
+}

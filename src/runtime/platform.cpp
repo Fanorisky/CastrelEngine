@@ -3,6 +3,7 @@
 #include "../graphics/scene.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
+#include "castrel/frame.h"
 #include "documents.hpp"
 #include "font.hpp"
 #include "input.hpp"
@@ -288,6 +289,14 @@ struct Game final : Platform {
     double camX = 0, camY = 0;
     bool live = false;
     uint64_t frame = 0;
+    CastrelFrameV1 currentFrame{};
+    const void* capability(std::string_view name, uint32_t version) override {
+        if (!live || !width || name != CASTREL_FRAME_CAPABILITY ||
+            version != CASTREL_FRAME_VERSION)
+            return nullptr;
+        currentFrame = {sizeof(currentFrame), CASTREL_FRAME_VERSION, frame, 1.0 / fixedHz};
+        return &currentFrame;
+    }
     Clock::time_point deadline, previous;
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;

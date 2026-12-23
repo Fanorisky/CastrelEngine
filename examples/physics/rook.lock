@@ -1,0 +1,209 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "box2d": {
+      "id": "github:fanorisky/rook-box2d",
+      "spec": "github:Fanorisky/rook-box2d@4c4f1d4ad257afd5489923d60f8b0f76edb44ac7"
+    },
+    "mathx": {
+      "id": "github:fanorisky/rook-mathx",
+      "spec": "github:Fanorisky/rook-mathx@c95d2c2dbd36b9f12642c4e9c5e8b9f4aeef0a7e"
+    },
+    "sqlite": {
+      "id": "github:fanorisky/rook-sqlite",
+      "spec": "github:Fanorisky/rook-sqlite@d62f8b43909af02f599c83e6362c5f53cd1771e1"
+    }
+  },
+  "packages": [
+    {
+      "id": "github:fanorisky/rook-box2d",
+      "source": "github:Fanorisky/rook-box2d",
+      "version": "1.0.0",
+      "rev": "4c4f1d4ad257afd5489923d60f8b0f76edb44ac7",
+      "commit": "4c4f1d4ad257afd5489923d60f8b0f76edb44ac7",
+      "integrity": "sha256:1a97a931082e8e7218380f1cdd44adc9d717aa470932dc7f54bee4e58ad3c462",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-mathx",
+      "source": "github:Fanorisky/rook-mathx",
+      "version": "1.0.0",
+      "rev": "c95d2c2dbd36b9f12642c4e9c5e8b9f4aeef0a7e",
+      "commit": "c95d2c2dbd36b9f12642c4e9c5e8b9f4aeef0a7e",
+      "integrity": "sha256:fab4010b7ce2649e554465123e184aa7e3fdd90f6bff89b2be0cecb3574c66d1",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-sqlite",
+      "source": "github:Fanorisky/rook-sqlite",
+      "version": "1.0.0",
+      "rev": "d62f8b43909af02f599c83e6362c5f53cd1771e1",
+      "commit": "d62f8b43909af02f599c83e6362c5f53cd1771e1",
+      "integrity": "sha256:303288332dfc2adab47a2b8a8da38c5244aaf532bf126cf0641ba69aae172d97",
+      "dependencies": {}
+    }
+  ],
+  "native": {
+    "box2d": {
+      "abi": "1.0",
+      "defines": [
+        "BOX2D_DISABLE_SIMD"
+      ],
+      "id": "box2d",
+      "includes": [
+        "vendor/box2d/include",
+        "vendor/box2d/src"
+      ],
+      "integrity": "sha256:7e09d19bd145b382467c710fe22873d23ab760ad91d59709d6426d83d6f43832",
+      "linkage": [
+        "dynamic",
+        "static"
+      ],
+      "package": "github:fanorisky/rook-box2d",
+      "root": "native",
+      "sources": [
+        "physics.cpp",
+        "vendor/box2d/src/aabb.c",
+        "vendor/box2d/src/arena_allocator.c",
+        "vendor/box2d/src/array.c",
+        "vendor/box2d/src/bitset.c",
+        "vendor/box2d/src/body.c",
+        "vendor/box2d/src/broad_phase.c",
+        "vendor/box2d/src/constraint_graph.c",
+        "vendor/box2d/src/contact.c",
+        "vendor/box2d/src/contact_solver.c",
+        "vendor/box2d/src/core.c",
+        "vendor/box2d/src/distance.c",
+        "vendor/box2d/src/distance_joint.c",
+        "vendor/box2d/src/dynamic_tree.c",
+        "vendor/box2d/src/geometry.c",
+        "vendor/box2d/src/hull.c",
+        "vendor/box2d/src/id_pool.c",
+        "vendor/box2d/src/island.c",
+        "vendor/box2d/src/joint.c",
+        "vendor/box2d/src/manifold.c",
+        "vendor/box2d/src/math_functions.c",
+        "vendor/box2d/src/motor_joint.c",
+        "vendor/box2d/src/mouse_joint.c",
+        "vendor/box2d/src/mover.c",
+        "vendor/box2d/src/prismatic_joint.c",
+        "vendor/box2d/src/revolute_joint.c",
+        "vendor/box2d/src/sensor.c",
+        "vendor/box2d/src/shape.c",
+        "vendor/box2d/src/solver.c",
+        "vendor/box2d/src/solver_set.c",
+        "vendor/box2d/src/table.c",
+        "vendor/box2d/src/timer.c",
+        "vendor/box2d/src/types.c",
+        "vendor/box2d/src/weld_joint.c",
+        "vendor/box2d/src/wheel_joint.c",
+        "vendor/box2d/src/world.c"
+      ],
+      "targets": [
+        "x86_64-linux-gnu",
+        "x86_64-windows-cygwin",
+        "aarch64-apple-darwin",
+        "aarch64-android-bionic28",
+        "armv7-android-bionic28",
+        "x86_64-android-bionic28",
+        "wasm32-web-emscripten"
+      ],
+      "vendor": {
+        "box2d": {
+          "integrity": "sha256:2fd5805d65ae4a485241434c4d222b392b39aa79484541a08929e59439462eb2",
+          "path": "vendor/box2d",
+          "version": "3.1.1"
+        }
+      },
+      "version": "1.0.0"
+    },
+    "castrel_frame": {
+      "abi": "1.0",
+      "id": "castrel_frame",
+      "integrity": "sha256:0cbf8aff9c9f2c76bd56d2b48c0116e72f7bbe2ca8650836df3d1183398f221c",
+      "linkage": [
+        "dynamic",
+        "static"
+      ],
+      "package": "local:castrel_frame",
+      "root": "native",
+      "sources": [
+        "frame.c"
+      ],
+      "targets": [
+        "x86_64-linux-gnu",
+        "x86_64-windows-cygwin",
+        "aarch64-apple-darwin",
+        "aarch64-android-bionic28",
+        "armv7-android-bionic28",
+        "x86_64-android-bionic28",
+        "wasm32-web-emscripten"
+      ],
+      "version": "1.0.0"
+    },
+    "mathx": {
+      "abi": "1.0",
+      "id": "mathx",
+      "integrity": "sha256:5d09297a4384c80f4ad0804d99549fe9a19c5e032310e8874dbcd438028672c8",
+      "linkage": [
+        "dynamic",
+        "static"
+      ],
+      "package": "github:fanorisky/rook-mathx",
+      "root": "native",
+      "sources": [
+        "mathx.c"
+      ],
+      "targets": [
+        "x86_64-linux-gnu",
+        "x86_64-windows-cygwin",
+        "aarch64-apple-darwin",
+        "aarch64-android-bionic28",
+        "armv7-android-bionic28",
+        "x86_64-android-bionic28",
+        "wasm32-web-emscripten"
+      ],
+      "version": "1.0.0"
+    },
+    "sqlite": {
+      "abi": "1.0",
+      "defines": [
+        "SQLITE_OMIT_LOAD_EXTENSION",
+        "SQLITE_THREADSAFE=1",
+        "SQLITE_OS_UNIX=1"
+      ],
+      "id": "sqlite",
+      "includes": [
+        "vendor/sqlite"
+      ],
+      "integrity": "sha256:e51e2568f758862a714688e87aba853db7993035a1c9f28427b982e3b38d7409",
+      "linkage": [
+        "dynamic",
+        "static"
+      ],
+      "package": "github:fanorisky/rook-sqlite",
+      "root": "native",
+      "sources": [
+        "database.c",
+        "vendor/sqlite/sqlite3.c"
+      ],
+      "targets": [
+        "x86_64-linux-gnu",
+        "x86_64-windows-cygwin",
+        "aarch64-apple-darwin",
+        "aarch64-android-bionic28",
+        "armv7-android-bionic28",
+        "x86_64-android-bionic28",
+        "wasm32-web-emscripten"
+      ],
+      "vendor": {
+        "sqlite": {
+          "integrity": "sha256:49da33b85f9ae9512717f7144f92cd25ff7c022381f693884818e064b6865d93",
+          "path": "vendor/sqlite",
+          "version": "3.50.4"
+        }
+      },
+      "version": "1.0.0"
+    }
+  }
+}
