@@ -6,6 +6,7 @@ jobs:
   linux:
     runs-on: ubuntu-26.04
     strategy:
+      fail-fast: false
       matrix:
         include:
           - cc: gcc
@@ -18,10 +19,11 @@ jobs:
             sanitize: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libgl1-mesa-dri xvfb xauth python3-pil pkg-config libsndfile1-dev vorbis-tools nlohmann-json3-dev
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev fonts-dejavu-core libgl-dev libegl-dev libegl-mesa0 libgl1-mesa-dri python3-pil pkg-config libsndfile1-dev vorbis-tools nlohmann-json3-dev
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
+          -DCASTREL_TEST_VIDEO_DRIVER=offscreen
           -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DCASTREL_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build -j 2

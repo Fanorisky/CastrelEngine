@@ -407,12 +407,12 @@ struct Game final : Platform {
             // SDL's offscreen driver can create a desktop GL context with EGL.
             // Respect a host's video driver selection and any active SDL window.
             const bool offscreen = opts.headless && !SDL_WasInit(SDL_INIT_VIDEO) &&
-                                   !SDL_getenv("SDL_VIDEODRIVER") && !SDL_getenv("DISPLAY") &&
+                                   !SDL_GetHint(SDL_HINT_VIDEO_DRIVER) && !SDL_getenv("DISPLAY") &&
                                    !SDL_getenv("WAYLAND_DISPLAY");
             if (offscreen)
-                SDL_SetHintWithPriority("SDL_VIDEODRIVER", "offscreen", SDL_HINT_DEFAULT);
-            int result = SDL_InitSubSystem(SDL_INIT_VIDEO);
-            if (offscreen) SDL_ResetHint("SDL_VIDEODRIVER");
+                SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_DEFAULT);
+            bool result = SDL_InitSubSystem(SDL_INIT_VIDEO);
+            if (offscreen) SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
             if (!result)
                 throw std::runtime_error("video unavailable, try --headless --renderer software: " +
                                          std::string(SDL_GetError()));

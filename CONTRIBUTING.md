@@ -48,6 +48,12 @@ ctest --test-dir build --output-on-failure -j 2
 
 [Integration tests](tests/integration.py) compare input replays and output for Rook source, CastleVM bytecode, optimized native, and checked native runs. Graphics suites exercise the software and OpenGL paths. The [API suites](tests/cases) cover renderer output, UTF-8 editing, assets, input and controller replays, events, UI, and task lifecycles. Keep changes deterministic with a checked-in replay when possible.
 
+Set `-DCASTREL_TEST_VIDEO_DRIVER=offscreen` to run the graphics suites through
+SDL3 and EGL with Mesa, as in CI and release builds. They request a real GL
+context and check rendered images. Use `x11` to test X11 under Xvfb with
+`xauth`. The default `auto` selects X11 when both tools are installed and
+sanitizers are off, and offscreen otherwise.
+
 Run the instrumented build separately.
 
 ```sh
@@ -95,4 +101,4 @@ The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleV
 
 ## Package a Linux SDK
 
-Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.1.0-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` to verify that upstream dependency licenses, third-party notices, and the security reporting channel are cleared; the release workflow runs the same gate before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.
+Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-1.1.0-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` with curl, jq and network access. The gate checks license files, third-party notices and the current GitHub reporting channel before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.

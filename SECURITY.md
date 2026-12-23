@@ -1,12 +1,11 @@
 # Security policy
 
-Report suspected vulnerabilities through GitHub private vulnerability reporting
-only if the feature is enabled for this repository. Its setting has not been
-verified. Do not include exploit details in a public issue. If the reporting
-form is unavailable, ask for a private reporting route through a low-detail
-public issue or an existing private maintainer channel; do not post a reproduction
-or exploit details publicly.
+Use [GitHub private vulnerability reporting](https://github.com/Fanorisky/CastrelEngine/security/advisories/new)
+to contact the Castrel maintainers about Castrel Engine or a component of the
+distributed SDK, including Rook and CastleVM. Sign in to GitHub to submit a report.
 
-Include the affected Castrel version, platform, relevant build options, and a
-minimal reproduction. The maintainers will coordinate a fix and release with
-the reporter.
+Include the affected version, platform, relevant build options, and a minimal
+reproduction. The maintainers will coordinate a fix and release with the reporter.
+
+Keep details and reproduction files private. If the form is unavailable, ask
+the maintainers to restore it in a public issue without disclosing the problem.

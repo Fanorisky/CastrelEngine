@@ -46,9 +46,18 @@ if grep -qE 'Redistribution terms are unresolved|public (source and )?SDK distri
     fail "THIRD_PARTY_NOTICES.md, README.md, or SDK.md still records unresolved redistribution terms."
 fi
 
-security_text=$(tr '\n' ' ' < SECURITY.md)
-if grep -qE 'Its setting has not been[[:space:]]+verified' <<< "$security_text"; then
-    fail "SECURITY.md still states that the security reporting channel has not been verified."
+# This public endpoint requires no token. A missing response cannot authorize a release.
+repository=Fanorisky/CastrelEngine
+report_url="https://github.com/$repository/security/advisories/new"
+if ! grep -Fq "($report_url)" SECURITY.md; then
+    fail "SECURITY.md must link to $report_url"
+fi
+if ! status=$(curl --fail --silent --show-error --retry 2 --max-time 20 \
+    --header 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$repository/private-vulnerability-reporting"); then
+    fail "Could not verify private vulnerability reporting on GitHub."
+elif ! jq -e '.enabled == true' >/dev/null <<< "$status"; then
+    fail "GitHub did not confirm private vulnerability reporting is enabled on $repository."
 fi
 
 if (( failures > 0 )); then
