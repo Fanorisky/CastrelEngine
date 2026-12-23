@@ -4,7 +4,11 @@ Castrel uses Rook for game code and CastleVM for development. Install the Linux 
 
 ## Build the SDK
 
-From the CastrelEngine repository, with SDL3 and the other dependencies listed in the repository README installed:
+Install SDL3 and the other dependencies in the
+[build guide](https://github.com/Fanorisky/CastrelEngine#build-on-linux).
+In a Git checkout, run `git submodule update --init --recursive` to fetch
+Rook 2.0 and CastleVM. The release source package already includes them.
+Run the following commands from the CastrelEngine directory.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

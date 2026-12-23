@@ -17,15 +17,25 @@ mkdir "$source_tree"
 
 # Ship only project files from a checkout. The fallback also permits running
 # this script in a freshly extracted source archive without Git installed.
-files=(CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md
-       .gitignore .editorconfig .clang-format .github cmake deps docs examples templates lib src tests tools)
+files=(.gitmodules CMakeLists.txt README.md SDK.md CONTRIBUTING.md CHANGELOG.md LICENSE SECURITY.md THIRD_PARTY_NOTICES.md
+       .gitignore .editorconfig .clang-format .github android cmake deps docs examples templates lib src tests tools web website)
 if [[ -e .git ]] && command -v git >/dev/null; then
-    git ls-files --cached --others --exclude-standard -z -- "${files[@]}" | tar -cf - --no-recursion --null -T - | tar -C "$source_tree" -xf -
+    git ls-files --cached --recurse-submodules -z -- "${files[@]}" |
+        tar -cf - --no-recursion --null -T - | tar -C "$source_tree" -xf -
+    for path in deps/RookLang deps/RookLang/deps/CastleVM; do
+        git -C "$path" rev-parse HEAD > "$source_tree/$path/.revision"
+    done
 else
-    tar --exclude=out --exclude=dist --exclude='*.rbc' --exclude=__pycache__ \
+    tar --exclude=.git --exclude=node_modules --exclude=out --exclude=dist --exclude='*.rbc' --exclude=__pycache__ \
         --exclude='*.o' --exclude='*.a' -cf - "${files[@]}" | tar -C "$source_tree" -xf -
 fi
 
+for path in deps/RookLang/registry/index.json deps/RookLang/deps/CastleVM/CMakeLists.txt; do
+    if [[ ! -s "$source_tree/$path" ]]; then
+        echo "Missing $path. Run git submodule update --init --recursive." >&2
+        exit 1
+    fi
+done
 cmake --install "$build" --prefix "$prefix" --strip
 cp -R "$source_tree"/{examples,docs,src,tests,tools,CONTRIBUTING.md,CHANGELOG.md} "$prefix/"
 mkdir -p "$prefix/lib" "$prefix/deps"
@@ -39,6 +49,9 @@ cp "$source_tree/SECURITY.md" "$prefix/SECURITY.md"
 cp "$source_tree/THIRD_PARTY_NOTICES.md" "$prefix/THIRD_PARTY_NOTICES.md"
 sed -i 's/(README.md#build-on-linux)/(BUILD.md#build-on-linux)/g' "$prefix/CONTRIBUTING.md"
 cp -R "$source_tree/templates" "$prefix/"
+mkdir -p "$prefix/share/licenses/RookLang" "$prefix/share/licenses/CastleVM"
+cp "$source_tree/deps/RookLang/LICENSE" "$prefix/share/licenses/RookLang/"
+cp "$source_tree/deps/RookLang/deps/CastleVM/LICENSE" "$prefix/share/licenses/CastleVM/"
 
 for project in moonkeep relay citadel.rook workshop gltf-gallery; do
     game=${project%.rook}

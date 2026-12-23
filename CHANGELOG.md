@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Use Rook 2.0 and CastleVM RBC 7 from recursive Git submodules on desktop,
+  Web and Android. Complete source packages include the registry and Git bundle.
+- Keep the asset API compatible with the new `async` keyword.
+- Exercise OpenGL through EGL on CI and check GitHub private reporting before releases.
+
 ## 1.1.0
 
 Version 1.1 expands Castrel's Rook game API across input, lifecycle, 2D, UI, audio, assets, persistence, 3D scenes, and post-processing. The same game scripts run in the Rook runner, CastleVM, and native bundles.

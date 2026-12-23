@@ -9,6 +9,12 @@ This directory contains the Emscripten WebAssembly build, HTML5 WebGL2 shell, an
 - `nlohmann/json` headers (e.g. `/usr/include/nlohmann/json.hpp`).
 - Optional for automated browser verification: Node.js + Playwright + Chromium.
 
+Initialize dependencies in a Git checkout with
+`git submodule update --init --recursive`. The release source package includes
+both submodules. By default the browser build uses
+`deps/RookLang/deps/CastleVM`, the same revision as the desktop SDK.
+For a custom build set `ROOK_BIN` and `CASTLEVM_DIR` to matching versions.
+
 ## Build a Castrel Game for Web
 
 ```bash

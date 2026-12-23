@@ -30,9 +30,18 @@ Prerequisites:
 - SDL3 source tree (`SDL3-3.4.22`)
 - `vcpkg` with prebuilt Android packages from `android/vcpkg.json` (e.g. `arm64-android` or `x64-android`)
 
-Build the default Castrel Workshop APK:
+Run `git submodule update --init --recursive` from a Git checkout. The
+source tarball includes both dependency trees. Android reads CastleVM from
+`deps/RookLang/deps/CastleVM` just like the desktop compiler. To override
+the build, set `ROOK_COMPILER` and `CASTLEVM_SOURCE_ROOT` to matching versions.
+
+Build the default Castrel Workshop APK from the repository root.
 
 ```sh
+export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+export SDL3_SOURCE_ROOT="$HOME/SDL3-3.4.22"
+export VCPKG_ROOT="$HOME/vcpkg"
+export VCPKG_INSTALLED_DIR="$HOME/vcpkg-installed"
 ./android/build.sh
 ```
 

@@ -6,7 +6,7 @@ build=$(realpath "$1")
 python=$2
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-unset ROOK_HOME
+unset ROOK_HOME ROOK_REGISTRY
 "$repo/tools/package.sh" "$build" "$temp/release files"
 cd "$temp/release files"
 sha256sum --check ./*-SHA256SUMS.txt
@@ -16,6 +16,16 @@ sdk="$name-linux-$(uname -m)"
 tar -xzf "$sdk.tar.gz"
 tar -xzf "$name-source.tar.gz"
 test -f "$name/CMakeLists.txt"
+test -x "$name/web/build.sh"
+test -x "$name/android/build.sh"
+test -s "$name/deps/RookLang/registry/index.json"
+test -s "$name/deps/RookLang/deps/CastleVM/src/runtime/runtime.cpp"
+test -s "$name/deps/RookLang/deps/CastleVM/cmake/vendor/mbedtls-3.6.8.tar.gz"
+test ! -e "$name/deps/RookLang/.git"
+test ! -e "$name/deps/RookLang/deps/CastleVM/.git"
+cmp "$name/deps/RookLang/LICENSE" "$sdk/share/licenses/RookLang/LICENSE"
+cmp "$name/deps/RookLang/deps/CastleVM/LICENSE" "$sdk/share/licenses/CastleVM/LICENSE"
+cmp "$name/deps/RookLang/registry/index.json" "$sdk/share/rook/registry/index.json"
 test -x "$name/tools/package.sh"
 test -s "$name/LICENSE"
 test -s "$name/SECURITY.md"
@@ -44,7 +54,10 @@ cmake -S "$prefix/examples/host" -B host -DCMAKE_PREFIX_PATH="$prefix"
 cmake --build host
 host/render citadel.rbc host.png
 cmp bytecode.png host.png
+rook search score --offline | grep -F "scoreboard@1.0.0"
 rook new sample --game
+(cd sample && ROOK_PKG_CACHE="$temp/empty" rook add registry:scoreboard@1.0.0 --offline &&
+    ROOK_PKG_CACHE="$temp/second" rook install --frozen --offline && rook remove scoreboard)
 rook test sample
 rook build sample --native
 sample/out/sample --headless --frames 2 --screenshot sample.png

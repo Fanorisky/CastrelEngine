@@ -35,7 +35,7 @@
     },
     {
       "source": "CastrelEngine/tools/check-release-clearance.sh and .github/workflows/release.yml",
-      "finding": "MIT LICENSE files are committed in CastleVM (06adb4340df7171d9322ccfe48e89e3e12e9b60f) and RookLang (d5970773489465e429f13d603a30bb79cf1eeea6) and embedded in pinned deps/RookLang.tar.gz and nested deps/CastleVM.tar.gz; tools/check-release-clearance.sh checks the archive licenses, notices and reporting link and confirms the live GitHub private reporting setting for tagged releases.",
+      "finding": "Git submodules pin RookLang and CastleVM. The packaged source includes both complete trees with MIT licenses; tools/check-release-clearance.sh checks the archive licenses, notices and reporting link and confirms the live GitHub private reporting setting for tagged releases.",
       "level": "observed"
     },
     {
@@ -112,7 +112,7 @@
     {
       "stage": "Web and mobile milestones",
       "scenario": "Run real Castrel Rook games in WebGL2 browsers and on Android using direct SDL3 integrations.",
-      "consequence": "Both pilots succeeded on the shared Rook gameplay API and SDL3 runtime (Moonkeep on Emscripten/WebGL2 and Workshop on Android API 36 with touch and lifecycle handling); CastrelEngine, RookLang, and CastleVM are all MIT-licensed with LICENSE embedded in pinned archives, and the Linux release gate verifies GitHub private reporting. Public Android distribution separately requires LGPL-2.1 compliance for libsndfile."
+      "consequence": "Both pilots succeeded on the shared Rook gameplay API and SDL3 runtime (Moonkeep on Emscripten/WebGL2 and Workshop on Android API 36 with touch and lifecycle handling); CastrelEngine, RookLang, and CastleVM are all MIT-licensed with LICENSE files in the source packages, and the Linux release gate verifies GitHub private reporting. Public Android distribution separately requires LGPL-2.1 compliance for libsndfile."
     }
   ],
   "decision": {

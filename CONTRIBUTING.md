@@ -24,7 +24,11 @@ Castrel's original source and documentation use the [MIT license](LICENSE). Pres
 
 ## Dependencies
 
-The default configuration verifies the SHA-256 digest in `deps/RookLang.cmake` before extracting `deps/RookLang.tar.gz` into the build tree. The archive includes the compiler build inputs, standard library, and Rook's own CastleVM source pin. cgltf is vendored in `deps/cgltf` with its upstream license. With the system prerequisites installed, a build needs no access to another repository.
+Run `git submodule update --init --recursive` in an existing clone.
+Castrel pins RookLang in `deps/RookLang`. Rook pins CastleVM in its own
+`deps/CastleVM`. CMake uses the same source paths in a recursive checkout
+and the offline source package. CastleVM verifies the SHA-256 digests of
+Mbed TLS and llhttp before building them. cgltf is vendored with its license.
 
 For changes across projects, select local checkouts explicitly. Either override can be omitted to keep its pinned dependency.
 
@@ -36,7 +40,11 @@ cmake --build build-local -j 2
 ctest --test-dir build-local --output-on-failure -j 2
 ```
 
-To package a committed Rook revision, run `tools/pin-rook.sh ../RookLang HEAD` or replace `HEAD` with a commit ID. The script exports only the files used by the build. Review the recorded revision, commit the archive and lock file together, and exercise the pinned configuration in a fresh build directory.
+Run `tools/pin-rook.sh ../RookLang HEAD` to update the Rook submodule.
+The script checks for the registry and nested CastleVM pin, initializes that
+dependency and stages the new Git revision. Push both upstream revisions
+before pushing Castrel. Review `git diff --cached --submodule` and run a fresh
+build and the full tests without overrides, including `sdk_distribution`.
 
 ## Test rendering and behavior
 

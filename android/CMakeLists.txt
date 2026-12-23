@@ -12,9 +12,8 @@ endif()
 if(NOT DEFINED SDL3_SOURCE_ROOT OR "${SDL3_SOURCE_ROOT}" STREQUAL "")
     set(SDL3_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/SDL")
 endif()
-if(NOT DEFINED CASTLEVM_SOURCE_ROOT OR "${CASTLEVM_SOURCE_ROOT}" STREQUAL "")
-    set(CASTLEVM_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/CastleVM")
-endif()
+include("${CASTREL_SOURCE_ROOT}/cmake/SourceDependency.cmake")
+castrel_dependency(CastleVM CASTLEVM_SOURCE_ROOT castle_source)
 if(NOT DEFINED CASTREL_ANDROID_SRC_DIR OR "${CASTREL_ANDROID_SRC_DIR}" STREQUAL "")
     set(CASTREL_ANDROID_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/src")
 endif()
@@ -49,7 +48,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/gltf.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp")
-target_include_directories(castrel_platform PRIVATE "${CASTLEVM_SOURCE_ROOT}/include")
+target_include_directories(castrel_platform PRIVATE "${castle_source}/include")
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:SDL3::SDL3>
@@ -62,7 +61,7 @@ target_link_libraries(castrel_platform PRIVATE
 install(TARGETS castrel_platform EXPORT CastrelEngineTargets)
 install(EXPORT CastrelEngineTargets NAMESPACE CastrelEngine:: DESTINATION "lib/cmake/CastrelEngine")
 
-add_subdirectory("${CASTLEVM_SOURCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/castlevm" EXCLUDE_FROM_ALL)
+add_subdirectory("${castle_source}" "${CMAKE_CURRENT_BINARY_DIR}/castlevm" EXCLUDE_FROM_ALL)
 if(TARGET castlevm)
     set_target_properties(castlevm PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()

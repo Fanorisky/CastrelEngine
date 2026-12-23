@@ -17,8 +17,8 @@ def castrelNdkVersion = (project.findProperty('CASTREL_NDK_VERSION') ?: System.g
 if (!vcpkgRoot || !vcpkgInstalledDir) {
     throw new GradleException('VCPKG_ROOT and VCPKG_INSTALLED_DIR are required to build Castrel Android')
 }
-if (!castrelSourceRoot || !castlevmSourceRoot || !sdl3SourceRoot || !castrelAndroidSrcDir) {
-    throw new GradleException('CASTREL_SOURCE_ROOT, CASTLEVM_SOURCE_ROOT, SDL3_SOURCE_ROOT, and CASTREL_ANDROID_SRC_DIR must be provided')
+if (!castrelSourceRoot || !sdl3SourceRoot || !castrelAndroidSrcDir) {
+    throw new GradleException('CASTREL_SOURCE_ROOT, SDL3_SOURCE_ROOT, and CASTREL_ANDROID_SRC_DIR must be provided')
 }
 
 def androidSdkDir = System.getenv('ANDROID_SDK_ROOT') ?: System.getenv('ANDROID_HOME') ?: ''

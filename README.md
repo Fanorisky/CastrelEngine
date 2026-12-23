@@ -27,6 +27,17 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 ## Build on Linux
 
+Clone Castrel with its Rook 2.0 and CastleVM submodules.
+
+```sh
+git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
+cd CastrelEngine
+```
+
+After pulling updates, run `git submodule update --init --recursive`.
+The source tarball created by `tools/package.sh` includes both dependencies
+and the offline package registry. GitHub's automatic source ZIP omits submodules.
+
 Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL3, libpng, libjpeg, FreeType, libsndfile, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer and Pillow. On Debian 13 or Ubuntu 26.04, install the dependencies with this command.
 
 ```sh
@@ -46,6 +57,12 @@ rook run examples/moonkeep
 ```
 
 Press **Enter** to start. Use **Left** and **Right** to move, then press **Space** to jump. On a machine without a display, use the [headless replay](#run-a-headless-replay).
+
+The SDK uses a common CastleVM runtime for the desktop CLI, WebGL2 and
+Android. Rook writes RBC 7 and reads earlier bytecode. Rebuild old games
+from source before using new language or runtime features. See
+[Web builds](https://github.com/Fanorisky/CastrelEngine/tree/main/web) and
+[Android builds](https://github.com/Fanorisky/CastrelEngine/tree/main/android).
 
 ## Create a game
 
@@ -96,6 +113,6 @@ For embedding, the [C++ host](examples/host) renders bytecode using the installe
 
 ## License and security
 
-Castrel Engine, [RookLang](https://github.com/Fanorisky/RookLang), and [CastleVM](https://github.com/Fanorisky/CastleVM) (including the pinned `deps/RookLang.tar.gz` and nested `deps/CastleVM.tar.gz` archives) are licensed under the [MIT license](LICENSE). Vendored `cgltf`/`jsmn`, build-time `nlohmann/json`, bundled `DejaVu Sans` fonts, and external runtime dependencies are documented in [third-party notices](THIRD_PARTY_NOTICES.md).
+Castrel Engine, [RookLang](https://github.com/Fanorisky/RookLang), and [CastleVM](https://github.com/Fanorisky/CastleVM) are licensed under the [MIT license](LICENSE). Mbed TLS, llhttp, vendored `cgltf`/`jsmn`, build-time `nlohmann/json`, bundled `DejaVu Sans` fonts, and external runtime dependencies are documented in [third-party notices](THIRD_PARTY_NOTICES.md).
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.

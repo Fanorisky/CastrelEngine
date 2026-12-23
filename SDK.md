@@ -52,8 +52,20 @@ dist/demo/demo
 
 Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), and [release notes](CHANGELOG.md). Workshop and Cloudstep include the DejaVu Sans font and its license in their asset directories. For a different CPU architecture or incompatible system libraries, rebuild from the [source archive](README.md).
 
+## Install packages offline
+
+This SDK includes Rook 2.0, CastleVM with RBC 7 support, the registry in
+`share/rook/registry`, and a Git bundle for `scoreboard@1.0.0`. With Git
+installed, run these commands from a game project.
+
+```sh
+rook search score --offline
+rook add registry:scoreboard@1.0.0 --offline
+rook install --frozen --offline
+```
+
 ## License and included components
 
-Castrel Engine, RookLang, and CastleVM (including the pinned `deps/RookLang.tar.gz` and nested `deps/CastleVM.tar.gz` archives) are licensed under the [MIT license](LICENSE). Vendored `cgltf`/`jsmn`, header-only `nlohmann/json`, bundled `DejaVu Sans` fonts, and external runtime dependencies are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Castrel Engine, RookLang, and CastleVM are licensed under the [MIT license](LICENSE). Mbed TLS, llhttp, vendored `cgltf`/`jsmn`, header-only `nlohmann/json`, bundled `DejaVu Sans` fonts, and external runtime dependencies are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.
