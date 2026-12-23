@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -10,7 +11,7 @@ function loadPlaywright() {
   const candidates = [
     process.env.PLAYWRIGHT_PATH,
     'playwright',
-    '/root/.cache/castrel-toolchains/browser-test/node_modules/playwright',
+    path.join(os.homedir(), '.cache/castrel-toolchains/browser-test/node_modules/playwright'),
   ].filter(Boolean);
   for (const candidate of candidates) {
     try {

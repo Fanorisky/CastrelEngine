@@ -26,10 +26,12 @@ fi
 if [[ -z "${ANDROID_SDK_ROOT:-}" ]]; then
     if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk" ]]; then
         ANDROID_SDK_ROOT="$ANDROID_HOME"
-    elif [[ -d "/root/.cache/castrel-toolchains/android-sdk/ndk" ]]; then
-        ANDROID_SDK_ROOT="/root/.cache/castrel-toolchains/android-sdk"
-    elif [[ -d "/root/android-sdk/ndk" ]]; then
-        ANDROID_SDK_ROOT="/root/android-sdk"
+    elif [[ -d "$HOME/Android/Sdk/ndk" ]]; then
+        ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+    elif [[ -d "$HOME/.cache/castrel-toolchains/android-sdk/ndk" ]]; then
+        ANDROID_SDK_ROOT="$HOME/.cache/castrel-toolchains/android-sdk"
+    elif [[ -d "$HOME/android-sdk/ndk" ]]; then
+        ANDROID_SDK_ROOT="$HOME/android-sdk"
     fi
 fi
 if [[ -z "${ANDROID_SDK_ROOT:-}" || ! -d "$ANDROID_SDK_ROOT/ndk" ]]; then
@@ -45,8 +47,8 @@ fi
 export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/$CASTREL_NDK_VERSION"
 
 # Locate vcpkg and prebuilt Android packages.
-VCPKG_ROOT="${VCPKG_ROOT:-/root/.cache/castrel-toolchains/vcpkg}"
-VCPKG_INSTALLED_DIR="${VCPKG_INSTALLED_DIR:-/root/.cache/castrel-toolchains/vcpkg-installed/$VCPKG_TRIPLET}"
+VCPKG_ROOT="${VCPKG_ROOT:-$HOME/.cache/castrel-toolchains/vcpkg}"
+VCPKG_INSTALLED_DIR="${VCPKG_INSTALLED_DIR:-$HOME/.cache/castrel-toolchains/vcpkg-installed/$VCPKG_TRIPLET}"
 if [[ ! -f "$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" ]]; then
     echo "error: VCPKG_ROOT not found at $VCPKG_ROOT" >&2
     exit 1

@@ -7,9 +7,9 @@ CASTREL_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 GAME_INPUT="${1:-${CASTREL_ROOT}/examples/moonkeep}"
 BUILD_DIR="${BUILD_DIR:-/tmp/castrel-web-build}"
 
-if [[ -z "${EMSDK:-}" && -f "/root/.cache/castrel-toolchains/emsdk/emsdk_env.sh" ]]; then
+if [[ -z "${EMSDK:-}" && -f "$HOME/.cache/castrel-toolchains/emsdk/emsdk_env.sh" ]]; then
     # shellcheck disable=SC1091
-    EMSDK_QUIET=1 source "/root/.cache/castrel-toolchains/emsdk/emsdk_env.sh"
+    EMSDK_QUIET=1 source "$HOME/.cache/castrel-toolchains/emsdk/emsdk_env.sh"
 fi
 
 if ! command -v emcmake >/dev/null 2>&1; then

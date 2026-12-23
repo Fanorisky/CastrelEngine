@@ -118,9 +118,47 @@ Input::Input(const std::filesystem::path& path) : replaying(!path.empty()) {
             parse(it->second, token);
     }
 }
+
+bool SDLCALL Input::watch(void* user, SDL_Event* e) {
+    auto& flags = static_cast<Input*>(user)->lifecycle;
+    switch (e->type) {
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+        flags.store(Background);
+        break;
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        flags.fetch_or(Foreground | SurfaceReset);
+        break;
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+    case SDL_EVENT_RENDER_TARGETS_RESET:
+        flags.fetch_or(SurfaceReset);
+        break;
+    }
+    return true;
+}
+
+void Input::applyLifecycle() {
+    if (!lifecycle.load()) return;
+    const unsigned flags = lifecycle.exchange(0);
+    // A complete pause and resume can happen inside a single SDL_PollEvent.
+    if (flags & Background) {
+        backgrounded = true;
+        pauseInput();
+    }
+    if (flags & Foreground) {
+        resumed = true;
+        backgrounded = paused = false;
+        resetRelative();
+    }
+    if (flags & SurfaceReset) surfaceReset = true;
+}
+
 void Input::start() {
     resetRelative();
-    if (replaying || !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return;
+    if (replaying || watching) return;
+    if (!SDL_AddEventWatch(watch, this)) throw std::runtime_error(SDL_GetError());
+    watching = true;
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return;
     initialized = true;
     int count = 0;
     auto* joysticks = SDL_GetJoysticks(&count);
@@ -129,6 +167,7 @@ void Input::start() {
     SDL_free(joysticks);
 }
 Input::~Input() {
+    if (watching) SDL_RemoveEventWatch(watch, this);
     for (auto d : devices)
         SDL_CloseGamepad(d.controller);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
@@ -167,38 +206,46 @@ void Input::setPads(const std::map<int, Pad>& next) {
     }
 }
 
+void Input::pauseInput() {
+    paused = true;
+    // Drop stale presses but retain releases already received on focus loss.
+    clearPresses();
+    up.insert(keys.begin(), keys.end());
+    keys.clear();
+    setPads({});
+    resetRelative();
+}
+
 void Input::event(const SDL_Event& e) {
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
-        if (!e.key.repeat) key(keyName(SDL_GetKeyName(e.key.key)), e.type == SDL_EVENT_KEY_DOWN);
+        if (!paused && !e.key.repeat)
+            key(keyName(SDL_GetKeyName(e.key.key)), e.type == SDL_EVENT_KEY_DOWN);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        key("mouse" + std::to_string(e.button.button), e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        if (!paused)
+            key("mouse" + std::to_string(e.button.button), e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
+        if (paused) break;
         int sign = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
         wheelX += e.wheel.x * sign;
         wheelY += e.wheel.y * sign;
         break;
     }
     case SDL_EVENT_TEXT_INPUT:
-        text += e.text.text;
+        if (!paused) text += e.text.text;
         break;
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
     case SDL_EVENT_DID_ENTER_BACKGROUND:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        paused = true;
-        up.insert(keys.begin(), keys.end());
-        keys.clear();
-        setPads({});
-        resetRelative();
+        pauseInput();
         break;
-    case SDL_EVENT_WILL_ENTER_FOREGROUND:
     case SDL_EVENT_DID_ENTER_FOREGROUND:
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
-        paused = false;
+        paused = backgrounded;
         resetRelative();
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -221,13 +268,16 @@ void Input::event(const SDL_Event& e) {
         break;
     }
 }
-void Input::clearEdges() {
+void Input::clearPresses() {
     hit.clear();
-    up.clear();
     pressed.clear();
-    released.clear();
     dx = dy = wheelX = wheelY = 0;
     text.clear();
+}
+void Input::clearEdges() {
+    clearPresses();
+    up.clear();
+    released.clear();
 }
 void Input::resetRelative() {
     relX = 0;
@@ -276,6 +326,7 @@ void Input::pointer(int mx, int my) {
 }
 void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live,
                  bool preserve) {
+    resumed = false;
     if (!preserve) clearEdges();
     if (!windowWidth) {
         windowWidth = width;
@@ -283,7 +334,12 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
     }
     if (window) {
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        for (;;) {
+            const bool received = SDL_PollEvent(&e);
+            // Apply callbacks from the pump before handling a fresh tap, even
+            // when the lifecycle notification itself was never queued.
+            if (watching) applyLifecycle();
+            if (!received) break;
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
                 live = false;
             if (!replaying) event(e);

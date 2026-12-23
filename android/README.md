@@ -12,64 +12,83 @@ This directory contains the Android APK integration for running real Castrel Roo
 
 ## Input and Lifecycle Behavior
 
-- **Touch input**:
+- **Touch input**
   - `SDL_HINT_TOUCH_MOUSE_EVENTS=1` maps primary finger touch directly to Castrel's pointer (`mouseX()`, `mouseY()`) and `"mouse1"` button edges, so all Castrel UI widgets (tabs, sliders, checkboxes, buttons, text fields) respond to touch taps and drags.
   - A two-finger touch triggers a synthetic `"space"` key event (e.g., triggering the pulse action in Castrel Workshop from anywhere on screen).
-- **Android lifecycle safety**:
+- **Android lifecycle**
   - `SDL_HINT_ANDROID_BLOCK_ON_PAUSE=1` blocks the event loop and pauses SDL audio while backgrounded.
   - `SDL_EVENT_WILL_ENTER_BACKGROUND` / `SDL_EVENT_DID_ENTER_BACKGROUND` pause Castrel input/simulation (`Input::paused`), release held inputs, and clear active touch state.
-  - `SDL_EVENT_WILL_ENTER_FOREGROUND` / `SDL_EVENT_DID_ENTER_FOREGROUND` resume simulation cleanly without large frame-delta spikes.
-  - `src/runtime/platform.cpp` skips presenting while paused or when Android's window surface is transiently unavailable during background/foreground transitions.
+  - SDL delivers these notifications directly to event watchers. The game thread applies them when it polls input. It waits for `SDL_EVENT_DID_ENTER_FOREGROUND` before resuming, discards time spent in the background and refreshes the window surface.
+  - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
 
 ## Building an APK
 
-Prerequisites:
+You need the following tools.
 - Host `rook` compiler (built via desktop CastrelEngine CMake build)
-- Android SDK (API 36) + NDK (`30.0.16248370`)
+- JDK 17, Android SDK (API 36), NDK (`30.0.16248370`) and CMake 3.31.6
 - SDL3 source tree (`SDL3-3.4.22`)
-- `vcpkg` with prebuilt Android packages from `android/vcpkg.json` (e.g. `arm64-android` or `x64-android`)
+- `vcpkg` with Android packages from `android/vcpkg.json`
 
 Run `git submodule update --init --recursive` from a Git checkout. The
 source tarball includes both dependency trees. Android reads CastleVM from
 `deps/RookLang/deps/CastleVM` just like the desktop compiler. To override
 the build, set `ROOK_COMPILER` and `CASTLEVM_SOURCE_ROOT` to matching versions.
 
-Build the default Castrel Workshop APK from the repository root.
+Build the default Castrel Workshop APK from the repository root. Use
+`arm64-android` with `arm64-v8a` for an ARM device or `x64-android` with
+`x86_64` for a native x86-64 emulator.
 
 ```sh
 export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/30.0.16248370"
 export SDL3_SOURCE_ROOT="$HOME/SDL3-3.4.22"
 export VCPKG_ROOT="$HOME/vcpkg"
 export VCPKG_INSTALLED_DIR="$HOME/vcpkg-installed"
+export CASTREL_ANDROID_ABI=arm64-v8a
+"$VCPKG_ROOT/vcpkg" install --x-manifest-root="$PWD/android" \
+  --triplet=arm64-android --x-install-root="$VCPKG_INSTALLED_DIR"
 ./android/build.sh
 ```
 
-Or build another Castrel Rook project or ABI:
+To build another project, pass its directory as the first argument.
 
 ```sh
-CASTREL_ANDROID_ABI=arm64-v8a ./android/build.sh examples/workshop
+./android/build.sh examples/moonkeep
 ```
 
-The APK is staged out-of-tree at `/tmp/castrel-android-build/castrel-workshop-arm64-v8a.apk`, keeping the git working tree clean.
+The default Workshop APK is staged at
+`/tmp/castrel-android-build/castrel-workshop-arm64-v8a.apk`.
+Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
+an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies),
+including the relinking requirements for statically linked libsndfile.
 
 ## Verifying on the Android Emulator
 
-Start an Android API 36 emulator (using SwiftShader software GL when headless):
+Use an unlocked API 36 emulator, Python 3.9 or newer, Pillow and Android
+platform-tools. Start an existing AVD whose CPU supports the APK. For example,
+run this in a separate terminal with `ANDROID_SDK_ROOT` set.
 
 ```sh
-ANDROID_SDK_ROOT=/root/.cache/castrel-toolchains/android-sdk \
-ANDROID_AVD_HOME=/root/.cache/castrel-toolchains/android-user/avd \
-"$ANDROID_SDK_ROOT/emulator/emulator" -avd castrel_api36 \
-  -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save
+"$ANDROID_SDK_ROOT/emulator/emulator" -avd castrel_api36 -port 5554 \
+  -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save
 ```
 
-Wait for boot, install, launch, exercise touch + lifecycle, and capture a screenshot:
+Wait for the launcher to become responsive. Install Workshop and acknowledge
+Android's first full-screen prompt if it appears. Use the serial shown by
+`adb devices` for the intended emulator.
 
 ```sh
-adb wait-for-device
-adb install -r /tmp/castrel-android-build/castrel-workshop-arm64-v8a.apk
+export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+export ANDROID_SERIAL=emulator-5554
+adb install -r "${CASTREL_ANDROID_BUILD_DIR:-/tmp/castrel-android-build}/castrel-workshop-${CASTREL_ANDROID_ABI:-arm64-v8a}.apk"
 adb shell am start -n org.castrel.workshop/org.libsdl.app.SDLActivity
-adb logcat -d -s SDL:I SDL/APP:I
-adb exec-out screencap -p > castrel-android.png
+python3 android/verify.py --out /tmp/castrel-android-check --cycles 3
 ```
+
+The verifier restarts only Workshop. It checks that a tap changes the palette,
+opens Home, returns to the same process and verifies that the selected palette
+and moving preview survive. It checks another tap after the final resume.
+PNG captures and the app's SDL log go to `--out`. Startup dialogs or an
+unresponsive system can interrupt the test. Inspect the emulator and run the
+test again when stable. Increase `--timeout` for slower emulators.

@@ -6,6 +6,9 @@
   Web and Android. Complete source packages include the registry and Git bundle.
 - Keep the asset API compatible with the new `async` keyword.
 - Exercise OpenGL through EGL on CI and check GitHub private reporting before releases.
+- Include public constructors in the API reference and support qualified searches.
+- Reset held input and frame timing through SDL lifecycle callbacks. Restore the
+  Android presentation surface on resume and test Workshop on an emulator.
 
 ## 1.1.0
 
