@@ -20,7 +20,11 @@ const entries = modules.flatMap(m => [
 const results = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return entries.filter(e => e.context === 'Module').slice(0, 20)
-  return entries.filter(e => (e.name + ' ' + e.context).toLowerCase().includes(q))
+  const words = q.split(/\s+/)
+  return entries.filter(e => {
+    const text = (e.context.split(' · ')[0] + '.' + e.name + ' ' + e.context).toLowerCase()
+    return words.every(word => text.includes(word))
+  })
     .sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)))
     .slice(0, 50)
 })
