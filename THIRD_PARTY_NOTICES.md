@@ -18,7 +18,7 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Usage | License and notice status |
 | --- | --- | --- |
-| nlohmann/json | System header `<nlohmann/json.hpp>` (`>= 3.9`), compiled into `libcastrel.a`, `rook`, `castlevm`, and bundled native executables | MIT License (not vendored in source tree; preserve upstream copyright and permission notice when distributing prebuilt binaries). |
+| nlohmann/json | System header `<nlohmann/json.hpp>` (`>= 3.9`), compiled into `libcastrel.a`, `rook`, `castlevm`, and bundled native executables | MIT. Keep the copyright and permission notice from `share/licenses/nlohmann-json/LICENSE` with distributed binaries. |
 
 ## Dynamically linked external system libraries
 
