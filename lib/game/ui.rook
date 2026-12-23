@@ -4,6 +4,7 @@ import game.events as events
 import game.graphics as gfx
 import game.input as input
 import game.sprites as sprites
+import bytes
 import game.text as fonts
 
 class Padding {
@@ -364,11 +365,30 @@ class TextInput extends Control {
     private fn prefix(offset: Int) -> Float {
         return this.theme.measure(substring(this.value, 0, offset))
     }
+    private fn byteLength(value: String) -> Int {
+        match bytes.encodeUtf8(value) {
+            Ok(data) => { return data.length }
+            Err(_) => { return 0 }
+        }
+    }
+    private fn fitBytes(value: String, limit: Int) -> Int {
+        var used = 0
+        var count = 0
+        while count < value.length {
+            let piece = this.byteLength(substring(value, count, 1))
+            if used + piece > limit { return count }
+            used += piece
+            count += 1
+        }
+        return count
+    }
     private fn replaceSelection(typed: String) {
         let first = this.selectionStart()
         let last = this.selectionEnd()
-        let remaining = this.maxBytes - (this.value.length - last + first)
-        let amount = fonts.boundary(typed, remaining, 0)
+        let kept = substring(this.value, 0, first) +
+                   substring(this.value, last, this.value.length - last)
+        let remaining = this.maxBytes - this.byteLength(kept)
+        let amount = this.fitBytes(typed, remaining)
         if typed.length > 0 && amount == 0 { return }
         this.value = substring(this.value, 0, first) + substring(typed, 0, amount) +
                      substring(this.value, last, this.value.length - last)

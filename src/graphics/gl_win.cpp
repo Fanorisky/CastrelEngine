@@ -1,0 +1,222 @@
+#include "gl.hpp"
+#if defined(_WIN32) && !defined(__CYGWIN__)
+#include <stdexcept>
+#include <string>
+
+namespace {
+using Fn_glActiveTexture = void(APIENTRY*)(GLenum texture);
+Fn_glActiveTexture pfn_glActiveTexture = nullptr;
+using Fn_glAttachShader = void(APIENTRY*)(GLuint program, GLuint shader);
+Fn_glAttachShader pfn_glAttachShader = nullptr;
+using Fn_glBindBuffer = void(APIENTRY*)(GLenum target, GLuint buffer);
+Fn_glBindBuffer pfn_glBindBuffer = nullptr;
+using Fn_glBindFramebuffer = void(APIENTRY*)(GLenum target, GLuint framebuffer);
+Fn_glBindFramebuffer pfn_glBindFramebuffer = nullptr;
+using Fn_glBindRenderbuffer = void(APIENTRY*)(GLenum target, GLuint renderbuffer);
+Fn_glBindRenderbuffer pfn_glBindRenderbuffer = nullptr;
+using Fn_glBindSampler = void(APIENTRY*)(GLuint unit, GLuint sampler);
+Fn_glBindSampler pfn_glBindSampler = nullptr;
+using Fn_glBindVertexArray = void(APIENTRY*)(GLuint array);
+Fn_glBindVertexArray pfn_glBindVertexArray = nullptr;
+using Fn_glBlendFuncSeparate = void(APIENTRY*)(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
+Fn_glBlendFuncSeparate pfn_glBlendFuncSeparate = nullptr;
+using Fn_glBlitFramebuffer = void(APIENTRY*)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter);
+Fn_glBlitFramebuffer pfn_glBlitFramebuffer = nullptr;
+using Fn_glBufferData = void(APIENTRY*)(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
+Fn_glBufferData pfn_glBufferData = nullptr;
+using Fn_glCheckFramebufferStatus = GLenum(APIENTRY*)(GLenum target);
+Fn_glCheckFramebufferStatus pfn_glCheckFramebufferStatus = nullptr;
+using Fn_glCompileShader = void(APIENTRY*)(GLuint shader);
+Fn_glCompileShader pfn_glCompileShader = nullptr;
+using Fn_glCreateProgram = GLuint(APIENTRY*)(void);
+Fn_glCreateProgram pfn_glCreateProgram = nullptr;
+using Fn_glCreateShader = GLuint(APIENTRY*)(GLenum type);
+Fn_glCreateShader pfn_glCreateShader = nullptr;
+using Fn_glDeleteBuffers = void(APIENTRY*)(GLsizei n, const GLuint* buffers);
+Fn_glDeleteBuffers pfn_glDeleteBuffers = nullptr;
+using Fn_glDeleteFramebuffers = void(APIENTRY*)(GLsizei n, const GLuint* framebuffers);
+Fn_glDeleteFramebuffers pfn_glDeleteFramebuffers = nullptr;
+using Fn_glDeleteProgram = void(APIENTRY*)(GLuint program);
+Fn_glDeleteProgram pfn_glDeleteProgram = nullptr;
+using Fn_glDeleteRenderbuffers = void(APIENTRY*)(GLsizei n, const GLuint* renderbuffers);
+Fn_glDeleteRenderbuffers pfn_glDeleteRenderbuffers = nullptr;
+using Fn_glDeleteSamplers = void(APIENTRY*)(GLsizei count, const GLuint* samplers);
+Fn_glDeleteSamplers pfn_glDeleteSamplers = nullptr;
+using Fn_glDeleteShader = void(APIENTRY*)(GLuint shader);
+Fn_glDeleteShader pfn_glDeleteShader = nullptr;
+using Fn_glDeleteVertexArrays = void(APIENTRY*)(GLsizei n, const GLuint* arrays);
+Fn_glDeleteVertexArrays pfn_glDeleteVertexArrays = nullptr;
+using Fn_glDetachShader = void(APIENTRY*)(GLuint program, GLuint shader);
+Fn_glDetachShader pfn_glDetachShader = nullptr;
+using Fn_glDrawBuffers = void(APIENTRY*)(GLsizei n, const GLenum* bufs);
+Fn_glDrawBuffers pfn_glDrawBuffers = nullptr;
+using Fn_glDrawElementsInstanced = void(APIENTRY*)(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount);
+Fn_glDrawElementsInstanced pfn_glDrawElementsInstanced = nullptr;
+using Fn_glEnableVertexAttribArray = void(APIENTRY*)(GLuint index);
+Fn_glEnableVertexAttribArray pfn_glEnableVertexAttribArray = nullptr;
+using Fn_glFramebufferRenderbuffer = void(APIENTRY*)(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer);
+Fn_glFramebufferRenderbuffer pfn_glFramebufferRenderbuffer = nullptr;
+using Fn_glFramebufferTexture2D = void(APIENTRY*)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level);
+Fn_glFramebufferTexture2D pfn_glFramebufferTexture2D = nullptr;
+using Fn_glGenBuffers = void(APIENTRY*)(GLsizei n, GLuint* buffers);
+Fn_glGenBuffers pfn_glGenBuffers = nullptr;
+using Fn_glGenFramebuffers = void(APIENTRY*)(GLsizei n, GLuint* framebuffers);
+Fn_glGenFramebuffers pfn_glGenFramebuffers = nullptr;
+using Fn_glGenRenderbuffers = void(APIENTRY*)(GLsizei n, GLuint* renderbuffers);
+Fn_glGenRenderbuffers pfn_glGenRenderbuffers = nullptr;
+using Fn_glGenSamplers = void(APIENTRY*)(GLsizei count, GLuint* samplers);
+Fn_glGenSamplers pfn_glGenSamplers = nullptr;
+using Fn_glGenVertexArrays = void(APIENTRY*)(GLsizei n, GLuint* arrays);
+Fn_glGenVertexArrays pfn_glGenVertexArrays = nullptr;
+using Fn_glGetProgramInfoLog = void(APIENTRY*)(GLuint program, GLsizei bufSize, GLsizei* length, GLchar* infoLog);
+Fn_glGetProgramInfoLog pfn_glGetProgramInfoLog = nullptr;
+using Fn_glGetProgramiv = void(APIENTRY*)(GLuint program, GLenum pname, GLint* params);
+Fn_glGetProgramiv pfn_glGetProgramiv = nullptr;
+using Fn_glGetShaderInfoLog = void(APIENTRY*)(GLuint shader, GLsizei bufSize, GLsizei* length, GLchar* infoLog);
+Fn_glGetShaderInfoLog pfn_glGetShaderInfoLog = nullptr;
+using Fn_glGetShaderiv = void(APIENTRY*)(GLuint shader, GLenum pname, GLint* params);
+Fn_glGetShaderiv pfn_glGetShaderiv = nullptr;
+using Fn_glGetUniformLocation = GLint(APIENTRY*)(GLuint program, const GLchar* name);
+Fn_glGetUniformLocation pfn_glGetUniformLocation = nullptr;
+using Fn_glLinkProgram = void(APIENTRY*)(GLuint program);
+Fn_glLinkProgram pfn_glLinkProgram = nullptr;
+using Fn_glRenderbufferStorage = void(APIENTRY*)(GLenum target, GLenum internalformat, GLsizei width, GLsizei height);
+Fn_glRenderbufferStorage pfn_glRenderbufferStorage = nullptr;
+using Fn_glSamplerParameteri = void(APIENTRY*)(GLuint sampler, GLenum pname, GLint param);
+Fn_glSamplerParameteri pfn_glSamplerParameteri = nullptr;
+using Fn_glShaderSource = void(APIENTRY*)(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length);
+Fn_glShaderSource pfn_glShaderSource = nullptr;
+using Fn_glUniform1f = void(APIENTRY*)(GLint location, GLfloat v0);
+Fn_glUniform1f pfn_glUniform1f = nullptr;
+using Fn_glUniform1fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
+Fn_glUniform1fv pfn_glUniform1fv = nullptr;
+using Fn_glUniform1i = void(APIENTRY*)(GLint location, GLint v0);
+Fn_glUniform1i pfn_glUniform1i = nullptr;
+using Fn_glUniform2f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1);
+Fn_glUniform2f pfn_glUniform2f = nullptr;
+using Fn_glUniform3f = void(APIENTRY*)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
+Fn_glUniform3f pfn_glUniform3f = nullptr;
+using Fn_glUniform4fv = void(APIENTRY*)(GLint location, GLsizei count, const GLfloat* value);
+Fn_glUniform4fv pfn_glUniform4fv = nullptr;
+using Fn_glUniformMatrix4fv = void(APIENTRY*)(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
+Fn_glUniformMatrix4fv pfn_glUniformMatrix4fv = nullptr;
+using Fn_glUseProgram = void(APIENTRY*)(GLuint program);
+Fn_glUseProgram pfn_glUseProgram = nullptr;
+using Fn_glVertexAttribDivisor = void(APIENTRY*)(GLuint index, GLuint divisor);
+Fn_glVertexAttribDivisor pfn_glVertexAttribDivisor = nullptr;
+using Fn_glVertexAttribPointer = void(APIENTRY*)(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer);
+Fn_glVertexAttribPointer pfn_glVertexAttribPointer = nullptr;
+
+void* requireProc(const char* name) {
+    void* proc = reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
+    if (!proc) throw std::runtime_error(std::string("OpenGL entry point unavailable: ") + name);
+    return proc;
+}
+} // namespace
+
+void castrelLoadGL() {
+    pfn_glActiveTexture = reinterpret_cast<Fn_glActiveTexture>(requireProc("glActiveTexture"));
+    pfn_glAttachShader = reinterpret_cast<Fn_glAttachShader>(requireProc("glAttachShader"));
+    pfn_glBindBuffer = reinterpret_cast<Fn_glBindBuffer>(requireProc("glBindBuffer"));
+    pfn_glBindFramebuffer = reinterpret_cast<Fn_glBindFramebuffer>(requireProc("glBindFramebuffer"));
+    pfn_glBindRenderbuffer = reinterpret_cast<Fn_glBindRenderbuffer>(requireProc("glBindRenderbuffer"));
+    pfn_glBindSampler = reinterpret_cast<Fn_glBindSampler>(requireProc("glBindSampler"));
+    pfn_glBindVertexArray = reinterpret_cast<Fn_glBindVertexArray>(requireProc("glBindVertexArray"));
+    pfn_glBlendFuncSeparate = reinterpret_cast<Fn_glBlendFuncSeparate>(requireProc("glBlendFuncSeparate"));
+    pfn_glBlitFramebuffer = reinterpret_cast<Fn_glBlitFramebuffer>(requireProc("glBlitFramebuffer"));
+    pfn_glBufferData = reinterpret_cast<Fn_glBufferData>(requireProc("glBufferData"));
+    pfn_glCheckFramebufferStatus = reinterpret_cast<Fn_glCheckFramebufferStatus>(requireProc("glCheckFramebufferStatus"));
+    pfn_glCompileShader = reinterpret_cast<Fn_glCompileShader>(requireProc("glCompileShader"));
+    pfn_glCreateProgram = reinterpret_cast<Fn_glCreateProgram>(requireProc("glCreateProgram"));
+    pfn_glCreateShader = reinterpret_cast<Fn_glCreateShader>(requireProc("glCreateShader"));
+    pfn_glDeleteBuffers = reinterpret_cast<Fn_glDeleteBuffers>(requireProc("glDeleteBuffers"));
+    pfn_glDeleteFramebuffers = reinterpret_cast<Fn_glDeleteFramebuffers>(requireProc("glDeleteFramebuffers"));
+    pfn_glDeleteProgram = reinterpret_cast<Fn_glDeleteProgram>(requireProc("glDeleteProgram"));
+    pfn_glDeleteRenderbuffers = reinterpret_cast<Fn_glDeleteRenderbuffers>(requireProc("glDeleteRenderbuffers"));
+    pfn_glDeleteSamplers = reinterpret_cast<Fn_glDeleteSamplers>(requireProc("glDeleteSamplers"));
+    pfn_glDeleteShader = reinterpret_cast<Fn_glDeleteShader>(requireProc("glDeleteShader"));
+    pfn_glDeleteVertexArrays = reinterpret_cast<Fn_glDeleteVertexArrays>(requireProc("glDeleteVertexArrays"));
+    pfn_glDetachShader = reinterpret_cast<Fn_glDetachShader>(requireProc("glDetachShader"));
+    pfn_glDrawBuffers = reinterpret_cast<Fn_glDrawBuffers>(requireProc("glDrawBuffers"));
+    pfn_glDrawElementsInstanced = reinterpret_cast<Fn_glDrawElementsInstanced>(requireProc("glDrawElementsInstanced"));
+    pfn_glEnableVertexAttribArray = reinterpret_cast<Fn_glEnableVertexAttribArray>(requireProc("glEnableVertexAttribArray"));
+    pfn_glFramebufferRenderbuffer = reinterpret_cast<Fn_glFramebufferRenderbuffer>(requireProc("glFramebufferRenderbuffer"));
+    pfn_glFramebufferTexture2D = reinterpret_cast<Fn_glFramebufferTexture2D>(requireProc("glFramebufferTexture2D"));
+    pfn_glGenBuffers = reinterpret_cast<Fn_glGenBuffers>(requireProc("glGenBuffers"));
+    pfn_glGenFramebuffers = reinterpret_cast<Fn_glGenFramebuffers>(requireProc("glGenFramebuffers"));
+    pfn_glGenRenderbuffers = reinterpret_cast<Fn_glGenRenderbuffers>(requireProc("glGenRenderbuffers"));
+    pfn_glGenSamplers = reinterpret_cast<Fn_glGenSamplers>(requireProc("glGenSamplers"));
+    pfn_glGenVertexArrays = reinterpret_cast<Fn_glGenVertexArrays>(requireProc("glGenVertexArrays"));
+    pfn_glGetProgramInfoLog = reinterpret_cast<Fn_glGetProgramInfoLog>(requireProc("glGetProgramInfoLog"));
+    pfn_glGetProgramiv = reinterpret_cast<Fn_glGetProgramiv>(requireProc("glGetProgramiv"));
+    pfn_glGetShaderInfoLog = reinterpret_cast<Fn_glGetShaderInfoLog>(requireProc("glGetShaderInfoLog"));
+    pfn_glGetShaderiv = reinterpret_cast<Fn_glGetShaderiv>(requireProc("glGetShaderiv"));
+    pfn_glGetUniformLocation = reinterpret_cast<Fn_glGetUniformLocation>(requireProc("glGetUniformLocation"));
+    pfn_glLinkProgram = reinterpret_cast<Fn_glLinkProgram>(requireProc("glLinkProgram"));
+    pfn_glRenderbufferStorage = reinterpret_cast<Fn_glRenderbufferStorage>(requireProc("glRenderbufferStorage"));
+    pfn_glSamplerParameteri = reinterpret_cast<Fn_glSamplerParameteri>(requireProc("glSamplerParameteri"));
+    pfn_glShaderSource = reinterpret_cast<Fn_glShaderSource>(requireProc("glShaderSource"));
+    pfn_glUniform1f = reinterpret_cast<Fn_glUniform1f>(requireProc("glUniform1f"));
+    pfn_glUniform1fv = reinterpret_cast<Fn_glUniform1fv>(requireProc("glUniform1fv"));
+    pfn_glUniform1i = reinterpret_cast<Fn_glUniform1i>(requireProc("glUniform1i"));
+    pfn_glUniform2f = reinterpret_cast<Fn_glUniform2f>(requireProc("glUniform2f"));
+    pfn_glUniform3f = reinterpret_cast<Fn_glUniform3f>(requireProc("glUniform3f"));
+    pfn_glUniform4fv = reinterpret_cast<Fn_glUniform4fv>(requireProc("glUniform4fv"));
+    pfn_glUniformMatrix4fv = reinterpret_cast<Fn_glUniformMatrix4fv>(requireProc("glUniformMatrix4fv"));
+    pfn_glUseProgram = reinterpret_cast<Fn_glUseProgram>(requireProc("glUseProgram"));
+    pfn_glVertexAttribDivisor = reinterpret_cast<Fn_glVertexAttribDivisor>(requireProc("glVertexAttribDivisor"));
+    pfn_glVertexAttribPointer = reinterpret_cast<Fn_glVertexAttribPointer>(requireProc("glVertexAttribPointer"));
+}
+
+void APIENTRY castrel_glActiveTexture(GLenum texture) { pfn_glActiveTexture(texture); }
+void APIENTRY castrel_glAttachShader(GLuint program, GLuint shader) { pfn_glAttachShader(program, shader); }
+void APIENTRY castrel_glBindBuffer(GLenum target, GLuint buffer) { pfn_glBindBuffer(target, buffer); }
+void APIENTRY castrel_glBindFramebuffer(GLenum target, GLuint framebuffer) { pfn_glBindFramebuffer(target, framebuffer); }
+void APIENTRY castrel_glBindRenderbuffer(GLenum target, GLuint renderbuffer) { pfn_glBindRenderbuffer(target, renderbuffer); }
+void APIENTRY castrel_glBindSampler(GLuint unit, GLuint sampler) { pfn_glBindSampler(unit, sampler); }
+void APIENTRY castrel_glBindVertexArray(GLuint array) { pfn_glBindVertexArray(array); }
+void APIENTRY castrel_glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha) { pfn_glBlendFuncSeparate(sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha); }
+void APIENTRY castrel_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) { pfn_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter); }
+void APIENTRY castrel_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) { pfn_glBufferData(target, size, data, usage); }
+GLenum APIENTRY castrel_glCheckFramebufferStatus(GLenum target) { return pfn_glCheckFramebufferStatus(target); }
+void APIENTRY castrel_glCompileShader(GLuint shader) { pfn_glCompileShader(shader); }
+GLuint APIENTRY castrel_glCreateProgram(void) { return pfn_glCreateProgram(); }
+GLuint APIENTRY castrel_glCreateShader(GLenum type) { return pfn_glCreateShader(type); }
+void APIENTRY castrel_glDeleteBuffers(GLsizei n, const GLuint* buffers) { pfn_glDeleteBuffers(n, buffers); }
+void APIENTRY castrel_glDeleteFramebuffers(GLsizei n, const GLuint* framebuffers) { pfn_glDeleteFramebuffers(n, framebuffers); }
+void APIENTRY castrel_glDeleteProgram(GLuint program) { pfn_glDeleteProgram(program); }
+void APIENTRY castrel_glDeleteRenderbuffers(GLsizei n, const GLuint* renderbuffers) { pfn_glDeleteRenderbuffers(n, renderbuffers); }
+void APIENTRY castrel_glDeleteSamplers(GLsizei count, const GLuint* samplers) { pfn_glDeleteSamplers(count, samplers); }
+void APIENTRY castrel_glDeleteShader(GLuint shader) { pfn_glDeleteShader(shader); }
+void APIENTRY castrel_glDeleteVertexArrays(GLsizei n, const GLuint* arrays) { pfn_glDeleteVertexArrays(n, arrays); }
+void APIENTRY castrel_glDetachShader(GLuint program, GLuint shader) { pfn_glDetachShader(program, shader); }
+void APIENTRY castrel_glDrawBuffers(GLsizei n, const GLenum* bufs) { pfn_glDrawBuffers(n, bufs); }
+void APIENTRY castrel_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount) { pfn_glDrawElementsInstanced(mode, count, type, indices, instancecount); }
+void APIENTRY castrel_glEnableVertexAttribArray(GLuint index) { pfn_glEnableVertexAttribArray(index); }
+void APIENTRY castrel_glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer) { pfn_glFramebufferRenderbuffer(target, attachment, renderbuffertarget, renderbuffer); }
+void APIENTRY castrel_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level) { pfn_glFramebufferTexture2D(target, attachment, textarget, texture, level); }
+void APIENTRY castrel_glGenBuffers(GLsizei n, GLuint* buffers) { pfn_glGenBuffers(n, buffers); }
+void APIENTRY castrel_glGenFramebuffers(GLsizei n, GLuint* framebuffers) { pfn_glGenFramebuffers(n, framebuffers); }
+void APIENTRY castrel_glGenRenderbuffers(GLsizei n, GLuint* renderbuffers) { pfn_glGenRenderbuffers(n, renderbuffers); }
+void APIENTRY castrel_glGenSamplers(GLsizei count, GLuint* samplers) { pfn_glGenSamplers(count, samplers); }
+void APIENTRY castrel_glGenVertexArrays(GLsizei n, GLuint* arrays) { pfn_glGenVertexArrays(n, arrays); }
+void APIENTRY castrel_glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei* length, GLchar* infoLog) { pfn_glGetProgramInfoLog(program, bufSize, length, infoLog); }
+void APIENTRY castrel_glGetProgramiv(GLuint program, GLenum pname, GLint* params) { pfn_glGetProgramiv(program, pname, params); }
+void APIENTRY castrel_glGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei* length, GLchar* infoLog) { pfn_glGetShaderInfoLog(shader, bufSize, length, infoLog); }
+void APIENTRY castrel_glGetShaderiv(GLuint shader, GLenum pname, GLint* params) { pfn_glGetShaderiv(shader, pname, params); }
+GLint APIENTRY castrel_glGetUniformLocation(GLuint program, const GLchar* name) { return pfn_glGetUniformLocation(program, name); }
+void APIENTRY castrel_glLinkProgram(GLuint program) { pfn_glLinkProgram(program); }
+void APIENTRY castrel_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) { pfn_glRenderbufferStorage(target, internalformat, width, height); }
+void APIENTRY castrel_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param) { pfn_glSamplerParameteri(sampler, pname, param); }
+void APIENTRY castrel_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length) { pfn_glShaderSource(shader, count, string, length); }
+void APIENTRY castrel_glUniform1f(GLint location, GLfloat v0) { pfn_glUniform1f(location, v0); }
+void APIENTRY castrel_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform1fv(location, count, value); }
+void APIENTRY castrel_glUniform1i(GLint location, GLint v0) { pfn_glUniform1i(location, v0); }
+void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1) { pfn_glUniform2f(location, v0, v1); }
+void APIENTRY castrel_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) { pfn_glUniform3f(location, v0, v1, v2); }
+void APIENTRY castrel_glUniform4fv(GLint location, GLsizei count, const GLfloat* value) { pfn_glUniform4fv(location, count, value); }
+void APIENTRY castrel_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) { pfn_glUniformMatrix4fv(location, count, transpose, value); }
+void APIENTRY castrel_glUseProgram(GLuint program) { pfn_glUseProgram(program); }
+void APIENTRY castrel_glVertexAttribDivisor(GLuint index, GLuint divisor) { pfn_glVertexAttribDivisor(index, divisor); }
+void APIENTRY castrel_glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer) { pfn_glVertexAttribPointer(index, size, type, normalized, stride, pointer); }
+#endif

@@ -5,6 +5,12 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <unistd.h>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace rook {
 namespace fs = std::filesystem;
@@ -28,8 +34,20 @@ bool atomicWrite(const fs::path& filename, const std::string& json) {
         if (n <= 0) break;
         written += size_t(n);
     }
+#if defined(_WIN32)
+    bool complete = written == json.size() && ::_commit(fd) == 0;
+#else
     bool complete = written == json.size() && ::fsync(fd) == 0;
-    if (::close(fd) == 0 && complete && ::rename(tmp.c_str(), filename.c_str()) == 0) return true;
+#endif
+    bool closed = ::close(fd) == 0;
+#if defined(_WIN32)
+    bool replaced = complete && closed &&
+                    MoveFileExA(tmp.c_str(), filename.string().c_str(),
+                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    bool replaced = complete && closed && ::rename(tmp.c_str(), filename.c_str()) == 0;
+#endif
+    if (replaced) return true;
     ::unlink(tmp.c_str());
     return false;
 }

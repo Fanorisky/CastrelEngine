@@ -148,29 +148,29 @@ class Raster {
     }
     template <bool styled = true>
     void project(SDL_Surface& surface, const Point (&input)[3], double focal, uint32_t rgb,
-                 double near, double far, const SurfaceStyle& style) {
+                 double nearPlane, double farPlane, const SurfaceStyle& style) {
         Point clipped[5];
         int count = 0;
         for (int i = 0; i < 3; ++i) {
             Point a = input[i], b = input[(i + 1) % 3];
-            if (a.z >= near) clipped[count++] = a;
-            if ((a.z >= near) != (b.z >= near)) {
-                double t = (near - a.z) / (b.z - a.z);
-                clipped[count++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, near,
+            if (a.z >= nearPlane) clipped[count++] = a;
+            if ((a.z >= nearPlane) != (b.z >= nearPlane)) {
+                double t = (nearPlane - a.z) / (b.z - a.z);
+                clipped[count++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, nearPlane,
                                     a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t};
             }
         }
         if (count < 3) return;
-        if (std::isfinite(far)) {
+        if (std::isfinite(farPlane)) {
             // Clipping a triangle against two parallel planes yields at most five points.
             Point back[5];
             int n = 0;
             for (int i = 0; i < count; ++i) {
                 Point a = clipped[i], b = clipped[(i + 1) % count];
-                if (a.z <= far) back[n++] = a;
-                if ((a.z <= far) != (b.z <= far)) {
-                    double t = (far - a.z) / (b.z - a.z);
-                    back[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, far,
+                if (a.z <= farPlane) back[n++] = a;
+                if ((a.z <= farPlane) != (b.z <= farPlane)) {
+                    double t = (farPlane - a.z) / (b.z - a.z);
+                    back[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, farPlane,
                                  a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t};
                 }
             }
@@ -185,7 +185,7 @@ class Raster {
                 if (style.orthographic) {
                     q.x = surface.w * .5 + q.x * focal;
                     q.y = surface.h * .5 - q.y * focal;
-                    q.z = (far - q.z) / (far - near);
+                    q.z = (farPlane - q.z) / (farPlane - nearPlane);
                     continue;
                 }
             }

@@ -77,7 +77,7 @@ bool decodeWebOgg(const std::filesystem::path& path, Audio::Source& source) {
 #else
 using File = std::unique_ptr<SNDFILE, decltype(&sf_close)>;
 File open(const std::filesystem::path& path, SF_INFO& info) {
-    File file(sf_open(path.c_str(), SFM_READ, &info), sf_close);
+    File file(sf_open(path.string().c_str(), SFM_READ, &info), sf_close);
     if (!file) throw std::runtime_error("cannot read WAV or Ogg Vorbis: " + path.string());
     int format = info.format & SF_FORMAT_TYPEMASK;
     if ((format != SF_FORMAT_WAV && format != SF_FORMAT_WAVEX &&

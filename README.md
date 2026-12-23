@@ -64,6 +64,21 @@ from source before using new language or runtime features. See
 [Web builds](https://github.com/Fanorisky/CastrelEngine/tree/main/web) and
 [Android builds](https://github.com/Fanorisky/CastrelEngine/tree/main/android).
 
+### Windows
+
+Build from source in an MSYS2 MinGW-w64 shell. Install GCC, CMake, Ninja,
+SDL3, libpng, libjpeg-turbo, FreeType, libsndfile, pkgconf, nlohmann-json,
+and Python. The Windows CI job uses that toolchain. The resulting `rook.exe`
+and `castlevm.exe` use the MinGW runtime.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build build -j 2
+./build/rook.exe run examples/relay --headless --frames 820 \
+  --input examples/relay/perfect.input
+```
+
 ## Create a game
 
 ```sh

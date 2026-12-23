@@ -95,7 +95,7 @@ fn main() {
 
 A replay records held inputs by tick. Optional tokens describe pointer, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
 
-`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` expose byte-offset ranges. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
+`TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
 
 ## Compose 2D interfaces
 

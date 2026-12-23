@@ -44,9 +44,9 @@ struct Matrix {
                 v[2] * p.x + v[6] * p.y + v[10] * p.z + v[14]};
     }
     static Matrix identity() { return {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}; }
-    static Matrix orthographic(float height, float aspect, float near, float far) {
-        return {{2 / (height * aspect), 0, 0, 0, 0, 2 / height, 0, 0, 0, 0, 2 / (far - near), 0, 0,
-                 0, -(far + near) / (far - near), 1}};
+    static Matrix orthographic(float height, float aspect, float nearPlane, float farPlane) {
+        return {{2 / (height * aspect), 0, 0, 0, 0, 2 / height, 0, 0, 0, 0, 2 / (farPlane - nearPlane), 0, 0,
+                 0, -(farPlane + nearPlane) / (farPlane - nearPlane), 1}};
     }
     // Bound the largest singular value by the maximum absolute row sum of A^T A.
     // This is exact for orthogonal columns and conservative for scene graph shear.
@@ -81,10 +81,10 @@ struct Matrix {
         return {{right.x, up.x, forward.x, 0, right.y, up.y, forward.y, 0, right.z, up.z, forward.z,
                  0, -eye.dot(right), -eye.dot(up), -eye.dot(forward), 1}};
     }
-    static Matrix perspective(float fovDegrees, float aspect, float near, float far) {
+    static Matrix perspective(float fovDegrees, float aspect, float nearPlane, float farPlane) {
         const float y = 1.f / std::tan(fovDegrees * pi / 360.f);
-        return {{y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, (far + near) / (far - near), 1, 0, 0,
-                 -2 * near * far / (far - near), 0}};
+        return {{y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, (farPlane + nearPlane) / (farPlane - nearPlane), 1, 0, 0,
+                 -2 * nearPlane * farPlane / (farPlane - nearPlane), 0}};
     }
     static Matrix sunlight(Vec3 center, Vec3 sun, float radius) {
         float s = 1.f / radius;

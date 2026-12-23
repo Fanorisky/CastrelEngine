@@ -31,3 +31,26 @@ jobs:
           -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DCASTREL_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build -j 2
       - run: ctest --test-dir build --output-on-failure -j 2
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf input
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-nlohmann-json mingw-w64-x86_64-SDL3
+            mingw-w64-x86_64-libpng mingw-w64-x86_64-libjpeg-turbo
+            mingw-w64-x86_64-freetype mingw-w64-x86_64-libsndfile
+            mingw-w64-x86_64-pkgconf mingw-w64-x86_64-python git
+      - name: Compile and run a desktop game on Windows with MinGW-w64
+        run: bash .github/windows.sh

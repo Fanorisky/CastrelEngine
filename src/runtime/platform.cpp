@@ -9,7 +9,7 @@
 #include "input.hpp"
 #include "raster.hpp"
 #include "rook/runtime.hpp"
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(__linux__)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #endif
@@ -82,12 +82,12 @@ struct Video {
 // Mesa systems that can select a hardware device even when software rendering
 // was explicitly requested, which some drivers cannot initialize safely.
 struct OffscreenDevice {
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(__linux__)
     static constexpr auto hint = "SDL_HINT_EGL_DEVICE";
     bool changed = false;
 #endif
     OffscreenDevice() {
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(__linux__)
         if (std::string_view(SDL_GetCurrentVideoDriver()) != "offscreen" ||
             !SDL_GetHintBoolean("LIBGL_ALWAYS_SOFTWARE", false) || SDL_GetHint(hint))
             return;
@@ -115,7 +115,7 @@ struct OffscreenDevice {
 #endif
     }
     ~OffscreenDevice() {
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(__linux__)
         if (changed) SDL_ResetHint(hint);
 #endif
     }

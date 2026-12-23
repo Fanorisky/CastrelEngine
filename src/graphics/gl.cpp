@@ -110,6 +110,9 @@ GLint Program::uniform(const char* name) const {
 
 Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
     if (!handle) throw std::runtime_error(std::string("OpenGL 3.3 context: ") + SDL_GetError());
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    castrelLoadGL();
+#endif
     // The game loop owns frame pacing, including when the display refreshes above 60 Hz.
     SDL_GL_SetSwapInterval(0);
 }

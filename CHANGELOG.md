@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
+  `x86_64-windows-gnu`.
+- Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`
+  still limits the encoded UTF-8 length.
 - Add the [Pinfall native plugin demo](docs/plugins.md) and the public
   `castrel.frame` v1 capability for fixed updates. Include the matching plugin
   SDK, frame adapter and locked native package inputs in the distribution.
