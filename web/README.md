@@ -74,9 +74,25 @@ For a custom build set `ROOK_BIN` and `CASTLEVM_DIR` to matching versions.
 
 The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and emits a self-contained web bundle in `$BUILD_DIR/dist/`:
 - `index.html`
-- `index.js`
-- `index.wasm`
+- `index.js` and `index.wasm` for browsers with JavaScript Promise Integration (Chrome 137, Firefox 153, Safari 27, Samsung Internet 30 or newer)
+- `index.compat.js` and `index.compat.wasm` for older browsers. They need about 20 to 60% more CPU time. Add `?compat` to the address to test them
 - `game.data` (the bytecode and `assets`, unpacked into `/game` by `loader.js`)
+
+### Native mode
+
+`CASTREL_WEB_MODE=native ./web/build.sh GAME` compiles the game's Rook code to WebAssembly instead of running its bytecode. It lowers the CPU time of games with heavy update code. The runtime must then be linked for each game, so it needs Emscripten.
+
+## Page and display
+
+The canvas covers the page and is drawn at the resolution of the screen. Scaling happens in the final copy, so a larger screen does not make a game render more pixels. Set `scaleMode("expand")` to fill the bars on phones. The first tap on a touch screen switches to fullscreen and turns the screen to suit the game, except inside another page's frame. `game.display.safeArea()` leaves out the notch.
+
+A page of your own needs `<canvas id="canvas">` with a CSS size and `Module.canvas` before `index.js` loads. See [shell.html](shell.html).
+
+Frames follow the display and never exceed `targetFPS`. A hidden tab runs four frames a second.
+
+## Saves
+
+Saves are kept in the browser's IndexedDB, with a separate store for each page address. Clearing the site's data removes them. In a private window they last until it closes. `rook run` keeps them as long as it gets the same port.
 
 ## Run Locally
 

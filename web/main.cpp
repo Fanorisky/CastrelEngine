@@ -22,10 +22,26 @@ EM_JS(void, castrelWebReportError, (const char* message), {
         Module.onCastrelError(text);
     }
 });
+
+// SDL stores user data in /libsdl. Keep it in IndexedDB, with one database per
+// page because IDBFS drops files that another open game wrote to a shared one.
+EM_ASYNC_JS(void, castrelWebMountSaves, (), {
+    const page = location.pathname.split('/').filter((part) => part && part !== 'index.html');
+    const folder = ['/saves', ...page].join('/');
+    FS.mkdirTree(folder);
+    FS.symlink(folder, '/libsdl');
+    if (!globalThis.indexedDB) return;
+    FS.mount(IDBFS, {autoPersist : true}, folder);
+    await new Promise((resolve) => FS.syncfs(true, (error) => {
+        if (error) console.warn('Castrel saves will not persist:', error);
+        resolve();
+    }));
+});
 } // namespace
 
 #ifdef ROOK_EMBEDDED
 int main() {
+    castrelWebMountSaves();
     std::string args[]{"game", "--renderer", "gl", "--assets", "/game/assets", "--render-stats"};
     char* argv[std::size(args) + 1]{};
     for (size_t i = 0; i < std::size(args); ++i)
@@ -38,6 +54,7 @@ int main() {
 #else
 int main() {
     try {
+        castrelWebMountSaves();
         std::ifstream source("/game/game.rbc", std::ios::binary);
         if (!source) throw std::runtime_error("Cannot open preloaded bytecode /game/game.rbc");
 

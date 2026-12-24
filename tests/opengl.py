@@ -74,6 +74,13 @@ def canvas():
     assert "focal length" in run(*bad, "--renderer", "gl", "--headless", status=1).stderr
 
 
+def display():
+    result = run(rook, "run", repo / "tests/cases/display.rook", "--renderer", "gl",
+                 "--screenshot", "exit.png")
+    assert result.stdout == "window\n"
+    assert Path("shot é.png").read_bytes() == Path("exit.png").read_bytes()
+
+
 def legacy():
     for name, frames in [("citadel", 3), ("relay", 14), ("moonkeep", 16)]:
         path = repo / "examples" / name
@@ -113,5 +120,6 @@ def indexed_scene():
 with tempfile.TemporaryDirectory(prefix="castrel GL ") as work:
     os.chdir(work)
     canvas()
+    display()
     legacy()
     indexed_scene()

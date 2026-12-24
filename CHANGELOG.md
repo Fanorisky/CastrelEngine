@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Run browser games with roughly half the CPU time per frame or less. The runtime uses
+  native WebAssembly exceptions and stack switching, merges draw calls and never
+  waits for the GPU. Older browsers get a compatible build automatically.
+- Pace browser frames with the display's own clock, which removes stutter, and
+  fill phone screens at their real resolution. The first tap goes fullscreen.
+- Compile a game's code to WebAssembly with `CASTREL_WEB_MODE=native`.
+- Smooth the picture when a window is smaller than the canvas.
 - Build browser games with `rook build --target web` and play them with
   `rook run --target web`. The release SDK includes a prebuilt runtime, so games
   need no Emscripten. Set the page title and icon under `platforms.web` in
@@ -13,6 +20,12 @@
   `platforms.android` in `rook.json`. Release builds use your own signing key.
 - Add `game.display` with run-time fullscreen switching and the safe area of
   displays with a notch.
+- Add `setWindowSize`, `windowWidth`, `windowHeight`, `vsync`, `setVsync` and
+  `screenshot` to `game.display`.
+- Add `game.system` with clipboard text and phone vibration. Android games need
+  the `VIBRATE` permission in `rook.json`.
+- Add `game.save.directory`, the folder of a game's saves on each platform.
+- Keep saves in browsers after the page closes. They were lost on every reload.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any
   shape. Moonkeep uses it to cover the whole phone screen.
 - Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could

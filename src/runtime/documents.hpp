@@ -10,6 +10,8 @@ class Documents {
   public:
     using Data = std::shared_ptr<nlohmann::json>;
     static Data decode(const std::filesystem::path& file);
+    // Creates the folder. The result ends with a separator.
+    static std::string directory(const std::string& game);
     int64_t add(Data data, int64_t replace = 0);
     int64_t open(const std::string& game, const std::string& slot);
     void close(int64_t handle);

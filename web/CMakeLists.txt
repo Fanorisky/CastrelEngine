@@ -115,7 +115,6 @@ set(CASTREL_WEB_LINK_FLAGS
     "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=['$addRunDependency','$removeRunDependency']"
     "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/loader.js"
-    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/storage.js"
 )
 
 # The game loop blocks in present(). Browsers with JavaScript Promise Integration suspend it
@@ -133,7 +132,7 @@ function(castrel_web_variant target name)
     )
     target_link_options(${target} PRIVATE ${CASTREL_WEB_LINK_FLAGS} ${ARGN})
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/loader.js" "${CMAKE_CURRENT_SOURCE_DIR}/storage.js")
+        "${CMAKE_CURRENT_SOURCE_DIR}/loader.js")
 endfunction()
 castrel_web_variant(castrel_web_jspi index -sJSPI)
 castrel_web_variant(castrel_web_asyncify index.compat -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144)
