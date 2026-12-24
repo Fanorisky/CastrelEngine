@@ -1,0 +1,71 @@
+// Shaders that build on each other. Keys 1 to 3 switch the screen effects, and G the glow.
+import game
+import game.shader as shader
+import three
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+const SIZE = 20
+
+class Gallery extends App {
+    var world: scene.World = scene.World()
+    // Shaders need the window, so init loads them.
+    var heat: [shader.Shader] = []
+    var effects: [shader.Shader] = []
+    var on: [Bool] = [true, true, false]
+    var glow: Bool = true
+    // Empty when every effect is off.
+    var screen: [shader.Shader] = []
+    var time: Float = 0
+
+    override fn init() {
+        let look = material.pbr(0xffffff, 0.35, 0.1)
+        this.heat = [shader.load("heat.rksl")]
+        look.shade(shader.stack([shader.load("dance.rksl"), this.heat[0]]))
+        // Blocks that share a mesh and a material are one draw, whatever their instance values are.
+        let cube = mesh.cube()
+        for x in 0..SIZE {
+            for z in 0..SIZE {
+                let block = this.world.addChild(mesh.instance(cube.mesh))
+                block.position = Vec3(x - (SIZE - 1) / 2.0, 0, z - (SIZE - 1) / 2.0)
+                block.scale = Vec3(0.8, 0.8, 0.8)
+                block.setMaterial(look)
+                let distance = sqrt(block.position.x * block.position.x + block.position.z * block.position.z)
+                block.setInstance("phase", [distance * -0.09])
+                block.setInstance("hue", [distance * 0.05])
+            }
+        }
+        this.world.sky.shadowRadius = 16
+        for name in ["split", "film", "scanlines"] { this.effects.push(shader.load(name + ".rksl")) }
+        this.join()
+    }
+    fn join() {
+        let active: [shader.Shader] = []
+        for i in 0..this.effects.length { if this.on[i] { active.push(this.effects[i]) } }
+        for old in this.screen { old.dispose() }
+        this.screen.clear()
+        if active.length > 0 { this.screen.push(shader.stack(active)) }
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.world.camera.eye = Vec3(sin(this.time * 0.15) * 17, 10, cos(this.time * 0.15) * -17)
+        for i in 0..this.effects.length {
+            if pressed("${i + 1}") { this.on[i] = !this.on[i]; this.join() }
+        }
+        if pressed("g") {
+            this.glow = !this.glow
+            this.heat[0].setBool("glow", this.glow)
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        for effect in this.screen { effect.apply() }
+        text("1 lens  2 film  3 scanlines  G glow", 8, 8, 0xffffff, 1)
+    }
+}
+
+fn main() { run(Gallery(), 640, 360, "Shader gallery", 2) }

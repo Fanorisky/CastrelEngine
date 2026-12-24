@@ -62,6 +62,7 @@ class Shader {
     }
 
     // Set an instance value for whatever is drawn next. This does not split the batch.
+    // A stack passes it to each of its shaders with that name.
     fn setInstance(name: String, values: [Float]) { castrelShaderOwn(this.handle, name, values) }
     fn setInstanceFloat(name: String, value: Float) { castrelShaderOwn(this.handle, name, [value]) }
     fn setInstanceVec2(name: String, x: Float, y: Float) { castrelShaderOwn(this.handle, name, [x, y]) }

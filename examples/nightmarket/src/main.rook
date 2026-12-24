@@ -35,10 +35,13 @@ class Kit {
     var stick: touchpad.VirtualStick = touchpad.VirtualStick(56, HEIGHT - 50, 32)
     var map: tilemaps.Map = tilemaps.Map()
     var night: shader.Shader = shader.load("night.rksl")
+    // Both effects run in one pass over the screen.
+    var weather: shader.Shader = shader.load("mist.rksl")
     private var image: Int = texture("market.png")
     private var layers: [tiles.TileLayer] = []
 
     constructor() {
+        this.weather = shader.stack([this.weather, this.night])
         for language in ["en", "id"] {
             match this.texts.load(language, assets.readText(language + ".json")) {
                 Ok(_) => {}
@@ -152,7 +155,7 @@ class View {
     fn end(x: Float, y: Float) {
         gfx.pop()
         this.kit.night.setVec2("player", x, y + TOP)
-        this.kit.night.apply()
+        this.kit.weather.apply()
         if touchpad.available() { this.kit.stick.draw() }
     }
     fn status(left: Int, line: String) {

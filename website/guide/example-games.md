@@ -39,9 +39,19 @@ For players on other computers, start the server with `-- 7777 0.0.0.0`, and the
 | --- | --- |
 | `rules.rook` | The game without any drawing. The server runs the same file |
 | `room.rook` | A multiplayer room, and a test with two players |
-| `main.rook` | A map from Tiled, two languages, a night shader and smooth online movement |
+| `main.rook` | A map from Tiled, two languages, a night shader with mist and smooth online movement |
 
 It uses the packages `tilemaps`, `grid`, `locale` and `netplay`. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/nightmarket).
+
+## Shader Gallery
+
+A field of 400 dancing blocks with effects for the whole screen. Keys 1 to 3 switch the effects, and **G** the glow of the blocks.
+
+```sh
+rook run examples/shaders
+```
+
+It joins [shaders](/guide/shaders#join-shaders) for the blocks and for the screen. Each block has its own color and rhythm, and all of them are one draw. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/shaders).
 
 ## Neon Relay
 

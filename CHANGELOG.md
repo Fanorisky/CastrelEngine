@@ -6,8 +6,18 @@
   sprites, changes 3D materials or filters the whole screen on OpenGL, OpenGL ES
   and WebGL. `game.shader` checks names and types of uniforms, and `three.material`
   takes a shader with `shade`. A failed hot reload keeps the last working shader.
+- Join shaders with `shader.stack`. Each one continues with the result of the one
+  before, and all run as one program. Screen shaders that read neighbor pixels get
+  their own pass automatically. Shaders that would hide earlier results are refused.
+- Share RKSL code with modules and `import`. The modules `noise`, `color`, `sdf` and
+  `easing` are built in, and hot reload follows imported files.
+- Select shader variants with `option`, and give each sprite or 3D object its own
+  values with `instance` without extra draws. RKSL also has structs, arrays, cube
+  images, sampler parameters, `engine.time`, `engine.delta` and `engine.canvas`.
 - Add the `rkslc` compiler to the SDK. `rook build` compiles shaders for web and
-  Android games and stops when one has an error.
+  Android games and stops when one has an error. `rkslc test` runs the `test` blocks
+  of a shader on the CPU, `cost` counts its samples, `stack` checks a combination, and
+  `bind` writes a Rook class with checked names for each shader.
 - Connect to WebSocket servers from browser games with `websocket.connect`.
 - Let the page run while a browser game waits with `await` outside its game loop.
 - Read text files with `assets.readText`, and replace all cells of a `TileLayer`

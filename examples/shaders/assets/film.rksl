@@ -1,0 +1,21 @@
+import color
+import noise
+
+// Warm colors, dark corners, and moving grain.
+shader Film {
+    uniform grain: Float = 0.06
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        var c = color.contrast(color.saturation(input.pixel.rgb, 0.85), 1.08) * Vec3(1.05, 1, 0.92)
+        c *= 1 - smoothstep(0.35, 0.85, distance(input.uv, Vec2(0.5))) * 0.6
+        c += (noise.random(input.position + Vec2(floor(engine.time * 24) * 37)) - 0.5) * grain
+        return Vec4(c, 1)
+    }
+
+    test "white stays bright in the middle and dark in the corner" {
+        grain = 0
+        let middle = fragment(ScreenInput(Vec2(0.5), Vec2(160, 90), Vec4(1)))
+        let corner = fragment(ScreenInput(Vec2(0), Vec2(0), Vec4(1)))
+        assert(middle.g > 0.95 && corner.g < 0.6)
+    }
+}

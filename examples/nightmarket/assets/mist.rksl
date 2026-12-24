@@ -1,0 +1,12 @@
+import noise
+
+// Mist that drifts over the ground.
+shader Mist {
+    uniform density: Float = 0.3
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let drift = Vec2(engine.time * 0.15, engine.time * -0.05)
+        let cloud = smoothstep(0.45, 0.8, noise.fbm(input.position / 48 + drift, 4))
+        return Vec4(mix(input.pixel.rgb, Vec3(0.62, 0.66, 0.85), cloud * density), 1)
+    }
+}

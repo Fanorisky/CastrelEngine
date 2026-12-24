@@ -92,6 +92,8 @@ void APIENTRY castrel_glUniform1fv(GLint location, GLsizei count, const GLfloat*
 #define glUniform1fv castrel_glUniform1fv
 void APIENTRY castrel_glUniform1i(GLint location, GLint v0);
 #define glUniform1i castrel_glUniform1i
+void APIENTRY castrel_glUniform1iv(GLint location, GLsizei count, const GLint* value);
+#define glUniform1iv castrel_glUniform1iv
 void APIENTRY castrel_glUniform2f(GLint location, GLfloat v0, GLfloat v1);
 #define glUniform2f castrel_glUniform2f
 void APIENTRY castrel_glUniform2fv(GLint location, GLsizei count, const GLfloat* value);
