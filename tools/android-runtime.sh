@@ -49,7 +49,8 @@ for notice in "$packages"/*/copyright; do
     library=$(basename "$(dirname "$notice")")
     if [[ $library != vcpkg-* ]]; then cp "$notice" "$stage/licenses/$library.txt"; fi
 done
-printf '{"castrel": "%s"}\n' "$version" > "$stage/runtime.json"
+abis=$(printf ', "%s"' "$@")
+printf '{"castrel": "%s", "abis": [%s]}\n' "$version" "${abis:2}" > "$stage/runtime.json"
 mkdir -p "$(dirname "$out")"
 cp -R "$stage" "$out"
 echo "Created $out"
