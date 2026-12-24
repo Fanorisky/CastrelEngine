@@ -49,6 +49,13 @@ void testMath() {
     expand({384, 216}, {1024, 768}, {384, 288});
     expand({384, 216}, {1080, 2400}, {384, 853});
     expand({384, 216}, {384, 216}, {384, 216});
+    expand({384, 216}, {239, 136}, {384, 219});
+    for (int w = 60; w <= 900; w += 7)
+        for (int h = 60; h <= 900; h += 11) {
+            const auto size = rook::expandedCanvas(384, 216, w, h);
+            if (size.x < 4096 && size.y < 4096)
+                place(size, {w, h}, ScaleMode::Expand, {0, 0, w, h});
+        }
     const auto capped = rook::expandedCanvas(4000, 4000, 8000, 1000);
     check(capped.x == 4096 && capped.y == 4000, "canvas limit");
     place({4096, 4000}, {8000, 1000}, ScaleMode::Expand, {3488, 0, 1024, 1000});

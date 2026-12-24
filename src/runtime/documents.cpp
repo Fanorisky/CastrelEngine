@@ -9,6 +9,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
 #include <windows.h>
 #endif
 
@@ -24,8 +27,17 @@ void validateName(std::string_view name) {
 }
 
 bool atomicWrite(const fs::path& filename, const std::string& json) {
-    std::string tmp = filename.string() + ".XXXXXX";
+    // Windows needs the wide functions for user folders outside the ANSI code page.
+    auto tmp = filename.native();
+#if defined(_WIN32)
+    tmp += L".XXXXXX";
+    int fd = _wmktemp(tmp.data()) ? _wopen(tmp.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                                           _S_IREAD | _S_IWRITE)
+                                  : -1;
+#else
+    tmp += ".XXXXXX";
     int fd = mkstemp(tmp.data());
+#endif
     if (fd < 0) return false;
     size_t written = 0;
     while (written < json.size()) {
@@ -42,13 +54,17 @@ bool atomicWrite(const fs::path& filename, const std::string& json) {
     bool closed = ::close(fd) == 0;
 #if defined(_WIN32)
     bool replaced = complete && closed &&
-                    MoveFileExA(tmp.c_str(), filename.string().c_str(),
+                    MoveFileExW(tmp.c_str(), filename.c_str(),
                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 #else
     bool replaced = complete && closed && ::rename(tmp.c_str(), filename.c_str()) == 0;
 #endif
     if (replaced) return true;
+#if defined(_WIN32)
+    ::_wunlink(tmp.c_str());
+#else
     ::unlink(tmp.c_str());
+#endif
     return false;
 }
 } // namespace

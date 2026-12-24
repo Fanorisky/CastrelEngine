@@ -23,7 +23,7 @@ using namespace castrel::tools;
 
 namespace {
 fs::path runtime() {
-    return runtimePath("CASTREL_WEB_RUNTIME", "web");
+    return runtimePath("CASTREL_WEB_RUNTIME", CASTREL_WEB_DATA);
 }
 std::string runtimeProblem(const fs::path& path) {
     const auto built = runtimeVersion(path);

@@ -25,3 +25,34 @@ export SDL_AUDIO_DRIVER=dummy
 ./build/rook.exe bundle examples/relay -o build/relay-native
 ./build/relay-native/relay --headless --frames 820 \
   --input examples/relay/perfect.input --screenshot build/relay-native.png
+
+# Save files under a user folder whose name has letters outside ASCII. SDL asks
+# Windows for the folder, so change the registry value and not just APPDATA.
+data="$PWD/build/José 日本"
+mkdir -p "$data"
+shell_folders='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+saved=$(cygpath -w "$work/shell_folders.reg")
+MSYS2_ARG_CONV_EXCL='*' reg.exe export "$shell_folders" "$saved" /y
+trap 'MSYS2_ARG_CONV_EXCL="*" reg.exe import "$saved"; rm -rf "$work"' EXIT
+MSYS2_ARG_CONV_EXCL='*' reg.exe add "$shell_folders" /v AppData /t REG_EXPAND_SZ \
+  /d "$(cygpath -w "$data")" /f
+test "$(./build/rook.exe run tests/cases/save.rook --headless | tr -d '\r')" = ok
+ls "$data/Castrel/demo"
+test -s "$data/Castrel/demo/slot_1.json"
+test -s "$data/Castrel/demo/preferences.json"
+test "$(find "$data/Castrel/demo" -type f | wc -l)" = 2
+
+# Run a game with every type of asset from a folder like that.
+mkdir -p "$work/folders/src" "$work/folders/assets"
+echo '{"name": "folders", "version": "1.0.0", "entry": "src/main.rook"}' > "$work/folders/rook.json"
+cp tests/cases/folders.rook "$work/folders/src/main.rook"
+cp examples/moonkeep/assets/{tiles.png,chime.wav} examples/gpu-scene/assets/cube.obj "$work/folders/assets"
+cp examples/workshop/assets/DejaVuSans.ttf "$work/folders/assets/font.ttf"
+cp examples/gltf-gallery/assets/cloudstep.glb "$work/folders/assets/scene.glb"
+cp tests/cases/tone.ogg "$work/folders/assets/nada é.ogg"
+echo '{}' > "$work/folders/assets/data.json"
+./build/rook.exe bundle "$work/folders" -o "$work/bundle"
+cp -r "$work/bundle" "$data/game"
+bundled=$("$data/game/folders" --headless | tr -d '\r') || true
+echo "$bundled"
+test "$bundled" = ok

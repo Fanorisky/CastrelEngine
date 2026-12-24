@@ -35,20 +35,25 @@ void Canvas::open(Device* device, SDL_Renderer* software, int w, int h) {
     height = h;
 }
 
-void Canvas::createTexture(Sprite& sprite) const {
+SoftwareTexture Canvas::createTexture(SDL_Renderer* software, const Sprite& sprite) const {
     const int w = sprite.width, h = sprite.height;
-    sprite.texture.reset(
-        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h));
-    check(sprite.texture &&
-          SDL_UpdateTexture(sprite.texture.get(), nullptr, sprite.pixels.data(), w * 4));
-    check(SDL_SetTextureBlendMode(sprite.texture.get(), SDL_BLENDMODE_BLEND));
+    SoftwareTexture texture{
+        SDL_CreateTexture(software, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h),
+        SDL_DestroyTexture};
+    check(texture && SDL_UpdateTexture(texture.get(), nullptr, sprite.pixels.data(), w * 4));
+    check(SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND));
+    return texture;
 }
 
 void Canvas::resize(SDL_Renderer* software, int w, int h) {
+    std::vector<SoftwareTexture> textures;
+    if (!gpu)
+        for (auto& sprite : images)
+            textures.push_back(sprite.width ? createTexture(software, sprite)
+                                            : SoftwareTexture{nullptr, SDL_DestroyTexture});
+    for (size_t i = 0; i < textures.size(); ++i)
+        images[i].texture = std::move(textures[i]);
     open(gpu, software, w, h);
-    if (gpu) return;
-    for (auto& sprite : images)
-        if (sprite.width) createTexture(sprite);
 }
 
 const Sprite& Canvas::image(int64_t handle) const {
@@ -70,7 +75,7 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
         sprite.height = h;
     } else {
         static_cast<Bitmap&>(sprite) = std::move(bitmap);
-        createTexture(sprite);
+        sprite.texture = createTexture(renderer, sprite);
         ++uploads;
         uploadBytes += sprite.pixels.size();
     }
