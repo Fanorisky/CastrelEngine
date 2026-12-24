@@ -23,7 +23,7 @@ const links = computed(() => sample.value.modules.map(name => modules.find(m => 
       <div class="wrap">
         <select :value="id" aria-label="Choose a sample" @change="router.go(page($event.target.value))">
           <optgroup v-for="g in sampleGroups" :key="g.title" :label="g.title">
-            <option v-for="(item, key) in g.samples" :key="key" :value="key">{{ item.title }}</option>
+            <option v-for="(item, key) in g.samples" :key="key" :value="key" :selected="key === id">{{ item.title }}</option>
           </optgroup>
         </select>
         <a v-for="(item, key) in group.samples" :key="key" :href="page(key)" :aria-current="key === id ? 'page' : undefined">{{ item.title }}</a>
