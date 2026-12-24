@@ -25,3 +25,16 @@ export SDL_AUDIO_DRIVER=dummy
 ./build/rook.exe bundle examples/relay -o build/relay-native
 ./build/relay-native/relay --headless --frames 820 \
   --input examples/relay/perfect.input --screenshot build/relay-native.png
+
+# Save files under a user folder whose name has letters outside ASCII. SDL asks
+# Windows for the folder, so change the registry value and not just APPDATA.
+data="$PWD/build/José 日本"
+mkdir -p "$data"
+shell_folders='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+MSYS2_ARG_CONV_EXCL='*' reg.exe add "$shell_folders" /v AppData /t REG_EXPAND_SZ \
+  /d "$(cygpath -w "$data")" /f
+test "$(./build/rook.exe run tests/cases/save.rook --headless | tr -d '\r')" = ok
+ls "$data/Castrel/demo"
+test -s "$data/Castrel/demo/slot_1.json"
+test -s "$data/Castrel/demo/preferences.json"
+test "$(find "$data/Castrel/demo" -type f | wc -l)" = 2
