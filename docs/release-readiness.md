@@ -22,8 +22,10 @@ packages include both trees with a `.revision` file at each dependency root.
   [Rook](https://github.com/Fanorisky/RookLang/security/advisories/new) and
   [CastleVM](https://github.com/Fanorisky/CastleVM/security/advisories/new). An API failure or disabled reporting
   blocks the release. The tag workflow repeats this check.
-- The Linux SDK and source release jobs run on Ubuntu 26.04. They use the SDL3
-  offscreen driver with Mesa EGL for OpenGL tests. Check the
+- The release workflow builds the Linux SDK on Ubuntu 24.04, the oldest
+  supported system, with a static SDL3 and libjpeg (`CASTREL_PORTABLE`).
+  `tools/check-linux-sdk.sh` then checks the archives in clean Ubuntu 24.04 and
+  Debian 13 containers, and only archives that pass reach the draft. Check the
   [current workflow results](https://github.com/Fanorisky/CastrelEngine/actions/workflows/ci.yml)
   for the commit being tagged.
 - Android debug APKs are for testing. Before publishing an APK, include

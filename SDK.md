@@ -1,6 +1,14 @@
 # Castrel Engine SDK for Linux
 
-The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and five native demos with their source and assets. Keep the extracted directory intact. Executables need compatible SDL3, OpenGL, PNG, JPEG, FreeType, libsndfile, and C++ runtime libraries.
+The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and five native demos with their source and assets. Keep the extracted directory intact.
+
+## Requirements
+
+The SDK runs on x86_64 systems with glibc 2.38 and libstdc++ from GCC 13.2 or newer. Every release is tested on clean installations of Ubuntu 24.04 and Debian 13. SDL3 and libjpeg are built in. Games need OpenGL, libpng, FreeType and libsndfile from the system.
+
+```sh
+sudo apt install libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
+```
 
 <p align="center">
   <img src="docs/media/gameplay.png" width="31%" alt="Moonkeep platform game">
@@ -45,7 +53,7 @@ rook test demo
 rook run demo --watch
 ```
 
-For native development, install a C11 and C++20 toolchain with the SDL3, OpenGL, PNG, JPEG, FreeType, and libsndfile development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libgl-dev libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev`.
+For native development, install a C11 and C++20 toolchain with the OpenGL, PNG, FreeType, and libsndfile development libraries. On Debian or Ubuntu, use `sudo apt install build-essential libgl-dev libpng-dev libfreetype-dev libsndfile1-dev`. Players of a native build need the libraries listed above and a system at least as new as the one that built it.
 
 ```sh
 rook bundle demo -o dist/demo

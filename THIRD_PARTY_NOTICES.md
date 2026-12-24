@@ -6,10 +6,10 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Pinned or bundled version | License and notice status |
 | --- | --- | --- |
-| RookLang | 2.2.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
+| RookLang | 2.3.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
 | Pinfall plugins | [mathx](https://github.com/Fanorisky/rook-mathx), [sqlite](https://github.com/Fanorisky/rook-sqlite), [box2d](https://github.com/Fanorisky/rook-box2d) 1.0.0 | MIT. The Git bundles include each project's LICENSE and third-party notices. Preserve those notices when packaging a consumer. |
 | Box2D and SQLite | Box2D 3.1.1 and SQLite 3.50.4 from the native packages | [Box2D license](https://github.com/erincatto/box2d/blob/v3.1.1/LICENSE) (MIT) and [SQLite public domain dedication](https://sqlite.org/copyright.html). |
-| CastleVM | 1.2.0 with RBC 8 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
+| CastleVM | 1.3.0 with RBC 9 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
 | Mbed TLS | 3.6.8, included by CastleVM | Apache-2.0. See `share/licenses/CastleVM/MbedTLS.txt`. |
 | llhttp | 9.5.0, included by CastleVM | MIT. See `share/licenses/CastleVM/llhttp.txt`. |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |
@@ -22,15 +22,22 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 | --- | --- | --- |
 | nlohmann/json | System header `<nlohmann/json.hpp>` (`>= 3.9`), compiled into `libcastrel.a`, `rook`, `castlevm`, and bundled native executables | MIT. Keep the copyright and permission notice from `share/licenses/nlohmann-json/LICENSE` with distributed binaries. |
 
+## Libraries built into the Linux SDK
+
+Release archives use `CASTREL_PORTABLE`, which puts these libraries into `libcastrel.a`, the SDK executables, and native games built with it. Keep their notices with distributed binaries. Other builds link the system libraries.
+
+| Library | Version | License |
+| --- | --- | --- |
+| SDL3 | 3.4.22, built by `tools/linux-sdl.sh` | zlib License. See `share/licenses/SDL3/LICENSE.txt` in the SDK. |
+| libjpeg-turbo | The Ubuntu 24.04 package | IJG and BSD-3-Clause. See `share/licenses/libjpeg-turbo/LICENSE` in the SDK. |
+
 ## Dynamically linked external system libraries
 
-The Linux SDK does not vendor or bundle these runtime libraries; they are supplied by the host or target platform:
+The Linux SDK does not bundle these runtime libraries; they are supplied by the host or target platform:
 
 | Library | Usage | Typical upstream license |
 | --- | --- | --- |
-| SDL3 (`libSDL3`) | Windowing, input, events, audio device output | zlib License |
 | libpng (`libpng16`) and transitive zlib (`libz`) | PNG decoding and screenshot encoding (`zlib` is linked transitively by `libpng`, not included directly) | libpng License / zlib License |
-| libjpeg (`libjpeg`) | JPEG image decoding | IJG / libjpeg-turbo licenses |
 | FreeType (`libfreetype`) | TrueType/OpenType font loading and glyph rasterization | FreeType License (FTL) or GPLv2 |
 | libsndfile (`libsndfile`) | WAV and OGG audio decoding | LGPL-2.1-or-later (dynamically linked; preserve dynamic linking or satisfy LGPL relinking requirements for binary distributions) |
 | OpenGL / EGL (`libGL`, `<EGL/egl.h>`) | GPU rendering and offscreen context setup | System driver / Khronos headers |
