@@ -746,6 +746,8 @@ struct Game final : Platform {
         drawing.sprite(a[0].i, source, a[5].f, a[6].f, a[7].f, a[8].f, a[9].f, a[10].f, a[11].f,
                        a[12].i, a[13].i, a[14].i, a[15].f);
     }
+    // Whether a pause ended before the game could see it, or began during present().
+    bool interrupted = false, leaving = false;
     void recoverGraphics() {
         if (!gpu || !gpu->recoverable) return;
         if (const char* at = SDL_GetHint("CASTREL_LOSE_CONTEXT");
@@ -760,10 +762,20 @@ struct Game final : Platform {
         SDL_GL_SetSwapInterval(synced ? 1 : 0);
     }
     void poll() {
-        input.poll(opts.headless ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
-        // Android takes the window surface away in the background. SDL blocks until it returns.
-        while (gpu && live && input.suspended())
-            input.poll(win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+        interrupted = false;
+        if (std::exchange(leaving, false)) return;
+        if (gpu) gpu->attach();
+        const bool wasSuspended = input.suspended();
+        auto read = [&] {
+            input.poll(opts.headless ? nullptr : win.get(), baseWidth, baseHeight, frame, live, preserveEdges);
+            // The game still has to hear of a pause that ended inside the poll.
+            interrupted |= input.resumed && !wasSuspended;
+        };
+        read();
+        // Run one more frame for the game's pause handlers. The next poll blocks until the
+        // surface is back. Without a usable context, wait here and report the pause late.
+        while (gpu && input.suspended() && !gpu->detach() && live)
+            read();
         recoverGraphics();
         if (opts.frames && frame >= opts.frames) live = false;
         // Keep the last frame for the screenshot when no other will be drawn.
@@ -878,7 +890,14 @@ struct Game final : Platform {
     void present() {
         requireScreen();
         if (gpu) {
-            gpu->present(!opts.headless, input.scaleMode);
+#ifdef __ANDROID__
+            // Swapping blocks in the background, before the game could save its progress.
+            if (!gpu->detached()) {
+                SDL_PumpEvents();
+                leaving = input.enteredBackground() && gpu->detach();
+            }
+#endif
+            gpu->present(!opts.headless && !gpu->detached(), input.scaleMode);
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
 #ifdef __ANDROID__
