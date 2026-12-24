@@ -1,5 +1,6 @@
 namespace three.particles
 import three
+import game.particles as motion
 import three.scene as scene
 import game.graphics as gfx
 import game.math as math
@@ -13,16 +14,11 @@ fn billboard(center: Vec3, size: Float, color: gfx.Color, texture: Int) {
     }
 }
 
-private class Particle {
-    var x: Float
-    var y: Float
-    var z: Float
-    var vx: Float
-    var vy: Float
-    var vz: Float
-    var life: Float
-    var age: Float = 0
-}
+// Each particle takes its position, velocity, lifetime and age.
+private const STRIDE = 8
+
+extern fn castrelParticles3D(items: [Float], size: Float, endSize: Float, rgb: Int, alpha: Float,
+                             endRgb: Int, endAlpha: Float, image: Int)
 
 // Particle coordinates are local to the node. The shared quad always faces the camera.
 class Emitter3D extends scene.Node3D {
@@ -39,7 +35,8 @@ class Emitter3D extends scene.Node3D {
     var endColor: gfx.Color = gfx.Color(0xffffff, 0)
     var texture: Int = 0
     private var random: math.RandomStream
-    private var items: [Particle] = []
+    private var items: [Float] = []
+    private var drawn: Bool = false
     private var remainder: Float = 0
 
     constructor(seed: Int) {
@@ -49,31 +46,23 @@ class Emitter3D extends scene.Node3D {
     fn emit(count: Int) {
         assert(count >= 0 && this.capacity >= 0 && this.lifetime > 0, "invalid particle burst")
         for i in 0..count {
-            if this.items.length >= this.capacity { break }
+            if this.count() >= this.capacity { break }
             let height = this.random.nextFloat() * 2 - 1
             let angle = this.random.nextFloat() * math.TAU
             let speed = this.speed * (0.5 + this.random.nextFloat() * 0.5)
             let horizontal = speed * sqrt(1 - height * height)
-            this.items.push(Particle(0, 0, 0, this.velocity.x + horizontal * cos(angle),
-                                     this.velocity.y + height * speed,
-                                     this.velocity.z + horizontal * sin(angle), this.lifetime))
+            for axis in 0..3 { this.items.push(0) }
+            this.items.push(this.velocity.x + horizontal * cos(angle))
+            this.items.push(this.velocity.y + height * speed)
+            this.items.push(this.velocity.z + horizontal * sin(angle))
+            this.items.push(this.lifetime)
+            this.items.push(0)
         }
     }
     override fn update(dt: Float) {
         assert(dt >= 0 && this.rate >= 0 && this.size >= 0 && this.endSize >= 0,
                "invalid particle emitter")
-        var keep = 0
-        for item in this.items {
-            item.age += dt
-            if item.age >= item.life { continue }
-            item.x += item.vx * dt
-            item.y += item.vy * dt + this.gravity * dt * dt * 0.5
-            item.z += item.vz * dt
-            item.vy += this.gravity * dt
-            this.items[keep] = item
-            keep += 1
-        }
-        while this.items.length > keep { this.items.pop() }
+        motion.advance(this.items, dt, this.gravity, 3, this.drawn)
         if this.emitting && this.rate > 0 {
             this.remainder += this.rate * dt
             let amount = int(this.remainder)
@@ -82,16 +71,11 @@ class Emitter3D extends scene.Node3D {
         }
     }
     override fn draw() {
-        for item in this.items {
-            let t = item.age / item.life
-            let tint = this.color.mix(this.endColor, t)
-            let size = math.lerp(this.size, this.endSize, t)
-            if size > 0.0001 && tint.alpha > 0 {
-                castrelBillboard(item.x, item.y, item.z, size, tint.rgb, tint.alpha, this.texture)
-            }
-        }
+        this.drawn = true
+        castrelParticles3D(this.items, this.size, this.endSize, this.color.rgb, this.color.alpha,
+                           this.endColor.rgb, this.endColor.alpha, this.texture)
     }
-    fn count() -> Int { return this.items.length }
+    fn count() -> Int { return this.items.length / STRIDE }
     fn clear() { this.items.clear(); this.remainder = 0 }
     override fn dispose() { this.clear(); super.dispose() }
 }

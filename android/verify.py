@@ -144,6 +144,8 @@ def main():
 
     try:
         image = frame("start", 0)
+        if "OpenGL renderer:" not in log():
+            raise RuntimeError("Workshop is not using OpenGL")
         for i in range(1, args.cycles + 1):
             palette = tap(image, i)
             transition("BACKGROUND", i, "-a", "android.intent.action.MAIN",

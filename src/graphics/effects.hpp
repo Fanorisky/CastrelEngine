@@ -31,6 +31,8 @@ class Effects {
   public:
     explicit Effects(Device&);
     ~Effects();
+    // Recreate every target, now black, after the device recovered from a lost context.
+    void restore();
     int64_t create(int width, int height);
     void begin(int64_t id);
     void end();

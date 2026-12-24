@@ -158,6 +158,12 @@ void Input::applyLifecycle() {
     if (flags & SurfaceReset) surfaceReset = true;
 }
 
+bool Input::enteredBackground() {
+    if ((lifecycle.load() & (Background | Foreground)) != Background) return false;
+    applyLifecycle();
+    return true;
+}
+
 void Input::start() {
     resetRelative();
     if (replaying || watching) return;

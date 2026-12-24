@@ -117,9 +117,47 @@ def indexed_scene():
     assert images[0] == images[1] == images[2]
 
 
+def tile_maps():
+    source = Path("tiles.rook")
+    source.write_text("""import game
+import game.tiles as tiles
+fn main() {
+    window(320, 180, "tiles", 1)
+    let set = tiles.TileSet(texture("tiles.png"), 16, 16)
+    let ground = tiles.TileLayer(set, 60, 20)
+    for i in 0..1200 { ground.set(i % 60, i / 60, i * 7 % 9) }
+    let shade = tiles.TileLayer(set, 60, 20)
+    shade.fill(3)
+    shade.offset = Vec2(7, 90)
+    let cells = [1, 0, 2, 3]
+    let small = TileMap(2, 2, 16, cells, set.image, 8)
+    var x = -9.0
+    while running() {
+        x += 4.6
+        if frame() == 2 { ground.set(3, 3, 0); cells[1] = 4 }
+        clear(0x102030)
+        camera(x, 3.4)
+        let view = Box(x, 3.4, 320, 180)
+        ground.draw(view)
+        rect(20, 20, 30, 30, 0xff00ff)
+        shade.draw(view)
+        small.draw(view)
+        assert(ground.drawn > 150, "count visible tiles")
+        present()
+    }
+}
+""")
+    assets = ("--assets", repo / "examples/moonkeep/assets")
+    screen, stats = capture((rook, "run", source), frames=4, extra=assets)
+    # Three maps and a rectangle. Unchanged windows are not uploaded again.
+    assert stats["draws"] == 16 and stats["uploads"] <= 13, stats
+    assert screen == capture((rook, "run", source), 4, "software", assets)[0]
+
+
 with tempfile.TemporaryDirectory(prefix="castrel GL ") as work:
     os.chdir(work)
     canvas()
     display()
     legacy()
     indexed_scene()
+    tile_maps()

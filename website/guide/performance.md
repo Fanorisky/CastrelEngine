@@ -19,7 +19,8 @@ The renderer combines draws that follow each other and use the same image. Each 
 
 - Put small images into one sheet and draw them as [regions](/guide/sprites#named-regions).
 - Draw everything from one image before moving on to the next.
-- Use [tile layers](/guide/tiles). They skip what is off screen.
+- Use [tile layers](/guide/tiles). They skip what is off screen, and the GPU draws a whole layer at once.
+- Use [emitters](/guide/particles) instead of your own particle objects. The engine moves and draws them outside your Rook code.
 - Skip your own objects outside the [camera's view](/guide/camera).
 
 ```rook
@@ -55,11 +56,11 @@ fn main() {
 
 | `--renderer` | Behavior |
 | --- | --- |
-| `auto` | OpenGL in a window, or software when OpenGL is missing. Headless runs use software |
+| `auto` | OpenGL in a window or on Android, or software when OpenGL is missing. Headless runs use software |
 | `gl` | OpenGL 3.3 or newer. Stops with an error when it is missing |
 | `software` | Draws on the CPU. The result is the same on every computer |
 
-2D looks the same on both. The software renderer has no shadows, extra material maps, [post effects or render targets](/guide/effects), and simpler light. Android uses it for now, so test 3D games there early.
+2D looks the same on both. The software renderer has no shadows, extra material maps, [post effects or render targets](/guide/effects), and simpler light.
 
 `debug.driver()` returns the renderer's name while the game runs.
 

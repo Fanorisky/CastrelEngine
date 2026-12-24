@@ -15,10 +15,24 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace castrel {
+
+// Names from a context the system took away mean nothing in its replacement, where
+// deleting them could hit new objects. They are dropped while this scope is open.
+class LostNames {
+    static inline bool open = false;
+
+  public:
+    LostNames() { open = true; }
+    ~LostNames() { open = false; }
+    LostNames(const LostNames&) = delete;
+    LostNames& operator=(const LostNames&) = delete;
+    static bool dropping() { return open; }
+};
 
 // All GL names belong to the current context and are destroyed before it.
 template <auto generate, auto destroy> class Name {
@@ -27,7 +41,7 @@ template <auto generate, auto destroy> class Name {
   public:
     Name() { generate(1, &id); }
     ~Name() {
-        if (id) destroy(1, &id);
+        if (id && !LostNames::dropping()) destroy(1, &id);
     }
     Name(const Name&) = delete;
     Name& operator=(const Name&) = delete;
@@ -51,7 +65,13 @@ class Program {
     Program(const char* vertex, const char* fragment);
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
-    ~Program() { glDeleteProgram(id); }
+    Program& operator=(Program&& other) noexcept {
+        std::swap(id, other.id);
+        return *this;
+    }
+    ~Program() {
+        if (!LostNames::dropping()) glDeleteProgram(id);
+    }
     void use() const { glUseProgram(id); }
     GLuint name() const { return id; }
     GLint uniform(const char* name) const;
@@ -76,13 +96,13 @@ class State {
     std::array<GLuint, units> textures, samplers;
     std::array<int, 4> toggles;
     int blending, depthWrites;
-    void select(GLuint index);
 
   public:
     State() { forget(); }
     void forget();
     void use(const Program& next);
     void bind(const Layout& next);
+    void select(GLuint index);
     void texture(GLuint index, GLuint name);
     // Selects a texture for the following uploads.
     void edit(GLuint name);
@@ -103,8 +123,22 @@ struct RenderStats {
     uint64_t readbacks = 0;
 };
 
+// A window of tile numbers from a map, where zero is an empty cell.
+struct TileGrid {
+    const void* map; // Identifies the map, so an unchanged window is not uploaded again.
+    int columns, rows;
+    std::span<const uint32_t> cells;
+    int64_t image;
+    int tileWidth, tileHeight, imageColumns;
+};
+// Where local pixels land on the canvas.
+struct Placement {
+    float x, y, ax, ay, bx, by;
+};
+
 class Context {
     SDL_GLContext handle;
+    bool offscreen = false;
 
   public:
     SDL_Window* window;
@@ -113,6 +147,14 @@ class Context {
     Context& operator=(const Context&) = delete;
     ~Context() { SDL_GL_DestroyContext(handle); }
     void activate() const;
+    // SDL releases the context when Android pauses the game. Binding it without a surface
+    // lets the game finish a frame, until attach() hands it back before SDL waits.
+    bool detach();
+    void attach();
+    bool detached() const { return offscreen; }
+    // Android replaces a context that did not survive in the background.
+    bool replaced() const;
+    void adopt() { SDL_GL_DestroyContext(std::exchange(handle, SDL_GL_GetCurrentContext())); }
 };
 
 class Device {
@@ -129,6 +171,18 @@ class Device {
         bool spatial;
     };
 
+    struct TileProgram {
+        Program program;
+        GLint scale, origin, axes, size, tile, columns, opacity;
+        TileProgram();
+    };
+    struct TileWindow {
+        Texture texture;
+        int columns = 0, rows = 0;
+        std::vector<uint32_t> cells;
+        uint64_t used = 0;
+    };
+
     Context context;
     Framebuffer canvas;
     Texture color;
@@ -142,22 +196,40 @@ class Device {
     std::vector<Vertex> batch;
     std::vector<Command> commands;
     int spatial = -1;
+    std::optional<TileProgram> tileProgram;
+    std::optional<Layout> corners;
+    std::unordered_map<const void*, TileWindow> tileWindows;
+    uint64_t presents = 0;
     GLuint target = 0;
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
                  SDL_Rect bounds = {-1, -1, -1, -1});
+    void initialize();
     void allocate();
+    void scissor(const SDL_Rect& clip);
+    void fill(GLuint name, int w, int h, const unsigned char* rgba);
     void quad(int x, int y, int w, int h, uint32_t rgb, GLuint texture, float u0, float v0,
               float u1, float v1);
 
   public:
     int width, height;
+    // Whether owners keep CPU copies of what they upload, to survive a lost context.
+    const bool recoverable;
     RenderStats stats;
     State state;
     Device(SDL_Window*, int w, int h);
     ~Device();
     void activate() const { context.activate(); }
+    bool lost() const { return context.replaced(); }
+    bool detach() { return context.detach(); }
+    void attach() { context.attach(); }
+    bool detached() const { return context.detached(); }
+    // Rebuilds the canvas in the replacement context. Textures need restore() next.
+    void recover();
+    void restore(int64_t handle, int w, int h, const unsigned char* rgba);
+    // Moves to a new context the way Android does, for tests.
+    void loseContext();
     std::string driver() const;
     void bindCanvas() const;
     void setTarget(GLuint id, int width, int height);
@@ -170,6 +242,8 @@ class Device {
     void update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength);
     void release(int64_t handle);
     void geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode, SDL_Rect clip);
+    // Draws a whole grid as one quad. The fragment shader looks up the tiles.
+    void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);

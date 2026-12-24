@@ -22,7 +22,26 @@ check() {
     return 1
 }
 
+expect() {
+    for _ in {1..30}; do
+        if adb logcat -d | grep -F "$1"; then return; fi
+        sleep 1
+    done
+    adb logcat -d | tail -n 200
+    echo "error: expected $1" >&2
+    return 1
+}
+
 check true
+adb logcat -d | grep -F "OpenGL renderer:"
+pid=$(adb shell pidof org.castrel.device)
+adb logcat -c
+adb shell input keyevent HOME
+expect "device paused"
+if adb logcat -d | grep -F "device resumed"; then exit 1; fi
+adb shell am start -n org.castrel.device/org.libsdl.app.SDLActivity
+expect "device resumed"
+[[ $(adb shell pidof org.castrel.device) == "$pid" ]]
 adb shell run-as org.castrel.device find files -name shot.png | grep shot.png
 sed -i 's/"VIBRATE"//' "$work/device/rook.json"
 check false

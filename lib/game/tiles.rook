@@ -69,22 +69,10 @@ class TileLayer {
         this.drawn = 0
         if !this.visible || this.opacity <= 0 { return }
         let s = this.tiles
-        let x = view.x - this.offset.x
-        let y = view.y - this.offset.y
-        let left = int(max(0, floor(x / s.width)))
-        let top = int(max(0, floor(y / s.height)))
-        let right = int(min(this.cols, ceil((x + view.w) / s.width)))
-        let bottom = int(min(this.rows, ceil((y + view.h) / s.height)))
         if this.opacity < 1 { gfx.push(); gfx.opacity(this.opacity) }
-        for row in top..bottom {
-            for col in left..right {
-                let id = this.cells[row * this.cols + col] - 1
-                if id < 0 { continue }
-                blit(s.image, id % s.columns * s.width, id / s.columns * s.height, s.width, s.height,
-                     this.offset.x + col * s.width, this.offset.y + row * s.height, 1, false)
-                this.drawn += 1
-            }
-        }
+        this.drawn = castrelTiles(this.cells, this.cols, this.rows, s.image, s.width, s.height,
+                                  s.columns, this.offset.x, this.offset.y,
+                                  view.x, view.y, view.w, view.h)
         if this.opacity < 1 { gfx.pop() }
     }
 }
