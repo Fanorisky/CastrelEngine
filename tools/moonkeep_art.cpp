@@ -1,4 +1,4 @@
-// Rebuild the original Moonkeep pixel art and pickup sound. No external assets.
+// Rebuild the original Moonkeep pixel art, pickup sound and music. No external assets.
 #include "pixel_art.hpp"
 #include <fstream>
 #include <iostream>
@@ -205,8 +205,8 @@ void sprites() {
     }
     a.save("sprites.png");
 }
-void sound() {
-    std::ofstream out(folder / "chime.wav", std::ios::binary);
+void wave(const std::string& name, int rate, const std::vector<double>& samples) {
+    std::ofstream out(folder / name, std::ios::binary);
     auto u16 = [&](unsigned n) {
         out.put(char(n));
         out.put(char(n >> 8));
@@ -215,9 +215,9 @@ void sound() {
         u16(n);
         u16(n >> 16);
     };
-    int rate = 22050, n = rate / 4;
+    unsigned bytes = unsigned(samples.size()) * 2;
     out << "RIFF";
-    u32(36 + n * 2);
+    u32(36 + bytes);
     out << "WAVEfmt ";
     u32(16);
     u16(1);
@@ -227,13 +227,44 @@ void sound() {
     u16(2);
     u16(16);
     out << "data";
-    u32(n * 2);
-    for (int j = 0; j < n; ++j) {
-        double t = double(j) / rate;
-        double v = std::sin(t * 6.283185 * 880) * std::exp(-22 * t);
-        if (t > .06) v += std::sin((t - .06) * 6.283185 * 1320) * std::exp(-16 * (t - .06));
+    u32(bytes);
+    for (double v : samples)
         u16(int(v * 15000));
+}
+void sound() {
+    int rate = 22050;
+    std::vector<double> samples(rate / 4);
+    for (size_t j = 0; j < samples.size(); ++j) {
+        double t = double(j) / rate;
+        samples[j] = std::sin(t * 6.283185 * 880) * std::exp(-22 * t);
+        if (t > .06)
+            samples[j] += std::sin((t - .06) * 6.283185 * 1320) * std::exp(-16 * (t - .06));
     }
+    wave("chime.wav", rate, samples);
+}
+// Four bars of music box over a soft bass. Tails wrap around so the loop has no seam.
+void music() {
+    const int rate = 11025, step = rate / 4, steps = 48;
+    std::vector<double> samples(step * steps);
+    auto note = [&](int at, int key, double gain, double decay, double overtone) {
+        double hz = 440 * std::exp2((key - 69) / 12.);
+        for (int j = 0; j < rate * 3; ++j) {
+            double t = double(j) / rate;
+            double v = std::sin(t * 6.283185 * hz) + overtone * std::sin(t * 12.566371 * hz);
+            samples[(at * step + j) % samples.size()] +=
+                v * gain * std::min(1., t * 90) * std::exp(-decay * t);
+        }
+    };
+    const int chords[4][4] = {{45, 57, 60, 64}, {41, 57, 60, 65}, {48, 55, 60, 64}, {43, 55, 59, 62}};
+    const int tune[] = {76, 0, 72, 0, 69, 0, 0, 71, 72, 0, 0, 0, 77, 0, 76, 0, 72, 0, 0, 69, 72, 0, 0, 0,
+                        79, 0, 76, 0, 72, 0, 0, 74, 76, 0, 0, 0, 74, 0, 71, 0, 67, 0, 0, 69, 71, 0, 0, 0};
+    for (int i = 0; i < steps; ++i) {
+        auto& chord = chords[i / 12];
+        if (i % 6 == 0) note(i, chord[0], .3, 1.1, .2);
+        note(i, chord[1 + i % 3], .11, 2.6, .1);
+        if (tune[i]) note(i, tune[i], .19, 2.2, .25);
+    }
+    wave("nocturne.wav", rate, samples);
 }
 int main(int argc, char** argv) {
     if (argc != 2) {
@@ -247,4 +278,5 @@ int main(int argc, char** argv) {
     tiles();
     sprites();
     sound();
+    music();
 }

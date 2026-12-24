@@ -6,7 +6,7 @@ Explore the games and demos included in the Castrel repository. Run these comman
 
 ![Moonkeep platform game](/generated/gameplay.png)
 
-A 2D platformer with tile collision, camera tracking and a recorded input replay.
+A 2D platformer that shows how to structure a complete game: a scene stack, shared assets, one action map for keyboard, gamepad and touch, looping music, saved records and recorded input replays.
 
 ```sh
 rook run examples/moonkeep

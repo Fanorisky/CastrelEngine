@@ -1,0 +1,137 @@
+import game
+import game.events as events
+import game.graphics as gfx
+import game.input as input
+import game.ui as ui
+import kit
+import level
+
+class Title extends Scene {
+    var started: events.Signal<Float> = events.Signal<Float>()
+    private var kit: Kit
+    private var backdrop: Courtyard
+    constructor(kit: Kit) {
+        this.kit = kit
+        this.backdrop = Courtyard(kit)
+    }
+    override fn enter() {
+        input.trapBack(false)
+        this.backdrop.reset()
+    }
+    override fn update(dt: Float) {
+        this.backdrop.animate(dt)
+        let actions = this.kit.actions
+        if actions.pressed("start") || actions.axis("move") > 0 || this.kit.tapped() {
+            this.started.emit(dt)
+        }
+    }
+    override fn draw() {
+        this.backdrop.background()
+        this.backdrop.world()
+        outline("MOONKEEP", 23, 34, 0xe7fcff, 4)
+        outline("A ROOK ADVENTURE", 25, 73, 0xffdf8e, 1)
+        line(128, 76, 208, 76, 0xedaf83)
+        rect(208, 75, 3, 3, 0xffe591)
+        let record = this.kit.record
+        if record.exists() {
+            outline("BEST ${clock(record.time())}    ${record.falls()} FALLS", 25, 88, 0xc7ecff, 1)
+        }
+        if this.kit.touching() { helpLine("TAP TO START") }
+        else { helpLine("LEFT / RIGHT  MOVE     SPACE  JUMP     ENTER  START") }
+    }
+}
+
+enum Choice { Resume, Restart, Title }
+
+class PauseMenu extends Scene {
+    var chosen: events.Signal<Choice> = events.Signal<Choice>()
+    private var kit: Kit
+    private var run: Courtyard
+    private var root: ui.Root = ui.Root()
+    private var music: ui.Button = ui.Button("", 0, 0, 120, 20)
+
+    constructor(kit: Kit, run: Courtyard) {
+        this.kit = kit
+        this.run = run
+        let theme = this.root.theme
+        theme.surface = 0x2b2d5c
+        theme.hover = 0x3d4080
+        theme.focus = 0xe9ab67
+        let list = ui.Column(132, 82, 5)
+        this.root.add(list)
+        let first = this.option(list, "RESUME", Choice.Resume)
+        this.option(list, "RESTART", Choice.Restart)
+        list.add(this.music)
+        this.option(list, "TITLE SCREEN", Choice.Title)
+        this.music.clicked.connect(fn(unused: Int) {
+            kit.record.setMusic(!kit.record.musicOn())
+            kit.music(true)
+            this.caption()
+        })
+        this.caption()
+        this.root.reflow()
+        this.root.focus.focus(first)
+    }
+    private fn option(list: ui.Column, label: String, choice: Choice) -> ui.Button {
+        let button = ui.Button(label, 0, 0, 120, 20)
+        button.clicked.connect(fn(unused: Int) { this.chosen.emit(choice) })
+        list.add(button)
+        return button
+    }
+    private fn caption() {
+        if this.kit.record.musicOn() { this.music.label = "MUSIC ON" }
+        else { this.music.label = "MUSIC OFF" }
+    }
+    override fn update(dt: Float) {
+        if pressed("p") || pressed("back") || gamepadPressed(0, "start") {
+            this.chosen.emit(Choice.Resume)
+        } else if pressed("r") { this.chosen.emit(Choice.Restart) }
+        else { this.root.update() }
+    }
+    override fn draw() {
+        this.run.draw()
+        gfx.rectangle(0, 0, 384, 216, gfx.Color(0x0b0d22, 0.55))
+        center("PAUSED", 48, 0xf1fbff, 3)
+        this.root.draw()
+    }
+    override fn leave() { this.root.dispose() }
+}
+
+class Cleared extends Scene {
+    var again: events.Signal<Int> = events.Signal<Int>()
+    var exit: events.Signal<Int> = events.Signal<Int>()
+    private var kit: Kit
+    private var run: Courtyard
+    private var record: Bool
+    private var age: Float = 0
+    constructor(kit: Kit, run: Courtyard, record: Bool) {
+        this.kit = kit
+        this.run = run
+        this.record = record
+    }
+    override fn enter() { input.trapBack(true) }
+    override fn update(dt: Float) {
+        this.age += dt
+        // Ignore a tap that was meant as the last jump.
+        let tapped = this.age > 0.6 && this.kit.tapped()
+        if pressed("back") || pressed("t") { this.exit.emit(0) }
+        else if this.kit.actions.pressed("restart") || gamepadPressed(0, "a") || tapped {
+            this.again.emit(0)
+        }
+    }
+    override fn draw() {
+        this.run.scenery()
+        rect(69, 33, 246, 75, 0x0e1231)
+        rect(71, 35, 242, 69, 0xe9ab67)
+        rect(72, 36, 240, 67, 0x212147)
+        center("GATE REACHED", 44, 0xffe7ab, 3)
+        center("${this.run.score} / ${this.run.total} SHARDS    ${this.run.deaths} FALLS", 74,
+               0xe4f7ff, 1)
+        var line = "TIME ${clock(this.run.time)}"
+        if this.record { line += "    NEW BEST" }
+        else if this.kit.record.exists() { line += "    BEST ${clock(this.kit.record.time())}" }
+        center(line, 89, 0xffdf8e, 1)
+        if this.kit.touching() { helpLine("TAP TO PLAY AGAIN") }
+        else { helpLine("R  PLAY AGAIN    T  TITLE    ESC  QUIT") }
+    }
+}

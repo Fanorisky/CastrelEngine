@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from PIL import Image
 
@@ -94,6 +95,30 @@ fn main() {
     for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
     assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
+    touch = repo / "tests/cases/touch.rook"
+    run(rook, "build", touch, "-o", "touch.rbc")
+    run(rook, "build", touch, "--native", "-o", "touch-app")
+    flags = ["--headless", "--input", repo / "tests/cases/touch.input"]
+    for cmd in ((rook, "run", touch), (vm, "touch.rbc"), ("./touch-app",)):
+        assert run(*cmd, *flags).stdout == "ok\n"
+    Path("bad-touch.input").write_text("0 touch10=1,1\n")
+    assert "invalid replay" in run(rook, "run", touch, "--headless", "--input", "bad-touch.input",
+                                   code=1).stderr
+    # A live window accepts text without a UI, and an explicit stop is honoured.
+    path = source('''import game.input as input
+fn main() {
+    window(16, 16, "live text", 1)
+    assert(input.textInputActive(), "active at open")
+    input.stopTextInput()
+    assert(!input.textInputActive(), "stopped")
+    input.startTextInput()
+    input.textInputArea(2, 2, 10, 10, 4)
+    present()
+    assert(input.textInputActive(), "started")
+    print("ok")
+}''')
+    assert run(rook, "run", path, "--frames", 2).stdout == "ok\n"
+    flags = ["--headless", "--frames", "6", "--input", "controls.input"]
     lifecycle = (repo / "tests/cases/lifecycle.rook").read_text()
     path = source(lifecycle.replace("e32x16uvld", "e32x16uvpv80x60vruvuvld"))
     Path("lifecycle.input").write_text("1 focus=lost\n2 resize=80,60\n3 focus=gained\n")
@@ -103,6 +128,11 @@ fn main() {
     assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
     path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
     assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
+    for mode in ("fit", "integer", "stretch", "zoom"):
+        path = source('import game.graphics as graphics\n'
+                      f'fn main() {{ window(8,8,"",1); graphics.scaleMode("{mode}"); present() }}')
+        result = run(rook, "run", path, "--headless", code=int(mode == "zoom"))
+        assert mode != "zoom" or "expected scale mode" in result.stderr
 
 
 def audio():
@@ -125,19 +155,70 @@ fn main() {
     run(rook, "run", live, "--assets", ".")
 
 
+def asset_watch():
+    path = source('''import fs
+import game.graphics as gfx
+fn main() {
+    window(8, 8, "watch", 1)
+    let tile = texture("tile.png")
+    fs.writeText("ready", "")
+    while running() && gfx.imageWidth(tile) == 1 { present() }
+}''')
+    Path("assets").mkdir()
+    tile = Path("assets/tile.png")
+
+    def start(value):
+        Image.new("RGBA", (1, 1)).save(tile)
+        Path("ready").unlink(missing_ok=True)
+        game = subprocess.Popen([rook, "run", str(path), "--headless", "--frames", "1000000000"],
+                                stderr=subprocess.PIPE, text=True,
+                                env={**os.environ, "ROOK_WATCH": value})
+        limit = time.monotonic() + 60
+        while not Path("ready").exists():
+            assert game.poll() is None and time.monotonic() < limit, "game did not start"
+            time.sleep(0.02)
+        return game
+
+    Image.new("RGBA", (2, 1)).save("next.png")
+    update = Path("next.png").read_bytes()
+    game = start("1")
+    try:
+        tile.write_bytes(update[:40])
+        time.sleep(1)
+        tile.write_bytes(update)
+        errors = game.communicate(timeout=60)[1].splitlines()
+    finally:
+        game.kill()
+    assert game.returncode == 0 and len(errors) == 2, errors
+    assert errors[0].startswith("[castrel] keeping asset tile.png: "), errors
+    assert errors[1] == "[castrel] reloaded tile.png", errors
+
+    game = start("0")
+    tile.write_bytes(update)
+    time.sleep(1)
+    assert game.poll() is None, "assets reload only while watching"
+    game.kill()
+    assert game.communicate()[1] == ""
+
+
 def game():
+    def play(*args):
+        # Every run starts without a saved record.
+        os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(dir=Path.cwd())
+        return run(*args)
+
     replay = game_dir / "perfect.input"
     flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]
     expected = "Moonkeep cleared: 9/9, falls: 0\n"
-    assert run(rook, "run", game_dir, *flags, "vm.png").stdout == expected
+    assert play(rook, "run", game_dir, *flags, "vm.png").stdout == expected
     run(rook, "build", game_dir, "-o", "demo.rbc")
-    assert run(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
+    assert play(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
     run(rook, "bundle", game_dir, "-o", "release")
-    assert run("release/moonkeep", *flags, "aot.png").stdout == expected
+    assert play("release/moonkeep", *flags, "aot.png").stdout == expected
     image = Path("vm.png").read_bytes()
     assert image.startswith(b"\x89PNG") and len(image) > 5000
     assert image == Path("aot.png").read_bytes() == Path("rbc.png").read_bytes()
-    run("release/moonkeep", "--frames", "4", "--input", replay, "--screenshot", "start.png")
+    play("release/moonkeep", "--frames", "4", "--input", replay, "--screenshot", "start.png")
     assert image != Path("start.png").read_bytes()
     Path("pause.input").write_text("0 enter\n1\n3 p\n4\n8 p\n9\n10 r\n")
     for n in (4, 10, 14):
@@ -146,6 +227,10 @@ def game():
         run("release/moonkeep", *options, "aot.png")
         assert Path("aot.png").read_bytes() == Path(f"state{n}.png").read_bytes()
     assert Path("state4.png").read_bytes() != Path("state10.png").read_bytes()
+    touch = ["--headless", "--input", game_dir / "touch.input", "--screenshot"]
+    assert play(rook, "run", game_dir, "--frames", 550, *touch, "touch.png").stdout == expected
+    assert play("release/moonkeep", "--frames", 550, *touch, "aot.png").stdout == expected
+    assert Path("touch.png").read_bytes() == Path("aot.png").read_bytes()
     # A real SDL audio callback and video surface via the dummy drivers.
     path = source('fn main() { window(16,16,"test",1); tone(220,0.05); play(sound("chime.wav"),0.2); present() }')
     run(rook, "run", path, "--assets", game_dir / "assets", "--frames", 1)

@@ -1,0 +1,11 @@
+# The perfect run on the on-screen stick and jump button.
+0 touch0=80,168
+70 touch0=80,168 touch1=340,170
+71 touch0=80,168
+186 touch0=80,168 touch1=340,170
+187 touch0=80,168
+298 touch0=80,168 touch1=340,170
+299 touch0=80,168
+418 touch0=80,168 touch1=340,170
+419 touch0=80,168
+535

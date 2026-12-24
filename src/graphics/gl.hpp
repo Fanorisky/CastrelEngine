@@ -1,4 +1,5 @@
 #pragma once
+#include "../runtime/viewport.hpp"
 #include <SDL3/SDL.h>
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #include <GLES3/gl3.h>
@@ -128,7 +129,7 @@ class Device {
     GLuint texture(int64_t handle) const;
     void sprite(int64_t handle, int w, int h, SDL_Rect src, SDL_Rect dst, bool flip);
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);
-    void present(bool visible);
+    void present(bool visible, rook::ScaleMode mode);
     std::vector<uint8_t> pixels();
 };
 

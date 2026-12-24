@@ -14,13 +14,13 @@ Run commands from the extracted SDK directory.
 
 | Command | Controls |
 | --- | --- |
-| `games/moonkeep/moonkeep` | Enter to start, Left and Right to move, Space to jump |
+| `games/moonkeep/moonkeep` | Enter to start, Left and Right or a controller stick to move, Space or A to jump, on-screen controls with touch |
 | `games/relay/relay` | Enter to start, Left and Right to change lanes |
 | `games/citadel/citadel` | Arrow keys to orbit, Space to toggle automatic rotation |
 | `games/workshop/workshop` | Tab to focus controls, arrows or a controller stick to move, Space or A to pulse |
 | `games/cloudstep/cloudstep` | Arrow keys or a controller stick to orbit, drag to look, wheel to zoom, F to apply OpenGL filters |
 
-In Moonkeep and Neon Relay, press **P** to pause and **R** to restart. **Esc** exits the demos.
+In Moonkeep and Neon Relay, press **P** to pause and **R** to restart. Moonkeep saves its best complete run and the music setting. **Esc** exits the demos.
 
 For a machine without a display, render a recorded run to PNG.
 

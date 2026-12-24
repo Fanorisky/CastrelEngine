@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Rebuild Moonkeep as the reference game with a scene stack, `AssetManager`, one
+  action map for keyboard, gamepad and touch, looping music, a saved best run and
+  a pause menu that opens when the game loses focus.
+- Add `game.touch` with up to ten simultaneous touches, press and release edges,
+  logical coordinates and `touchN=x,y` replay tokens.
+- Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with
+  `InputMap.bindSource` and `bindAxisSource`.
+- Deliver typed text in live windows. Add `startTextInput`, `stopTextInput`,
+  `textInputActive` and `textInputArea`. Focused `ui.TextInput` controls open the
+  on-screen keyboard; `ui.Root.dispose()` closes it.
+- Report the Android Back button as the `"back"` key after `trapBack(true)`.
+- Android no longer turns a two-finger touch into the Space key. Games that used
+  it can read `game.touch` or bind a `VirtualButton`.
+- Keep the canvas aspect ratio in windows and displays of another shape. The
+  default changed from stretching to `fit`, with centered black bars. Call
+  `game.graphics.scaleMode("stretch")` to restore the old behavior or use
+  `"integer"` for whole multiples. Pointer positions over the bars fall outside
+  the canvas.
+- Scale the software canvas on the GPU on Android. The CPU path remains as a
+  fallback when SDL cannot create a renderer.
+- Show fatal runtime errors with their Rook trace in a dialog on Android and send
+  `stdout` and `stderr` to logcat under the `Castrel` tag.
+- Remove staged Android assets that are no longer in the package. Saves are kept.
+- Support `CASTREL_GRADLE_TASK=bundleRelease` in `android/build.sh` and prefer the
+  pinned NDK over the newest installed one.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
   `x86_64-windows-gnu`.
 - Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`
@@ -11,7 +36,10 @@
   SDK, frame adapter and locked native package inputs in the distribution.
 - Link native plugins into Android and Web builds. Android supports both RBC
   assets and generated C11 with ARM64, ARMv7 NEON and x86_64 toolchains.
-
+- Keep music and loops playing when all 32 mixer voices are busy. A new sound
+  replaces the oldest one-shot effect first.
+- Reload changed asset files under `rook run --watch`. A file that fails to load
+  keeps the last good asset and is tried once per version.
 - Use Rook 2.0 and CastleVM RBC 7 from recursive Git submodules on desktop,
   Web and Android. Complete source packages include the registry and Git bundle.
 - Keep the asset API compatible with the new `async` keyword.
