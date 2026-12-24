@@ -1,0 +1,48 @@
+import game
+import game.input as input
+
+class Actions extends App {
+    var keys: input.InputMap = input.InputMap()
+    var names: [String] = ["jump", "fire", "dash"]
+    var heat: [Float] = [0, 0, 0]
+    var stick: Float = 0
+
+    // One action can have a key, a mouse button and a gamepad button.
+    override fn init() {
+        this.keys.bind("jump", "space")
+        this.keys.bindGamepad("jump", 0, "a")
+        this.keys.bind("fire", "x")
+        this.keys.bind("fire", "mouse1")
+        this.keys.bindGamepad("fire", 0, "x")
+        this.keys.bind("dash", "c")
+        this.keys.bindGamepad("dash", 0, "b")
+        this.keys.bindAxis("move", "left", "right")
+        this.keys.bindGamepadAxis("move", 0, "leftx", 1)
+    }
+
+    override fn update(dt: Float) {
+        this.stick += (this.keys.axis("move") - this.stick) * min(1, dt * 14)
+        for i in 0..3 {
+            this.heat[i] = max(0, this.heat[i] - dt * 3)
+            if this.keys.down(this.names[i]) { this.heat[i] = 1 }
+            if this.keys.pressed(this.names[i]) { tone(300 + i * 120, 0.05) }
+        }
+    }
+
+    override fn draw() {
+        clear(0x1f2430)
+        let hints = ["SPACE / A", "X / CLICK", "C / B"]
+        for i in 0..3 {
+            let x = 40 + i * 84
+            rect(x, 34, 72, 48, 0x323a4d)
+            rect(x, 82 - 48 * this.heat[i], 72, 48 * this.heat[i], 0xffb454)
+            text(this.names[i], x + 24, 54, 0xffffff, 1)
+            text(hints[i], x + 36 - hints[i].length * 3, 90, 0x8f9bb8, 1)
+        }
+        rect(60, 134, 200, 4, 0x323a4d)
+        circle(160 + this.stick * 100, 136, 10, 0x6fe0c0)
+        text("MOVE", 148, 156, 0x8f9bb8, 1)
+    }
+}
+
+fn main() { run(Actions(), 320, 180, "Input map", 3) }

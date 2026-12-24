@@ -41,6 +41,8 @@ jobs:
         working-directory: website
       - run: node scripts/check-api.mjs
         working-directory: website
+      - run: node scripts/check-play.mjs
+        working-directory: website
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

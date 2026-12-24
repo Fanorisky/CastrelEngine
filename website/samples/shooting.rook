@@ -1,0 +1,79 @@
+import game
+import game.math as math
+import game.state as state
+
+class Bolt {
+    var x: Float = 0
+    var y: Float = 0
+}
+
+class Shooter extends App {
+    var ship: Sprite = Sprite(0, 56, 24)
+    var trigger: state.Cooldown = state.Cooldown()
+    var spare: state.Pool<Bolt> = state.Pool<Bolt>(fn() -> Bolt { return Bolt() }, 32)
+    var bolts: [Bolt] = []
+    var random: math.RandomStream = math.RandomStream(3)
+    var rocks: [Vec2] = []
+    var score: Int = 0
+
+    override fn init() {
+        this.ship = Sprite(texture("ship.png"), 56, 24, 132, 148)
+        for i in 0..6 { this.rocks.push(Vec2(20 + i * 54, -i * 34)) }
+    }
+
+    override fn update(dt: Float) {
+        if down("left") { this.ship.x -= 180 * dt }
+        if down("right") { this.ship.x += 180 * dt }
+        if down("mouse1") {
+            this.ship.x = math.moveTowards(this.ship.x, mouseX() - 28, 260 * dt)
+        }
+        this.ship.x = clamp(this.ship.x, 0, 264)
+
+        this.trigger.update(dt)
+        if this.trigger.trigger(0.16) {
+            let bolt = this.spare.acquire()
+            bolt.x = this.ship.x + 28
+            bolt.y = 146
+            this.bolts.push(bolt)
+        }
+
+        let flying: [Bolt] = []
+        for bolt in this.bolts {
+            bolt.y -= 260 * dt
+            var spent = bolt.y < 0
+            for rock in this.rocks {
+                if (rock - Vec2(bolt.x, bolt.y)).length() < 14 {
+                    this.reset(rock)
+                    this.score += 1
+                    tone(180, 0.05)
+                    spent = true
+                }
+            }
+            if spent { this.spare.release(bolt) } else { flying.push(bolt) }
+        }
+        this.bolts = flying
+        for rock in this.rocks {
+            rock.y += 46 * dt
+            if rock.y > 194 { this.reset(rock) }
+        }
+    }
+
+    fn reset(rock: Vec2) {
+        rock.x = 16 + this.random.nextFloat() * 288
+        rock.y = -20 - this.random.nextFloat() * 60
+    }
+
+    override fn draw() {
+        clear(0x0f1228)
+        for bolt in this.bolts { rect(bolt.x - 1, bolt.y, 3, 9, 0x7df5e1) }
+        for rock in this.rocks {
+            circle(rock.x, rock.y, 12, 0x8f7fb8)
+            circle(rock.x - 3, rock.y - 3, 8, 0xb3a4d6)
+        }
+        this.ship.draw()
+        text("${this.score}", 10, 10, 0xffd27a, 2)
+        text("POOL ${this.spare.available()}", 262, 12, 0x6f7bb0, 1)
+    }
+}
+
+fn main() { run(Shooter(), 320, 180, "Shooting", 3) }

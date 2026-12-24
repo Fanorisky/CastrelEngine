@@ -1,0 +1,71 @@
+import game
+import game.text as fonts
+import game.ui as ui
+
+class Shop extends App {
+    var root: ui.Root = ui.Root()
+    var dialog: ui.Dialog = ui.Dialog(170, 100, 300, 150)
+    var question: ui.Label = ui.Label("", 200, 130)
+    var status: ui.Label = ui.Label("Choose an item from the list", 48, 312)
+    var coins: Int = 120
+    var choice: Int = 0
+    var goods: [String] = ["Lantern", "Rope", "Iron key", "Bread", "Map", "Old shield", "Cloak", "Flute"]
+
+    fn price(index: Int) -> Int { return 10 + index * 7 }
+
+    override fn init() {
+        this.root.width = 640
+        this.root.height = 360
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 16))
+        this.root.theme.surface = 0x355a4c
+        this.root.theme.field = 0x17302a
+        this.root.theme.hover = 0x47786a
+        this.root.theme.accent = 0xffd27a
+
+        let list = ui.ScrollView(48, 40, 544, 250)
+        list.spacing = 8
+        for i in 0..this.goods.length {
+            let row = ui.Button("${this.goods[i]}   ${this.price(i)} coins", 0, 0, 530, 40)
+            row.clicked.connect(fn(click: Int) { this.ask(i) })
+            list.add(row)
+        }
+        this.root.add(list)
+        this.root.add(this.status)
+
+        // A modal dialog keeps the focus until it closes.
+        this.dialog.style.fill = 0x10231e
+        this.dialog.add(this.question)
+        let yes = ui.Button("Buy", 200, 190, 110, 36)
+        let no = ui.Button("Cancel", 330, 190, 110, 36)
+        yes.style.fill = 0xffd27a
+        yes.style.foreground = 0x2b2440
+        yes.clicked.connect(fn(click: Int) { this.dialog.close(true) })
+        no.clicked.connect(fn(click: Int) { this.dialog.close(false) })
+        this.dialog.add(yes)
+        this.dialog.add(no)
+        this.dialog.closed.connect(fn(accepted: Bool) { if accepted { this.buy() } })
+        this.root.add(this.dialog)
+    }
+
+    fn ask(index: Int) {
+        this.choice = index
+        this.question.value = "Buy ${this.goods[index]}?"
+        this.dialog.show()
+    }
+
+    fn buy() {
+        let cost = this.price(this.choice)
+        if cost > this.coins { this.status.value = "Not enough coins"; return }
+        this.coins -= cost
+        this.status.value = "Bought ${this.goods[this.choice]}. ${this.coins} coins left"
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+
+    override fn draw() {
+        clear(0x21433a)
+        this.root.draw()
+    }
+}
+
+fn main() { run(Shop(), 640, 360, "Dialog", 2) }

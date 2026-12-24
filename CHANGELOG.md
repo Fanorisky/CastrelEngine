@@ -11,6 +11,9 @@
   displays with a notch.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any
   shape. Moonkeep uses it to cover the whole phone screen.
+- Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
+  lose a row of pixels.
+- Stop `Emitter3D` from failing when a particle shrinks almost to zero.
 - Rebuild Moonkeep as the reference game with a scene stack, `AssetManager`, one
   action map for keyboard, gamepad and touch, looping music, a saved best run and
   a pause menu that opens when the game loses focus.
@@ -60,6 +63,9 @@
 - Include public constructors in the API reference and support qualified searches.
 - Reset held input and frame timing through SDL lifecycle callbacks. Restore the
   Android presentation surface on resume and test Workshop on an emulator.
+
+- Fill the whole dusk sky in Cloudstep Observatory. Three quarters of the
+  panorama used to be black.
 
 ## 1.1.0
 

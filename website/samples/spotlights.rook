@@ -1,0 +1,63 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Stage extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var spots: [lights.Spot] = []
+    var time: Float = 0
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(40, 1, 40)
+        floor.setMaterial(material.pbr(0x8a84a0, 0.55, 0))
+        for i in 0..5 {
+            let block = this.world.addChild(mesh.cylinder(32))
+            let height = 0.6 + (i % 3) * 0.7
+            block.position = Vec3((i - 2) * 1.7, height / 2, 0)
+            block.scale = Vec3(1.1, height, 1.1)
+            block.setMaterial(material.pbr(0xf0e8ff, 0.4, 0))
+        }
+        for color in [0xff4f7b, 0x4fd6ff, 0xffc14f] {
+            let spot = lights.Spot(Vec3(0, 6, -3), Vec3(0, -1, 0), color, 220, 16)
+            spot.cone(0.12, 0.3)
+            this.spots.push(spot)
+            this.world.addSpotLight(spot)
+        }
+        this.world.sky.intensity = 0
+        this.world.sky.ambient = 0.05
+        this.world.sky.background = false
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 0.8, 0)
+        this.view.distance = 9.5
+        this.view.pitch = 0.4
+        this.view.fov = 42
+        this.post.bloom = 0.25
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        for i in 0..3 {
+            let sway = Vec3(sin(this.time * 1.1 + i * 2.1) * 3.4, 0, cos(this.time * 0.8 + i * 2.1) * 1.4)
+            this.spots[i].position = Vec3((i - 1) * 3, 6, -3)
+            this.spots[i].direction = (sway - this.spots[i].position).unit()
+        }
+        this.view.apply()
+    }
+
+    override fn draw() {
+        clear(0x0b0a14)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Stage(), 640, 360, "Spotlights", 2) }

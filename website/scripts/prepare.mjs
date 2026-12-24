@@ -30,8 +30,6 @@ for (const [source, name] of Object.entries(pages)) {
     attr + '="' + rewrite(url, source, attr === 'src') + '"')
   await writeFile(path.join(site, 'reference', name + '.md'), md)
 }
-for (const name of ['castrel.svg', 'gameplay.png', 'workshop.png', 'cloudstep.png']) {
-  await copyFile(path.join(root, 'docs/media', name), path.join(site, 'public/generated', name))
-}
+await copyFile(path.join(root, 'docs/media/castrel.svg'), path.join(site, 'public/generated/castrel.svg'))
 
 await import('./generate-api.mjs')
