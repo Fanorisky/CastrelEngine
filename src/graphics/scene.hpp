@@ -109,6 +109,7 @@ class Scene {
     void requirePass() const;
     void queue(int64_t handle, size_t part, const Mesh&, const Matrix&, const Material&);
     void clearTextures(Model&);
+    void store(Mesh&, Geometry);
 
   public:
     void retarget(SDL_Surface* pixels, SDL_Renderer* software) {
@@ -117,6 +118,8 @@ class Scene {
     }
     Scene(Device*, SDL_Surface*, SDL_Renderer*, rook::Raster&, Canvas&);
     ~Scene();
+    // Upload every mesh again after the device recovered from a lost context.
+    void restore();
     int64_t upload(Geometry, int64_t replace = 0);
     int64_t upload(ModelData, int64_t replace = 0);
     int64_t primitive(int64_t kind, int64_t segments, int64_t rings, double radius);

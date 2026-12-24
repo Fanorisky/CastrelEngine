@@ -110,6 +110,7 @@ class Input {
     ScaleMode scaleMode = ScaleMode::Fit;
     // The canvas for the current window. Only Expand changes the base size.
     SDL_Point canvasFor(int baseW, int baseH) const;
+    bool suspended() const { return backgrounded; }
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };

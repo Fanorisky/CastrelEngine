@@ -1,5 +1,6 @@
 """Check bundled-input showcases across source, bytecode and native execution."""
 import io
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,8 +16,9 @@ input_file = demo / "orbit.input" if kind == "gallery" else repo / "tests/cases/
 entry = demo / "rook.json"
 
 
-def run(*args):
-    result = subprocess.run(list(map(str, args)), text=True, capture_output=True, timeout=240)
+def run(*args, **env):
+    result = subprocess.run(list(map(str, args)), text=True, capture_output=True, timeout=240,
+                            env={**os.environ, **env})
     if result.returncode:
         raise AssertionError(f"{args}\n{result.stdout}\n{result.stderr}")
     return result
@@ -50,6 +52,13 @@ with tempfile.TemporaryDirectory(prefix=f"castrel-{kind}-") as folder:
             if reference is None:
                 reference = screenshot.read_bytes()
             assert screenshot.read_bytes() == reference, (renderer, command)
+        if renderer == "gl":
+            # Android may discard the context in the background. Nothing on screen may change.
+            result = run(rook, "run", entry, "--headless", "--renderer", "gl", "--frames", 42,
+                         "--input", input_file, "--render-stats", "--screenshot", screenshot,
+                         CASTREL_LOSE_CONTEXT="20")
+            assert "restoring graphics" in result.stderr, result.stderr
+            assert screenshot.read_bytes() == reference, "restored graphics differ"
         if renderer == "gl" and kind == "gallery":
             assert stats["shadow_draws"] > 0, result.stderr
             assert stats["readbacks"] == 1, result.stderr

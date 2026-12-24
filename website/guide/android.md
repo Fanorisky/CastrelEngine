@@ -67,7 +67,8 @@ The game is installed and started, and its output appears in your terminal. With
 - Use the `"expand"` scale mode and the [safe area](/guide/window#keep-clear-of-the-notch) for different screen shapes.
 - Decide what the [Back button](/guide/device#the-back-button) does.
 - Pause when the player leaves. Castrel stops the game and sound by itself. Override [`pause`](/guide/game-loop#when-each-method-runs) to open a menu.
-- Android uses the software renderer. Keep the canvas small and test 3D scenes early.
+- Android draws with the phone's GPU through OpenGL ES 3. Test 3D scenes early, because phones are slower than computers.
+- Android can discard graphics while the game is in the background. Castrel restores images and meshes. Draw [render targets](/guide/effects) again after a pause if you fill them only once.
 
 ## Release
 
