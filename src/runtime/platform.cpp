@@ -53,7 +53,38 @@ EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval), {
         pace.wait();
     });
 });
-EM_JS(void, castrelWebReportDriver, (const char* driver), {
+// Shrinks the area by the part of the canvas under a notch or rounded corners.
+EM_JS(void, castrelWebSafeArea, (SDL_Rect* area), {
+    let insets = Module.castrelInsets;
+    if (!insets) {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none;' +
+            'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
+            'env(safe-area-inset-bottom) env(safe-area-inset-left)';
+        document.body.append(probe);
+        const measure = () => {
+            const style = getComputedStyle(probe);
+            const canvas = Module.canvas.getBoundingClientRect();
+            const page = probe.getBoundingClientRect();
+            insets.left = Math.max(0, page.left + parseFloat(style.paddingLeft) - canvas.left);
+            insets.top = Math.max(0, page.top + parseFloat(style.paddingTop) - canvas.top);
+            insets.right = Math.max(0, canvas.right - page.right + parseFloat(style.paddingRight));
+            insets.bottom =
+                Math.max(0, canvas.bottom - page.bottom + parseFloat(style.paddingBottom));
+        };
+        insets = Module.castrelInsets = {};
+        measure();
+        addEventListener('resize', measure);
+    }
+    const at = area >> 2;
+    HEAP32[at] += insets.left;
+    HEAP32[at + 1] += insets.top;
+    HEAP32[at + 2] -= insets.left + insets.right;
+    HEAP32[at + 3] -= insets.top + insets.bottom;
+});
+EM_JS(void, castrelWebReportDriver, (const char* driver, int width, int height), {
+    // SDL only follows the size of the browser window.
+    new ResizeObserver(() => dispatchEvent(new Event('resize'))).observe(Module.canvas);
     globalThis.__castrel = {
         ready : true,
         frame : 0,
@@ -61,7 +92,8 @@ EM_JS(void, castrelWebReportDriver, (const char* driver), {
         height : 0,
         draws : 0,
         triangles : 0,
-        driver : UTF8ToString(driver)
+        driver : UTF8ToString(driver),
+        landscape : width > height
     };
 });
 EM_JS(void, castrelWebReportFrame,
@@ -370,6 +402,10 @@ struct Game final : Platform {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
         if (!opts.headless) {
+#ifdef __EMSCRIPTEN__
+            // The page decides the size.
+            resizable = true;
+#endif
             const bool currentlyResizable = SDL_GetWindowFlags(win.get()) & SDL_WINDOW_RESIZABLE;
             // Some video drivers have a fixed window.
             if (currentlyResizable != resizable) SDL_SetWindowResizable(win.get(), resizable);
@@ -432,7 +468,11 @@ struct Game final : Platform {
     CvValue safeArea(CvContext* ctx) const {
         SDL_Rect area;
         SDL_FPoint from{0, 0}, to{float(width), float(height)};
-        if (!opts.headless && SDL_GetWindowSafeArea(win.get(), &area) && area.w > 0 && area.h > 0) {
+        bool known = !opts.headless && SDL_GetWindowSafeArea(win.get(), &area);
+#ifdef __EMSCRIPTEN__
+        if (known) castrelWebSafeArea(&area);
+#endif
+        if (known && area.w > 0 && area.h > 0) {
             const auto a = input.toCanvas(float(area.x), float(area.y), width, height);
             const auto b = input.toCanvas(float(area.x + area.w), float(area.y + area.h), width,
                                           height);
@@ -543,6 +583,9 @@ struct Game final : Platform {
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
         int zoom = opts.headless ? 1 : scale;
         Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : 0);
+#ifdef __EMSCRIPTEN__
+        flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#endif
         win.reset(SDL_CreateWindow(title, width * zoom, height * zoom, flags));
         sdlCheck(win != nullptr);
         if (!opts.headless)
@@ -637,7 +680,8 @@ struct Game final : Platform {
         }
 #ifdef __EMSCRIPTEN__
         const auto s = stats();
-        if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software");
+        if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software", baseWidth,
+                                           baseHeight);
         castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles));
         const double time = castrelWebWaitFrame(targetFPS > 0 ? 1000. / targetFPS : 0);
         presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(

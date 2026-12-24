@@ -103,6 +103,8 @@ class Input {
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;
+    // Output pixels per window unit.
+    float density = 1;
     ScaleMode scaleMode = ScaleMode::Fit;
     // The canvas for the current window. Only Expand changes the base size.
     SDL_Point canvasFor(int baseW, int baseH) const;

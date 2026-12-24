@@ -474,7 +474,7 @@ void Device::present(bool visible, rook::ScaleMode mode) {
         }
         const int bottom = h - view.y - view.h;
         glBlitFramebuffer(0, 0, width, height, view.x, bottom, view.x + view.w, bottom + view.h,
-                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                          GL_COLOR_BUFFER_BIT, view.w < width ? GL_LINEAR : GL_NEAREST);
         SDL_GL_SwapWindow(context.window);
         bindCanvas();
     } else
