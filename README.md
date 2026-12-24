@@ -27,7 +27,7 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 ## Build on Linux
 
-Clone Castrel with its Rook 2.0 and CastleVM submodules.
+Clone Castrel with its Rook 2.2 and CastleVM submodules.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
@@ -59,7 +59,7 @@ rook run examples/moonkeep
 Press **Enter** to start. Use **Left** and **Right** to move, then press **Space** to jump. On a machine without a display, use the [headless replay](#run-a-headless-replay).
 
 The SDK uses a common CastleVM runtime for the desktop CLI, WebGL2 and
-Android. Rook writes RBC 7 and reads earlier bytecode. Rebuild old games
+Android. Rook writes RBC 8 and reads earlier bytecode. Rebuild old games
 from source before using new language or runtime features. An SDK with the
 web runtime builds browser games with `rook build --target web`. See
 [Web builds](https://github.com/Fanorisky/CastrelEngine/tree/main/web) and

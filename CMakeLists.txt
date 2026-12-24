@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelEngine VERSION 1.1.0 LANGUAGES C CXX)
+project(CastrelEngine VERSION 1.2.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")

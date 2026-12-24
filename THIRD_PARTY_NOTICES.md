@@ -6,10 +6,10 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Pinned or bundled version | License and notice status |
 | --- | --- | --- |
-| RookLang | 2.0.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
+| RookLang | 2.2.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
 | Pinfall plugins | [mathx](https://github.com/Fanorisky/rook-mathx), [sqlite](https://github.com/Fanorisky/rook-sqlite), [box2d](https://github.com/Fanorisky/rook-box2d) 1.0.0 | MIT. The Git bundles include each project's LICENSE and third-party notices. Preserve those notices when packaging a consumer. |
 | Box2D and SQLite | Box2D 3.1.1 and SQLite 3.50.4 from the native packages | [Box2D license](https://github.com/erincatto/box2d/blob/v3.1.1/LICENSE) (MIT) and [SQLite public domain dedication](https://sqlite.org/copyright.html). |
-| CastleVM | 1.1.0 with RBC 7 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
+| CastleVM | 1.2.0 with RBC 8 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
 | Mbed TLS | 3.6.8, included by CastleVM | Apache-2.0. See `share/licenses/CastleVM/MbedTLS.txt`. |
 | llhttp | 9.5.0, included by CastleVM | MIT. See `share/licenses/CastleVM/llhttp.txt`. |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |

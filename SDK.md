@@ -63,7 +63,7 @@ Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), 
 
 ## Install packages offline
 
-This SDK includes Rook 2.0, CastleVM with RBC 7 support, the registry in
+This SDK includes Rook 2.2, CastleVM with RBC 8 support, the registry in
 `share/rook/registry`, and a Git bundle for `scoreboard@1.0.0`. With Git
 installed, run these commands from a game project.
 
