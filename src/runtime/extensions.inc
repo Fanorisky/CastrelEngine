@@ -44,6 +44,10 @@ EXT(castrelRect, "fffffif", CV_VOID, (g.drawing.rect(a[0].f,a[1].f,a[2].f,a[3].f
 EXT(castrelLine, "fffffif", CV_VOID, (g.drawing.segment({a[0].f,a[1].f},{a[2].f,a[3].f},a[4].f,a[5].i,a[6].f), cv_void()))
 EXT(castrelPolygon, "aif", CV_VOID, (g.polygon(a[0],a[1].i,a[2].f), cv_void()), "arg0:[Float]")
 EXT(castrelSprite, "iiiiifffffffbbif", CV_VOID, (g.sprite(a), cv_void()))
+EXT(castrelTiles, "aiiiiiiffffff", CV_INT, cv_int(g.tiles(a)), "arg0:[Int]")
+EXT(castrelParticles, "affi", CV_VOID, (g.moveParticles(a), cv_void()), "arg0:[Float]")
+EXT(castrelParticles2D, "affifif", CV_VOID, (g.particles2D(a), cv_void()), "arg0:[Float]")
+EXT(castrelParticles3D, "affififi", CV_VOID, (g.particles3D(a), cv_void()), "arg0:[Float]")
 EXT(castrelImageWidth, "i", CV_INT, cv_int(g.drawing.image(a[0].i).width))
 EXT(castrelImageHeight, "i", CV_INT, cv_int(g.drawing.image(a[0].i).height))
 

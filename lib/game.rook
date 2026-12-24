@@ -117,23 +117,14 @@ class TileMap {
     }
 
     fn draw(view: Box) {
-        let s = this.size
-        let left = int(max(0, floor(view.x / s)))
-        let top = int(max(0, floor(view.y / s)))
-        let right = int(min(this.cols, ceil((view.x + view.w) / s)))
-        let bottom = int(min(this.rows, ceil((view.y + view.h) / s)))
-        for row in top..bottom {
-            for col in left..right {
-                let id = this.cells[row * this.cols + col] - 1
-                if id >= 0 {
-                    blit(this.image, id % this.atlasCols * s, id / this.atlasCols * s,
-                         s, s, col * s, row * s, 1, false)
-                }
-            }
-        }
+        castrelTiles(this.cells, this.cols, this.rows, this.image, this.size, this.size,
+                     this.atlasCols, 0, 0, view.x, view.y, view.w, view.h)
     }
 }
 
+extern fn castrelTiles(cells: [Int], cols: Int, rows: Int, image: Int, tileWidth: Int,
+                       tileHeight: Int, imageCols: Int, x: Float, y: Float,
+                       viewX: Float, viewY: Float, viewWidth: Float, viewHeight: Float) -> Int
 extern fn castrelConfigure(fps: Int, hz: Int, fullscreen: Bool, vsync: Bool, resizable: Bool)
 extern fn castrelSteps(paused: Bool) -> Int
 extern fn castrelConsume()

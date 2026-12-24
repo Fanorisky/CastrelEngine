@@ -1,0 +1,35 @@
+rook    1001001 task-clock:ppp: 
+	    7efc2a78b3b2 _dl_map_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a784a2d openaux (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a78351c _dl_catch_exception (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a784e67 _dl_map_object_deps (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a440c dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a0f36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a274e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a1538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+
+rook    1001001 task-clock:ppp: 
+	ffffffff812c1f5a __alloc_frozen_pages_noprof ([kernel.kallsyms])
+	ffffffff812ce8a3 alloc_pages_mpol ([kernel.kallsyms])
+	ffffffff812cec14 vma_alloc_folio_noprof ([kernel.kallsyms])
+	ffffffff812ac402 do_fault ([kernel.kallsyms])
+	ffffffff812b000f __handle_mm_fault ([kernel.kallsyms])
+	ffffffff812b0c7e handle_mm_fault ([kernel.kallsyms])
+	ffffffff82326d20 exc_page_fault ([kernel.kallsyms])
+	ffffffff81000c92 asm_exc_page_fault ([kernel.kallsyms])
+	    7efc2a7918fc _dl_relocate_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a4779 dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a0f36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a274e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a1538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+
+rook    1001001 task-clock:ppp: 
+	    7efc2a7a94de strcmp (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a78c8b9 do_lookup_x (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a78d1ec _dl_lookup_symbol_x (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a791ad3 _dl_relocate_object (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a4779 dl_main (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a0f36 _dl_sysdep_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a274e _dl_start (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+	    7efc2a7a1538 _dl_start_user (/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2)
+

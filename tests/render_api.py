@@ -54,7 +54,8 @@ def canvas():
         assert image.getpixel((76, 74)) == (94, 100, 223)
         assert image.getpixel((64, 61))[0] > 200
         if renderer == "gl":
-            assert stats["uploads"] == 1 and stats["draws"] <= 10
+            # The image and the numbers of the visible tiles.
+            assert stats["uploads"] == 2 and stats["draws"] <= 10
     for calls, expected in (
         ("gfx.pop()", "unbalanced"),
         ("gfx.polygon([Vec2(),Vec2(),Vec2()], gfx.Color())", "degenerate"),

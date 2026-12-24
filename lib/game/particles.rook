@@ -1,14 +1,32 @@
 namespace game.particles
 import game.math as math
-import game.graphics as gfx
 
-private class Particle {
-    var x: Float
-    var y: Float
-    var vx: Float
-    var vy: Float
-    var age: Float = 0
-    var life: Float
+// Each particle takes x, y, velocity x, velocity y, lifetime and age.
+private const STRIDE = 6
+
+extern fn castrelParticles(items: [Float], dt: Float, gravity: Float, axes: Int)
+extern fn castrelParticles2D(items: [Float], size: Float, endSize: Float, rgb: Int, alpha: Float,
+                             endRgb: Int, endAlpha: Float)
+
+// The engine moves particles once they were drawn. Before that, a window may not exist yet.
+fn advance(items: [Float], dt: Float, gravity: Float, axes: Int, drawn: Bool) {
+    if drawn { castrelParticles(items, dt, gravity, axes); return }
+    let stride = 2 * axes + 2
+    var keep = 0
+    for n in 0..items.length / stride {
+        let i = n * stride
+        items[i + stride - 1] += dt
+        if items[i + stride - 1] >= items[i + stride - 2] { continue }
+        for axis in 0..axes {
+            var step = items[i + axes + axis] * dt
+            if axis == 1 { step += gravity * dt * dt * 0.5 }
+            items[i + axis] += step
+        }
+        items[i + axes + 1] += gravity * dt
+        for j in 0..stride { items[keep + j] = items[i + j] }
+        keep += stride
+    }
+    while items.length > keep { items.pop() }
 }
 
 class Emitter2D {
@@ -23,13 +41,14 @@ class Emitter2D {
     var endSize: Float = 0
     var endColor: Int = -1
     var active: Bool = true
+    private var drawn: Bool = false
     private var remainder: Float = 0
     var lifetime: Float = 0.7
     var size: Float = 3
     var color: Int = 0xffffff
     var gravity: Float = 0
     var capacity: Int = 256
-    private var items: [Particle] = []
+    private var items: [Float] = []
     private var random: math.RandomStream
 
     constructor(seed: Int) { this.random = math.RandomStream(seed) }
@@ -38,29 +57,22 @@ class Emitter2D {
         assert(count >= 0, "particle count must be non-negative")
         assert(this.capacity >= 0 && this.lifetime > 0, "invalid particle capacity or lifetime")
         for i in 0..count {
-            if this.items.length >= this.capacity { break }
+            if this.count() >= this.capacity { break }
             let angle = this.direction + (this.random.nextFloat() - 0.5) * this.spread
             let velocity = this.speed * (0.5 + this.random.nextFloat() * 0.5)
-            this.items.push(Particle(this.x, this.y, this.velocityX + cos(angle) * velocity,
-                                     this.velocityY + sin(angle) * velocity, 0, this.lifetime))
+            this.items.push(this.x)
+            this.items.push(this.y)
+            this.items.push(this.velocityX + cos(angle) * velocity)
+            this.items.push(this.velocityY + sin(angle) * velocity)
+            this.items.push(this.lifetime)
+            this.items.push(0)
         }
     }
 
     fn update(dt: Float) {
         assert(dt >= 0, "particle delta must be non-negative")
         assert(this.rate >= 0 && this.size >= 0 && this.endSize >= 0, "invalid emitter")
-        var keep = 0
-        for item in this.items {
-            item.age += dt
-            if item.age < item.life {
-                item.x += item.vx * dt
-                item.y += item.vy * dt + this.gravity * dt * dt * 0.5
-                item.vy += this.gravity * dt
-                this.items[keep] = item
-                keep += 1
-            }
-        }
-        while this.items.length > keep { this.items.pop() }
+        advance(this.items, dt, this.gravity, 2, this.drawn)
         if this.active && this.rate > 0 {
             this.remainder += this.rate * dt
             let amount = int(this.remainder)
@@ -70,16 +82,12 @@ class Emitter2D {
     }
 
     fn draw() {
-        let start = gfx.Color(this.color)
-        let finish = gfx.Color(this.endColor, 0)
-        if this.endColor < 0 { finish.rgb = this.color }
-        for item in this.items {
-            let t = item.age / item.life
-            let size = math.lerp(this.size, this.endSize, t)
-            gfx.rectangle(item.x - size / 2, item.y - size / 2, size, size, start.mix(finish, t))
-        }
+        var fadeTo = this.endColor
+        if fadeTo < 0 { fadeTo = this.color }
+        this.drawn = true
+        castrelParticles2D(this.items, this.size, this.endSize, this.color, 1, fadeTo, 0)
     }
 
-    fn count() -> Int { return this.items.length }
+    fn count() -> Int { return this.items.length / STRIDE }
     fn clear() { this.items.clear(); this.remainder = 0 }
 }

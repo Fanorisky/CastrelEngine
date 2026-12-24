@@ -222,6 +222,17 @@ void Canvas::segment(Point2 a, Point2 b, double thickness, uint32_t rgb, double 
               {a.x - nx, a.y - ny}, tint(rgb, alpha));
 }
 
+void Canvas::tiles(const TileGrid& grid, double x, double y) {
+    if (!state.clip.w || !state.clip.h) return;
+    const auto origin = vertex({x, y}, {}).position;
+    const auto& t = state.transform;
+    // Match the eight-bit alpha of other canvas colors.
+    const float alpha = std::round(float(state.opacity) * 255) / 255;
+    gpu->activate();
+    gpu->tiles(grid, {origin.x, origin.y, float(t.a), float(t.b), float(t.c), float(t.d)}, alpha,
+               state.blend, state.clip);
+}
+
 void Canvas::polygon(std::span<const Point2> points, uint32_t rgb, double alpha) {
     if (points.size() < 3 || points.size() > 1024)
         throw std::runtime_error("expected 3..1024 polygon points");

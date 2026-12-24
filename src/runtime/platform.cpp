@@ -328,15 +328,166 @@ struct Game final : Platform {
         const auto& b = scene().model(handle).bounds;
         return floats(ctx, std::array{b.center.x, b.center.y, b.center.z, b.radius});
     }
-    void billboard(const CvValue* a) {
+    // Draw part of an image at a whole number of pixels.
+    void stamp(int64_t id, const SDL_Rect& source, double left, double top, int zoom, bool flip) {
+        auto& sprite = drawing.image(id);
+        const int w = sprite.width, h = sprite.height;
+        if (source.x + source.w > w || source.y + source.h > h)
+            throw std::runtime_error("sprite outside texture");
+        SDL_Rect target{pixel(left - camX), pixel(top - camY), source.w * zoom, source.h * zoom};
+        if (target.w > 8192 || target.h > 8192) throw std::runtime_error("scaled sprite too large");
+        if (drawing.active())
+            return drawing.sprite(id, source, left, top, target.w, target.h, 0, 0, 0, flip, false,
+                                  0xffffff, 1);
+        if (gpu) return gpu->sprite(id, w, h, source, target, flip);
+        ++software.draws;
+        SDL_FRect src, dst;
+        SDL_RectToFRect(&source, &src);
+        SDL_RectToFRect(&target, &dst);
+        sdlCheck(SDL_RenderTextureRotated(render.get(), sprite.texture.get(), &src, &dst, 0, nullptr,
+                                          flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE));
+    }
+    std::vector<uint32_t> tileCells;
+    // Returns how many cells of the view hold a tile.
+    int64_t tiles(const CvValue* a) {
+        const auto& cells = static_cast<HeapObject*>(a[0].obj)->values;
+        const int64_t cols = a[1].i, rows = a[2].i, image = a[3].i;
+        const int tileW = dim(a[4].i, 1, 8192), tileH = dim(a[5].i, 1, 8192),
+                  imageCols = dim(a[6].i, 1, 8192);
+        const double offsetX = a[7].f, offsetY = a[8].f, x = a[9].f - offsetX, y = a[10].f - offsetY;
+        if (cols <= 0 || rows <= 0) return 0;
+        auto cell = [](double n, int64_t limit) {
+            return int64_t(std::clamp(n, 0., double(limit)));
+        };
+        const auto left = cell(std::floor(x / tileW), cols), top = cell(std::floor(y / tileH), rows);
+        const auto right = cell(std::ceil((x + a[11].f) / tileW), cols);
+        const auto bottom = cell(std::ceil((y + a[12].f) / tileH), rows);
+        if (left >= right || top >= bottom) return 0;
+        if (cols > int64_t(cells.size()) || (bottom - 1) * cols + right > int64_t(cells.size()))
+            throw std::runtime_error("tile map has too few cells");
+        auto source = [&](int64_t id) {
+            const int64_t sx = (id - 1) % imageCols * tileW, sy = (id - 1) / imageCols * tileH;
+            const auto& picture = drawing.image(image);
+            if (sx + tileW > picture.width || sy + tileH > picture.height)
+                throw std::runtime_error("sprite outside texture");
+            return SDL_Rect{int(sx), int(sy), tileW, tileH};
+        };
+        // Larger windows exceed what every GPU accepts, in texture size or shader precision.
+        const bool shader = gpu && (right - left) <= 2048 && (bottom - top) <= 2048 &&
+                            (right - left) * tileW <= 65536 && (bottom - top) * tileH <= 65536;
+        tileCells.clear();
+        int64_t count = 0, largest = 0;
+        for (auto row = top; row < bottom; ++row) {
+            for (auto col = left; col < right; ++col) {
+                const auto& value = cells[size_t(row * cols + col)];
+                if (value.tag != CV_INT) throw std::runtime_error("invalid tile");
+                const int64_t id = std::max<int64_t>(value.i, 0);
+                count += id > 0;
+                largest = std::max(largest, id);
+                if (shader)
+                    tileCells.push_back(uint32_t(id));
+                else if (id)
+                    stamp(image, source(id), offsetX + col * tileW, offsetY + row * tileH, 1, false);
+            }
+        }
+        if (!shader || !count) return count;
+        source(largest);
+        source(std::min<int64_t>(largest, imageCols));
+        const castrel::TileGrid grid{a[0].obj, int(right - left), int(bottom - top), tileCells, image,
+                                     tileW, tileH, imageCols};
+        const double startX = offsetX + double(left * tileW), startY = offsetY + double(top * tileH);
+        if (drawing.active())
+            drawing.tiles(grid, startX, startY);
+        else
+            gpu->tiles(grid, {float(pixel(startX - camX)), float(pixel(startY - camY)), 1, 0, 0, 1},
+                       1, 1, {-1, -1, -1, -1});
+        return count;
+    }
+    // Particles are stored as position, velocity, lifetime and age in one array.
+    template <int axes> static std::vector<CvValue>& particles(const CvValue& array) {
+        auto& values = static_cast<HeapObject*>(array.obj)->values;
+        if (values.size() % (2 * axes + 2) ||
+            !std::ranges::all_of(values, [](const CvValue& v) { return v.tag == CV_FLOAT; }))
+            throw std::runtime_error("invalid particles");
+        return values;
+    }
+    template <int axes> static void move(const CvValue* a) {
+        constexpr size_t stride = 2 * axes + 2;
+        auto& values = particles<axes>(a[0]);
+        const double dt = a[1].f, gravity = a[2].f;
+        size_t keep = 0;
+        for (size_t i = 0; i < values.size(); i += stride) {
+            auto* p = &values[i];
+            p[stride - 1].f += dt;
+            if (!(p[stride - 1].f < p[stride - 2].f)) continue;
+            for (int axis = 0; axis < axes; ++axis)
+                p[axis].f += p[axes + axis].f * dt + (axis == 1 ? gravity * dt * dt * 0.5 : 0);
+            p[axes + 1].f += gravity * dt;
+            if (keep != i) std::copy_n(p, stride, &values[keep]);
+            keep += stride;
+        }
+        values.resize(keep);
+    }
+    static void moveParticles(const CvValue* a) {
+        if (dim(a[3].i, 2, 3) == 2)
+            move<2>(a);
+        else
+            move<3>(a);
+    }
+    struct Fade {
+        double size, endSize;
+        uint32_t color, endColor;
+        double alpha, endAlpha;
+        explicit Fade(const CvValue* a)
+            : size(a[0].f), endSize(a[1].f), color(uint32_t(a[2].i)), endColor(uint32_t(a[4].i)),
+              alpha(a[3].f), endAlpha(a[5].f) {}
+        double sizeAt(double t) const { return size + (endSize - size) * t; }
+        double alphaAt(double t) const {
+            return std::clamp(alpha * (1 - t) + endAlpha * t, 0., 1.);
+        }
+        uint32_t colorAt(double t) const {
+            uint32_t result = 0;
+            for (int shift : {16, 8, 0}) {
+                const double from = color >> shift & 255, to = endColor >> shift & 255;
+                result = result << 8 | uint32_t(std::clamp(from * (1 - t) + to * t + 0.5, 0., 255.));
+            }
+            return result;
+        }
+    };
+    void particles2D(const CvValue* a) {
+        const auto& values = particles<2>(a[0]);
+        const Fade fade(a + 1);
+        for (size_t i = 0; i < values.size(); i += 6) {
+            const auto* p = &values[i];
+            const double t = std::clamp(p[5].f / p[4].f, 0., 1.), size = fade.sizeAt(t);
+            drawing.rect(p[0].f - size / 2, p[1].f - size / 2, size, size, 0, fade.colorAt(t),
+                         fade.alphaAt(t));
+        }
+    }
+    void particles3D(const CvValue* a) {
+        const auto& values = particles<3>(a[0]);
+        const Fade fade(a + 1);
+        auto& world = scene();
+        for (size_t i = 0; i < values.size(); i += 8) {
+            const auto* p = &values[i];
+            const double t = std::clamp(p[7].f / p[6].f, 0., 1.), size = fade.sizeAt(t),
+                         alpha = fade.alphaAt(t);
+            if (size > 0.0001 && alpha > 0)
+                world.billboard(vector(p), float(size), glow(fade.colorAt(t), alpha, a[7].i));
+        }
+    }
+    static castrel::Material glow(uint32_t color, double alpha, int64_t texture) {
         castrel::Material material;
-        material.albedo = castrel::rgb(uint32_t(a[4].i));
-        material.opacity = float(a[5].f);
-        material.texture = a[6].i;
+        material.albedo = castrel::rgb(color);
+        material.opacity = float(alpha);
+        material.texture = texture;
         material.alphaMode = castrel::Blend;
         material.castsShadow = false;
         material.unlit = true;
-        scene().billboard(vector(a), float(a[3].f), material);
+        return material;
+    }
+    void billboard(const CvValue* a) {
+        scene().billboard(vector(a), float(a[3].f), glow(uint32_t(a[4].i), a[5].f, a[6].i));
     }
     castrel::RenderStats software{};
     castrel::RenderStats stats() const {
@@ -982,35 +1133,11 @@ struct Game final : Platform {
             break;
         case CV_Texture:
             return cv_int(assets.permanent(Assets::Texture, cv_chars(a[0])));
-        case CV_Blit: {
-            auto id = a[0].i;
-            auto& sprite = drawing.image(id);
-            int w = sprite.width, h = sprite.height;
-            SDL_Rect srcPixels{dim(a[1].i, 0, w), dim(a[2].i, 0, h), dim(a[3].i, 1, w),
-                               dim(a[4].i, 1, h)};
-            if (srcPixels.x + srcPixels.w > w || srcPixels.y + srcPixels.h > h)
-                throw std::runtime_error("sprite outside texture");
-            int z = dim(a[7].i, 1, 32);
-            SDL_Rect dstPixels{x(5), y(6), srcPixels.w * z, srcPixels.h * z};
-            if (dstPixels.w > 8192 || dstPixels.h > 8192) throw std::runtime_error("scaled sprite too large");
-            if (drawing.active()) {
-                drawing.sprite(id, srcPixels, a[5].f, a[6].f, dstPixels.w, dstPixels.h, 0, 0, 0, a[8].i, false,
-                               0xffffff, 1);
-                break;
-            }
-            if (gpu) {
-                gpu->sprite(id, w, h, srcPixels, dstPixels, a[8].i);
-                break;
-            }
-            ++software.draws;
-            SDL_FRect src{float(srcPixels.x), float(srcPixels.y), float(srcPixels.w),
-                          float(srcPixels.h)};
-            SDL_FRect dst{float(dstPixels.x), float(dstPixels.y), float(dstPixels.w),
-                          float(dstPixels.h)};
-            sdlCheck(SDL_RenderTextureRotated(render.get(), sprite.texture.get(), &src, &dst, 0,
-                                              nullptr, a[8].i ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE));
+        case CV_Blit:
+            stamp(a[0].i, {dim(a[1].i, 0, 8192), dim(a[2].i, 0, 8192), dim(a[3].i, 1, 8192),
+                           dim(a[4].i, 1, 8192)},
+                  a[5].f, a[6].f, dim(a[7].i, 1, 32), a[8].i);
             break;
-        }
         case CV_Triangle3D:
             if (gpu) {
                 Raster::validate(a);
