@@ -1,0 +1,14 @@
+0 touch0=20,50
+1 touch0=30,50 touch1=100,50
+2 touch0=26,50 touch1=140,20
+3 touch1=140,20
+4 touch0=100,52
+5 mouse=104,50
+6 mouse=104,50 mouse1
+7 mouse=15,50 mouse1
+8 mouse=15,50
+9 mouse=15,50 mouse1
+10 back
+11 touch9=20,50
+12 focus=lost
+13 focus=gained touch9=-5,50 mouse1

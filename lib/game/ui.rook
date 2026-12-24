@@ -155,6 +155,7 @@ class Control {
     fn reveal(child: Control) {
         if this.parent.length > 0 { this.parent[0].reveal(child) }
     }
+    fn acceptsText() -> Bool { return false }
     fn activate() {}
     fn adjust(step: Int) {}
     fn navigate(step: Int) -> Bool { return false }
@@ -427,6 +428,7 @@ class TextInput extends Control {
         this.dragging = true
         this.move(this.hitOffset(x))
     }
+    override fn acceptsText() -> Bool { return true }
     override fn update() {
         if !this.focused { this.dragging = false; return }
         this.sync()
@@ -448,6 +450,8 @@ class TextInput extends Control {
         let typed = input.typedText()
         if typed.length > 0 && !ctrl { this.replaceSelection(typed) }
         if this.value != old { this.changed.emit(this.value) }
+        input.textInputArea(this.x, this.y, this.width, this.height,
+                            clamp(this.prefix(this.caret) + 6 - this.scroll, 0, this.width))
         if pressed("enter") { this.submitted.emit(this.value) }
     }
     override fn draw() {
@@ -719,7 +723,11 @@ class Dialog extends Panel {
 class FocusManager {
     private var order: [Control] = []
     private var current: [Control] = []
+    private var changes: Int = 0
     fn focused() -> Bool { return this.current.length > 0 }
+    fn acceptsText() -> Bool { return this.focused() && this.current[0].acceptsText() }
+    // Counts focus requests, including one for the control already in focus.
+    fn revision() -> Int { return this.changes }
     fn clear() {
         if this.focused() { this.current[0].focused = false }
         this.current.clear()
@@ -728,6 +736,7 @@ class FocusManager {
         this.clear()
         if !control.focusable || !control.enabled || !control.visible { return }
         this.current.push(control)
+        this.changes += 1
         control.focused = true
         control.reveal(control)
     }
@@ -783,8 +792,27 @@ class FocusManager {
 
 class Root extends Control {
     var focus: FocusManager = FocusManager()
+    private var typing: Bool = false
+    private var typingRevision: Int = 0
     fn reflow() { this.layout(this.theme); this.positionChildren() }
+    // Only stop text input that this root started. On desktop it is already
+    // active, and the game may still read typed text without a focused field.
+    private fn updateTextInput() {
+        if this.focus.acceptsText() {
+            if this.typingRevision == this.focus.revision() { return }
+            this.typingRevision = this.focus.revision()
+            if !input.textInputActive() { this.typing = true }
+            input.startTextInput()
+        } else if this.typing {
+            this.typing = false
+            input.stopTextInput()
+        }
+    }
     override fn update() {
+        this.updateControls()
+        this.updateTextInput()
+    }
+    private fn updateControls() {
         if !this.visible || !this.enabled { this.focus.clear(); return }
         this.reflow()
         this.focus.update(this)
@@ -805,5 +833,7 @@ class Root extends Control {
         for control in this.children { if !control.modal { control.drawTree() } }
         for control in this.children { if control.modal { control.drawTree() } }
     }
-    override fn clear() { this.focus.clear(); super.clear() }
+    override fn clear() { this.focus.clear(); this.updateTextInput(); super.clear() }
+    // Drop focus and close the on-screen keyboard when a scene stops using this root.
+    fn dispose() { this.focus.clear(); this.updateTextInput() }
 }

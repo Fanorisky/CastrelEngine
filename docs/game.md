@@ -17,7 +17,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.camera` | Smooth follow, zoom, screen and world conversion, and camera shake |
 | `game.debug` | Frame time, renderer capabilities, draw counts, and bounds overlays |
 | `game.events` | Typed signals with one-shot subscriptions and owner or group management |
-| `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, and thick lines |
+| `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, thick lines, and window scaling |
 | `game.input` | Keyboard, mouse, text, gamepads, action maps, analog axes, and deterministic replay |
 | `game.math` | Interpolation, movement, angles, and reproducible random streams |
 | `game.particles` | Bounded 2D emitters with lifetime, gravity, and color and size curves |
@@ -27,6 +27,8 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.tasks` | Tick-based callbacks and coroutine scheduling with owner and group controls |
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
+| `game.touch` | Simultaneous touches with stable identifiers, logical positions, and press and release edges |
+| `game.touchpad` | On-screen buttons and analog sticks for touch screens |
 | `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |
 | `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
 | `three.camera` | Perspective, orthographic, orbit, and free cameras |
@@ -50,7 +52,7 @@ Import a module through an alias, for example `import game.input as input`. Exis
 
 ### Input and rendering
 
-`InputMap` supports keyboard, mouse, gamepad buttons, and analog axes. The replay format records held keys and controller buttons alongside per frame wheel, pointer, text, resize, and controller axis data. Replay does not depend on attached hardware. Call `consume()` between multiple simulation ticks that share one presentation frame.
+`InputMap` supports keyboard, mouse, gamepad buttons, and analog axes. The replay format records held keys, touches and controller buttons alongside per frame wheel, pointer, text, resize, and controller axis data. Replay does not depend on attached hardware. Call `consume()` between multiple simulation ticks that share one presentation frame.
 
 The 2D renderer accepts nested transforms, rectangular clipping, opacity and alpha, additive and multiply blends, rounded rectangles, thick lines, polygons, rotated or flipped sprites, and nine slice images. `TileLayer.draw(view)` limits work to the visible tile region and reports how many cells it drew. `Camera2D` offers smooth following, zoom, coordinate conversion, and shake.
 
@@ -58,7 +60,7 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 ### Assets, audio, and saves
 
-`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to check file timestamps. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
+`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to reload files whose timestamp or size changed. It tries each failed version once. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
 
 `Texture2D` and sprite regions are borrowed views. Keep a live ticket or manager reference for as long as they are used, and treat their integer handles as runtime-local values that expire when the resource is released.
 
@@ -93,9 +95,57 @@ fn main() {
 }
 ```
 
-A replay records held inputs by tick. Optional tokens describe pointer, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
+A replay records held inputs by tick. Optional tokens describe pointer, touches, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
 
 `TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
+
+On desktop, text input is active from the moment the window opens, so a game can poll `typedText()` directly. Where text entry would open an on-screen keyboard, it starts on request. A `ui.Root` requests it while a `TextInput` has focus and stops it when focus leaves. Call `root.dispose()` when a scene stops updating its root. Without `game.ui`, call `startTextInput()` and `stopTextInput()`, and pass the edited area to `textInputArea(x, y, width, height, cursor)` to keep it visible above the keyboard. `textInputActive()` reports the current state. Replays deliver recorded text in either state.
+
+On Android, Back leaves the game by default. After `trapBack(true)` it arrives as the `"back"` key, for example to open a pause menu. `trapBack(false)` restores the system behavior.
+
+## Touch controls
+
+`game.touch` reports up to ten fingers. `touches()` returns each `Touch` with an `id`, its position `x` and `y`, and the `startX` and `startY` where it began. Positions use logical canvas coordinates. The `id` stays the same until the finger lifts and can then be reused. A touch is listed with `held` false and `released` true for one tick after it lifts. A quick tap can report `pressed` and `released` together. `count()` returns the number of fingers held down. The first finger also moves the mouse pointer and presses `"mouse1"`, so UI controls respond to touch.
+
+`game.touchpad` builds on-screen controls. Each control follows the finger that started on it, so several work at once. Call `update()` once per simulation tick and `draw()` after resetting the camera. The mouse operates one control at a time for testing on a desktop. `available()` tells whether a touch screen is present or has been used.
+
+```rook
+import game
+import game.input as input
+import game.touchpad as touchpad
+
+class Runner extends App {
+    var controls: input.InputMap = input.InputMap()
+    var stick: touchpad.VirtualStick = touchpad.VirtualStick(40, 140, 28)
+    var jump: touchpad.VirtualButton = touchpad.VirtualButton(284, 140, 22, "JUMP")
+    var x: Float = 160
+
+    override fn init() {
+        let stick = this.stick
+        this.controls.bind("jump", "space")
+        this.controls.bindSource("jump", this.jump)
+        this.controls.bindAxis("move", "left", "right")
+        this.controls.bindAxisSource("move", fn() -> Float { return stick.axisX() })
+    }
+
+    override fn update(dt: Float) {
+        this.stick.update()
+        this.jump.update()
+        this.x += this.controls.axis("move") * 120 * dt
+        if this.controls.pressed("jump") { tone(440, 0.05) }
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        circle(this.x, 90, 10, 0xfee08c)
+        if touchpad.available() { this.stick.draw(); this.jump.draw() }
+    }
+}
+
+fn main() { run(Runner(), 320, 180, "Runner", 3) }
+```
+
+`VirtualStick.axisX()` and `axisY()` range from -1 to 1 with a radial `deadzone` of 0.15. Positive Y points down. Every control has `color`, `alpha`, and `enabled` fields. `InputMap.bindSource` accepts any `input.Source` subclass that overrides `down()`, `pressed()`, and `released()`.
 
 ## Compose 2D interfaces
 
@@ -183,20 +233,46 @@ For a custom loop, call `window(w, h, title, scale)` once, check `running()` eve
 
 With `rook run demo --watch`, the VM checks loaded source files at frame boundaries about every 150 ms. Try changing the circle's radius while the game runs. Compatible edits preserve the window, live objects, and score. A changed field initializer affects new objects.
 
-A change to the module list, signatures, class layouts, declaration order, active functions, or suspended coroutine code can require a restart. If compilation fails, the VM prints a diagnostic and keeps running the last working program. Hot reload applies to source execution. Cached PNG and WAV assets stay loaded for the session.
+A change to the module list, signatures, class layouts, declaration order, active functions, or suspended coroutine code can require a restart. If compilation fails, the VM prints a diagnostic and keeps running the last working program.
+
+With `--watch`, the engine also checks loaded asset files about every 250 ms and replaces changed ones at a frame boundary. This covers `texture()` and `sound()` as well as `AssetManager` tickets, and handles stay valid. Meshes loaded with `Mesh3DModel.load()` are not tracked. A sound that is already playing finishes with the old clip, and image regions keep their coordinates, so drawing a region outside a smaller replacement image is an error. If a file cannot be loaded, the engine prints one `[castrel] keeping asset` line for that version and keeps the last good asset. Set `ROOK_WATCH=1` to enable the same checks for `castlevm` or a native build.
 
 ## Time and input
 
 | API | Behavior |
 | --- | --- |
-| `delta()` | Returns 1/60 second per simulation step |
+| `delta()` | Returns the length of one simulation step in seconds, 1/60 by default or `1 / fixedHz` from `GameConfig` |
 | `frame()` | Counts completed frames, starting at zero |
 | `down("left")` | True while a key is held |
 | `pressed("space")` | True on the first frame of a key press |
-| `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates |
+| `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates, outside the canvas over [the bars](#window-scaling) |
 | `down("mouse1")`, `pressed("mouse3")` | Read the left and right mouse buttons |
 
 Key names follow SDL and ignore case. Examples include `"a"`, `"enter"`, `"escape"`, and `"up"`. Windowed execution targets 60 frames per second. A slow frame can put the simulation behind real time.
+
+## Window scaling
+
+The canvas keeps the size passed to `window` or `GameConfig`. When the window or display has another size, `game.graphics.scaleMode(mode)` selects how the canvas fills it. Call it after the window opens, for example in `App.init`, or at any later time from a settings menu.
+
+| Mode | Behavior |
+| --- | --- |
+| `"fit"` | Default. Scale as far as the aspect ratio allows and center the canvas between black bars |
+| `"integer"` | Use the largest whole multiple that fits, for even pixels. Falls back to `"fit"` in a window smaller than the canvas |
+| `"stretch"` | Fill the whole window and ignore the aspect ratio |
+
+```rook
+import game
+import game.graphics as graphics
+
+fn main() {
+    window(320, 180, "Scaling", 2)
+    graphics.scaleMode("integer")
+    clear(0x171633)
+    present()
+}
+```
+
+The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()` report positions outside the canvas, either negative or at least the canvas size. They are not clamped, so hit tests miss as they should. Check the range before using the pointer as an array index. Screenshots always contain the canvas without bars.
 
 ## Replays and screenshots
 
@@ -216,7 +292,16 @@ rook run examples/moonkeep --headless --frames 550 \
   --input examples/moonkeep/perfect.input --screenshot moonkeep.png
 ```
 
-Expect `Moonkeep cleared: 9/9, falls: 0`. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
+Expect `Moonkeep cleared: 9/9, falls: 0`. [`touch.input`](../examples/moonkeep/touch.input) plays the same run on the on-screen controls. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
+
+Touches use `touch0=x,y` to `touch9=x,y` in logical canvas coordinates. List every held touch on each line. A touch missing from the next line is released. Replayed touches do not move the mouse, so add `mouse=x,y mouse1` when a game reads both.
+
+```text
+0 touch0=40,140
+10 touch0=60,140 touch1=284,140
+20 touch0=60,140
+30
+```
 
 ## 2D drawing
 
@@ -269,11 +354,11 @@ Animation frames occupy horizontal strips in a zero-indexed atlas. Call `animate
 
 ## Assets and audio
 
-Asset paths resolve relative to the project's `assets/` directory. For a standalone source file, put that directory beside the file. Bytecode and native executables look beside the program first, then one level up for programs in `out/`. Select another root with `--assets DIR`. PNG and WAV assets are cached by path until the runtime exits.
+Asset paths resolve relative to the project's `assets/` directory. For a standalone source file, put that directory beside the file. Bytecode and native executables look beside the program first, then one level up for programs in `out/`. Select another root with `--assets DIR`. PNG and WAV assets are cached by path until the runtime exits. [Watch mode](#hot-reload) reloads them when their files change.
 
 - `tone(frequencyHz, seconds)` plays a sine wave at 10–20,000 Hz for up to 10 seconds. The duration must be positive.
 - `sound("chime.wav")` loads a WAV clip. Pass the handle to `play(handle, volume)` with a volume from 0 to 1.
-- The mixer supports 16 simultaneous voices. A missing audio device leaves the game playable in silence.
+- The mixer supports 32 simultaneous voices. When all are busy, a new sound replaces the oldest one-shot effect before loops or streams, and the music bus last. A missing audio device leaves the game playable in silence.
 
 The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-example-assets) to reproduce them from C++.
 
@@ -288,7 +373,7 @@ Pass the same options to `rook run`, `castlevm`, or a bundled game.
 | `--renderer software` | Draw into an SDL surface on the CPU. |
 | `--render-stats` | Write the selected backend, frame count, and available driver and draw statistics to standard error. |
 
-The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering. Only a requested screenshot reads the pixels back to the CPU.
+The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering and the selected [scale mode](#window-scaling). Only a requested screenshot reads the pixels back to the CPU.
 
 To exercise the shaders without a window, run the following command on Linux with an EGL driver.
 

@@ -1,10 +1,68 @@
 import game
+import game.state as state
+import kit
 import level
+import screens
 
 class Moonkeep extends App {
-    override fn init() { this.setScene(Courtyard()) }
+    private var stack: state.SceneStack = state.SceneStack()
+    private var kit: [Kit] = []
+    private var active: [Courtyard] = []
+
+    override fn init() {
+        this.kit = [Kit()]
+        this.setScene(this.stack)
+        this.title()
+    }
+
+    // Leaving the window mid-run opens the pause menu, so play never resumes unannounced.
+    override fn pause() {
+        this.kit[0].music(false)
+        if this.active.length > 0 { this.menu(this.active[0]) }
+    }
+    override fn resume() {
+        this.kit[0].music(true)
+    }
+
+    private fn title() {
+        this.active.clear()
+        let screen = Title(this.kit[0])
+        screen.started.once(fn(dt: Float) { this.play(); this.stack.update(dt) })
+        this.stack.replace(screen)
+    }
+
+    private fn play() {
+        let run = Courtyard(this.kit[0])
+        run.paused.connect(fn(unused: Int) { this.menu(run) })
+        run.finished.once(fn(record: Bool) {
+            let screen = Cleared(this.kit[0], run, record)
+            screen.again.once(fn(unused: Int) { this.play() })
+            screen.exit.once(fn(unused: Int) { this.title() })
+            this.active.clear()
+            this.stack.replace(screen)
+        })
+        this.active = [run]
+        this.stack.replace(run)
+    }
+
+    private fn menu(run: Courtyard) {
+        this.active.clear()
+        let screen = PauseMenu(this.kit[0], run)
+        screen.chosen.once(fn(choice: Choice) {
+            this.stack.pop()
+            match choice {
+                Resume => { this.active = [run] }
+                Restart => { this.play() }
+                Title => { this.title() }
+            }
+        })
+        this.stack.push(screen)
+    }
+
+    override fn dispose() {
+        super.dispose()
+        this.kit[0].dispose()
+    }
 }
 
-fn main() {
-    run(Moonkeep(), 384, 216, "Moonkeep  /  Rook", 3)
-}
+fn main() { run(Moonkeep(), 384, 216, "Moonkeep  /  Rook", 3) }

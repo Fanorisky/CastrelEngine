@@ -5,6 +5,7 @@
 #include <deque>
 #include <future>
 #include <map>
+#include <ostream>
 #include <thread>
 #include <variant>
 
@@ -16,7 +17,22 @@ using Decoded =
     std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::ModelData>;
 using Key = std::pair<Assets::Kind, fs::path>;
 
-Decoded decode(const Key& key, const fs::path& root) {
+// A missing file has the default stamp.
+struct Stamp {
+    fs::file_time_type modified;
+    uintmax_t size = 0;
+    bool operator==(const Stamp&) const = default;
+};
+using Stamps = std::map<fs::path, Stamp>;
+Stamp stamp(const fs::path& path) {
+    std::error_code ec;
+    Stamp result;
+    result.modified = fs::last_write_time(path, ec);
+    if (!ec) result.size = fs::file_size(path, ec);
+    return ec ? Stamp{} : result;
+}
+
+Decoded decode(const Key& key, const fs::path& root, std::vector<fs::path>* visited = nullptr) {
     auto& [kind, path] = key;
     switch (kind) {
     case Assets::Texture:
@@ -29,7 +45,7 @@ Decoded decode(const Key& key, const fs::path& root) {
     case Assets::Json:
         return Documents::decode(path);
     case Assets::Mesh:
-        return castrel::readModel(path, root);
+        return castrel::readModel(path, root, visited);
     }
     throw std::runtime_error("unknown asset kind");
 }
@@ -94,8 +110,9 @@ struct Record {
     bool permanent = false;
     std::future<Decoded> task;
     std::string error;
-    fs::file_time_type modified;
-    std::map<fs::path, fs::file_time_type> dependencies;
+    // The last file versions tried, including versions that failed to load.
+    Stamp source;
+    Stamps dependencies;
     Clock::time_point start;
     double millis = 0;
 };
@@ -141,11 +158,11 @@ struct Assets::Storage {
             break;
         case Mesh: {
             auto& model = std::get<castrel::ModelData>(result);
-            std::map<fs::path, fs::file_time_type> times;
+            Stamps stamps;
             for (const auto& path : model.dependencies)
-                times.emplace(path, fs::last_write_time(path));
+                stamps.emplace(path, stamp(path));
             handle = scene().upload(std::move(model), old);
-            record.dependencies = std::move(times);
+            record.dependencies = std::move(stamps);
             break;
         }
         }
@@ -226,7 +243,7 @@ int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
     record.key = key;
     record.refs = 1;
     record.start = Clock::now();
-    record.modified = fs::last_write_time(key.second);
+    record.source = stamp(key.second);
     if (async)
         record.task = store->workers.start(key, store->root);
     else
@@ -269,31 +286,46 @@ void Assets::release(int64_t id) {
 bool Assets::reload(int64_t id) {
     auto& record = store->get(id);
     store->finish(record, true);
+    // Stamp before decoding, so a write that lands meanwhile triggers another attempt.
+    record.source = stamp(record.key.second);
+    auto dependencies = record.dependencies;
+    for (auto& [path, version] : dependencies)
+        version = stamp(path);
+    std::vector<fs::path> visited;
     try {
         record.start = Clock::now();
         auto canonical = resolve(record.key.second.lexically_relative(store->root));
         if (canonical != record.key.second) throw std::runtime_error("asset path changed");
-        auto modified = fs::last_write_time(canonical);
-        store->publish(record, decode(record.key, store->root));
-        record.modified = modified;
+        store->publish(record, decode(record.key, store->root, &visited));
+        for (auto& [path, version] : record.dependencies)
+            if (auto it = dependencies.find(path); it != dependencies.end()) version = it->second;
         return true;
     } catch (const std::exception& e) {
         record.error = e.what();
+        for (const auto& path : visited)
+            dependencies.try_emplace(path, stamp(path));
+        record.dependencies = std::move(dependencies);
         return false;
     }
 }
-int Assets::refresh() {
+int Assets::refresh(std::ostream* log) {
     int changed = 0;
     for (auto& [id, record] : store->assets) {
         if (record.task.valid() && !ready(id)) continue;
-        std::error_code ec;
-        auto timestamp = fs::last_write_time(record.key.second, ec);
-        bool dirty = ec || timestamp != record.modified;
+        bool dirty = stamp(record.key.second) != record.source;
         for (const auto& [path, previous] : record.dependencies) {
             if (dirty) break;
-            dirty = fs::last_write_time(path, ec) != previous || ec;
+            dirty = stamp(path) != previous;
         }
-        if (dirty && reload(id)) ++changed;
+        if (!dirty) continue;
+        const bool loaded = reload(id);
+        if (loaded) ++changed;
+        if (!log) continue;
+        auto name = record.key.second.lexically_relative(store->root).generic_string();
+        if (loaded)
+            *log << "[castrel] reloaded " << name << std::endl;
+        else
+            *log << "[castrel] keeping asset " << name << ": " << record.error << std::endl;
     }
     return changed;
 }
