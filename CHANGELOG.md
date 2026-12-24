@@ -15,6 +15,8 @@
   the `VIBRATE` permission in `rook.json`.
 - Add `game.save.directory`, the folder of a game's saves on each platform.
 - Keep saves in browsers after the page closes. They were lost on every reload.
+- Save games on Windows when the user folder has letters outside the system code
+  page, such as `C:\Users\José`.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any
   shape. Moonkeep uses it to cover the whole phone screen.
 - Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
