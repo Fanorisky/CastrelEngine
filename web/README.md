@@ -31,6 +31,10 @@ The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and e
 - `index.wasm`
 - `index.data` (preloaded `/game/game.rbc` + `/game/assets`)
 
+## Saves
+
+Saves are kept in the browser's IndexedDB, with a separate store for each page address. Clearing the site's data removes them. In a private window they last until it closes.
+
 ## Run Locally
 
 ```bash

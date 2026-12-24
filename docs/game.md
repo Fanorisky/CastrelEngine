@@ -16,14 +16,16 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.audio` | 32-voice stereo mixer, streaming music, buses, panning, pitch, seeking, and fades |
 | `game.camera` | Smooth follow, zoom, screen and world conversion, and camera shake |
 | `game.debug` | Frame time, renderer capabilities, draw counts, and bounds overlays |
+| `game.display` | Window size, fullscreen, vsync, screenshots, and the safe area of the display |
 | `game.events` | Typed signals with one-shot subscriptions and owner or group management |
 | `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, thick lines, and window scaling |
 | `game.input` | Keyboard, mouse, text, gamepads, action maps, analog axes, and deterministic replay |
 | `game.math` | Interpolation, movement, angles, and reproducible random streams |
 | `game.particles` | Bounded 2D emitters with lifetime, gravity, and color and size curves |
-| `game.save` | Typed save slots, JSON access, and user preferences |
+| `game.save` | Typed save slots, JSON access, user preferences, and the save folder |
 | `game.sprites` | Atlas regions, nine-slice panels, scene sprites, and animation clips |
 | `game.state` | Scene stack transitions, state machines, stopwatches, countdowns, and object pools |
+| `game.system` | Clipboard text and phone vibration |
 | `game.tasks` | Tick-based callbacks and coroutine scheduling with owner and group controls |
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
@@ -66,7 +68,7 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 `Sound` exposes loaded effects and `Music` streams longer tracks. `Voice` controls volume, pan, pitch, and playback position. `AudioBus` has independent volume, pause, resume, and stop controls. Fades and crossfades advance on simulation ticks, so recorded tests can reproduce voice state. The built-in `tone` function remains available for short synthesized cues.
 
-`SaveData` and `Preferences` store typed values as JSON under the platform user data directory. Writes replace the previous file atomically. JSON asset tickets also use atomic reload behavior.
+`SaveData` and `Preferences` store typed values as JSON under the platform user data directory. Writes replace the previous file atomically. [`save.directory`](#save-folder) returns the folder. JSON asset tickets also use atomic reload behavior.
 
 ### 3D models
 
@@ -277,7 +279,7 @@ With `"expand"`, the size passed to `window` is the smallest canvas. A 384×216 
 
 The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()` report positions outside the canvas, either negative or at least the canvas size. They are not clamped, so hit tests miss as they should. Check the range before using the pointer as an array index. Screenshots always contain the canvas without bars.
 
-## Fullscreen and safe area
+## Window and display
 
 `game.display` switches the window at run time. Set `GameConfig.fullscreen` to start in fullscreen.
 
@@ -286,6 +288,10 @@ The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()`
 | `setFullscreen(on)`, `toggleFullscreen()` | Enter or leave borderless fullscreen on the current display. Return `false` when the system refuses |
 | `fullscreen()` | True while the window is fullscreen |
 | `safeArea()` | Returns the `Box` of the canvas that is clear of notches, rounded corners and system bars |
+| `windowWidth()`, `windowHeight()` | The window size at the start of the frame, in window units |
+| `setWindowSize(width, height)` | Resize the window to 1–8192 units per side. The canvas follows the [scale mode](#window-scaling). In fullscreen the size applies on leaving. Returns `false` when the system keeps another size |
+| `setVsync(on)`, `vsync()` | Present on the display's refresh. `targetFPS` still limits the frame rate. `setVsync` returns `false` when the driver refuses |
+| `screenshot(path)` | Save the canvas as a PNG with everything drawn so far. Returns `false` when the file cannot be written |
 
 ```rook
 import game
@@ -298,12 +304,68 @@ fn main() {
         let safe = display.safeArea()
         clear(0x171633)
         text("SCORE 0", safe.x + 8, safe.y + 8, 0xffffff, 1)
+        if pressed("f12") { display.screenshot("score.png") }
         present()
     }
 }
 ```
 
-Android games always start fullscreen. Browsers only allow the change right after a key press or click. Headless runs have no window, so the calls return `false` and the safe area is the whole canvas.
+Take a screenshot after drawing the frame. Called from `App.update`, it saves the previous frame. An existing file is replaced, and missing folders are not created. Browsers download the picture under the last part of the path. On a phone, save to the [save folder](#save-folder), which other apps cannot open.
+
+Android games always start fullscreen, and their window size is fixed. Browsers only allow fullscreen right after a key press or click, and always use vsync. Headless runs have no window, so the calls that change it return `false` and the safe area is the whole canvas. Screenshots still work.
+
+## Clipboard and vibration
+
+| `game.system` | Behavior |
+| --- | --- |
+| `clipboard()` | Returns the clipboard text, or an empty string when there is none |
+| `setClipboard(text)` | Replace the clipboard text. Returns `false` when the system refuses |
+| `vibrate(seconds, strength)` | Run the phone's motor for up to 10 seconds with a strength from 0 to 1. A zero stops it. Returns `false` without a motor |
+
+```rook
+import game
+import game.system as system
+
+fn main() {
+    window(320, 180, "Room code", 2)
+    system.setClipboard("ROOM-42")
+    while running() {
+        if pressed("space") { system.vibrate(0.05, 0.6) }
+        clear(0x171633)
+        text(system.clipboard(), 8, 8, 0xffffff, 1)
+        present()
+        if frame() == 60 { quit() }
+    }
+}
+```
+
+On Android, `vibrate` needs `"permissions": ["VIBRATE"]` under `platforms.android` in `rook.json`. Browsers ignore the strength, and only some mobile browsers can vibrate. Desktops return `false`.
+
+Read the clipboard only when the player asks to paste. Browsers may ask for permission, and the game waits for the answer. If the player declines, `clipboard()` returns the last text the game copied. Replays and headless runs use a private clipboard, so their results do not depend on the computer.
+
+## Save folder
+
+`save.directory(gameName)` returns the folder that holds the game's `SaveData` files and creates it if needed. The path ends with a separator, so a file name can follow directly. The name takes letters, digits, underscores and hyphens.
+
+| Platform | Folder |
+| --- | --- |
+| Linux | `$XDG_DATA_HOME/Castrel/NAME/`, normally `~/.local/share/Castrel/NAME/` |
+| Windows | `%APPDATA%\Castrel\NAME\` |
+| Android | The app's private storage. Every name returns the same folder |
+| Browser | A folder in the browser's storage, separate for each page address |
+
+```rook
+import game
+import game.display as display
+import game.save as save
+
+fn main() {
+    window(320, 180, "Photo", 2)
+    clear(0x171633)
+    display.screenshot(save.directory("photo") + "photo.png")
+    present()
+}
+```
 
 ## Replays and screenshots
 

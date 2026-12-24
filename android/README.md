@@ -47,7 +47,7 @@ Describe the app in `rook.json`. Every field is optional.
 | `versionName`, `versionCode` | The project version and `1`. Raise `versionCode` for every published update |
 | `icon` | The SDL logo. Use a square PNG of 192 pixels or more |
 | `orientation` | `"landscape"`, or `"portrait"` or `"any"` |
-| `permissions` | None. Short names stand for `android.permission.NAME` |
+| `permissions` | None. Short names stand for `android.permission.NAME`. `system.vibrate` needs `"VIBRATE"`, which Android grants without asking the player |
 | `abis` | Every ABI in the runtime |
 
 Debug builds use the shared key in `~/.android/debug.keystore`. Sign a release with your own

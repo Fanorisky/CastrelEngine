@@ -109,6 +109,8 @@ jobs:
           [[ $(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed) == 1* ]]
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell settings put global window_animation_scale 0
+          # The launcher can stop responding on a slow runner, and its dialog would cover the game.
+          adb shell settings put global hide_error_dialogs 1
           adb shell input keyevent 82
           timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
       - name: Run a game on the emulator
@@ -128,6 +130,7 @@ jobs:
           adb logcat -d > moonkeep.log
           grep -q "launching Rook bytecode" moonkeep.log
           if grep "CastrelAndroid: fatal error\|runtime error: " moonkeep.log; then exit 1; fi
+          tests/device.sh build/rook
       - name: Collect emulator logs
         if: failure()
         run: |
