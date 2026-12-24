@@ -21,6 +21,7 @@ const summaries = {
   'game.math': 'Gameplay math and random number streams.',
   'game.particles': '2D particle emission and simulation.',
   'game.save': 'JSON data, preferences and save storage.',
+  'game.shader': 'Custom RKSL shaders for sprites, 3D materials and the screen.',
   'game.sprites': 'Sprite atlases, regions and animation.',
   'game.state': 'Scene stacks, state machines and timing utilities.',
   'game.system': 'Clipboard text and phone vibration.',

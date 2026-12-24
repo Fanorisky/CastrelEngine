@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelEngine VERSION 1.2.0 LANGUAGES C CXX)
+project(CastrelEngine VERSION 1.3.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")
@@ -29,11 +29,13 @@ if(CASTREL_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+set(CASTREL_RKSL_SOURCES src/rksl/parse.cpp src/rksl/check.cpp src/rksl/emit.cpp src/rksl/artifact.cpp)
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
-    src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
+    src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp
+    src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
 if(WIN32)
     target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)
 endif()
@@ -87,6 +89,22 @@ install(FILES templates/game.rook DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-tem
 install(FILES extensions/frame/native/castrel/frame.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
 install(DIRECTORY extensions/frame DESTINATION extensions)
 
+# The shader compiler works without the engine, as a library and as a CLI.
+add_library(castrel_rksl STATIC ${CASTREL_RKSL_SOURCES})
+add_library(CastrelEngine::castrel_rksl ALIAS castrel_rksl)
+target_compile_features(castrel_rksl PUBLIC cxx_std_20)
+target_link_libraries(castrel_rksl PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)
+add_executable(rkslc tools/rksl/main.cpp)
+target_link_libraries(rkslc PRIVATE castrel_rksl)
+target_compile_definitions(rkslc PRIVATE CASTREL_VERSION="${PROJECT_VERSION}")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(castrel_rksl PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(rkslc PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+install(TARGETS castrel_rksl EXPORT CastrelEngineTargets)
+install(TARGETS rkslc RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES src/rksl/rksl.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
+
 # `rook --target android` starts this tool, which sits beside the CLI in the SDK.
 add_executable(castrel_android tools/android/main.cpp)
 target_compile_features(castrel_android PRIVATE cxx_std_20)
@@ -97,7 +115,7 @@ target_compile_options(castrel_android PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(castrel_android PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
     CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36
     CASTREL_ANDROID_DATA="${castrel_android_data}")
-target_link_libraries(castrel_android PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
+target_link_libraries(castrel_android PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json)
 set_target_properties(castrel_android PROPERTIES OUTPUT_NAME rook-platform-android
     RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
 install(TARGETS castrel_android RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -115,7 +133,7 @@ file(RELATIVE_PATH castrel_web_data "${CMAKE_INSTALL_FULL_BINDIR}"
 target_compile_definitions(castrel_web_tool PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
     CASTREL_WEB_DATA="${castrel_web_data}")
 find_package(Threads REQUIRED)
-target_link_libraries(castrel_web_tool PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(castrel_web_tool PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json Threads::Threads)
 if(WIN32)
     target_link_libraries(castrel_web_tool PRIVATE ws2_32)
 endif()

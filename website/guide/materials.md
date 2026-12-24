@@ -67,6 +67,7 @@ fn main() { run(Shelf(), 640, 360, "Shelf", 2) }
 | `surface(roughness, metallic)` | Change both values |
 | `glow(color, strength)` | Shine in the dark. It does not light other objects |
 | `transparent(alpha)` | See-through, from 0 to 1 |
+| `shade(shader)` | Draw with a [custom shader](/guide/shaders#a-shader-for-3d-objects) |
 | `mask(cutoff)` | Cut out pixels whose alpha is below the cutoff, for leaves and fences |
 
 Prefer `mask` to `transparent` where you can. Cut-out objects always sort correctly, and they cast shadows with [OpenGL](/guide/performance#renderers).

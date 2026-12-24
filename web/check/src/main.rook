@@ -1,0 +1,112 @@
+import bytes
+import collections
+import core
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.shader as shader
+import strings
+import three
+import three.material as material
+import three.mesh as mesh
+import websocket
+
+async fn receive(peer: websocket.Connection) -> websocket.Message {
+    return match await peer.receive() {
+        Ok(message) => message
+        Err(error) => websocket.Message.Text(error)
+    }
+}
+
+async fn talk(address: String) -> String {
+    let headers = collections.Map<String, String>()
+    match await websocket.connect("ws://127.0.0.1:1") {
+        Ok(_) => { return "connected to a closed port" }
+        Err(error) => { if !strings.contains(error, "could not connect") { return error } }
+    }
+    headers.set("X-Token", "1")
+    match await websocket.connectWith(address, headers, "") {
+        Ok(_) => { return "sent a header" }
+        Err(error) => { if !strings.contains(error, "cannot send the header") { return error } }
+    }
+    match await websocket.connect(address) {
+        Err(error) => { return error }
+        Ok(peer) => {
+            for text in ["héllo 🎮", "", strings.repeat("long ", 60000)] {
+                await peer.send(text)
+                if await receive(peer) != websocket.Message.Text(text) { return "text echo" }
+            }
+            let data = [0, 255, 128, 10]
+            match bytes.fromArray(data) {
+                Ok(value) => { await peer.sendBytes(value) }
+                Err(error) => { return error }
+            }
+            match await receive(peer) {
+                Binary(value) => {
+                    if value.length != 4 || bytes.get(value, 1) != 255 || bytes.get(value, 2) != 128 { return "binary echo" }
+                }
+                _ => { return "binary kind" }
+            }
+            await peer.ping()
+            await peer.send("bye")
+            match await receive(peer) {
+                Closed(code, reason) => { if code != 4001 || reason != "server left" { return reason } }
+                _ => { return "close" }
+            }
+        }
+    }
+    return "ok"
+}
+
+async fn playing(address: String, frames: [Int]) -> String {
+    // The loop keeps drawing while this task waits for the server.
+    let result = await talk(address)
+    if frames[0] == 0 { return "the game stopped while waiting" }
+    return result
+}
+
+fn status(result: String) -> Int {
+    if result == "ok" { return 0x00ff00 }
+    if result == "" { return 0x0000ff }
+    return 0xff0000
+}
+
+async fn main() {
+    window(120, 64, "Web check", 1)
+    let address = strings.trim(assets.readText("server.txt"))
+    // Waiting in main must let the page run as well.
+    let early = await talk(address)
+    print("early: ${early}")
+    let frames = [0]
+    let task = playing(address, frames)
+    var late = ""
+
+    let test = shader.load("semantics.rksl")
+    test.setTexture("image", texture("pair.png"))
+    test.setMatrix("turn", [1.0, 0.0, 0.0, 1.0])
+    let mirror = shader.load("mirror.rksl")
+    let world = GpuScene3D()
+    world.camera.eye = Vec3(0, 0, -4)
+    world.sky.background = false
+    world.sky.shadowSize = 256
+    world.sky.shadowRadius = 4
+    let cube = mesh.cube().mesh
+    let look = material.pbr(0xffffff, 0.5, 0).shade(shader.load("flat.rksl"))
+    while running() {
+        frames[0] += 1
+        if !task.done() { task.resume() }
+        else if late == "" { late = await task; print("late: ${late}") }
+        clear(0)
+        world.begin()
+        world.draw(cube, Vec3(), Vec3(), Vec3(1, 1, 1), look)
+        world.end()
+        gfx.push()
+        test.use()
+        gfx.rectangle(10, 10, 20, 20, gfx.Color())
+        gfx.pop()
+        rect(80, 10, 10, 20, status(early))
+        rect(100, 10, 10, 20, status(late))
+        mirror.apply()
+        present()
+    }
+}

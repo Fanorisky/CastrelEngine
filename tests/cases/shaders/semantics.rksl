@@ -1,0 +1,76 @@
+// Draws green when every operation gives the documented result.
+shader Semantics {
+    uniform texture: Sampler2D
+    uniform image: Sampler2D
+    uniform flag: Bool = true
+    uniform count: Int = -7
+    uniform scale: Float = 1.5
+    uniform pair: Vec2 = Vec2(1, 2)
+    uniform triple: Vec3 = Vec3(3)
+    uniform matrix: Mat3 = Mat3(1, 2, 3, 4, 5, 6, 7, 8, 9)
+    uniform turn: Mat2
+    uniform view: Mat4 = Mat4(2)
+    varying corner: Vec2
+    varying fixed: Float
+    const LIMIT = 4
+    const HALF: Float = 1 / 2.0
+    const AXES = Vec3(1, HALF, sin(0))
+
+    fn near(a: Float, b: Float) -> Bool { return abs(a - b) < 0.0001 }
+    fn same(a: Vec3, b: Vec3) -> Bool { return length(a - b) < 0.0001 }
+    fn sum(limit: Int) -> Int {
+        var total = 0
+        for i in 0..limit {
+            if i == 2 { continue }
+            if i > 5 { break }
+            total += i
+        }
+        var i = 0
+        while i < 3 { i += 1; total += 100 }
+        return total
+    }
+    fn shadowed(x: Float) -> Float {
+        var y = x
+        { let y = x * 10; if y > 1000 { return 0 } }
+        if x > 1 { let x = 5.0; y += x } else if x < 0 { y = -1 } else { y = 0 }
+        return y
+    }
+    fn passes(input: SpriteInput) -> Bool {
+        if sum(10) != 313 || sum(LIMIT) != 304 { return false }
+        if count % 3 != -1 || count / 2 != -3 || abs(count) != 7 || sign(count) != -1 { return false }
+        if !flag || int(2.9) != 2 || int(-2.9) != -2 || !near(float(count) + scale, -5.5) { return false }
+        if !near(shadowed(2), 7) || !near(shadowed(-3), -1) || !near(shadowed(0.5), 0) { return false }
+        var v = Vec4(pair, 3, 4)
+        v.zw += Vec2(1, 1)
+        v[0] = 9
+        v.y *= 2
+        if v != Vec4(9, 4, 4, 5) || v.wzyx.x != 5 || v.rgb != Vec3(9, 4, 4) { return false }
+        // Matrices hold columns, so the first column is (1, 2, 3).
+        if matrix[0] != Vec3(1, 2, 3) || !same(matrix * triple, Vec3(36, 45, 54)) { return false }
+        if !same(triple * matrix, Vec3(18, 45, 72)) || matrix[count] != matrix[0] { return false }
+        if turn * pair != pair || (view * Vec4(1)).w != 2 || determinant(turn) != 1 { return false }
+        if !near(round(2.5), 3) || !near(round(-2.5), -2) || !near(fract(-0.25), 0.75) { return false }
+        if !near(mod(-1, 4), 3) || !near(atan2(1, 0), 1.5707963) || !near(saturate(7), 1) { return false }
+        if clamp(Vec3(-1, 0.5, 2), 0, 1) != Vec3(0, 0.5, 1) || max(count, 3) != 3 { return false }
+        if select(flag, 1, 2) != 1 || mix(Vec2(0, 2), Vec2(4), HALF) != Vec2(2, 3) { return false }
+        if AXES != Vec3(1, 0.5, 0) || textureSize(image) != Vec2(2, 1) { return false }
+        // The first row of an image is at the top, and coordinates repeat.
+        if sample(image, Vec2(0.25, 0.5)) != Vec4(1, 0, 0, 1) { return false }
+        if sample(image, Vec2(1.75, 0.5)) != Vec4(0, 0, 1, 1) { return false }
+        if sample(texture, input.uv) != Vec4(1) { return false }
+        // The rectangle covers pixels 10 to 30.
+        if !near(input.position.x, 10 + corner.x * 20) || !near(fixed, 0.25) { return false }
+        return near(ddx(input.position.x), 1) && input.color.a == 1
+    }
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        corner = (input.position - Vec2(10)) / 20
+        fixed = 0.5
+        fixed *= HALF
+        return input.position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        if passes(input) { return Vec4(0, 1, 0, 1) }
+        return Vec4(1, 0, 0, 1)
+    }
+}

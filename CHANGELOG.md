@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (unreleased)
+
+- Add custom shaders in RKSL, the Rook Shading Language. One `.rksl` file draws
+  sprites, changes 3D materials or filters the whole screen on OpenGL, OpenGL ES
+  and WebGL. `game.shader` checks names and types of uniforms, and `three.material`
+  takes a shader with `shade`. A failed hot reload keeps the last working shader.
+- Add the `rkslc` compiler to the SDK. `rook build` compiles shaders for web and
+  Android games and stops when one has an error.
+- Connect to WebSocket servers from browser games with `websocket.connect`.
+- Let the page run while a browser game waits with `await` outside its game loop.
+- Read text files with `assets.readText`, and replace all cells of a `TileLayer`
+  with `load`.
+- Use Rook 2.3 with hash maps, sets, sorting, and modules for text, math, dates,
+  encoding and digests.
+
 ## 1.2.0 (unreleased)
 
 - Draw Android games on the GPU with OpenGL ES 3, including shadows, material maps

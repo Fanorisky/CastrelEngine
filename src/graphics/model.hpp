@@ -17,6 +17,7 @@ struct Material {
     int alphaMode = Mask;
     float normalScale = 1, occlusionStrength = 1;
     bool wireframe = false, unlit = false;
+    int64_t shader = 0;
     void validate() const;
 };
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelWeb VERSION 1.2.0 LANGUAGES C CXX)
+project(CastrelWeb VERSION 1.3.0 LANGUAGES C CXX)
 
 if(NOT EMSCRIPTEN)
     message(FATAL_ERROR "Configure CastrelEngine/web with Emscripten (emcmake cmake ...)")
@@ -59,6 +59,11 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/graphics/gltf.cpp"
     "${CASTREL_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_ROOT}/src/graphics/pipeline.cpp"
+    "${CASTREL_ROOT}/src/graphics/shading.cpp"
+    "${CASTREL_ROOT}/src/rksl/parse.cpp"
+    "${CASTREL_ROOT}/src/rksl/check.cpp"
+    "${CASTREL_ROOT}/src/rksl/emit.cpp"
+    "${CASTREL_ROOT}/src/rksl/artifact.cpp"
 )
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)

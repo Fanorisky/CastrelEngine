@@ -5,6 +5,7 @@ import game.audio as audio
 import game.save as save
 import game.text as fonts
 import game.sprites as sprites
+import game.shader as shaders
 
 const TEXTURE = 0
 const SOUND = 1
@@ -12,6 +13,7 @@ const MUSIC = 2
 const FONT = 3
 const JSON = 4
 const MESH = 5
+const SHADER = 6
 
 extern fn castrelAsset(kind: Int, path: String, background: Bool) -> Int
 extern fn castrelReady(id: Int) -> Bool
@@ -23,6 +25,7 @@ extern fn castrelReload(id: Int) -> Bool
 extern fn castrelRefresh() -> Int
 extern fn castrelAssets() -> Int
 extern fn castrelLoadTime(id: Int) -> Float
+extern fn castrelAssetText(path: String) -> String
 
 class Texture2D {
     var handle: Int
@@ -79,6 +82,11 @@ class Ticket {
         assert(this.kind == JSON, "expected JSON")
         return save.Json(this.handle())
     }
+    // Every call returns a shader with its own uniform values.
+    fn shader() -> shaders.Shader {
+        assert(this.kind == SHADER, "expected shader")
+        return shaders.Shader(castrelShaderInstance(this.handle()))
+    }
 }
 
 class AssetManager {
@@ -114,6 +122,7 @@ class AssetManager {
     fn font(path: String, size: Int) -> fonts.Font { return this.load(FONT, path).font(size) }
     fn mesh(path: String) -> Mesh3DModel { return this.load(MESH, path).mesh() }
     fn json(path: String) -> save.Json { return this.load(JSON, path).json() }
+    fn shader(path: String) -> shaders.Shader { return this.load(SHADER, path).shader() }
 
     fn ready() -> Bool {
         var loaded = true
@@ -149,5 +158,8 @@ class AssetManager {
         this.compactAt = 256
     }
 }
+
+// Read a UTF-8 file from the asset directory.
+fn readText(path: String) -> String { return castrelAssetText(path) }
 
 fn cached() -> Int { return castrelAssets() }

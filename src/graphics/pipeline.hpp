@@ -1,5 +1,7 @@
 #pragma once
 #include "scene.hpp"
+#include "shading.hpp"
+#include <unordered_map>
 
 namespace castrel {
 class Pipeline {
@@ -13,19 +15,37 @@ class Pipeline {
     Program lit, depth, sky;
     struct Pass {
         GLint matrix, textured, alphaMode;
-        explicit Pass(const Program&);
-    } colorPass, shadowPass;
+        Pass(const Program&, bool complete);
+    };
     struct Atmosphere {
         GLint zenith, horizon, sun, radiance;
-        explicit Atmosphere(const Program&);
+        Atmosphere(const Program&, bool complete);
         void set(const Sky&) const;
-    } colors, background;
-    GLint eye, lightCount, positions, powers, directions, shadows, lightMatrix, ambient, fog, view;
-    GLint surfaceMapEnabled, normalMapEnabled, emissionMapEnabled, occlusionMapEnabled;
-    GLint unlit, slope, inner, fogRange, shadowBias, usePanorama;
+    };
+    // The inputs of a program that lights surfaces.
+    struct Lit {
+        Pass pass;
+        Atmosphere colors;
+        GLint eye, lightCount, positions, powers, directions, shadows, lightMatrix, ambient, fog;
+        GLint surfaceMapEnabled, normalMapEnabled, emissionMapEnabled, occlusionMapEnabled;
+        GLint unlit, inner, fogRange, shadowBias;
+        Lit(const Program&, bool complete);
+    } surfaces;
+    Pass shadowPass;
+    Atmosphere background;
+    GLint view, slope, usePanorama;
+    struct Custom {
+        std::optional<Lit> color, shadow;
+        // The frames whose uniforms the programs hold.
+        uint64_t colorFrame = 0, shadowFrame = 0, used = 0;
+    };
+    std::unordered_map<uint64_t, Custom> customs;
+    uint64_t frames = 0, surfacesFrame = 0;
     std::vector<Instance> staging;
 
     void setupShadow(int size);
+    void illuminate(const Lit&, const View&, const Matrix&) const;
+    const Lit& select(int64_t shader, const View&, bool shadowPass);
     void batches(const View& frame, bool shadowPass);
 
   public:

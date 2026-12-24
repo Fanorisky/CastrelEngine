@@ -30,6 +30,7 @@ class Canvas {
         SDL_Rect clip{-1, -1, -1, -1};
         int blend = 1;
         double opacity = 1;
+        int64_t shader = 0;
     };
     State state;
     std::vector<State> stack;
@@ -57,13 +58,16 @@ class Canvas {
     void release(int64_t handle);
     const Sprite& image(int64_t handle) const;
     bool active() const {
-        return !stack.empty() || state.blend != 1 || state.opacity != 1 || state.clip.w >= 0;
+        return !stack.empty() || state.blend != 1 || state.opacity != 1 || state.clip.w >= 0 ||
+               state.shader;
     }
     void push(Affine local = {});
     void pop();
     void clip(double x, double y, double w, double h);
     void blend(int64_t mode);
     void opacity(double alpha);
+    void shader(int64_t instance) { state.shader = instance; }
+    int64_t shader() const { return state.shader; }
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
     void segment(Point2 from, Point2 to, double thickness, uint32_t rgb, double alpha);
     // One local unit is one tile pixel, starting at the given position.

@@ -1,0 +1,6 @@
+shader Plain {
+    uniform texture: Sampler2D
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return sample(texture, input.uv) * input.color
+    }
+}

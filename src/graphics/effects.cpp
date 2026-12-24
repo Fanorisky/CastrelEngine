@@ -1,5 +1,6 @@
 #include "effects.hpp"
 #include "shaders.hpp"
+#include "shading.hpp"
 #include <stdexcept>
 
 namespace castrel {
@@ -140,6 +141,7 @@ void Effects::restore() {
     LostNames names;
     lost.clear();
     filter.reset();
+    corners.reset();
     copy.reset();
     bright.reset();
     blur.reset();
@@ -184,6 +186,38 @@ void Effects::release(int64_t id) {
     if (id == active) throw std::runtime_error("finish the render target before releasing it");
     targets.erase(id);
 }
+void Effects::copyCanvas(bool flipped) {
+    const int w = device.width, h = device.height;
+    if (!copy || copy->width != w || copy->height != h) {
+        copy = std::make_unique<Target>(w, h, false);
+        bright.reset();
+        blur.reset();
+        device.state.forget();
+    }
+    device.bindCanvas();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy->frame);
+    glBlitFramebuffer(0, 0, w, h, 0, flipped ? h : 0, w, flipped ? 0 : h, GL_COLOR_BUFFER_BIT,
+                      GL_NEAREST);
+    device.state.toggle(GL_DEPTH_TEST, false);
+    device.state.blend(0);
+    device.state.toggle(GL_CULL_FACE, false);
+}
+void Effects::apply(int64_t shader) {
+    device.shading->require(shader, rksl::Kind::Screen);
+    device.flush();
+    // Images start at the top left, unlike the canvas.
+    copyCanvas(true);
+    if (!corners) {
+        corners.emplace();
+        device.state.forget();
+    }
+    device.bindCanvas();
+    device.state.bind(*corners);
+    glUniform2f(device.shading->bind(shader).area, float(device.width), float(device.height));
+    sample(device, 0, copy->color);
+    draw(device);
+    checkFrame("applying a screen shader");
+}
 void Effects::apply(const Grade& settings) {
     if (!(settings.bloom >= 0 && settings.bloom <= 8 && settings.threshold >= 0 &&
           settings.threshold <= 1 && settings.vignette >= 0 && settings.vignette <= 1 &&
@@ -198,24 +232,13 @@ void Effects::apply(const Grade& settings) {
     }
     auto& pass = *filter;
     int w = device.width, h = device.height;
-    if (!copy || copy->width != w || copy->height != h) {
-        copy = std::make_unique<Target>(w, h, false);
-        bright.reset();
-        blur.reset();
-        state.forget();
-    }
+    copyCanvas(false);
     if (settings.bloom > 0 && !bright) {
         int bw = (w + 1) / 2, bh = (h + 1) / 2;
         bright = std::make_unique<Target>(bw, bh, false);
         blur = std::make_unique<Target>(bw, bh, false);
         state.forget();
     }
-    device.bindCanvas();
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy->frame);
-    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    state.toggle(GL_DEPTH_TEST, false);
-    state.blend(0);
-    state.toggle(GL_CULL_FACE, false);
     state.bind(pass.layout);
     if (settings.bloom > 0) {
         state.use(pass.soften);

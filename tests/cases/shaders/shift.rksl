@@ -1,0 +1,6 @@
+shader Shift {
+    uniform offset: Vec2
+    uniform tint: Vec4 = Vec4(1)
+    vertex fn main(input: SpriteVertex) -> Vec2 { return input.position + offset }
+    fragment fn main(input: SpriteInput) -> Vec4 { return tint }
+}

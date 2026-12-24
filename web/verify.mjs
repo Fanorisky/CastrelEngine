@@ -1,27 +1,7 @@
 #!/usr/bin/env node
-import http from 'node:http';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_PATH,
-    'playwright',
-    path.join(os.homedir(), '.cache/castrel-toolchains/browser-test/node_modules/playwright'),
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try {
-      return require(candidate);
-    } catch {
-      // try next
-    }
-  }
-  throw new Error('Playwright module not found. Set PLAYWRIGHT_PATH or install playwright.');
-}
+import { launchChromium, loadPlaywright, startServer } from './browser.mjs';
 
 const args = process.argv.slice(2);
 let distDir = '/tmp/castrel-web-build/dist';
@@ -43,53 +23,11 @@ if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   process.exit(1);
 }
 
-const mimeTypes = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.data': 'application/octet-stream',
-  '.png': 'image/png',
-  '.css': 'text/css; charset=utf-8',
-};
-
-function startServer(root) {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const urlPath = (req.url || '/').split('?')[0];
-      const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-      const fullPath = path.resolve(root, rel);
-      if (!fullPath.startsWith(root) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const ext = path.extname(fullPath);
-      res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
-      fs.createReadStream(fullPath).pipe(res);
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, url: `http://127.0.0.1:${addr.port}/` });
-    });
-  });
-}
-
 async function run() {
-  const { chromium, devices } = loadPlaywright();
+  const { devices } = loadPlaywright();
   const { server, url: root } = await startServer(distDir);
   const url = root + (compat ? '?compat' : '');
-  const browser = await chromium.launch({
-    headless: true,
-    args: [
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-webgl',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-      '--autoplay-policy=no-user-gesture-required',
-    ],
-  });
+  const browser = await launchChromium();
 
   const consoleErrors = [];
   const pageErrors = [];

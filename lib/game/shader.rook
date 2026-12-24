@@ -1,0 +1,64 @@
+namespace game.shader
+import game
+
+extern fn castrelShader(path: String) -> Int
+extern fn castrelShaderInstance(program: Int) -> Int
+extern fn castrelShaderCopy(handle: Int) -> Int
+extern fn castrelShaderFree(handle: Int)
+extern fn castrelShaderSet(handle: Int, name: String, kind: Int, values: [Float])
+extern fn castrelShaderImage(handle: Int, name: String, image: Int, smooth: Bool)
+extern fn castrelShaderUse(handle: Int)
+extern fn castrelShaderApply(handle: Int) -> Bool
+
+// The software renderer checks shaders but draws with the default look.
+fn supported() -> Bool { return hasGPU() }
+
+// A compiled RKSL file with its own uniform values.
+class Shader {
+    var handle: Int
+
+    fn setBool(name: String, value: Bool) {
+        var number = 0.0
+        if value { number = 1.0 }
+        castrelShaderSet(this.handle, name, 1, [number])
+    }
+    fn setInt(name: String, value: Int) { castrelShaderSet(this.handle, name, 2, [float(value)]) }
+    fn setFloat(name: String, value: Float) { castrelShaderSet(this.handle, name, 3, [value]) }
+    fn setVec2(name: String, x: Float, y: Float) { castrelShaderSet(this.handle, name, 4, [x, y]) }
+    fn setVec3(name: String, x: Float, y: Float, z: Float) {
+        castrelShaderSet(this.handle, name, 5, [x, y, z])
+    }
+    fn setVec4(name: String, x: Float, y: Float, z: Float, w: Float) {
+        castrelShaderSet(this.handle, name, 6, [x, y, z, w])
+    }
+    // Fill a Vec3 or Vec4 uniform from 0xRRGGBB.
+    fn setColor(name: String, rgb: Int, alpha: Float = 1) {
+        castrelShaderSet(this.handle, name, 0, [float(rgb / 65536 % 256) / 255.0,
+            float(rgb / 256 % 256) / 255.0, float(rgb % 256) / 255.0, alpha])
+    }
+    // Set a Mat2, Mat3, or Mat4 from 4, 9, or 16 numbers, one column after another.
+    fn setMatrix(name: String, values: [Float]) {
+        var kind = 9
+        if values.length == 4 { kind = 7 }
+        if values.length == 9 { kind = 8 }
+        castrelShaderSet(this.handle, name, kind, values)
+    }
+    // Bind an image. Zero restores the plain white default.
+    fn setTexture(name: String, image: Int, smooth: Bool = false) {
+        castrelShaderImage(this.handle, name, image, smooth)
+    }
+
+    // Draw the following 2D shapes and sprites with this shader. gfx.pop() restores the
+    // shader that was active at the matching gfx.push().
+    fn use() { castrelShaderUse(this.handle) }
+    // Redraw the canvas through a screen shader. Returns false without a GPU.
+    fn apply() -> Bool { return castrelShaderApply(this.handle) }
+    // Share the program, but keep separate uniform values.
+    fn copy() -> Shader { return Shader(castrelShaderCopy(this.handle)) }
+    fn dispose() {
+        if this.handle != 0 { castrelShaderFree(this.handle); this.handle = 0 }
+    }
+}
+
+fn load(path: String) -> Shader { return Shader(castrelShader(path)) }
+fn reset() { castrelShaderUse(0) }

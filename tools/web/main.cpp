@@ -74,7 +74,7 @@ std::string pack(const fs::path& bytecode, const fs::path& assets) {
     Json index = Json::array();
     std::string content;
     auto add = [&](const std::string& name, const fs::path& path) {
-        const auto data = read(path);
+        const auto data = isShader(path) ? shaderArtifact(path, name) : read(path);
         index.push_back({name, data.size()});
         content += data;
     };

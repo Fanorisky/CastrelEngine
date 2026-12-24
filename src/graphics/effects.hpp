@@ -26,7 +26,9 @@ class Effects {
     std::map<int64_t, Target> targets;
     std::unique_ptr<Filter> filter;
     std::unique_ptr<Target> copy, bright, blur;
+    std::optional<Layout> corners;
     Target& get(int64_t id);
+    void copyCanvas(bool flipped);
 
   public:
     explicit Effects(Device&);
@@ -40,5 +42,7 @@ class Effects {
     void blit(int64_t id, int x, int y, int width, int height);
     void release(int64_t id);
     void apply(const Grade& settings);
+    // Redraws the canvas through a screen shader.
+    void apply(int64_t shader);
 };
 } // namespace castrel

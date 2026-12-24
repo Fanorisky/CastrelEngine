@@ -8,7 +8,8 @@ Put images, sounds, fonts and models in the project's `assets` folder and refer 
 | Sound and music | WAV and Ogg Vorbis, mono or stereo |
 | Fonts | TrueType and OpenType |
 | Models | OBJ, glTF 2.0 and GLB |
-| Data | JSON up to 16 MiB |
+| Data | JSON up to 16 MiB, and any UTF-8 text |
+| Shaders | [RKSL](/guide/shaders) |
 
 ## Files for the examples
 
@@ -98,7 +99,7 @@ class Loading extends App {
 fn main() { run(Loading(), 320, 180, "Loading", 3) }
 ```
 
-The kinds are `TEXTURE`, `SOUND`, `MUSIC`, `FONT`, `JSON` and `MESH`. Turn a finished ticket into a usable object with `texture()`, `sound()`, `music()`, `font(pixels)`, `json()` or `mesh()`. Calling one of these on an unfinished ticket waits for it.
+The kinds are `TEXTURE`, `SOUND`, `MUSIC`, `FONT`, `JSON`, `MESH` and `SHADER`. Turn a finished ticket into a usable object with `texture()`, `sound()`, `music()`, `font(pixels)`, `json()`, `mesh()` or `shader()`. Calling one of these on an unfinished ticket waits for it.
 
 A broken file never becomes ready. Check `ticket.error()`, which is empty when all is well. In a browser, preloading works the same way but the decoding happens at once.
 
@@ -127,7 +128,7 @@ Do not use anything a manager loaded, including music and JSON, after it was cle
 
 | Method | Effect |
 | --- | --- |
-| `texture(path)`, `sound(path)`, `music(path)`, `font(path, pixels)`, `mesh(path)`, `json(path)` | Load now and return the object |
+| `texture(path)`, `sound(path)`, `music(path)`, `font(path, pixels)`, `mesh(path)`, `json(path)`, `shader(path)` | Load now and return the object |
 | `preload(kind, path)` | Load in the background and return a ticket |
 | `ready()` | True when every ticket is ready |
 | `unload(kind, path)` | Release one reference to a file |
@@ -148,6 +149,10 @@ let x = level.getInt("/start/x", 0)
 let first = level.getInt("/enemies/0", 1)
 ```
 
+## Read a text file
+
+`assets.readText(path)` returns the contents of a UTF-8 file in the `assets` folder. Use it for formats that a package reads, or for your own.
+
 ## See changes while the game runs
 
-With `rook run --watch`, changed images, sounds and fonts are replaced in the running game. If the new file is broken, the old one stays and the terminal says why.
+With `rook run --watch`, changed images, sounds, fonts and shaders are replaced in the running game. If the new file is broken, the old one stays and the terminal says why.

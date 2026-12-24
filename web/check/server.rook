@@ -1,0 +1,32 @@
+import core
+import io
+import tcp
+import websocket
+
+async fn echo(peer: websocket.Connection) {
+    while true {
+        match await peer.receive() {
+            Ok(message) => {
+                match message {
+                    Text(text) => {
+                        if text == "bye" { await peer.closeWith(4001, "server left"); return }
+                        await peer.send(text)
+                    }
+                    Binary(data) => { await peer.sendBytes(data) }
+                    Closed(_, _) => { return }
+                }
+            }
+            Err(_) => { return }
+        }
+    }
+}
+
+async fn main() {
+    match tcp.listen("127.0.0.1", 0) {
+        Ok(listener) => {
+            io.write("ws://127.0.0.1:${listener.port}\n")
+            await websocket.serve(listener, echo)
+        }
+        Err(error) => { assert(false, error) }
+    }
+}

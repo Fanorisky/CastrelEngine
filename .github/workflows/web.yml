@@ -42,6 +42,10 @@ jobs:
             node web/verify.mjs --dist moonkeep --screenshot check/moonkeep.png
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
             node web/verify.mjs --dist moonkeep --compat --phone --screenshot check/phone.png
+      - name: Check shaders and WebSocket in Chromium
+        run: |
+          PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
+            node web/check.mjs --rook "$RUNNER_TEMP/sdk/bin/rook" --screenshot check/shaders.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

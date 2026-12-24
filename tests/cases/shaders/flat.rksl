@@ -1,0 +1,5 @@
+shader Flat {
+    uniform lift: Float
+    vertex fn main(input: SurfaceVertex) -> Vec3 { return input.position + Vec3(0, lift, 0) }
+    fragment fn main(input: SurfaceInput) -> Vec4 { return Vec4(1, 0, 1, 1) }
+}

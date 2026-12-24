@@ -110,6 +110,8 @@ def main(root):
     game = root / "game folder"
     (game / "assets/art").mkdir(parents=True)
     (game / "assets/art/hero.png").write_text("hero")
+    (game / "assets/look.rksl").write_text(
+        "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }")
     (game / "assets/link").symlink_to(root)
     (game / "icon.png").write_bytes(PNG)
     log = root / "log"
@@ -148,7 +150,8 @@ def main(root):
         assert {"classes.dex", "assets/castrel/game.rbc", "assets/castrel/assets/art/hero.png",
                 "lib/arm64-v8a/libmain.so", "lib/x86_64/libSDL3.so",
                 "assets/licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png"} <= names
-        assert apk.read("assets/castrel/assets.txt") == b"art/hero.png\n"
+        assert apk.read("assets/castrel/assets.txt") == b"art/hero.png\nlook.rksl\n"
+        assert json.loads(apk.read("assets/castrel/assets/look.rksl"))["name"] == "Look"
         assert apk.getinfo("lib/arm64-v8a/libmain.so").compress_type == zipfile.ZIP_STORED
         assert b'package="org.castrel.demo"' in apk.read("AndroidManifest.xml")
         assert b"--debug-mode" in apk.read("link.txt")

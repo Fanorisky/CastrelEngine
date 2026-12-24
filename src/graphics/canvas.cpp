@@ -165,7 +165,7 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
     triangleCount += vertices.size() / 3;
     if (gpu) {
         gpu->activate();
-        gpu->geometry(vertices, handle, state.blend, state.clip);
+        gpu->geometry(vertices, handle, state.blend, state.clip, state.shader);
         return;
     }
     static constexpr SDL_BlendMode modes[] = {SDL_BLENDMODE_NONE, SDL_BLENDMODE_BLEND,
