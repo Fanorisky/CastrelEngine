@@ -1,5 +1,7 @@
 name: Castrel release
+# Run it by hand on main to draft a release. Publishing the draft creates the tag.
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*'
@@ -31,7 +33,14 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCASTREL_TEST_VIDEO_DRIVER=offscreen "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
       - name: Check tag version
-        run: test "$(<build/castrel-version.txt)" = "${GITHUB_REF_NAME#v}"
+        run: |
+          tag="v$(<build/castrel-version.txt)"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            test "$tag" = "$GITHUB_REF_NAME"
+          else
+            test "$GITHUB_REF" = refs/heads/main
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Build
         run: cmake --build build -j 2
       - name: Test
@@ -41,22 +50,22 @@ jobs:
       - name: Collect the release notes
         run: |
           # Versions that were never released on their own belong to this one.
-          awk -v version="${GITHUB_REF_NAME#v}" '
+          awk -v version="${TAG#v}" '
             /^## / { on = $2 == version || index($0, "(part of " version ")") } on' CHANGELOG.md > notes.md
           test -s notes.md
       - name: Create or resume draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > draft-state.txt 2>/dev/null; then
+          if gh release view "$TAG" --json isDraft --jq .isDraft > draft-state.txt 2>/dev/null; then
             test "$(<draft-state.txt)" = true
-            gh release upload "$GITHUB_REF_NAME" --clobber \
+            gh release upload "$TAG" --clobber \
               dist/castrel-*-linux-*.tar.gz \
               dist/castrel-*-source.tar.gz \
               dist/castrel-*-SHA256SUMS.txt
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "Castrel Engine ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+              --title "Castrel Engine ${TAG#v}" --notes-file notes.md \
               dist/castrel-*-linux-*.tar.gz \
               dist/castrel-*-source.tar.gz \
               dist/castrel-*-SHA256SUMS.txt
