@@ -6,13 +6,24 @@
 #include <string_view>
 
 namespace rook {
-enum class ScaleMode { Fit, Integer, Stretch };
+enum class ScaleMode { Fit, Integer, Stretch, Expand };
 
 inline std::optional<ScaleMode> scaleModeNamed(std::string_view name) {
     if (name == "fit") return ScaleMode::Fit;
     if (name == "integer") return ScaleMode::Integer;
     if (name == "stretch") return ScaleMode::Stretch;
+    if (name == "expand") return ScaleMode::Expand;
     return std::nullopt;
+}
+
+// Grow one side of the base canvas until it has the shape of the output.
+inline SDL_Point expandedCanvas(int baseW, int baseH, int outputW, int outputH) {
+    const int64_t cw = std::max(1, baseW), ch = std::max(1, baseH);
+    const int64_t ow = std::max(1, outputW), oh = std::max(1, outputH);
+    constexpr int64_t limit = 4096;
+    if (ow * ch >= oh * cw)
+        return {int(std::clamp((2 * ch * ow + oh) / (2 * oh), cw, std::max(cw, limit))), int(ch)};
+    return {int(cw), int(std::clamp((2 * cw * oh + ow) / (2 * ow), ch, std::max(ch, limit)))};
 }
 
 // Where the canvas lands in an output, with the origin at the top left.
@@ -30,6 +41,11 @@ inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, Sca
             h = std::clamp<int64_t>((2 * ow * ch + cw) / (2 * cw), 1, oh);
         else
             w = std::clamp<int64_t>((2 * oh * cw + ch) / (2 * ch), 1, ow);
+        // An expanded canvas is rounded to whole pixels, so absorb the remainder.
+        if (mode == ScaleMode::Expand && (ow - w) * ch <= oh && (oh - h) * cw <= ow) {
+            w = ow;
+            h = oh;
+        }
     }
     return {int((ow - w) / 2), int((oh - h) / 2), int(w), int(h)};
 }

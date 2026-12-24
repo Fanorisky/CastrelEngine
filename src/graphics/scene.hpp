@@ -111,6 +111,10 @@ class Scene {
     void clearTextures(Model&);
 
   public:
+    void retarget(SDL_Surface* pixels, SDL_Renderer* software) {
+        surface = pixels;
+        renderer = software;
+    }
     Scene(Device*, SDL_Surface*, SDL_Renderer*, rook::Raster&, Canvas&);
     ~Scene();
     int64_t upload(Geometry, int64_t replace = 0);

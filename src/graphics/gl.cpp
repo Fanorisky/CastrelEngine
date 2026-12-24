@@ -130,15 +130,7 @@ Device::Device(SDL_Window* window, int w, int h)
 #endif
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    bindCanvas();
-    glBindTexture(GL_TEXTURE_2D, color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    sampling(GL_NEAREST);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
-    glBindRenderbuffer(GL_RENDERBUFFER, depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-    checkTarget("canvas");
+    allocate();
 
     basic.use();
     modeUniform = basic.uniform("spatial");
@@ -157,6 +149,19 @@ Device::Device(SDL_Window* window, int w, int h)
     batch.reserve(1024);
     clear(0);
     checkGL("initializing the canvas");
+}
+
+void Device::allocate() {
+    bindCanvas();
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, color);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    sampling(GL_NEAREST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    checkTarget("canvas");
 }
 
 Device::~Device() {
@@ -186,6 +191,13 @@ void Device::setTarget(GLuint id, int w, int h) {
     bindCanvas();
     basic.use();
     glUniform2f(basic.uniform("scale"), 2.f / w, 2.f / h);
+}
+void Device::resize(int w, int h) {
+    activate();
+    setTarget(0, w, h);
+    allocate();
+    clear(0);
+    checkGL("resizing the canvas");
 }
 void Device::flush() {
     if (batch.empty()) return;

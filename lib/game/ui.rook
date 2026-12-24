@@ -429,6 +429,14 @@ class TextInput extends Control {
         this.move(this.hitOffset(x))
     }
     override fn acceptsText() -> Bool { return true }
+    // Scroll until the caret is visible and return its offset in the text.
+    private fn scrollToCaret() -> Float {
+        let cursorX = this.prefix(this.caret)
+        let room = max(0, this.width - 14)
+        this.scroll = clamp(this.scroll, max(0, cursorX - room), cursorX)
+        this.scroll = min(this.scroll, max(0, this.theme.measure(this.value) - room))
+        return cursorX
+    }
     override fn update() {
         if !this.focused { this.dragging = false; return }
         this.sync()
@@ -451,7 +459,7 @@ class TextInput extends Control {
         if typed.length > 0 && !ctrl { this.replaceSelection(typed) }
         if this.value != old { this.changed.emit(this.value) }
         input.textInputArea(this.x, this.y, this.width, this.height,
-                            clamp(this.prefix(this.caret) + 6 - this.scroll, 0, this.width))
+                            clamp(this.scrollToCaret() + 6 - this.scroll, 0, this.width))
         if pressed("enter") { this.submitted.emit(this.value) }
     }
     override fn draw() {
@@ -464,11 +472,7 @@ class TextInput extends Control {
         if this.value.length == 0 && !this.focused {
             this.theme.write(this.placeholder, this.x + 6, y, this.theme.muted)
         } else {
-            let width = this.theme.measure(this.value)
-            let cursorX = this.prefix(this.caret)
-            let room = max(0, this.width - 14)
-            this.scroll = clamp(this.scroll, max(0, cursorX - room), cursorX)
-            this.scroll = min(this.scroll, max(0, width - room))
+            let cursorX = this.scrollToCaret()
             let x = this.x + 6 - this.scroll
             if this.focused && this.mark != this.caret {
                 let start = this.prefix(this.selectionStart())

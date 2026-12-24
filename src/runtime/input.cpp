@@ -345,13 +345,13 @@ void Input::pointer(int mx, int my) {
     x = mx;
     y = my;
 }
-void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool& live,
+void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& live,
                  bool preserve) {
     resumed = false;
     if (!preserve) clearEdges();
     if (!windowWidth) {
-        windowWidth = width;
-        windowHeight = height;
+        windowWidth = baseW;
+        windowHeight = baseH;
     }
     if (window) {
         SDL_Event e;
@@ -371,6 +371,7 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
                 windowWidth = w;
                 windowHeight = h;
             }
+            const auto [width, height] = canvasFor(baseW, baseH);
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
             const auto logical = toCanvas(mx, my, width, height);
@@ -443,6 +444,10 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
         if (s.pointer) pointer(s.pointer->x, s.pointer->y);
     }
 }
+SDL_Point Input::canvasFor(int baseW, int baseH) const {
+    if (scaleMode != ScaleMode::Expand || !windowWidth) return {baseW, baseH};
+    return expandedCanvas(baseW, baseH, windowWidth, windowHeight);
+}
 SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) const {
     return rook::toCanvas(windowX, windowY, width, height, windowWidth, windowHeight, scaleMode);
 }
@@ -477,7 +482,7 @@ void Input::touch(const SDL_TouchFingerEvent& e, Uint32 type) {
     if (type == SDL_EVENT_FINGER_DOWN && it == touches.end()) {
         it = std::find_if(touches.begin(), touches.end(),
                           [](const Touch& t) { return !t.active(); });
-        if (it == touches.end()) return;
+        if (it == touches.end() || touchCount() >= int(MaxTouches)) return;
         press(size_t(it - touches.begin()), e.touchID, e.fingerID);
         it->normalStart = {e.x, e.y};
     }

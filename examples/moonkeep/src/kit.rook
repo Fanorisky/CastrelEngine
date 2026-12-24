@@ -1,6 +1,8 @@
 import game
 import game.assets as assets
 import game.audio as audio
+import game.display as display
+import game.graphics as gfx
 import game.input as input
 import game.save as save
 import game.touch as touch
@@ -15,14 +17,15 @@ fn outline(label: String, x: Float, y: Float, col: Int, scale: Int) {
 }
 
 fn center(label: String, y: Float, col: Int, scale: Int) {
-    let x = 192 - (label.length * 6 - 1) * scale / 2
+    let x = canvasWidth() / 2 - (label.length * 6 - 1) * scale / 2
     outline(label, x, y, col, scale)
 }
 
 fn helpLine(label: String) {
     let w = label.length * 6 + 19
-    rect(192 - w / 2, 188, w, 17, 0x12142e)
-    center(label, 193, 0xd7e6ff, 1)
+    let y = canvasHeight() - 28
+    rect(canvasWidth() / 2 - w / 2, y, w, 17, 0x12142e)
+    center(label, y + 5, 0xd7e6ff, 1)
 }
 
 fn clock(seconds: Float) -> String {
@@ -33,6 +36,7 @@ fn clock(seconds: Float) -> String {
 // The fastest run that collected every shard.
 class Record {
     private var data: save.Preferences = save.Preferences("moonkeep")
+    private var unsaved: Bool = false
 
     fn exists() -> Bool { return this.data.has("time") }
     fn time() -> Float { return this.data.getFloat("time", 0) }
@@ -46,10 +50,13 @@ class Record {
         if this.exists() && time >= this.time() { return false }
         this.data.setFloat("time", time)
         this.data.setInt("falls", falls)
-        this.data.save()
-        return true
+        this.unsaved = !this.data.save()
+        return !this.unsaved
     }
-    fn close() { this.data.close() }
+    fn close() {
+        if this.unsaved { this.data.save() }
+        this.data.close()
+    }
 }
 
 // Resources and settings shared by every scene.
@@ -60,6 +67,8 @@ class Kit {
     var stick: touchpad.VirtualStick = touchpad.VirtualStick(48, 168, 32)
     var leap: touchpad.VirtualButton = touchpad.VirtualButton(340, 170, 26, "JUMP")
     var rest: touchpad.VirtualButton = touchpad.VirtualButton(359, 46, 15, "II")
+    // The visible area without the notch. Labels and buttons stay inside it.
+    var safe: Box = Box(0, 0, 384, 216)
     private var bus: audio.AudioBus = audio.AudioBus(audio.MUSIC)
 
     constructor() {
@@ -67,7 +76,11 @@ class Kit {
         map.bindAxis("move", "left", "right")
         map.bindAxis("move", "a", "d")
         map.bindGamepadAxis("move", 0, "leftx", 1)
-        map.bindAxis("move", "gamepad.dpad_left", "gamepad.dpad_right")
+        map.bindAxisSource("move", fn() -> Float {
+            if gamepadDown(0, "dpad_left") { return -1 }
+            if gamepadDown(0, "dpad_right") { return 1 }
+            return 0
+        })
         for key in ["space", "up", "w", "gamepad.a"] { map.bind("jump", key) }
         for key in ["p", "back", "gamepad.start"] { map.bind("pause", key) }
         for key in ["enter", "space", "r", "gamepad.a", "gamepad.start"] { map.bind("start", key) }
@@ -76,6 +89,8 @@ class Kit {
         map.bindAxisSource("move", fn() -> Float { return stick.axisX() })
         map.bindSource("jump", this.leap)
         map.bindSource("pause", this.rest)
+        gfx.scaleMode("expand")
+        this.layout()
         this.files.music("nocturne.wav").playAt(0.45)
         this.music(true)
     }
@@ -86,7 +101,16 @@ class Kit {
         for item in touch.touches() { if item.pressed { return true } }
         return pressed("mouse1")
     }
+    fn layout() {
+        this.safe = display.safeArea()
+        let right = this.safe.x + this.safe.w
+        let bottom = this.safe.y + this.safe.h
+        this.stick.place(this.safe.x + 48, bottom - 48, 32)
+        this.leap.place(right - 44, bottom - 46, 26)
+        this.rest.place(right - 25, this.safe.y + 46, 15)
+    }
     fn updateTouch() {
+        this.layout()
         this.stick.update()
         this.leap.update()
         this.rest.update()

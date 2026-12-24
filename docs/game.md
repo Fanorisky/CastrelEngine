@@ -259,6 +259,7 @@ The canvas keeps the size passed to `window` or `GameConfig`. When the window or
 | `"fit"` | Default. Scale as far as the aspect ratio allows and center the canvas between black bars |
 | `"integer"` | Use the largest whole multiple that fits, for even pixels. Falls back to `"fit"` in a window smaller than the canvas |
 | `"stretch"` | Fill the whole window and ignore the aspect ratio |
+| `"expand"` | Fill the whole window by growing the canvas along one side |
 
 ```rook
 import game
@@ -272,7 +273,37 @@ fn main() {
 }
 ```
 
+With `"expand"`, the size passed to `window` is the smallest canvas. A 384×216 game gets a 480×216 canvas on a 20:9 phone and 384×288 on a 4:3 tablet. Read `canvasWidth()` and `canvasHeight()` every frame and anchor the interface to the edges, because the size changes with the window. A canvas side never grows past 4096 pixels.
+
 The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()` report positions outside the canvas, either negative or at least the canvas size. They are not clamped, so hit tests miss as they should. Check the range before using the pointer as an array index. Screenshots always contain the canvas without bars.
+
+## Fullscreen and safe area
+
+`game.display` switches the window at run time. Set `GameConfig.fullscreen` to start in fullscreen.
+
+| API | Behavior |
+| --- | --- |
+| `setFullscreen(on)`, `toggleFullscreen()` | Enter or leave borderless fullscreen on the current display. Return `false` when the system refuses |
+| `fullscreen()` | True while the window is fullscreen |
+| `safeArea()` | Returns the `Box` of the canvas that is clear of notches, rounded corners and system bars |
+
+```rook
+import game
+import game.display as display
+
+fn main() {
+    window(320, 180, "Display", 2)
+    while running() {
+        if pressed("f11") { display.toggleFullscreen() }
+        let safe = display.safeArea()
+        clear(0x171633)
+        text("SCORE 0", safe.x + 8, safe.y + 8, 0xffffff, 1)
+        present()
+    }
+}
+```
+
+Android games always start fullscreen. Browsers only allow the change right after a key press or click. Headless runs have no window, so the calls return `false` and the safe area is the whole canvas.
 
 ## Replays and screenshots
 
