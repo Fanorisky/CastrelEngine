@@ -1,0 +1,108 @@
+# Lights
+
+A new world already has a sun. Add lamps and spotlights for mood and for scenes indoors.
+
+<LiveSample id="lights-3d" />
+
+## The sun
+
+The sun belongs to the sky and lights everything from one direction. It is the only light that casts shadows.
+
+```rook
+import game
+import three
+import three.light as lights
+import three.mesh as mesh
+import three.scene as scene
+
+class Evening extends App {
+    var world: scene.World = scene.World()
+
+    override fn init() {
+        lights.Sun(Vec3(-0.8, 0.3, -0.4), 0xffb070, 2.5).apply(this.world.sky)
+        this.world.sky.ambient = 0.2
+        this.world.addChild(mesh.sphere(32, 20))
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Evening(), 640, 360, "Evening", 2) }
+```
+
+The direction points from the ground towards the sun. A small Y value puts it low in the sky. `ambient` is the light that reaches every side, including shaded ones.
+
+For a night scene, set `sky.intensity = 0` and use a low `ambient`.
+
+## Lamps
+
+`Point(position, color, power, radius)` shines in all directions. Its light gets weaker with distance and ends at the radius.
+
+```rook
+import game
+import three
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Hall extends App {
+    var world: scene.World = scene.World()
+    var lamp: lights.Point = lights.Point(Vec3(0, 1.5, 0), 0xffa050, 25, 10)
+    var time: Float = 0
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(30, 1, 30)
+        floor.setMaterial(material.pbr(0x6b6a80, 0.8, 0))
+        this.world.sky.intensity = 0
+        this.world.sky.ambient = 0.08
+        this.world.sky.background = false
+        this.world.addLight(this.lamp)
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.lamp.power = 25 + sin(this.time * 13) * 3 + sin(this.time * 31) * 2
+        this.lamp.position.x = sin(this.time) * 2
+    }
+
+    override fn draw() {
+        clear(0x0b0c14)
+        this.world.draw()
+    }
+}
+
+fn main() { run(Hall(), 640, 360, "Torch", 2) }
+```
+
+Change the fields of a light at any time to make it move or flicker.
+
+## Spotlights
+
+<LiveSample id="spotlights" />
+
+`Spot(position, direction, color, power, radius)` shines in a cone. `cone(inner, outer)` sets two angles in radians, measured from the middle of the beam. The light is full inside the first and fades out until the second, which can be at most a quarter turn.
+
+```rook
+import three
+import three.light as lights
+import three.scene as scene
+
+fn main() {
+    let world = scene.World()
+    let beam = lights.Spot(Vec3(0, 5, 0), Vec3(0, -1, 0), 0xffffff, 150, 12)
+    beam.cone(0.2, 0.4)
+    world.addSpotLight(beam)
+}
+```
+
+## Limits
+
+- Up to 16 lamps and spotlights can be active in one frame. In a large level, add the nearest ones after `world.clearLights()`.
+- Lamps and spotlights do not cast shadows, so they shine through walls. Keep their radius small indoors.
+- `power` goes from 0 to 1,000,000. Double the distance needs about four times the power.
+- The software renderer lights each face as a whole. A lamp hardly shows on one large floor there, so test lamps with [OpenGL](/guide/performance#renderers).

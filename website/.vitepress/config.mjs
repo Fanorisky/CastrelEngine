@@ -8,13 +8,85 @@ const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/ap
 const base = process.env.CASTREL_SITE_BASE || '/CastrelEngine/'
 const origin = process.env.CASTREL_SITE_ORIGIN || 'https://fanorisky.github.io'
 
-const guide = [{ text: 'Guide', items: [
-  { text: 'Quick start', link: '/guide/quick-start' },
-  { text: 'Engine guide', link: '/reference/engine-guide' },
-  { text: 'Neon Relay walkthrough', link: '/reference/relay' },
-  { text: 'Linux SDK', link: '/reference/sdk' },
-  { text: 'Performance', link: '/reference/performance' }
-] }]
+const guide = [
+  { text: 'Start', collapsed: false, items: [
+    { text: 'Overview', link: '/guide/' },
+    { text: 'Installation', link: '/guide/installation' },
+    { text: 'Quick start', link: '/guide/quick-start' },
+    { text: 'Your first game', link: '/guide/first-game' },
+    { text: 'Projects and commands', link: '/guide/project' },
+    { text: 'Rook for game code', link: '/guide/language' }
+  ] },
+  { text: 'Core', collapsed: false, items: [
+    { text: 'The game loop', link: '/guide/game-loop' },
+    { text: 'Scenes', link: '/guide/scenes' },
+    { text: 'Scene graph', link: '/guide/nodes' },
+    { text: 'Window and display', link: '/guide/window' },
+    { text: 'Assets', link: '/guide/assets' },
+    { text: 'Save data', link: '/guide/save-data' },
+    { text: 'Signals', link: '/guide/signals' },
+    { text: 'Timers and coroutines', link: '/guide/timers' },
+    { text: 'Game state', link: '/guide/state' },
+    { text: 'Math and random', link: '/guide/math' }
+  ] },
+  { text: '2D graphics', collapsed: false, items: [
+    { text: 'Drawing', link: '/guide/drawing' },
+    { text: 'Transforms and blending', link: '/guide/transforms' },
+    { text: 'Sprites', link: '/guide/sprites' },
+    { text: 'Animation clips', link: '/guide/animation' },
+    { text: 'Tweens and timelines', link: '/guide/tweens' },
+    { text: 'Tile maps', link: '/guide/tiles' },
+    { text: '2D camera', link: '/guide/camera' },
+    { text: 'Collisions', link: '/guide/collisions' },
+    { text: 'Text and fonts', link: '/guide/text' },
+    { text: '2D particles', link: '/guide/particles' }
+  ] },
+  { text: 'Input', collapsed: false, items: [
+    { text: 'Keyboard and mouse', link: '/guide/keyboard-mouse' },
+    { text: 'Actions and gamepads', link: '/guide/actions' },
+    { text: 'Touch', link: '/guide/touch' },
+    { text: 'Typing and device', link: '/guide/device' }
+  ] },
+  { text: 'Interface and sound', collapsed: false, items: [
+    { text: 'User interface', link: '/guide/ui' },
+    { text: 'Controls', link: '/guide/ui-controls' },
+    { text: 'Layout and themes', link: '/guide/ui-layout' },
+    { text: 'Sound and music', link: '/guide/audio' }
+  ] },
+  { text: '3D graphics', collapsed: false, items: [
+    { text: 'Your first 3D scene', link: '/guide/3d-start' },
+    { text: '3D objects', link: '/guide/3d-nodes' },
+    { text: 'Meshes and models', link: '/guide/models' },
+    { text: 'Materials', link: '/guide/materials' },
+    { text: 'Lights', link: '/guide/lights' },
+    { text: 'Sky, fog and shadows', link: '/guide/sky' },
+    { text: '3D cameras', link: '/guide/3d-cameras' },
+    { text: '3D particles', link: '/guide/3d-particles' },
+    { text: 'Effects and render targets', link: '/guide/effects' },
+    { text: '3D math', link: '/guide/3d-math' },
+    { text: '3D without a scene', link: '/guide/3d-low-level' }
+  ] },
+  { text: 'Quality', collapsed: false, items: [
+    { text: 'Tests and replays', link: '/guide/testing' },
+    { text: 'Debugging and hot reload', link: '/guide/debugging' },
+    { text: 'Performance', link: '/guide/performance' },
+    { text: 'Troubleshooting', link: '/guide/troubleshooting' }
+  ] },
+  { text: 'Publish', collapsed: false, items: [
+    { text: 'Desktop', link: '/guide/desktop' },
+    { text: 'Web', link: '/guide/web' },
+    { text: 'Android', link: '/guide/android' },
+    { text: 'Packages', link: '/guide/packages' },
+    { text: 'Plugins', link: '/guide/plugins' }
+  ] },
+  { text: 'More', collapsed: false, items: [
+    { text: 'Example games', link: '/guide/example-games' },
+    { text: 'Neon Relay walkthrough', link: '/reference/relay' },
+    { text: 'Engine guide', link: '/reference/engine-guide' },
+    { text: 'Linux SDK', link: '/reference/sdk' },
+    { text: 'Performance reports', link: '/reference/performance' }
+  ] }
+]
 
 export default defineConfig({
   title: 'Castrel Engine',
@@ -44,7 +116,7 @@ export default defineConfig({
     nav: [
       { text: 'Samples', link: '/samples/', activeMatch: '^/samples/' },
       { text: 'Showcase', link: '/showcase' },
-      { text: 'Guide', link: '/guide/quick-start', activeMatch: '^/(guide|reference)/' },
+      { text: 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
       { text: 'API', link: '/api/', activeMatch: '^/api/' },
       { text: 'Ecosystem', link: '/ecosystem' }
     ],

@@ -1,24 +1,8 @@
 # Quick start
 
-Castrel uses Rook for game code and CastleVM for development. Install the Linux SDK or build it from source first.
+This page takes you from an empty folder to a moving square. [Install Castrel](/guide/installation) first.
 
-## Build the SDK
-
-Install SDL3 and the other dependencies in the
-[build guide](https://github.com/Fanorisky/CastrelEngine#build-on-linux).
-In a Git checkout, run `git submodule update --init --recursive` to fetch
-Rook 2.0 and CastleVM. The release source package already includes them.
-Run the following commands from the CastrelEngine directory.
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j 2
-export PATH="$PWD/build:$PATH"
-```
-
-For a relocatable installation, see the [Linux SDK guide](/reference/sdk).
-
-## Create your first game
+## Create a game
 
 ```sh
 rook new demo --game
@@ -26,12 +10,47 @@ rook test demo
 rook run demo --watch
 ```
 
-Use the left and right arrow keys to move the square. Edit the movement speed in `demo/src/main.rook` and save to try hot reload.
+`rook new` writes a small project. `rook test` runs the test that comes with it. `rook run` opens the game, and `--watch` keeps checking the source for changes.
 
-## How the loop works
+Move the square with **Left** and **Right**. Press **Esc** to close the window.
 
-- `update(dt)` advances game logic with the simulation time step.
-- `draw()` renders the current state.
-- `run()` opens the window and starts the loop.
+## Change it while it runs
 
-Try the [samples](/samples/) in your browser, then continue with the [engine guide](/reference/engine-guide) for scenes, input, audio and 3D.
+Leave the game open. In `demo/src/main.rook`, change `90` to `240` in both movement lines and save. The square speeds up without a restart. [Hot reload](/guide/debugging#hot-reload) explains which edits work this way.
+
+## Read the program
+
+Replace the file with this version. It moves in all directions and leaves out the test. New fields and classes need a restart, so close the game and start it again.
+
+```rook
+import game
+
+class Demo extends App {
+    var x: Float = 152
+    var y: Float = 82
+
+    override fn update(dt: Float) {
+        if down("left") { this.x -= 90 * dt }
+        if down("right") { this.x += 90 * dt }
+        if down("up") { this.y -= 90 * dt }
+        if down("down") { this.y += 90 * dt }
+    }
+
+    override fn draw() {
+        clear(0x161328)
+        rect(this.x, this.y, 16, 16, 0xff9a6b)
+    }
+}
+
+fn main() { run(Demo(), 320, 180, "Demo", 3) }
+```
+
+- `App` is the base class of a game. Override the parts you need.
+- `update(dt)` changes the game. It runs 60 times per second, and `dt` is the length of one step in seconds. Speeds are in pixels per second, so multiply them by `dt`.
+- `draw()` paints the current state. It should not change it.
+- `run` opens a window with a 320 by 180 canvas, shown at three times its size.
+- Colors are `0xRRGGBB` numbers.
+
+## Next steps
+
+Build [your first game](/guide/first-game), or open a [sample](/samples/) and change it.
