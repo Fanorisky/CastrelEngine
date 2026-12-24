@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rebuild Moonkeep as the reference game with a scene stack, `AssetManager`, one
+  action map for keyboard, gamepad and touch, looping music, a saved best run and
+  a pause menu that opens when the game loses focus.
 - Add `game.touch` with up to ten simultaneous touches, press and release edges,
   logical coordinates and `touchN=x,y` replay tokens.
 - Add on-screen buttons and sticks in `game.touchpad`. Bind them to actions with

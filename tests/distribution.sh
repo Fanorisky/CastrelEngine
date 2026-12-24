@@ -73,6 +73,7 @@ sample/out/sample --headless --frames 2 --screenshot sample.png
 test -s sample.png
 
 rook test "$prefix/examples/relay"
+export XDG_DATA_HOME="$temp/data"
 for game in moonkeep relay; do
     if [[ "$game" == moonkeep ]]; then
         frames=550

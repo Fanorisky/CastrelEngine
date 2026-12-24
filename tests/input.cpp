@@ -230,6 +230,7 @@ void testText(SDL_Window* window) {
 
 void testTouch(SDL_Window* window) {
     rook::Input input({});
+    input.scaleMode = rook::ScaleMode::Stretch;
     input.start();
     input.attach(window);
     bool live = true;

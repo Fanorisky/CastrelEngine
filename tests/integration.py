@@ -202,18 +202,23 @@ fn main() {
 
 
 def game():
+    def play(*args):
+        # Every run starts without a saved record.
+        os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(dir=Path.cwd())
+        return run(*args)
+
     replay = game_dir / "perfect.input"
     flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]
     expected = "Moonkeep cleared: 9/9, falls: 0\n"
-    assert run(rook, "run", game_dir, *flags, "vm.png").stdout == expected
+    assert play(rook, "run", game_dir, *flags, "vm.png").stdout == expected
     run(rook, "build", game_dir, "-o", "demo.rbc")
-    assert run(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
+    assert play(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
     run(rook, "bundle", game_dir, "-o", "release")
-    assert run("release/moonkeep", *flags, "aot.png").stdout == expected
+    assert play("release/moonkeep", *flags, "aot.png").stdout == expected
     image = Path("vm.png").read_bytes()
     assert image.startswith(b"\x89PNG") and len(image) > 5000
     assert image == Path("aot.png").read_bytes() == Path("rbc.png").read_bytes()
-    run("release/moonkeep", "--frames", "4", "--input", replay, "--screenshot", "start.png")
+    play("release/moonkeep", "--frames", "4", "--input", replay, "--screenshot", "start.png")
     assert image != Path("start.png").read_bytes()
     Path("pause.input").write_text("0 enter\n1\n3 p\n4\n8 p\n9\n10 r\n")
     for n in (4, 10, 14):
@@ -222,6 +227,10 @@ def game():
         run("release/moonkeep", *options, "aot.png")
         assert Path("aot.png").read_bytes() == Path(f"state{n}.png").read_bytes()
     assert Path("state4.png").read_bytes() != Path("state10.png").read_bytes()
+    touch = ["--headless", "--input", game_dir / "touch.input", "--screenshot"]
+    assert play(rook, "run", game_dir, "--frames", 550, *touch, "touch.png").stdout == expected
+    assert play("release/moonkeep", "--frames", 550, *touch, "aot.png").stdout == expected
+    assert Path("touch.png").read_bytes() == Path("aot.png").read_bytes()
     # A real SDL audio callback and video surface via the dummy drivers.
     path = source('fn main() { window(16,16,"test",1); tone(220,0.05); play(sound("chime.wav"),0.2); present() }')
     run(rook, "run", path, "--assets", game_dir / "assets", "--frames", 1)

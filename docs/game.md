@@ -292,7 +292,7 @@ rook run examples/moonkeep --headless --frames 550 \
   --input examples/moonkeep/perfect.input --screenshot moonkeep.png
 ```
 
-Expect `Moonkeep cleared: 9/9, falls: 0`. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
+Expect `Moonkeep cleared: 9/9, falls: 0`. [`touch.input`](../examples/moonkeep/touch.input) plays the same run on the on-screen controls. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
 
 Touches use `touch0=x,y` to `touch9=x,y` in logical canvas coordinates. List every held touch on each line. A touch missing from the next line is released. Replayed touches do not move the mouse, so add `mouse=x,y mouse1` when a game reads both.
 

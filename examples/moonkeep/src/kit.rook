@@ -1,0 +1,113 @@
+import game
+import game.assets as assets
+import game.audio as audio
+import game.input as input
+import game.save as save
+import game.touch as touch
+import game.touchpad as touchpad
+
+fn outline(label: String, x: Float, y: Float, col: Int, scale: Int) {
+    text(label, x - 1, y, 0x101331, scale)
+    text(label, x + 1, y, 0x101331, scale)
+    text(label, x, y - 1, 0x101331, scale)
+    text(label, x, y + scale, 0x101331, scale)
+    text(label, x, y, col, scale)
+}
+
+fn center(label: String, y: Float, col: Int, scale: Int) {
+    let x = 192 - (label.length * 6 - 1) * scale / 2
+    outline(label, x, y, col, scale)
+}
+
+fn helpLine(label: String) {
+    let w = label.length * 6 + 19
+    rect(192 - w / 2, 188, w, 17, 0x12142e)
+    center(label, 193, 0xd7e6ff, 1)
+}
+
+fn clock(seconds: Float) -> String {
+    let tenths = int(seconds * 10)
+    return "${tenths / 10}.${tenths % 10} S"
+}
+
+// The fastest run that collected every shard.
+class Record {
+    private var data: save.Preferences = save.Preferences("moonkeep")
+
+    fn exists() -> Bool { return this.data.has("time") }
+    fn time() -> Float { return this.data.getFloat("time", 0) }
+    fn falls() -> Int { return this.data.getInt("falls", 0) }
+    fn musicOn() -> Bool { return this.data.getBool("music", true) }
+    fn setMusic(on: Bool) {
+        this.data.setBool("music", on)
+        this.data.save()
+    }
+    fn submit(time: Float, falls: Int) -> Bool {
+        if this.exists() && time >= this.time() { return false }
+        this.data.setFloat("time", time)
+        this.data.setInt("falls", falls)
+        this.data.save()
+        return true
+    }
+    fn close() { this.data.close() }
+}
+
+// Resources and settings shared by every scene.
+class Kit {
+    var files: assets.AssetManager = assets.AssetManager()
+    var record: Record = Record()
+    var actions: input.InputMap = input.InputMap()
+    var stick: touchpad.VirtualStick = touchpad.VirtualStick(48, 168, 32)
+    var leap: touchpad.VirtualButton = touchpad.VirtualButton(340, 170, 26, "JUMP")
+    var rest: touchpad.VirtualButton = touchpad.VirtualButton(359, 46, 15, "II")
+    private var bus: audio.AudioBus = audio.AudioBus(audio.MUSIC)
+
+    constructor() {
+        let map = this.actions
+        map.bindAxis("move", "left", "right")
+        map.bindAxis("move", "a", "d")
+        map.bindGamepadAxis("move", 0, "leftx", 1)
+        map.bindAxis("move", "gamepad.dpad_left", "gamepad.dpad_right")
+        for key in ["space", "up", "w", "gamepad.a"] { map.bind("jump", key) }
+        for key in ["p", "back", "gamepad.start"] { map.bind("pause", key) }
+        for key in ["enter", "space", "r", "gamepad.a", "gamepad.start"] { map.bind("start", key) }
+        map.bind("restart", "r")
+        let stick = this.stick
+        map.bindAxisSource("move", fn() -> Float { return stick.axisX() })
+        map.bindSource("jump", this.leap)
+        map.bindSource("pause", this.rest)
+        this.files.music("nocturne.wav").playAt(0.45)
+        this.music(true)
+    }
+
+    fn image(name: String) -> Int { return this.files.texture(name).handle }
+    fn touching() -> Bool { return touchpad.available() }
+    fn tapped() -> Bool {
+        for item in touch.touches() { if item.pressed { return true } }
+        return pressed("mouse1")
+    }
+    fn updateTouch() {
+        this.stick.update()
+        this.leap.update()
+        this.rest.update()
+    }
+    fn resetTouch() {
+        this.stick.reset()
+        this.leap.reset()
+        this.rest.reset()
+    }
+    fn drawTouch() {
+        if !this.touching() { return }
+        this.stick.draw()
+        this.leap.draw()
+        this.rest.draw()
+    }
+    fn music(audible: Bool) {
+        if audible && this.record.musicOn() { this.bus.resume() } else { this.bus.pause() }
+    }
+    fn dispose() {
+        this.bus.stop()
+        this.record.close()
+        this.files.clear()
+    }
+}
