@@ -53,6 +53,16 @@ rook run examples/shaders
 
 It joins [shaders](/guide/shaders#join-shaders) for the blocks and for the screen. Each block has its own color and rhythm, and all of them are one draw. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/shaders).
 
+## Swarm
+
+A hundred thousand sparks follow the pointer while the left button is down.
+
+```sh
+rook run examples/swarm
+```
+
+A [kernel](/guide/shaders#kernels) moves the sparks and one call draws them. Where the graphics driver has compute shaders, two more kernels count the sparks and paint a glow behind them. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/swarm).
+
 ## Neon Relay
 
 A rhythm game about steering a courier through a course in time with the beat.

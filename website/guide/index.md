@@ -42,7 +42,7 @@ New to Rook? [Rook for game code](/guide/language) covers the part of the langua
 Knowing the limits early can save you a rewrite.
 
 - 3D models are static. Skeletal animation, morph targets and Draco compression are not supported.
-- You cannot write your own shaders. Materials and post effects have fixed settings.
+- [Shaders](/guide/shaders) are written in RKSL. GLSL and HLSL files are not supported.
 - There is no built-in physics engine. [Collisions](/guide/collisions) covers boxes and tiles, and the [Box2D plugin](/guide/plugins) adds rigid bodies.
 - There is no visual editor. Scenes and levels are made in code or loaded from your own files.
 - iOS is not supported.

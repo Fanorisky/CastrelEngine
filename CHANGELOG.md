@@ -14,6 +14,15 @@
 - Select shader variants with `option`, and give each sprite or 3D object its own
   values with `instance` without extra draws. RKSL also has structs, arrays, cube
   images, sampler parameters, `engine.time`, `engine.delta` and `engine.canvas`.
+- Calculate on the GPU with an RKSL `kernel`. It changes every element of a
+  `shader.Buffer`, and `drawMany` draws thousands of copies from it in one call, in 2D
+  and 3D. This needs no compute shaders, so it also works in browsers and with OpenGL
+  3.3 and ES 3.0.
+- Use OpenGL 4.3 or ES 3.1 compute shaders after `shader.enableCompute()`. Kernels
+  with workgroups write buffers and images, with `barrier()` and atomic functions.
+  `rkslc test` runs them on the CPU and finds invocations that race for one element.
+- Hand `shared` values from one shader of a stack to the next, and read single
+  components of an image with `Channel`, `Channel2` and `Channel3`.
 - Add the `rkslc` compiler to the SDK. `rook build` compiles shaders for web and
   Android games and stops when one has an error. `rkslc test` runs the `test` blocks
   of a shader on the CPU, `cost` counts its samples, `stack` checks a combination, and

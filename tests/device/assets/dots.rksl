@@ -1,0 +1,5 @@
+shader Dots {
+    buffer places: [Vec2]
+    vertex fn main(input: SpriteVertex) -> Vec2 { return input.position + places[engine.instance] }
+    fragment fn main(input: SpriteInput) -> Vec4 { return Vec4(0, 1, 0, 1) }
+}

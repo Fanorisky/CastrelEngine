@@ -1,0 +1,25 @@
+import "fly.rksl"
+import noise
+
+kernel Move {
+    uniform target: Vec2
+    uniform pull: Float = 260
+
+    compute fn main(spark: Fly.Spark, index: Int) -> Fly.Spark {
+        var next = spark
+        let away = target - spark.position
+        let own = noise.random(Vec2(float(index), 0)) + 0.5
+        next.velocity += normalize(away + Vec2(0.01)) * pull * own * engine.delta
+        next.velocity += (noise.random2(Vec2(float(index), engine.time)) - 0.5) * 90 * engine.delta
+        next.velocity *= 1 - 0.6 * engine.delta
+        next.position += next.velocity * engine.delta
+        return next
+    }
+
+    test "sparks fly to the target" {
+        engine.delta = 0.1
+        target = Vec2(100, 0)
+        let after = run([Fly.Spark(Vec2(0), Vec2(0))])
+        assert(after[0].velocity.x > 0 && after[0].position.x > 0)
+    }
+}

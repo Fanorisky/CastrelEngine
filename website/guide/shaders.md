@@ -233,6 +233,33 @@ The values stay on the shaders you joined, so `flash` still controls its part. T
 
 A stack holds up to 8 shaders. A combination that cannot work stops at `shader.stack` with a message such as `plain.rksl:4:23: 'Plain' would hide the result of 'Flash'. Start from input.pixel`. Check it without starting the game with `rkslc stack flash.rksl fade.rksl`.
 
+### Share values
+
+A `shared` value goes from one shader of the stack to the next. Each shader that uses it declares it with the same type.
+
+```rksl
+// heat.rksl
+shader Heat {
+    shared heat: Float
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        heat = 1 - input.uv.y
+        return input.pixel
+    }
+}
+```
+
+```rksl
+// burn.rksl
+shader Burn {
+    shared heat: Float = 0
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(input.pixel.rgb + Vec3(heat, heat * 0.4, 0), input.pixel.a)
+    }
+}
+```
+
+With a default, a shader also works alone. Without one, `shader.stack` reports a value that is read before an earlier shader has written it. A `shared varying` is written in the vertex stage and read in the fragment stage. Screen shaders that end up in different passes cannot share values.
+
 ## Values for each object
 
 An `instance` value belongs to the shape or object that is being drawn. Thousands of them can differ and still be one draw.
@@ -272,6 +299,146 @@ shader Blur {
 ```
 
 Set options like uniforms, with `setInt("taps", 9)` and `setBool("gray", true)`. The first use of a variant compiles it. Call `prepare()` earlier to avoid a pause in the game.
+
+## Kernels
+
+A kernel calculates on the graphics card without drawing. It changes each element of a buffer, and a shader can then draw them.
+
+```rksl
+// fall.rksl
+kernel Fall {
+    struct Drop { position: Vec2, speed: Float }
+    uniform size: Vec2
+
+    compute fn main(drop: Drop, index: Int) -> Drop {
+        var next = drop
+        next.position.y += drop.speed * engine.delta
+        if next.position.y > size.y { next.position.y = 0 }
+        return next
+    }
+
+    test "a drop falls" {
+        size = Vec2(320, 180)
+        engine.delta = 0.5
+        let after = run([Drop(Vec2(4, 10), 60)])
+        assert(after[0].position == Vec2(4, 40))
+    }
+}
+```
+
+```rksl
+// drops.rksl
+shader Drops {
+    struct Drop { position: Vec2, speed: Float }
+    buffer drops: [Drop]
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        return input.position + drops[engine.instance].position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 { return input.color }
+}
+```
+
+```rook
+import game
+import game.shader as shader
+
+const COUNT = 20000
+
+fn main() {
+    window(320, 180, "Rain", 3)
+    let fall = shader.load("fall.rksl")
+    let look = shader.load("drops.rksl")
+    let drops = fall.createBuffer(COUNT)
+    let start: [Float] = []
+    for i in 0..COUNT {
+        for value in [random() * 320, random() * 180, 60 + random() * 90] { start.push(value) }
+    }
+    drops.write(start)
+    fall.setVec2("size", 320, 180)
+    look.setBuffer("drops", drops)
+    while running() {
+        clear(0x101828)
+        if shader.supported() { fall.run(drops) }
+        look.drawMany(0, COUNT, 1, 4, 0x88bbff)
+        present()
+    }
+}
+```
+
+| Call | |
+| --- | --- |
+| `kernel.createBuffer(count)` | Elements for the kernel to change. They start at zero |
+| `shader.createBuffer(count, "drops")` | Elements for a `buffer` that the shader or kernel declares |
+| `buffer.write(values, first)` | Replace elements, with the numbers of each one after another. A `Bool` is 0 or 1 |
+| `buffer.read()` | Copy all elements back. The game waits for the graphics card, so do not call it in every frame |
+| `shader.setBuffer("drops", buffer)` | Let a shader or another kernel read the buffer |
+| `kernel.run(buffer)` | Change every element once |
+| `shader.drawMany(image, count, width, height)` | Draw copies in one call. `engine.instance` is the number of the copy. Image 0 is a plain rectangle |
+
+In 3D, `drawMany` of `GpuScene3D` draws copies of a mesh with the shader of its material.
+
+A kernel can read other buffers and images. It sees every element as it was before `run`, so the order does not matter. An element has room for eight `Vec4`, and a shader reads up to two buffers. Elements outside a buffer read as the nearest one, and `drops.length` is the number of elements.
+
+Kernels work in browsers and on Android too. The software renderer runs them on the CPU, which is slow, and does not draw copies. Graphics cards round differently, so do not base the rules of a multiplayer game on the results. When Android discards the graphics of a game in the background, a buffer returns to what the game last wrote.
+
+### Kernels with workgroups
+
+A kernel with a size after `compute` decides itself what to write. It needs OpenGL 4.3 or ES 3.1, which macOS and browsers do not have.
+
+```rksl
+// histogram.rksl
+kernel Histogram {
+    uniform source: Sampler2D
+    buffer mut bins: [Int]
+
+    compute(8, 8) fn main(input: ComputeInput) {
+        let light = sample(source, input.uv).r
+        atomicAdd(bins[int(light * 15.99)], 1)
+    }
+
+    test "counts pixels" {
+        source = image(2, 1, [Vec4(0), Vec4(1)])
+        bins = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        dispatch(8, 8)
+        assert(bins[0] == 32 && bins[15] == 32)
+    }
+}
+```
+
+```rook
+import game
+import game.shader as shader
+
+fn main() {
+    shader.enableCompute()
+    window(320, 180, "Histogram", 3)
+    if !shader.supports("compute") { print("No compute shaders here"); return }
+    let count = shader.load("histogram.rksl")
+    let bins = count.createBuffer(16)
+    count.setTexture("source", texture("sprites.png"))
+    count.setBuffer("bins", bins)
+    count.dispatch(128, 64)
+    print(bins.read()[0])
+}
+```
+
+Call `enableCompute()` before `window`. Where the driver has no compute shaders, the game opens as usual and `supports("compute")` is `false`. `dispatch(width, height, depth)` runs the kernel for every cell of a grid, in groups of the size you gave.
+
+| In the kernel | |
+| --- | --- |
+| `input.x`, `input.y`, `input.z`, `input.index`, `input.uv` | The cell, its number and its center from 0 to 1 |
+| `input.width`, `input.height`, `input.depth` | The size of the grid |
+| `input.group`, `input.local` | The number of the group, and the number within the group |
+| `buffer mut name: [Type]` | A buffer to read and write. Up to four buffers |
+| `image mut name` | An image to write with `store(name, x, y, color)`. Set it with `setImage`. Up to four |
+| `workgroup name: Type` | A variable that the group shares. It starts at zero |
+| `barrier()` | Wait until the whole group is here. The grid must then be a multiple of the group size |
+| `atomicAdd`, `atomicMin`, `atomicMax`, `atomicAnd`, `atomicOr`, `atomicXor`, `atomicExchange` | Change an `Int` of a buffer or workgroup safely, and return the old value |
+
+`shader.createImage(width, height)` makes an image that a kernel writes and the game draws like a texture. Writes outside a buffer or image do nothing. Each `dispatch` sees everything the one before wrote.
+
+Two cells that write one element without an atomic function give different results on each graphics card. `rkslc test` finds this and stops with `two invocations use one number`. A group has up to 128 cells.
 
 ## Modules
 
@@ -315,6 +482,8 @@ After `import "lib/light.rksl"`, write `light.glow(light.Lamp(place, 40), input.
 | `assert(condition)` | Fails with the line and both values |
 | `near(a, b, tolerance)` | Compares numbers and vectors. The tolerance is `0.0001` unless you give one |
 | `vertex(input)`, `fragment(input)` | Run a stage, such as `fragment(SpriteInput(uv, color, position, pixel))` |
+| `run(elements)`, `dispatch(width, height, depth)` | Run a kernel. `run` returns the new elements |
+| `pixel(image, x, y)` | What a kernel wrote to an `image mut` |
 | `discarded()` | Whether the last `fragment` ended with `discard` |
 | `image(width, height, pixels)` | An image for a `Sampler2D`, from an array of `Vec4` |
 
@@ -342,14 +511,17 @@ RKSL looks like Rook, with fixed types and no strings, classes or recursion.
 
 | Part | Rules |
 | --- | --- |
-| Types | `Bool`, `Int`, `Float`, `Vec2` to `Vec4`, `Mat2` to `Mat4`, `Sampler2D`, `SamplerCube` |
+| Types | `Bool`, `Int`, `Float`, `Vec2` to `Vec4`, `Mat2` to `Mat4`, `Sampler2D`, `SamplerCube`, `Channel` to `Channel3` |
 | `struct Name { a: Float, b: Vec2 }` | Several values together. Create one with `Name(1, uv)` |
 | `Vec4[16]`, `[1, 2, 3]` | An array with a fixed length, which `list.length` returns. An index outside it uses the nearest element. Uniform arrays have room for 128 vectors |
 | `uniform name: Type = value` | A value from the game. Without a default it starts at 0. Up to 64, with 8 images |
 | `varying name: Type` | A `Float` or vector from the vertex stage. Up to 8 |
 | `option name: Type = value` | A `Bool`, or an `Int` with a range such as `in 1..9`. See [variants](#variants) |
 | `instance name: Type = value` | A `Float` or vector for [each object](#values-for-each-object) |
+| `shared name: Type = value` | A value for the [next shader of a stack](#share-values) |
+| `buffer name: [Type]` | Elements that the game or a [kernel](#kernels) wrote |
 | `const NAME = value` | A fixed value |
+| `engine.instance` | The number of the copy in `drawMany` |
 | `engine.time`, `engine.delta`, `engine.canvas` | Seconds since the start, seconds since the last frame, and the canvas size in pixels |
 | `fn name(x: Float) -> Float` | A helper for both stages |
 | Statements | `let`, `var`, `if`, `while`, `for i in 0..8`, `break`, `continue`, `return` and, in the fragment stage, `discard` |
@@ -376,6 +548,22 @@ The type of the fragment input decides what the shader is for.
 | `ScreenInput` | `uv` and `position`, both from the top left corner, and `pixel` |
 
 Colors inside a `Surface` are linear light. All other colors are the ones you see.
+
+### Read single channels
+
+One image can hold several gray images. A `Channel` reads one of its components as a `Float`, and `Channel2` and `Channel3` read vectors. The game chooses which.
+
+```rksl
+// wet.rksl
+shader Wet {
+    uniform mask: Channel
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(input.pixel.rgb * (1 - sample(mask, input.uv) * 0.5), input.pixel.a)
+    }
+}
+```
+
+`wet.setChannel("mask", image, "a")` reads the alpha. Channels that read the same image share it, so they count as one of the eight images.
 
 ## Edit while the game runs
 

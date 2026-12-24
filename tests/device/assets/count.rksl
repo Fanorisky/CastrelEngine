@@ -1,0 +1,11 @@
+kernel Count {
+    buffer mut totals: [Int]
+    image mut spots
+    workgroup sum: Int
+    compute(4, 4) fn main(input: ComputeInput) {
+        atomicAdd(sum, input.x)
+        barrier()
+        if input.local == 0 { atomicAdd(totals[0], sum) }
+        store(spots, input.x, input.y, Vec4(1, 0.5, 0, 1))
+    }
+}

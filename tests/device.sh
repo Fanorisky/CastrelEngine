@@ -34,6 +34,7 @@ expect() {
 
 check true
 adb logcat -d | grep -F "OpenGL renderer:"
+adb logcat -d | grep -F "device kernels: gpu=true"
 pid=$(adb shell pidof org.castrel.device)
 adb logcat -c
 adb shell input keyevent HOME

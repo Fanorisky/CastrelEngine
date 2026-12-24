@@ -1,0 +1,5 @@
+{
+  "name": "swarm",
+  "entry": "swarm.rook",
+  "dependencies": {}
+}
