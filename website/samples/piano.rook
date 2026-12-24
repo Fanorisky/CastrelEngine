@@ -1,0 +1,49 @@
+import game
+
+class Piano extends App {
+    var keys: [String] = ["a", "s", "d", "f", "g", "h", "j", "k"]
+    var notes: [Float] = [261.6, 293.7, 329.6, 349.2, 392.0, 440.0, 493.9, 523.3]
+    var tune: [Int] = [0, 2, 4, 7, 4, 2, 5, 4, 3, 1, 0]
+    var glow: [Float] = [0, 0, 0, 0, 0, 0, 0, 0]
+    var last: Int = -1
+    var beat: Float = 0
+    var step: Int = 0
+
+    fn play(index: Int) {
+        tone(this.notes[index], 0.3)
+        this.glow[index] = 1
+    }
+
+    override fn update(dt: Float) {
+        for i in 0..8 {
+            this.glow[i] = max(0, this.glow[i] - dt * 2.5)
+            if pressed(this.keys[i]) { this.play(i); this.beat = -4 }
+        }
+        // Dragging across the keys plays each one once.
+        var touched = -1
+        if down("mouse1") && mouseY() > 40 { touched = int(clamp((mouseX() - 20) / 35, 0, 7)) }
+        if touched >= 0 && touched != this.last { this.play(touched); this.beat = -4 }
+        this.last = touched
+
+        this.beat += dt
+        if this.beat > 0.36 {
+            this.beat = 0
+            if this.step < this.tune.length { this.play(this.tune[this.step]) }
+            this.step = (this.step + 1) % (this.tune.length + 4)
+        }
+    }
+
+    override fn draw() {
+        clear(0x3a1f3d)
+        for i in 0..8 {
+            let x = 20 + i * 35
+            let press = this.glow[i] * 4
+            rect(x, 44, 33, 116, 0x241226)
+            rect(x, 44 + press, 33, 108, match this.glow[i] > 0.05 { true => 0xffc27a, false => 0xf6eee4 })
+            text(this.keys[i], x + 14, 136 + press, 0x7a5a70, 1)
+        }
+        rect(12, 34, 296, 10, 0x8c3b52)
+    }
+}
+
+fn main() { run(Piano(), 320, 180, "Piano", 3) }

@@ -1,0 +1,72 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Neon extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var rings: [scene.Node3D] = []
+    var names: [String] = ["ORIGINAL", "BLOOM", "NIGHT", "FADED FILM"]
+    var look: Int = 1
+    var time: Float = 0
+
+    override fn init() {
+        let colors = [0xff3d81, 0x34d1ff, 0xffb13d, 0x8d6bff]
+        for i in 0..4 {
+            let ring = this.world.addChild(mesh.torus(64, 16, 0.05))
+            ring.scale = Vec3(1.6 + i * 1.1, 1.6 + i * 1.1, 1.6 + i * 1.1)
+            ring.setMaterial(material.pbr(colors[i], 0.5, 0).glow(colors[i], 0.9))
+            this.rings.push(ring)
+        }
+        let core = this.world.addChild(mesh.sphere(40, 24))
+        core.setMaterial(material.pbr(0xf2edff, 0.25, 0.6))
+        this.world.sky.background = false
+        this.world.camera = this.view
+        this.view.distance = 7
+        this.view.fov = 45
+        this.choose(1)
+    }
+
+    fn choose(look: Int) {
+        this.look = look
+        this.post = effects.PostProcess()
+        this.post.fxaa = true
+        if look == 1 { this.post.bloom = 0.6; this.post.threshold = 0.5 }
+        if look == 2 {
+            this.post.bloom = 0.5
+            this.post.tint = 0x7f9cff
+            this.post.exposure = 0.7
+            this.post.vignette = 0.7
+        }
+        if look == 3 {
+            this.post.saturation = 0.25
+            this.post.contrast = 0.85
+            this.post.exposure = 1.3
+            this.post.tint = 0xffe0bd
+            this.post.vignette = 0.5
+        }
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        if pressed("space") || pressed("mouse1") { this.choose((this.look + 1) % 4) }
+        for i in 0..4 {
+            this.rings[i].rotation = Vec3(this.time * (0.5 + i * 0.13), this.time * 0.3 + i, 0)
+        }
+        this.view.orbit(dt * 0.2, 0)
+    }
+
+    override fn draw() {
+        clear(0x17142b)
+        this.world.draw()
+        this.post.apply()
+        text(this.names[this.look], 14, 14, 0xffffff, 2)
+    }
+}
+
+fn main() { run(Neon(), 640, 360, "Post effects", 2) }

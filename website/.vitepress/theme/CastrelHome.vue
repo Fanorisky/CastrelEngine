@@ -1,72 +1,131 @@
 <script setup>
 import { withBase } from 'vitepress'
+import linux from 'simple-icons/icons/linux.svg?raw'
+import android from 'simple-icons/icons/android.svg?raw'
+import web from 'simple-icons/icons/html5.svg?raw'
+import modules from '../generated/api-index.json'
+import { samples } from './games.mjs'
+import GameGrid from './GameGrid.vue'
+import DemoPlayer from './DemoPlayer.vue'
 
-const demos = [
-  { title: 'Moonkeep', type: '2D platformer', image: 'gameplay.png', anchor: 'moonkeep' },
-  { title: 'Castrel Workshop', type: 'UI & particles', image: 'workshop.png', anchor: 'castrel-workshop' }
+const more = Object.keys(samples).length - 1
+const taste = ['parallax', 'breakout', 'fog', 'instances', 'model', 'form', 'piano', 'render-target'].map(id => ({ id, ...samples[id] }))
+const windows = '<svg viewBox="0 0 24 24"><path d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>'
+const repo = 'https://github.com/Fanorisky/CastrelEngine'
+const targets = [
+  { name: 'Linux', icon: linux, text: 'x86_64, native or bytecode', href: withBase('/reference/sdk.html') },
+  { name: 'Windows', icon: windows, text: 'Build with MinGW-w64', href: repo + '#windows' },
+  { name: 'Android', icon: android, text: 'ARM64, ARMv7 and x86_64', href: repo + '/tree/main/android' },
+  { name: 'Web', icon: web, text: 'WebAssembly and WebGL2', href: repo + '/tree/main/web' }
+]
+const features = [
+  ['Edit while it runs', 'Save a file and the running game takes the new code at the next frame.'],
+  ['2D and 3D together', 'Tile maps, sprites and UI share a window with glTF models, PBR materials and shadows.'],
+  ['Bytecode or native', 'Work on CastleVM, then compile the same source to an executable through C11.'],
+  ['Repeatable runs', 'Record input and play it back without a display to test a whole level.'],
+  ['Keyboard, mouse, gamepad', 'Bind them all to named actions, with dead zones for analog sticks.'],
+  ['Sound with 32 voices', 'Play WAV and OGG through separate music, effects and UI buses.'],
+  ['Files that load in the background', 'Images, audio, fonts and models decode on worker threads.'],
+  ['Native plugins', 'Add C libraries as packages. The Pinfall demo uses Box2D and SQLite.'],
+  ['Free under MIT', 'No fees and no revenue share. The engine, language and runtime are all open source.']
+]
+const toolkits = [
+  { name: 'game', title: '2D, input, sound and UI', items: modules.filter(m => m.name.startsWith('game.')) },
+  { name: 'three', title: '3D scenes and rendering', items: modules.filter(m => m.name.startsWith('three.')) }
 ]
 </script>
 
 <template>
-  <main class="castrel-home">
-    <section class="brand-banner" aria-labelledby="brand-title">
-      <div class="brand-lockup">
-        <img :src="withBase('/generated/castrel.svg')" alt="" class="brand-mark">
+  <main class="castrel">
+    <section class="hero" :style="{ backgroundImage: `url(${withBase('/castrel-horizon.svg')})` }">
+      <div class="wrap">
+        <h1 class="lockup"><img :src="withBase('/generated/castrel.svg')" alt="" width="132" height="132">Castrel</h1>
+        <p class="hero-line">Make 2D and 3D games in Rook</p>
+        <p class="hero-text">Castrel is a free, open source game engine. Change your game while it runs, then build it for desktop, Android and the web.</p>
+        <div class="actions">
+          <a class="button" :href="withBase('/guide/quick-start.html')">Get started</a>
+          <a class="button quiet" :href="withBase('/samples/')">Browse the samples</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="games">
+      <div class="wrap">
+        <GameGrid />
+        <p class="note">These clips were recorded from the browser builds. Click one to play it here.</p>
+      </div>
+    </section>
+
+    <section class="targets">
+      <div class="wrap targets-row">
         <div>
-          <h1 id="brand-title">Castrel</h1>
-          <p>Game Engine</p>
+          <h2>One game, four platforms</h2>
+          <p>Every build shares the same Rook source and the same runtime.</p>
+        </div>
+        <ul>
+          <li v-for="t in targets" :key="t.name">
+            <a :href="t.href"><i aria-hidden="true" v-html="t.icon"></i><strong>{{ t.name }}</strong><span>{{ t.text }}</span></a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>A taste of Castrel</h2>
+        <p class="lead">This is a complete program. Run it and move the knight, then see <a :href="withBase('/samples/')">{{ more }} more like it</a>.</p>
+        <div class="code-and-play">
+          <div class="code-pane"><slot /></div>
+          <DemoPlayer id="sprites" />
+        </div>
+        <ul class="sample-grid taste">
+          <li v-for="sample in taste" :key="sample.id">
+            <a :href="withBase('/samples/' + sample.id + '.html')">
+              <img :src="withBase('/media/sample-' + sample.id + '.webp')" width="640" height="360" alt="" loading="lazy">
+              <strong>{{ sample.title }}</strong>
+              <span>{{ sample.text }}</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band tint">
+      <div class="wrap">
+        <h2>What you get</h2>
+        <dl class="features">
+          <div v-for="[name, text] in features" :key="name"><dt>{{ name }}</dt><dd>{{ text }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>The API</h2>
+        <p class="lead">Import only the modules your game uses. Each one links to its types and signatures.</p>
+        <div class="toolkits">
+          <section v-for="kit in toolkits" :key="kit.name">
+            <h3><code>{{ kit.name }}</code>{{ kit.title }}</h3>
+            <ul>
+              <li v-for="m in kit.items" :key="m.name"><a :href="withBase(m.href)">{{ m.name.split('.')[1] }}</a><span>{{ m.summary }}</span></li>
+            </ul>
+          </section>
         </div>
       </div>
     </section>
 
-    <section class="intro-band">
-      <div class="home-inner intro-layout">
+    <section class="start" :style="{ backgroundImage: `url(${withBase('/castrel-horizon.svg')})` }">
+      <div class="wrap start-row">
         <div>
-          <h2>A game engine built around Rook.</h2>
-          <p>Build 2D and 3D games with a focused gameplay API, live code reload, and a native compilation path.</p>
-        </div>
-        <div class="intro-actions">
-          <a class="home-button" :href="withBase('/guide/quick-start.html')">Get started <span aria-hidden="true">→</span></a>
-          <a class="text-link" :href="withBase('/api/index.html')">Explore the API <span aria-hidden="true">↗</span></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="feature-band">
-      <div class="home-inner">
-        <div class="section-top">
-          <div><p class="section-label">Engine showcase</p><h2>From scene to screen</h2></div>
-          <a class="section-link" :href="withBase('/showcase.html')">All showcases <span aria-hidden="true">→</span></a>
-        </div>
-        <a class="featured-demo" :href="withBase('/showcase.html#cloudstep-observatory')">
-          <div class="featured-image">
-            <img :src="withBase('/generated/cloudstep.png')" alt="Cloudstep Observatory rendered with lighting and a floating 3D scene">
+          <h2>Start your own game</h2>
+          <p>The template gives you a window, a square you can move, and a test. Edit it while it runs.</p>
+          <div class="actions">
+            <a class="button" :href="withBase('/guide/quick-start.html')">Install Castrel</a>
+            <a class="button quiet" :href="repo">View on GitHub</a>
           </div>
-          <div class="featured-copy">
-            <p class="section-label">3D rendering</p>
-            <h3>Cloudstep Observatory</h3>
-            <p>Explore a static glTF scene with PBR materials, lights and OpenGL post-processing.</p>
-            <span class="feature-link">Explore the demo →</span>
-          </div>
-        </a>
-        <div class="demo-pair">
-          <a v-for="demo in demos" :key="demo.title" class="demo-tile" :href="withBase('/showcase.html#' + demo.anchor)">
-            <img :src="withBase('/generated/' + demo.image)" :alt="demo.title + ' screenshot'" loading="lazy">
-            <div><h3>{{ demo.title }}</h3><span>{{ demo.type }} →</span></div>
-          </a>
         </div>
-      </div>
-    </section>
-
-    <section class="toolkit-band">
-      <div class="home-inner">
-        <p class="section-label">The toolkit</p>
-        <h2>Explore the engine</h2>
-        <div class="toolkit-links">
-          <a :href="withBase('/reference/engine-guide.html')"><strong>Engine guide</strong><span>Scenes, input, rendering and assets →</span></a>
-          <a :href="withBase('/api/index.html')"><strong>API reference</strong><span>Browse the gameplay modules →</span></a>
-          <a :href="withBase('/ecosystem.html')"><strong>Rook &amp; CastleVM</strong><span>Language, runtime and native builds →</span></a>
-        </div>
+        <pre tabindex="0"><code>rook new demo --game
+rook run demo --watch</code></pre>
       </div>
     </section>
   </main>

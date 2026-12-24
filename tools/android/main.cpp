@@ -128,7 +128,7 @@ struct Toolchain {
     Toolchain() {
         const char* base = SDL_GetBasePath();
         runtime = env("CASTREL_ANDROID_RUNTIME").empty()
-                      ? file(base ? base : "").parent_path().parent_path() / "share/castrel/android"
+                      ? (file(base ? base : "") / CASTREL_ANDROID_DATA).lexically_normal()
                       : file(env("CASTREL_ANDROID_RUNTIME"));
         std::string built;
         try {
@@ -207,11 +207,8 @@ struct Config {
 };
 
 std::set<std::string> runtimeAbis(const fs::path& runtime) {
-    std::set<std::string> found;
-    std::error_code ec;
-    for (auto& item : fs::directory_iterator(runtime / "lib", ec))
-        if (item.is_directory()) found.insert(item.path().filename().string());
-    return found;
+    // An SDK installed over an older one may still hold directories of other ABIs.
+    return Json::parse(read(runtime / "runtime.json")).at("abis").get<std::set<std::string>>();
 }
 
 Config configure(const Json& project, const fs::path& runtime) {
@@ -524,8 +521,8 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
         const bool other = installed.output.find("UPDATE_INCOMPATIBLE") != std::string::npos;
         throw std::runtime_error("install failed: " + trim(installed.output) +
                                  (other ? "\nThe installed game has another signature. Uninstalling "
-                                          "it also removes its saves:\n  adb uninstall " +
-                                              config.id
+                                          "it also removes its saves:\n  adb -s " +
+                                              device.adb.back() + " uninstall " + config.id
                                         : ""));
     }
     device.shell({"am", "force-stop", config.id});
@@ -539,7 +536,12 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
         process = pid(device, config.id);
     }
     if (process.empty()) {
-        std::cerr << device.shell({"logcat", "-d", "-t", "200", "*:E"}).output;
+        // Other apps' errors stay out of this terminal.
+        std::istringstream lines(device.shell({"logcat", "-d", "-t", "500", "*:E"}).output);
+        for (std::string line; std::getline(lines, line);)
+            if (line.find(config.id) != std::string::npos ||
+                line.find("Castrel") != std::string::npos)
+                std::cerr << line << "\n";
         throw std::runtime_error("the game stopped right after starting");
     }
     if (!logs) return 0;
@@ -584,7 +586,7 @@ int run(const std::vector<std::string>& args) {
         else throw std::runtime_error("unexpected Android option: " + args[i]);
     }
     const auto stage = file(args[1]);
-    const auto project = Json::parse(read(stage / "project.json"));
+    auto project = Json::parse(read(stage / "project.json"));
     if (project.at("format") != 1) throw std::runtime_error("unsupported Rook version for this SDK");
     if (!project.at("plugins").empty())
         throw std::runtime_error("this game uses native plugins (" +
@@ -602,9 +604,11 @@ int run(const std::vector<std::string>& args) {
             if (std::ranges::find(config.abis, trim(abi)) != config.abis.end()) chosen = trim(abi);
         if (chosen.empty()) throw std::runtime_error("the game has no libraries for this device");
         config.abis = {chosen};
+        // A package for one device must not replace the one from `rook build`.
+        project["output"] = text(stage / "run.apk");
     }
     const auto apk = package(tools, project, config, stage);
-    std::cout << text(apk) << std::endl;
+    if (!running) std::cout << text(apk) << std::endl;
     return running ? launch(*device, config, apk, logs) : 0;
 }
 } // namespace

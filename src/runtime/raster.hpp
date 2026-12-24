@@ -178,7 +178,8 @@ class Raster {
             std::copy_n(back, n, clipped);
             count = n;
         }
-        if (depth.empty()) depth.resize(surface.w * surface.h);
+        if (depth.size() != size_t(surface.w) * surface.h)
+            depth.assign(size_t(surface.w) * surface.h, 0.f);
         for (int i = 0; i < count; ++i) {
             auto& q = clipped[i];
             if constexpr (styled) {

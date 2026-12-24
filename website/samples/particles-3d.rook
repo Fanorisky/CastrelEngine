@@ -1,0 +1,67 @@
+import game
+import game.graphics as gfx
+import three
+import three.camera as camera
+import three.effects as effects
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.particles as particles
+import three.scene as scene
+
+class Campfire extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var fire: particles.Emitter3D = particles.Emitter3D(5)
+    var glow: lights.Point = lights.Point(Vec3(0, 1.2, 0), 0xff8a3c, 30, 12)
+    var time: Float = 0
+
+    override fn init() {
+        let ground = this.world.addChild(mesh.plane())
+        ground.scale = Vec3(40, 1, 40)
+        ground.setMaterial(material.pbr(0x6b6a80, 0.9, 0))
+        for i in 0..9 {
+            let angle = i * 6.28318 / 9
+            let stone = this.world.addChild(mesh.sphere(12, 8))
+            stone.position = Vec3(cos(angle) * 1.1, 0.12, sin(angle) * 1.1)
+            stone.scale = Vec3(0.5, 0.38, 0.5)
+            stone.setMaterial(material.pbr(0x9a94a8, 0.9, 0))
+        }
+        this.fire.position = Vec3(0, 0.2, 0)
+        this.fire.capacity = 220
+        this.fire.rate = 130
+        this.fire.lifetime = 1.5
+        this.fire.speed = 0.55
+        this.fire.velocity = Vec3(0, 1.5, 0)
+        this.fire.size = 0.42
+        this.fire.color = gfx.Color(0xffc45c, 0.7)
+        this.fire.endColor = gfx.Color(0xd8315b, 0)
+        this.world.addChild(this.fire)
+        this.world.addLight(this.glow)
+        this.world.sky.background = false
+        this.world.sky.intensity = 0.25
+        this.world.sky.ambient = 0.12
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 1, 0)
+        this.view.distance = 6
+        this.view.fov = 45
+        this.post.bloom = 0.45
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.view.orbit(dt * 0.3, 0)
+        this.glow.power = 30 + sin(this.time * 13) * 5 + sin(this.time * 29) * 4
+        if pressed("space") || pressed("mouse1") { this.fire.emit(80) }
+        this.world.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x121427)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Campfire(), 640, 360, "Particles in 3D", 2) }

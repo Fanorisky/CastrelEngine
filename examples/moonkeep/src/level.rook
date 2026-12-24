@@ -146,7 +146,7 @@ class Courtyard extends Scene {
     // The whole level is 1152 pixels wide and stands on the bottom of the canvas.
     private fn follow() {
         let wide = canvasWidth()
-        this.view.x = clamp(this.player.x - 122 - (wide - 384) / 4, 0, 1152 - wide)
+        this.view.x = clamp(this.player.x - 122 - (wide - 384) / 4, 0, max(0, 1152 - wide))
         this.view.y = 216 - canvasHeight()
     }
 
@@ -178,6 +178,8 @@ class Courtyard extends Scene {
     }
 
     fn background() {
+        // Menus draw the level without updating it, and the canvas may have changed.
+        this.follow()
         // Mirrored edges continue both layers on a wide screen.
         let wide = canvasWidth()
         let top = canvasHeight() - 216
@@ -231,6 +233,7 @@ class Courtyard extends Scene {
     }
 
     fn scenery() {
+        this.kit.layout()
         this.background()
         this.world()
         let left = this.kit.safe.x

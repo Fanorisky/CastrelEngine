@@ -1,0 +1,41 @@
+import game
+import game.animation as animation
+
+class Easing extends App {
+    var names: [String] = ["linear", "out quad", "smooth", "out cubic",
+                         "in-out sine", "out back"]
+    var curves: [Int] = [animation.LINEAR, animation.OUT_QUAD, animation.SMOOTH,
+                         animation.OUT_CUBIC, animation.IN_OUT_SINE, animation.OUT_BACK]
+    var tweens: [animation.Tween] = []
+    var wait: Float = 0
+
+    override fn init() { this.start(104, 276) }
+
+    fn start(from: Float, to: Float) {
+        this.wait = 0
+        this.tweens = []
+        for curve in this.curves {
+            let tween = animation.Tween(from, to, 1.2)
+            tween.easing = curve
+            this.tweens.push(tween)
+        }
+    }
+
+    override fn update(dt: Float) {
+        for tween in this.tweens { tween.update(dt) }
+        if this.tweens[0].done() { this.wait += dt }
+        if this.wait > 0.5 { this.start(this.tweens[0].to, this.tweens[0].from) }
+    }
+
+    override fn draw() {
+        clear(0x1d1a33)
+        for i in 0..this.tweens.length {
+            let y = 24 + i * 26
+            text(this.names[i], 12, y - 3, 0xbdb6dd, 1)
+            rect(104, y, 172, 1, 0x4a4272)
+            circle(this.tweens[i].value, y, 7, 0xff8f6b)
+        }
+    }
+}
+
+fn main() { run(Easing(), 320, 180, "Tweens", 3) }

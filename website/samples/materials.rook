@@ -1,0 +1,52 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Materials extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var time: Float = 0
+
+    // Roughness grows to the right. The top row is metal.
+    override fn init() {
+        let ball = mesh.sphere(40, 24)
+        for row in 0..3 {
+            for col in 0..6 {
+                let node = mesh.instance(ball.mesh)
+                node.position = Vec3((col - 2.5) * 1.2, (row - 1) * 1.2, 0)
+                node.setMaterial(material.pbr(0xffc877, 0.08 + col * 0.17, row * 0.5))
+                this.world.addChild(node)
+            }
+        }
+        this.world.addLight(lights.Point(Vec3(-4, 4, -5), 0xffffff, 130, 24))
+        this.world.addLight(lights.Point(Vec3(4, -3, -5), 0x6f8cff, 40, 20))
+        this.world.sky.zenith = 0x5a7fb8
+        this.world.sky.horizon = 0xf0d0b8
+        this.world.camera = this.view
+        this.view.distance = 7.5
+        this.view.fov = 38
+        this.view.pitch = 0
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.view.yaw = sin(this.time * 0.6) * 0.6
+        if down("mouse1") { this.view.yaw = (mouseX() - 320) / 320.0 }
+        this.view.apply()
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Materials(), 640, 360, "Materials", 2) }

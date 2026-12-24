@@ -1,0 +1,63 @@
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+
+class Clips extends App {
+    var hero: [sprites.Animator] = []
+    var gems: [sprites.Animator] = []
+    var time: Float = 0
+
+    fn frames(image: Int, row: Int) -> [sprites.Region] {
+        let list: [sprites.Region] = []
+        for i in 0..4 { list.push(sprites.Region(image, i * 24, row * 24, 24, 24)) }
+        return list
+    }
+
+    override fn init() {
+        let sheet = texture("sprites.png")
+        for i in 0..3 {
+            let runner = sprites.Animator(sprites.Sprite2D(sprites.full(sheet)))
+            runner.add(sprites.Clip("run", this.frames(sheet, 0), 10))
+            runner.play("run")
+            runner.speed = 0.4 + i * 0.7
+            runner.sprite.pivot = Vec2(0.5, 1)
+            runner.sprite.scale = Vec2(3, 3)
+            runner.sprite.position = Vec2(64 + i * 96, 100)
+            this.hero.push(runner)
+        }
+        let tints = [0xffffff, 0x7cf0d0, 0xff8fc0, 0xa9b8ff, 0xffb070]
+        for i in 0..5 {
+            let gem = sprites.Animator(sprites.Sprite2D(sprites.full(sheet)))
+            gem.add(sprites.Clip("spin", this.frames(sheet, 1), 8))
+            gem.play("spin")
+            gem.sprite.pivot = Vec2(0.5, 0.5)
+            gem.sprite.tint = gfx.Color(tints[i])
+            gem.sprite.position = Vec2(64 + i * 48, 146)
+            this.gems.push(gem)
+        }
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        for runner in this.hero { runner.update(dt) }
+        for i in 0..this.gems.length {
+            this.gems[i].update(dt)
+            this.gems[i].sprite.rotation = sin(this.time * 2 + i) * 0.5
+        }
+        if pressed("space") || pressed("mouse1") {
+            for runner in this.hero { runner.sprite.flipX = !runner.sprite.flipX }
+        }
+    }
+
+    override fn draw() {
+        clear(0x2a3a5e)
+        rect(0, 100, 320, 80, 0x18213c)
+        for runner in this.hero { runner.sprite.drawTree() }
+        for gem in this.gems { gem.sprite.drawTree() }
+        text("X0.4", 52, 12, 0xb9c6ea, 1)
+        text("X1.1", 148, 12, 0xb9c6ea, 1)
+        text("X1.8", 244, 12, 0xb9c6ea, 1)
+    }
+}
+
+fn main() { run(Clips(), 320, 180, "Animation clips", 3) }
