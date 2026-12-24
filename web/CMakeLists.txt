@@ -48,8 +48,9 @@ set(CASTREL_EMSCRIPTEN_PORTS
     -sUSE_VORBIS=1
 )
 
-# Enable JS-based C++ exceptions compatible with Asyncify across VM and platform targets.
-add_compile_options(-fexceptions ${CASTREL_EMSCRIPTEN_PORTS})
+# Exceptions compiled to JavaScript route every call in a try block through the host.
+# The legacy encoding is the one every browser with WebGL2 and Wasm exceptions accepts.
+add_compile_options(-fwasm-exceptions ${CASTREL_EMSCRIPTEN_PORTS})
 
 add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/runtime/platform.cpp"
@@ -83,33 +84,16 @@ set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory("${castle_source}" "${CMAKE_BINARY_DIR}/castle" EXCLUDE_FROM_ALL)
 
-add_executable(castrel_web main.cpp)
-target_link_libraries(castrel_web PRIVATE CastleVM::castle)
-set(CASTREL_PLUGIN_DIR "" CACHE PATH "Trusted static components staged by rook stage-plugins")
-if(CASTREL_PLUGIN_DIR)
-    add_subdirectory("${CASTREL_PLUGIN_DIR}" "${CMAKE_BINARY_DIR}/rook-components")
-    target_link_libraries(castrel_web PRIVATE rook_components)
-endif()
-set_target_properties(castrel_web PROPERTIES
-    OUTPUT_NAME "index"
-    SUFFIX ".html"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist"
-)
-
 set(CASTREL_WEB_LINK_FLAGS
-    -fexceptions
+    -fwasm-exceptions
     ${CASTREL_EMSCRIPTEN_PORTS}
     -sMIN_WEBGL_VERSION=2
     -sMAX_WEBGL_VERSION=2
-    -sFULL_ES3=1
-    -sASYNCIFY
-    -sASYNCIFY_STACK_SIZE=262144
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=67108864
     -sSTACK_SIZE=2097152
     -sFORCE_FILESYSTEM=1
     "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
-    "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
     "SHELL:--preload-file ${CASTREL_WEB_GAME_RBC}@/game/game.rbc"
 )
 
@@ -119,8 +103,41 @@ if(CASTREL_WEB_ASSETS_DIR AND EXISTS "${CASTREL_WEB_ASSETS_DIR}")
     )
 endif()
 
-target_link_options(castrel_web PRIVATE ${CASTREL_WEB_LINK_FLAGS})
-set_property(TARGET castrel_web APPEND PROPERTY LINK_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
-    "${CASTREL_WEB_GAME_RBC}"
+set(CASTREL_PLUGIN_DIR "" CACHE PATH "Trusted static components staged by rook stage-plugins")
+if(CASTREL_PLUGIN_DIR)
+    add_subdirectory("${CASTREL_PLUGIN_DIR}" "${CMAKE_BINARY_DIR}/rook-components")
+endif()
+
+# The game loop blocks in present(). Browsers with JavaScript Promise Integration can
+# suspend it directly. Others load a build instrumented by Asyncify, which is larger
+# and slower. shell.html picks one of them.
+add_library(castrel_web_main OBJECT main.cpp)
+target_link_libraries(castrel_web_main PRIVATE CastleVM::castle)
+if(CASTREL_PLUGIN_DIR)
+    target_link_libraries(castrel_web_main PRIVATE rook_components)
+endif()
+function(castrel_web_variant target name)
+    add_executable(${target})
+    target_link_libraries(${target} PRIVATE castrel_web_main CastleVM::castle)
+    if(CASTREL_PLUGIN_DIR)
+        target_link_libraries(${target} PRIVATE rook_components)
+    endif()
+    set_target_properties(${target} PROPERTIES
+        OUTPUT_NAME "${name}"
+        SUFFIX ".js"
+        LINKER_LANGUAGE CXX
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist"
+    )
+    target_link_options(${target} PRIVATE ${CASTREL_WEB_LINK_FLAGS} ${ARGN})
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CASTREL_WEB_GAME_RBC}")
+endfunction()
+castrel_web_variant(castrel_web_jspi index -sJSPI)
+castrel_web_variant(castrel_web_asyncify index.compat -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144)
+
+add_custom_target(castrel_web ALL
+    # Both variants preload the same files.
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/dist/index.compat.data"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
+        "${CMAKE_BINARY_DIR}/dist/index.html"
 )
+add_dependencies(castrel_web castrel_web_jspi castrel_web_asyncify)

@@ -2,210 +2,129 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Castrel Engine — WebGL2 / WASM</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0c0e1c" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Castrel Engine</title>
+  <!-- castrel:head -->
   <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0c0e1c;
-      --panel: #15182e;
-      --border: #2a2f55;
-      --text: #e9edff;
-      --muted: #98a2cc;
-      --accent: #ffdf8e;
-      --ok: #5be0b5;
-      --err: #ff6b7a;
-    }
-    * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at top, #181c38 0%, var(--bg) 68%);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      padding: 20px;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #0c0e1c;
+      color: #e9edff;
+      font: 16px/1.5 system-ui, sans-serif;
+      -webkit-user-select: none;
+      user-select: none;
     }
-    .shell {
-      width: min(1200px, 100%);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+    #canvas {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      outline: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
     }
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 10px 16px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-    }
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-    }
-    .brand h1 {
-      margin: 0;
-      font-size: 16px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--accent);
-    }
-    .brand span {
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .telemetry {
-      display: flex;
-      align-items: center;
+    #canvas.pixel { image-rendering: pixelated; }
+    #status {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
       gap: 14px;
-      font-size: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      color: var(--muted);
-    }
-    .badge {
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(91, 224, 181, 0.14);
-      color: var(--ok);
-      border: 1px solid rgba(91, 224, 181, 0.35);
-    }
-    .badge.loading {
-      background: rgba(255, 223, 142, 0.14);
-      color: var(--accent);
-      border-color: rgba(255, 223, 142, 0.35);
-    }
-    .badge.error {
-      background: rgba(255, 107, 122, 0.14);
-      color: var(--err);
-      border-color: rgba(255, 107, 122, 0.35);
-    }
-    .stage {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #070812;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
-    }
-    canvas#canvas {
-      display: block;
-      max-width: 100%;
-      height: auto;
-      image-rendering: pixelated;
-      outline: none;
-      border-radius: 4px;
-      background: #000;
-    }
-    .footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      font-size: 12px;
-      color: var(--muted);
-      padding: 0 4px;
-    }
-    #error-banner {
-      display: none;
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: rgba(255, 107, 122, 0.15);
-      border: 1px solid rgba(255, 107, 122, 0.45);
-      color: #ffd5da;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
+      padding: 24px;
+      text-align: center;
       white-space: pre-wrap;
     }
+    #status[hidden], #status [hidden] { display: none; }
+    #bar { width: min(240px, 60vw); height: 5px; background: #2a2f55; }
+    #bar i { display: block; width: 100%; height: 100%; background: #ffdf8e; transform: scaleX(0); transform-origin: left; }
+    #reload { font: inherit; padding: 10px 22px; border: 0; border-radius: 6px; color: #0c0e1c; background: #ffdf8e; }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <div class="header">
-      <div class="brand">
-        <h1>Castrel Engine</h1>
-        <span>RookLang Bytecode &middot; CastleVM &middot; SDL3 &middot; WebGL2</span>
-      </div>
-      <div class="telemetry">
-        <span id="status-badge" class="badge loading">Loading WASM…</span>
-        <span id="frame-stat">frame 0</span>
-        <span id="draw-stat">draws 0</span>
-      </div>
-    </div>
-
-    <div id="error-banner" role="alert"></div>
-
-    <div class="stage">
-      <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
-    </div>
-
-    <div class="footer">
-      <span id="driver-stat">Initializing WebGL2 context…</span>
-      <span>Click canvas to focus &middot; Arrow keys / WASD / Space / Enter</span>
-    </div>
+  <canvas id="canvas" tabindex="0" aria-label="Game"></canvas>
+  <div id="status" role="status">
+    <span id="label">Loading</span>
+    <div id="bar"><i></i></div>
+    <button id="reload" type="button" hidden>Reload</button>
   </div>
 
   <script>
-    const canvasEl = document.getElementById('canvas');
-    const statusBadge = document.getElementById('status-badge');
-    const frameStat = document.getElementById('frame-stat');
-    const drawStat = document.getElementById('draw-stat');
-    const driverStat = document.getElementById('driver-stat');
-    const errorBanner = document.getElementById('error-banner');
+    const canvas = document.getElementById('canvas');
+    const statusPanel = document.getElementById('status');
+    const label = document.getElementById('label');
+    const bar = document.getElementById('bar');
+    const reload = document.getElementById('reload');
 
-    function showError(msg) {
-      statusBadge.textContent = 'Error';
-      statusBadge.className = 'badge error';
-      errorBanner.textContent = msg;
-      errorBanner.style.display = 'block';
+    function fail(message) {
+      label.textContent = String(message);
+      bar.hidden = true;
+      reload.hidden = false;
+      statusPanel.hidden = false;
+      statusPanel.style.background = '#0c0e1ce6';
     }
+    reload.addEventListener('click', () => location.reload());
 
-    canvasEl.addEventListener('click', () => canvasEl.focus());
+    let size = [16, 9];
+    // SDL also sets an inline size, so these declarations need the higher priority.
+    function fit() {
+      const scale = Math.min(innerWidth / size[0], innerHeight / size[1]);
+      canvas.style.setProperty('width', size[0] * scale + 'px', 'important');
+      canvas.style.setProperty('height', size[1] * scale + 'px', 'important');
+    }
+    addEventListener('resize', fit);
+    canvas.addEventListener('pointerdown', () => canvas.focus());
+    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    // Phones reclaim the GPU from pages in the background.
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      fail('The browser stopped the graphics of this page.');
+    });
+
+    // SDL has no setting for these. A canvas without alpha is cheaper to composite.
+    const getContext = canvas.getContext;
+    canvas.getContext = function (type, attributes) {
+      return getContext.call(this, type, { ...attributes, alpha: false, powerPreference: 'high-performance' });
+    };
 
     var Module = Object.assign(globalThis.Module || {}, {
-      canvas: canvasEl,
-      print(text) {
-        console.log('[castrel]', text);
-      },
-      printErr(text) {
-        console.warn('[castrel]', text);
+      canvas,
+      print(text) { console.log('[castrel]', text); },
+      printErr(text) { console.warn('[castrel]', text); },
+      locateFile(file) { return file === 'index.compat.data' ? 'index.data' : file; },
+      setStatus(text) {
+        const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '');
+        if (part) bar.firstElementChild.style.transform = 'scaleX(' + Math.min(1, part[1] / part[2]) + ')';
       },
       onCastrelFrame(info) {
+        if (info.width !== size[0] || info.height !== size[1]) {
+          size = [info.width, info.height];
+          canvas.classList.toggle('pixel', info.width < 640);
+          fit();
+        }
         if (info.frame === 1) {
-          statusBadge.textContent = 'WebGL2 Running';
-          statusBadge.className = 'badge';
-          driverStat.textContent = info.driver + ' (' + info.width + '×' + info.height + ')';
-          canvasEl.focus();
+          statusPanel.hidden = true;
+          canvas.focus();
         }
-        frameStat.textContent = 'frame ' + info.frame;
-        drawStat.textContent = 'draws ' + Math.round(info.draws);
-        if (typeof globalThis.__onCastrelFrame === 'function') {
-          globalThis.__onCastrelFrame(info, canvasEl);
-        }
+        if (typeof globalThis.__onCastrelFrame === 'function') globalThis.__onCastrelFrame(info, canvas);
       },
-      onCastrelError(msg) {
-        showError(msg);
-      },
-      onAbort(what) {
-        showError('WASM abort: ' + what);
-      }
+      onCastrelError: fail,
+      onAbort(what) { fail('WASM abort: ' + what); }
     });
 
-    window.addEventListener('error', (event) => {
-      showError(event.message || String(event.error || 'Uncaught script error'));
-    });
-    window.addEventListener('unhandledrejection', (event) => {
-      showError(String(event.reason || 'Unhandled promise rejection'));
-    });
+    window.addEventListener('error', (event) => fail(event.message || event.error || 'Uncaught script error'));
+    window.addEventListener('unhandledrejection', (event) => fail(event.reason || 'Unhandled promise rejection'));
+
+    const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly &&
+      !new URLSearchParams(location.search).has('compat');
+    const script = document.createElement('script');
+    script.src = jspi ? 'index.js' : 'index.compat.js';
+    script.onerror = () => fail('The game could not be downloaded.');
+    document.body.append(script);
   </script>
-  {{{ SCRIPT }}}
 </body>
 </html>

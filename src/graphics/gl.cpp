@@ -6,7 +6,9 @@
 
 namespace castrel {
 namespace {
-constexpr size_t capacity = 6 * 8192;
+constexpr size_t capacity = 6 * 32768;
+// Marks untextured vertices, which can then share a draw with any texture.
+constexpr float solid = -1;
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #define CASTREL_GLSL_HEADER "#version 300 es\nprecision highp float;"
 #else
@@ -36,10 +38,10 @@ constexpr auto fragmentSource = CASTREL_GLSL_HEADER R"glsl(
 in vec2 texcoord;
 in vec4 color;
 uniform sampler2D atlas;
-uniform bool textured;
 out vec4 result;
 void main() {
-    result = textured ? texture(atlas, texcoord) * color : color;
+    vec4 texel = texture(atlas, texcoord);
+    result = texcoord.x < -0.5 ? color : texel * color;
 }
 )glsl";
 #undef CASTREL_GLSL_HEADER
@@ -50,15 +52,19 @@ struct Shader {
         if (!id) throw std::runtime_error("OpenGL could not create a shader");
         glShaderSource(id, 1, &source, nullptr);
         glCompileShader(id);
+    }
+    // Asking for the status waits for the compiler. Only do so after a failed link.
+    void check() const {
         GLint ok = 0;
         glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
         if (!ok) {
             char log[4096]{};
             glGetShaderInfoLog(id, sizeof(log), nullptr, log);
-            glDeleteShader(id);
             throw std::runtime_error(std::string("GLSL compilation failed: ") + log);
         }
     }
+    Shader(const Shader&) = delete;
+    Shader& operator=(const Shader&) = delete;
     ~Shader() { glDeleteShader(id); }
 };
 std::array<uint8_t, 4> rgba(uint32_t rgb) {
@@ -98,6 +104,8 @@ Program::Program(const char* vertex, const char* fragment) {
         char log[4096]{};
         glGetProgramInfoLog(id, sizeof(log), nullptr, log);
         glDeleteProgram(id);
+        vs.check();
+        fs.check();
         throw std::runtime_error(std::string("GLSL link failed: ") + log);
     }
 }
@@ -106,6 +114,69 @@ GLint Program::uniform(const char* name) const {
     GLint location = glGetUniformLocation(id, name);
     if (location < 0) throw std::runtime_error(std::string("missing GLSL uniform: ") + name);
     return location;
+}
+
+void State::forget() {
+    program = layout = unit = unknown;
+    textures.fill(unknown);
+    samplers.fill(unknown);
+    toggles.fill(-1);
+    blending = depthWrites = -1;
+}
+void State::select(GLuint index) {
+    if (unit == index) return;
+    glActiveTexture(GL_TEXTURE0 + index);
+    unit = index;
+}
+void State::use(const Program& next) {
+    if (program == next.name()) return;
+    next.use();
+    program = next.name();
+}
+void State::bind(const Layout& next) {
+    if (layout == next) return;
+    glBindVertexArray(next);
+    layout = next;
+}
+void State::texture(GLuint index, GLuint name) {
+    if (textures[index] == name) return;
+    select(index);
+    glBindTexture(GL_TEXTURE_2D, name);
+    textures[index] = name;
+}
+void State::edit(GLuint name) {
+    select(0);
+    texture(0, name);
+}
+void State::sampler(GLuint index, GLuint name) {
+    if (samplers[index] == name) return;
+    glBindSampler(index, name);
+    samplers[index] = name;
+}
+void State::toggle(GLenum capability, bool on) {
+    static constexpr std::array<GLenum, 4> known{GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST,
+                                                 GL_SCISSOR_TEST};
+    auto& current = toggles[size_t(std::ranges::find(known, capability) - known.begin())];
+    if (current == int(on)) return;
+    on ? glEnable(capability) : glDisable(capability);
+    current = on;
+}
+void State::blend(int mode) {
+    const bool on = mode >= 1 && mode <= 3;
+    toggle(GL_BLEND, on);
+    if (!on || mode == blending) return;
+    if (mode == 2)
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+    else if (mode == 3)
+        glBlendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    else
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    blending = mode;
+}
+void State::depthMask(bool on) {
+    if (depthWrites == int(on)) return;
+    glDepthMask(on);
+    depthWrites = on;
 }
 
 Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
@@ -118,6 +189,12 @@ Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
 }
 
 void Context::activate() const {
+#ifdef __EMSCRIPTEN__
+    // A page has one canvas, and its context stays current.
+    static const Context* current = nullptr;
+    if (current == this) return;
+    current = this;
+#endif
     if (SDL_GL_GetCurrentContext() != handle && !SDL_GL_MakeCurrent(window, handle))
         throw std::runtime_error(std::string("cannot activate OpenGL context: ") + SDL_GetError());
 }
@@ -132,11 +209,17 @@ Device::Device(SDL_Window* window, int w, int h)
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     allocate();
 
+    const std::array<uint8_t, 4> white{255, 255, 255, 255};
+    glBindTexture(GL_TEXTURE_2D, blank);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white.data());
+    sampling(GL_NEAREST);
+
     basic.use();
     modeUniform = basic.uniform("spatial");
-    textureUniform = basic.uniform("textured");
+    scaleUniform = basic.uniform("scale");
     glUniform1i(basic.uniform("atlas"), 0);
-    glUniform2f(basic.uniform("scale"), 2.f / w, 2.f / h);
+    glUniform2f(scaleUniform, 2.f / w, 2.f / h);
+    glDepthFunc(GL_LESS);
     glBindVertexArray(layout);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
@@ -147,6 +230,7 @@ Device::Device(SDL_Window* window, int w, int h)
     for (GLuint i = 0; i < 3; ++i)
         glEnableVertexAttribArray(i);
     batch.reserve(1024);
+    state.forget();
     clear(0);
     checkGL("initializing the canvas");
 }
@@ -162,6 +246,7 @@ void Device::allocate() {
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     checkTarget("canvas");
+    state.forget();
 }
 
 Device::~Device() {
@@ -189,8 +274,8 @@ void Device::setTarget(GLuint id, int w, int h) {
     width = w;
     height = h;
     bindCanvas();
-    basic.use();
-    glUniform2f(basic.uniform("scale"), 2.f / w, 2.f / h);
+    state.use(basic);
+    glUniform2f(scaleUniform, 2.f / w, 2.f / h);
 }
 void Device::resize(int w, int h) {
     activate();
@@ -200,62 +285,62 @@ void Device::resize(int w, int h) {
     checkGL("resizing the canvas");
 }
 void Device::flush() {
-    if (batch.empty()) return;
-    basic.use();
-    glUniform1i(modeUniform, spatial);
-    glUniform1i(textureUniform, image != 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, image);
-    glBindSampler(0, 0);
-    glDisable(GL_CULL_FACE);
-    if (clip.w >= 0) {
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
-    }
-    if (blend == 2) {
-        glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
-    } else if (blend == 3) {
-        glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    } else if (blend == 1 || (!blend && image)) {
-        glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    } else
-        glDisable(GL_BLEND);
-    if (spatial) {
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LESS);
-    } else
-        glDisable(GL_DEPTH_TEST);
-
-    glBindVertexArray(layout);
+    if (commands.empty()) return;
+    state.use(basic);
+    state.sampler(0, 0);
+    state.toggle(GL_CULL_FACE, false);
+    state.depthMask(true);
+    state.bind(layout);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(batch.size() * sizeof(Vertex)), batch.data(),
                  GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, GLsizei(batch.size()));
-    if (clip.w >= 0) glDisable(GL_SCISSOR_TEST);
-    stats.triangles += batch.size() / 3;
-    ++stats.draws;
+    for (size_t i = 0; i < commands.size(); ++i) {
+        const auto& command = commands[i];
+        const size_t end = i + 1 < commands.size() ? commands[i + 1].first : batch.size();
+        if (spatial != int(command.spatial)) {
+            spatial = command.spatial;
+            glUniform1i(modeUniform, spatial);
+        }
+        state.texture(0, command.image ? command.image : GLuint(blank));
+        state.blend(command.blend);
+        state.toggle(GL_DEPTH_TEST, command.spatial);
+        const auto& clip = command.clip;
+        state.toggle(GL_SCISSOR_TEST, clip.w >= 0);
+        if (clip.w >= 0) glScissor(clip.x, height - clip.y - clip.h, clip.w, clip.h);
+        glDrawArrays(GL_TRIANGLES, GLint(command.first), GLsizei(end - command.first));
+        stats.triangles += (end - command.first) / 3;
+        ++stats.draws;
+    }
+    state.toggle(GL_SCISSOR_TEST, false);
     batch.clear();
+    commands.clear();
 }
 
-void Device::prepare(bool perspective, GLuint textureId, int mode, SDL_Rect bounds) {
-    if (spatial != perspective || textureId != image || blend != mode ||
-        !SDL_RectsEqual(&clip, &bounds) || batch.size() + 6 > capacity)
-        flush();
-    blend = mode;
-    clip = bounds;
-    spatial = perspective;
-    image = textureId;
+bool Device::pending(GLuint id) const {
+    return std::ranges::any_of(commands, [&](const Command& c) { return c.image == id; });
+}
+
+void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds) {
+    if (batch.size() >= capacity) flush();
+    if (!commands.empty()) {
+        auto& last = commands.back();
+        if (last.spatial == perspective && last.blend == mode &&
+            SDL_RectsEqual(&last.clip, &bounds) &&
+            (!image || !last.image || last.image == image)) {
+            if (image) last.image = image;
+            return;
+        }
+    }
+    commands.push_back({batch.size(), image, mode, bounds, perspective});
 }
 
 void Device::clear(uint32_t rgb) {
     // A full clear supersedes unsubmitted work and resets the 3D depth test.
     batch.clear();
+    commands.clear();
     auto c = rgba(rgb);
     glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f);
-    glDepthMask(GL_TRUE);
+    state.depthMask(true);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
@@ -270,7 +355,7 @@ void Device::quad(int x, int y, int w, int h, uint32_t rgb, GLuint textureId, fl
 }
 
 void Device::rectangle(int x, int y, int w, int h, uint32_t rgb) {
-    quad(x, y, w, h, rgb, 0, 0, 0, 1, 1);
+    quad(x, y, w, h, rgb, 0, solid, 0, solid, 0);
 }
 
 void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
@@ -302,14 +387,19 @@ void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
 
 void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
                       SDL_Rect bounds) {
-    GLuint id = handle ? texture(handle) : 0;
-    prepare(false, id, mode, bounds);
-    if (batch.size() + vertices.size() > capacity) flush();
+    prepare(false, handle ? texture(handle) : 0, mode, bounds);
+    // The vertices of a shape nearly always share one color.
+    SDL_FColor previous{};
+    std::array<uint8_t, 4> color{};
     for (const auto& v : vertices) {
-        auto c = v.color;
-        batch.push_back({v.position.x, v.position.y, 0, v.tex_coord.x, v.tex_coord.y,
-                         {uint8_t(std::lround(c.r * 255)), uint8_t(std::lround(c.g * 255)),
-                          uint8_t(std::lround(c.b * 255)), uint8_t(std::lround(c.a * 255))}});
+        const auto& c = v.color;
+        if (c.r != previous.r || c.g != previous.g || c.b != previous.b || c.a != previous.a) {
+            color = {uint8_t(std::lround(c.r * 255)), uint8_t(std::lround(c.g * 255)),
+                     uint8_t(std::lround(c.b * 255)), uint8_t(std::lround(c.a * 255))};
+            previous = c;
+        }
+        batch.push_back({v.position.x, v.position.y, 0, handle ? v.tex_coord.x : solid,
+                         v.tex_coord.y, color});
     }
 }
 
@@ -324,6 +414,7 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     sampling(GL_NEAREST);
     checkGL("uploading the texture");
+    state.forget();
     if (replace)
         textures[replace - 1] = std::move(t);
     else
@@ -334,14 +425,13 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
 
 void Device::update(int64_t handle, SDL_Rect area, const uint8_t* rgba, int rowLength) {
     auto id = texture(handle);
-    if (id == image) flush();
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, id);
+    if (pending(id)) flush();
+    state.edit(id);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
     glTexSubImage2D(GL_TEXTURE_2D, 0, area.x, area.y, area.w, area.h, GL_RGBA, GL_UNSIGNED_BYTE,
                     rgba);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    checkGL("updating a texture region");
+    checkFrame("updating a texture region");
     ++stats.uploads;
     stats.uploadBytes += uint64_t(area.w) * area.h * 4;
 }
@@ -353,7 +443,7 @@ GLuint Device::texture(int64_t handle) const {
 }
 
 void Device::release(int64_t handle) {
-    if (texture(handle) == image) flush();
+    if (pending(texture(handle))) flush();
     textures[handle - 1].reset();
 }
 
@@ -368,7 +458,7 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
     prepare(true, 0);
     auto c = rgba(rgb);
     for (int i = 0; i < 9; i += 3)
-        batch.push_back({p[i] * focal, p[i + 1] * focal, p[i + 2], 0, 0, c});
+        batch.push_back({p[i] * focal, p[i + 1] * focal, p[i + 2], solid, 0, c});
 }
 
 void Device::present(bool visible, rook::ScaleMode mode) {
@@ -389,7 +479,7 @@ void Device::present(bool visible, rook::ScaleMode mode) {
         bindCanvas();
     } else
         glFlush();
-    checkGL("presenting the canvas");
+    checkFrame("presenting the canvas");
 }
 
 std::vector<uint8_t> Device::pixels() {
