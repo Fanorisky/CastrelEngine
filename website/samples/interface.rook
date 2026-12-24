@@ -1,0 +1,42 @@
+import game
+import game.graphics as gfx
+import game.ui as ui
+
+class Panel extends App {
+    var root: ui.Root = ui.Root()
+    var size: ui.Slider = ui.Slider(20, 58, 120)
+    var filled: ui.CheckBox = ui.CheckBox("Filled", 20, 84)
+    var colors: [Int] = [0x60e2bb, 0xff8f6b, 0xb9a0ff]
+    var next: Int = 0
+
+    override fn init() {
+        this.root.width = 320
+        this.root.height = 180
+        this.size.minimum = 10
+        this.size.maximum = 60
+        this.size.value = 36
+        this.filled.checked = true
+
+        let paint = ui.Button("Change color", 20, 118, 120, 26)
+        paint.clicked.connect(fn(click: Int) {
+            this.next = (this.next + 1) % this.colors.length
+        })
+        this.root.add(ui.Label("Size", 20, 38))
+        this.root.add(this.size)
+        this.root.add(this.filled)
+        this.root.add(paint)
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+
+    override fn draw() {
+        clear(0x182033)
+        gfx.disk(232, 90, this.size.value, gfx.Color(this.colors[this.next]))
+        if !this.filled.checked {
+            gfx.disk(232, 90, this.size.value - 4, gfx.Color(0x182033))
+        }
+        this.root.draw()
+    }
+}
+
+fn main() { run(Panel(), 320, 180, "Interface", 3) }

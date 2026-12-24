@@ -1,0 +1,59 @@
+import game
+import game.state as state
+
+class Title extends Scene {
+    var stack: state.SceneStack
+
+    override fn update(dt: Float) {
+        if pressed("space") || pressed("mouse1") {
+            if !this.stack.transitioning() { this.stack.fade(Field(this.stack), 0.8, 0) }
+        }
+    }
+    override fn draw() {
+        clear(0x3a2a6b)
+        text("TITLE", 100, 62, 0xffe2a8, 4)
+        text("TAP OR PRESS SPACE TO CONTINUE", 70, 118, 0xcfc4f2, 1)
+    }
+}
+
+class Field extends Scene {
+    var stack: state.SceneStack
+    var time: Float = 0
+
+    override fn update(dt: Float) {
+        this.time += dt
+        if pressed("p") { this.stack.push(Pause(this.stack, this)) }
+        else if pressed("space") || pressed("mouse1") {
+            if !this.stack.transitioning() { this.stack.fade(Title(this.stack), 0.8, 0xffffff) }
+        }
+    }
+    override fn draw() {
+        clear(0x2f6f73)
+        for i in 0..7 { circle(34 + i * 42, 90 + sin(this.time * 3 + i) * 30, 12, 0xffd27a) }
+        text("FIELD    P PAUSES", 109, 156, 0xd5f2e6, 1)
+    }
+}
+
+class Pause extends Scene {
+    var stack: state.SceneStack
+    var below: Scene
+
+    override fn update(dt: Float) {
+        if pressed("p") || pressed("mouse1") { this.stack.pop() }
+    }
+    override fn draw() {
+        this.below.draw()
+        rect(80, 60, 160, 60, 0x101a24)
+        text("PAUSED", 124, 83, 0xffffff, 2)
+    }
+}
+
+class Game extends App {
+    override fn init() {
+        let stack = state.SceneStack()
+        stack.push(Title(stack))
+        this.setScene(stack)
+    }
+}
+
+fn main() { run(Game(), 320, 180, "Scenes", 3) }

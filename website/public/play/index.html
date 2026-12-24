@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Castrel Engine</title>
+<style>
+html, body { margin: 0; height: 100%; background: #14111f; overflow: hidden; }
+body { display: grid; place-items: center; color: #f3effb; font: 16px/1.5 system-ui, sans-serif; }
+canvas { position: fixed; inset: 0; margin: auto; outline: 0; touch-action: none; }
+canvas.pixel { image-rendering: pixelated; }
+#status { position: relative; z-index: 1; text-align: center; padding: 0 20px; }
+#bar { width: min(220px, 60vw); height: 5px; margin: 12px auto 0; background: #3b3158; }
+#bar i { display: block; height: 100%; width: 0; background: #ff9a6b; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="Game"></canvas>
+<div id="status" role="status"><span id="label">Loading</span><div id="bar"><i></i></div></div>
+<script>
+const canvas = document.getElementById('canvas')
+const status = document.getElementById('status')
+const label = document.getElementById('label')
+const bar = document.getElementById('bar')
+const id = new URLSearchParams(location.search).get('game') || 'moonkeep'
+
+function fail(error) {
+  status.hidden = false
+  bar.hidden = true
+  label.textContent = String(error).includes('WebGL')
+    ? 'This demo needs WebGL2, which this browser does not provide.'
+    : 'This demo could not start in this browser.'
+  console.error(error)
+}
+
+let size = [16, 9]
+function fit() {
+  const scale = Math.min(innerWidth / size[0], innerHeight / size[1])
+  canvas.style.setProperty('width', size[0] * scale + 'px', 'important')
+  canvas.style.setProperty('height', size[1] * scale + 'px', 'important')
+}
+addEventListener('resize', fit)
+canvas.addEventListener('pointerdown', () => canvas.focus())
+canvas.addEventListener('contextmenu', event => event.preventDefault())
+
+const codes = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, Enter: 13, KeyF: 70, KeyP: 80, KeyR: 82 }
+const keys = { Space: ' ', KeyF: 'f', KeyP: 'p', KeyR: 'r' }
+globalThis.castrelKey = (code, down) => {
+  window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
+    code, key: keys[code] || code, keyCode: codes[code], which: codes[code], bubbles: true, cancelable: true
+  }))
+}
+
+var Module = {
+  canvas,
+  print: console.log,
+  printErr: console.warn,
+  locateFile: file => file.endsWith('.data') ? id + '.data' : 'runtime.wasm',
+  setStatus(text) {
+    const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '')
+    if (part) bar.firstElementChild.style.width = 100 * part[1] / part[2] + '%'
+  },
+  onCastrelFrame(info) {
+    if (info.frame === 1) {
+      size = [info.width, info.height]
+      canvas.classList.toggle('pixel', info.width < 500)
+      fit()
+      status.hidden = true
+      canvas.focus()
+    }
+    globalThis.castrelFrame = info.frame
+  },
+  onCastrelError: fail,
+  onAbort: fail
+}
+
+async function start() {
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('WebGL2 is unavailable')
+  const packs = await (await fetch('packs.json')).json()
+  if (!Object.hasOwn(packs, id)) throw new Error('Unknown demo: ' + id)
+  document.title = packs[id].title
+  label.textContent = 'Loading ' + packs[id].title
+  Module.castrelPack = packs[id].pack
+  const script = document.createElement('script')
+  script.src = 'runtime.js'
+  script.onerror = () => fail('runtime.js failed to load')
+  document.body.append(script)
+}
+start().catch(fail)
+</script>
+</body>
+</html>
