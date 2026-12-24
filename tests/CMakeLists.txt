@@ -125,6 +125,9 @@ endif()
 add_test(NAME documentation COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/documentation.py $<TARGET_FILE:rook>)
 set_tests_properties(documentation PROPERTIES TIMEOUT 120)
+add_test(NAME site_guides COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/site_guides.py $<TARGET_FILE:rook>)
+set_tests_properties(site_guides PROPERTIES TIMEOUT 120)
 
 add_test(NAME extension_contract COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/extension_contract.py

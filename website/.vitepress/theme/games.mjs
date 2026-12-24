@@ -280,6 +280,11 @@ export const sampleGroups = [
   {
     title: 'Small games',
     samples: {
+      catcher: {
+        title: 'Star Catcher', text: 'Catch falling stars that get faster with every point.',
+        help: 'Left and Right, or drag', keys: arrows,
+        modules: ['game']
+      },
       pong: {
         title: 'Pong', text: 'Two paddles, one ball, and an opponent that can lose.',
         help: 'Up and Down, or drag', keys: [['ArrowUp', '↑', 'Up'], ['ArrowDown', '↓', 'Down']],

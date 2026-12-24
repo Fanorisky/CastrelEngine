@@ -14,6 +14,16 @@ npm run dev
 
 Run `npm run build` to validate the production site. The default deployment base is `/CastrelEngine/`. Set `CASTREL_SITE_BASE=/` for a root-domain build.
 
+## Guides
+
+`guide/*.md` has one page per feature, listed in the sidebar in `.vitepress/config.mjs`. Every `rook` block is a complete program or a file of tests. Mark fragments as `text`. Images and sounds can be any file in `examples/*/assets`. `<LiveSample id="camera" />` embeds a sample.
+
+Run all blocks, or only the pages you name, with the engine's `rook`.
+
+```sh
+python3 tests/site_guides.py build/rook sprites tiles
+```
+
 ## Demos and samples
 
 `samples/*.rook` are the programs on the Samples pages. Titles, help text and touch buttons live in `.vitepress/theme/games.mjs`.

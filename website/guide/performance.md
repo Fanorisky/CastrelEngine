@@ -1,0 +1,70 @@
+# Performance
+
+A game has 16 milliseconds per frame at 60 frames per second. Measure first, then change one thing at a time.
+
+## Measure
+
+```sh
+rook run demo --render-stats
+rook run demo --headless --frames 600 --input play.input --profile
+```
+
+The first command prints the renderer and draw counts when the game closes. The second finds [slow functions](/guide/debugging#find-slow-code). Use the same [replay](/guide/testing#replays) before and after a change, otherwise you compare two different games.
+
+Test on the slowest device you want to support. A phone or browser can be many times slower than your computer.
+
+## Fewer draws
+
+The renderer combines draws that follow each other and use the same image. Each switch to another image, blend mode or clip starts a new group.
+
+- Put small images into one sheet and draw them as [regions](/guide/sprites#named-regions).
+- Draw everything from one image before moving on to the next.
+- Use [tile layers](/guide/tiles). They skip what is off screen.
+- Skip your own objects outside the [camera's view](/guide/camera).
+
+```rook
+import game
+import game.camera as camera
+
+fn main() {
+    let view = camera.Camera2D(320, 180)
+    view.center = Vec2(500, 90)
+    let visible = view.view()
+    var drawn = 0
+    for i in 0..100 {
+        if visible.overlaps(Box(i * 40, 80, 16, 16)) { drawn += 1 }
+    }
+    assert(drawn < 12, "most coins are skipped")
+}
+```
+
+## Less work in update
+
+- Create objects once and reuse them. Many new objects per frame give the memory cleaner more to do.
+- Check only what is near. Compare grid cells before comparing every pair.
+- Do slow checks, such as path finding, every few steps with a [timer](/guide/timers).
+
+## 3D
+
+- Share meshes and materials between copies with [`mesh.instance`](/guide/models#many-copies).
+- Use `addLOD` and `maxDistance` for things far away.
+- Lower the shadow size, or shrink the shadow radius, in [`sky.shadows`](/guide/sky#shadows).
+- Bloom and FXAA cost time for every pixel. A smaller canvas helps on weak devices.
+
+## Renderers
+
+| `--renderer` | Behavior |
+| --- | --- |
+| `auto` | OpenGL in a window, or software when OpenGL is missing. Headless runs use software |
+| `gl` | OpenGL 3.3 or newer. Stops with an error when it is missing |
+| `software` | Draws on the CPU. The result is the same on every computer |
+
+2D looks the same on both. The software renderer has no shadows, extra material maps, [post effects or render targets](/guide/effects), and simpler light. Android uses it for now, so test 3D games there early.
+
+`debug.driver()` returns the renderer's name while the game runs.
+
+## Native builds
+
+`rook run` executes bytecode. [`rook bundle`](/guide/desktop) compiles to machine code, which makes game logic much faster. If the time goes into drawing, the difference is small. Measure the build you plan to ship.
+
+Measurements of the example games are in the [performance reports](/reference/performance).

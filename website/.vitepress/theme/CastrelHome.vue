@@ -43,7 +43,7 @@ const toolkits = [
         <p class="hero-line">Make 2D and 3D games in Rook</p>
         <p class="hero-text">Castrel is a free, open source game engine. Change your game while it runs, then build it for desktop, Android and the web.</p>
         <div class="actions">
-          <a class="button" :href="withBase('/guide/quick-start.html')">Get started</a>
+          <a class="button" :href="withBase('/guide/')">Read the docs</a>
           <a class="button quiet" :href="withBase('/samples/')">Browse the samples</a>
         </div>
       </div>

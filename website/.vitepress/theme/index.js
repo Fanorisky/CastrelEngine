@@ -4,6 +4,7 @@ import { useData } from 'vitepress'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/saira/wght.css'
 import CastrelHome from './CastrelHome.vue'
+import LiveSample from './LiveSample.vue'
 import SampleIndex from './SampleIndex.vue'
 import SamplePage from './SamplePage.vue'
 import Showcase from './Showcase.vue'
@@ -27,6 +28,7 @@ export default {
   Layout,
   enhanceApp({ app }) {
     app.component('CastrelHome', CastrelHome)
+    app.component('LiveSample', LiveSample)
     app.component('SampleIndex', SampleIndex)
     app.component('SamplePage', SamplePage)
     app.component('Showcase', Showcase)
