@@ -23,5 +23,5 @@ export SDL_AUDIO_DRIVER=dummy
   --assets examples/relay/assets --input examples/relay/perfect.input \
   --screenshot build/relay-vm.png
 ./build/rook.exe bundle examples/relay -o build/relay-native
-./build/relay-native/relay.exe --headless --frames 820 \
+./build/relay-native/relay --headless --frames 820 \
   --input examples/relay/perfect.input --screenshot build/relay-native.png
