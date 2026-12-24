@@ -17,7 +17,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.camera` | Smooth follow, zoom, screen and world conversion, and camera shake |
 | `game.debug` | Frame time, renderer capabilities, draw counts, and bounds overlays |
 | `game.events` | Typed signals with one-shot subscriptions and owner or group management |
-| `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, and thick lines |
+| `game.graphics` | Affine transforms, clipping, alpha, blend modes, sprites, polygons, thick lines, and window scaling |
 | `game.input` | Keyboard, mouse, text, gamepads, action maps, analog axes, and deterministic replay |
 | `game.math` | Interpolation, movement, angles, and reproducible random streams |
 | `game.particles` | Bounded 2D emitters with lifetime, gravity, and color and size curves |
@@ -193,10 +193,34 @@ A change to the module list, signatures, class layouts, declaration order, activ
 | `frame()` | Counts completed frames, starting at zero |
 | `down("left")` | True while a key is held |
 | `pressed("space")` | True on the first frame of a key press |
-| `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates |
+| `mouseX()`, `mouseY()` | Return the pointer position in logical screen coordinates, outside the canvas over [the bars](#window-scaling) |
 | `down("mouse1")`, `pressed("mouse3")` | Read the left and right mouse buttons |
 
 Key names follow SDL and ignore case. Examples include `"a"`, `"enter"`, `"escape"`, and `"up"`. Windowed execution targets 60 frames per second. A slow frame can put the simulation behind real time.
+
+## Window scaling
+
+The canvas keeps the size passed to `window` or `GameConfig`. When the window or display has another size, `game.graphics.scaleMode(mode)` selects how the canvas fills it. Call it after the window opens, for example in `App.init`, or at any later time from a settings menu.
+
+| Mode | Behavior |
+| --- | --- |
+| `"fit"` | Default. Scale as far as the aspect ratio allows and center the canvas between black bars |
+| `"integer"` | Use the largest whole multiple that fits, for even pixels. Falls back to `"fit"` in a window smaller than the canvas |
+| `"stretch"` | Fill the whole window and ignore the aspect ratio |
+
+```rook
+import game
+import game.graphics as graphics
+
+fn main() {
+    window(320, 180, "Scaling", 2)
+    graphics.scaleMode("integer")
+    clear(0x171633)
+    present()
+}
+```
+
+The pointer follows the same rectangle. Over the bars, `mouseX()` and `mouseY()` report positions outside the canvas, either negative or at least the canvas size. They are not clamped, so hit tests miss as they should. Check the range before using the pointer as an array index. Screenshots always contain the canvas without bars.
 
 ## Replays and screenshots
 
@@ -288,7 +312,7 @@ Pass the same options to `rook run`, `castlevm`, or a bundled game.
 | `--renderer software` | Draw into an SDL surface on the CPU. |
 | `--render-stats` | Write the selected backend, frame count, and available driver and draw statistics to standard error. |
 
-The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering. Only a requested screenshot reads the pixels back to the CPU.
+The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering and the selected [scale mode](#window-scaling). Only a requested screenshot reads the pixels back to the CPU.
 
 To exercise the shaders without a window, run the following command on Linux with an EGL driver.
 
