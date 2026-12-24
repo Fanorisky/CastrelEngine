@@ -4,9 +4,12 @@ import linux from 'simple-icons/icons/linux.svg?raw'
 import android from 'simple-icons/icons/android.svg?raw'
 import web from 'simple-icons/icons/html5.svg?raw'
 import modules from '../generated/api-index.json'
+import { samples } from './games.mjs'
 import GameGrid from './GameGrid.vue'
 import DemoPlayer from './DemoPlayer.vue'
 
+const more = Object.keys(samples).length - 1
+const taste = ['parallax', 'breakout', 'fog', 'instances', 'model', 'form', 'piano', 'render-target'].map(id => ({ id, ...samples[id] }))
 const windows = '<svg viewBox="0 0 24 24"><path d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>'
 const repo = 'https://github.com/Fanorisky/CastrelEngine'
 const targets = [
@@ -70,11 +73,20 @@ const toolkits = [
     <section class="band">
       <div class="wrap">
         <h2>A taste of Castrel</h2>
-        <p class="lead">This is a complete program. Run it and move the knight, then see <a :href="withBase('/samples/')">seven more like it</a>.</p>
+        <p class="lead">This is a complete program. Run it and move the knight, then see <a :href="withBase('/samples/')">{{ more }} more like it</a>.</p>
         <div class="code-and-play">
           <div class="code-pane"><slot /></div>
           <DemoPlayer id="sprites" />
         </div>
+        <ul class="sample-grid taste">
+          <li v-for="sample in taste" :key="sample.id">
+            <a :href="withBase('/samples/' + sample.id + '.html')">
+              <img :src="withBase('/media/sample-' + sample.id + '.webp')" width="640" height="360" alt="" loading="lazy">
+              <strong>{{ sample.title }}</strong>
+              <span>{{ sample.text }}</span>
+            </a>
+          </li>
+        </ul>
       </div>
     </section>
 

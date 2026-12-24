@@ -30,7 +30,11 @@ pack workshop "Castrel Workshop" "$games/workshop" "$games/workshop/assets/."
 for source in "$site"/samples/*.rook; do
     id=$(basename "$source" .rook)
     assets=
-    if [[ "$id" == sprites ]]; then assets="$games/moonkeep/assets/sprites.png"; fi
+    # Samples borrow the asset files of the example games.
+    for name in $(grep -oE '"[A-Za-z0-9_-]+\.(png|wav|ttf|glb)"' "$source" | tr -d '"' | sort -u); do
+        assets+=" $(find "$games" -path "*/assets/$name" | sort | head -1)"
+        if [[ "$name" == *.ttf ]]; then assets+=" $games/workshop/assets/DejaVu-LICENSE.txt"; fi
+    done
     pack "$id" "$id" "$source" "$assets"
 done
 

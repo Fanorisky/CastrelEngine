@@ -1,0 +1,35 @@
+import game
+import game.graphics as gfx
+import game.text as fonts
+
+class Page extends App {
+    var title: fonts.Font = fonts.Font(0, 40)
+    var body: fonts.Font = fonts.Font(0, 17)
+    var time: Float = 0
+    var story: String = "Castrel lays out TrueType text with kerning, line breaks and alignment. Drag the edge to change the column. Accents work too: façade, žluť, Ærø."
+
+    override fn init() {
+        this.title = fonts.load("DejaVuSans.ttf", 40)
+        this.body = fonts.Font(this.title.handle, 17)
+    }
+
+    override fn update(dt: Float) { this.time += dt }
+
+    override fn draw() {
+        clear(0xf4efe4)
+        var width = 380 + sin(this.time * 0.8) * 160
+        if down("mouse1") { width = clamp(mouseX() - 40, 160, 560) }
+
+        this.title.draw("Typography", 40, 32, gfx.Color(0x3b2a63))
+        this.body.drawBox(this.story, 40, 104, width, fonts.LEFT, gfx.Color(0x2d2838))
+        rect(40 + width + 8, 104, 3, this.body.height(this.story, width), 0xe0573e)
+
+        let y = 316
+        rect(40, y - 12, 560, 1, 0xc9bfae)
+        this.body.drawBox("Left", 40, y, 560, fonts.LEFT, gfx.Color(0x8a5a44))
+        this.body.drawBox("Center", 40, y, 560, fonts.CENTER, gfx.Color(0x8a5a44))
+        this.body.drawBox("Right", 40, y, 560, fonts.RIGHT, gfx.Color(0x8a5a44))
+    }
+}
+
+fn main() { run(Page(), 640, 360, "Fonts", 2) }

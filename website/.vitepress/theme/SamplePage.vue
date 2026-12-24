@@ -1,12 +1,19 @@
 <script setup>
 import { computed } from 'vue'
-import { withBase } from 'vitepress'
+import { useRouter, withBase } from 'vitepress'
 import modules from '../generated/api-index.json'
-import { samples } from './games.mjs'
+import { sampleGroups, samples } from './games.mjs'
 import DemoPlayer from './DemoPlayer.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 const sample = computed(() => samples[props.id])
+const router = useRouter()
+const ids = Object.keys(samples)
+const page = id => withBase('/samples/' + id + '.html')
+const group = computed(() => sampleGroups.find(g => props.id in g.samples))
+const index = computed(() => ids.indexOf(props.id))
+const previous = computed(() => ids[index.value - 1])
+const next = computed(() => ids[index.value + 1])
 const links = computed(() => sample.value.modules.map(name => modules.find(m => m.name === name)).filter(Boolean))
 </script>
 
@@ -14,7 +21,12 @@ const links = computed(() => sample.value.modules.map(name => modules.find(m => 
   <main class="castrel page">
     <nav class="sample-tabs" aria-label="Samples">
       <div class="wrap">
-        <a v-for="(item, key) in samples" :key="key" :href="withBase('/samples/' + key + '.html')" :aria-current="key === id ? 'page' : undefined">{{ item.title }}</a>
+        <select :value="id" aria-label="Choose a sample" @change="router.go(page($event.target.value))">
+          <optgroup v-for="g in sampleGroups" :key="g.title" :label="g.title">
+            <option v-for="(item, key) in g.samples" :key="key" :value="key">{{ item.title }}</option>
+          </optgroup>
+        </select>
+        <a v-for="(item, key) in group.samples" :key="key" :href="page(key)" :aria-current="key === id ? 'page' : undefined">{{ item.title }}</a>
       </div>
     </nav>
     <div class="wrap sample-body">
@@ -28,6 +40,10 @@ const links = computed(() => sample.value.modules.map(name => modules.find(m => 
           <p><a :href="'https://github.com/Fanorisky/CastrelEngine/blob/main/website/samples/' + id + '.rook'">View the file on GitHub</a></p>
         </div>
       </div>
+      <nav class="sample-next" aria-label="More samples">
+        <a v-if="previous" :href="page(previous)"><span>Previous</span>{{ samples[previous].title }}</a>
+        <a v-if="next" class="forward" :href="page(next)"><span>Next</span>{{ samples[next].title }}</a>
+      </nav>
     </div>
   </main>
 </template>

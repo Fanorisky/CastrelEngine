@@ -1,0 +1,50 @@
+import game
+import game.animation as animation
+import game.graphics as gfx
+
+class Intro extends App {
+    var show: animation.Timeline = animation.Timeline()
+    var drop: animation.Tween = animation.Tween(-40, 90, 0.7)
+    var widen: animation.Tween = animation.Tween(34, 220, 0.5)
+    var reveal: animation.Tween = animation.Tween(0, 1, 0.4)
+    var leave: animation.Tween = animation.Tween(0, 180, 0.5)
+
+    override fn init() { this.play() }
+
+    fn play() {
+        this.drop = animation.Tween(-40, 90, 0.7)
+        this.drop.easing = animation.OUT_BACK
+        this.widen = animation.Tween(34, 220, 0.5)
+        this.widen.easing = animation.OUT_CUBIC
+        this.reveal = animation.Tween(0, 1, 0.4)
+        this.leave = animation.Tween(0, 180, 0.5)
+        this.leave.easing = animation.IN_CUBIC
+
+        this.show = animation.Timeline()
+            .then(this.drop)
+            .call(fn() { tone(392, 0.08) })
+            .then(this.widen).together(this.reveal)
+            .call(fn() { tone(587, 0.12) })
+            .delay(1.2)
+            .then(this.leave)
+            .delay(0.4)
+    }
+
+    override fn update(dt: Float) {
+        this.show.update(dt)
+        if this.show.done() { this.play() }
+    }
+
+    override fn draw() {
+        clear(0x20183a)
+        let y = this.drop.value + this.leave.value
+        let width = this.widen.value
+        gfx.roundedRect(160 - width / 2, y - 17, width, 34, 17, gfx.Color(0xff7a59))
+        gfx.push()
+        gfx.opacity(this.reveal.value)
+        text("CHAPTER ONE", 160 - 66, y - 7, 0xfff4dc, 2)
+        gfx.pop()
+    }
+}
+
+fn main() { run(Intro(), 320, 180, "Timeline", 3) }
