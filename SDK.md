@@ -52,6 +52,13 @@ rook bundle demo -o dist/demo
 dist/demo/demo
 ```
 
+Play the same game in a browser, or build a directory to upload to a web host. This needs no extra tools.
+
+```sh
+rook run demo --target web
+rook build demo --target web
+```
+
 Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), and [release notes](CHANGELOG.md). Workshop and Cloudstep include the DejaVu Sans font and its license in their asset directories. For a different CPU architecture or incompatible system libraries, rebuild from the [source archive](README.md).
 
 ## Install packages offline

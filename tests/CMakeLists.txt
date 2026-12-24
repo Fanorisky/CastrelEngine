@@ -118,6 +118,8 @@ endforeach()
 if(UNIX)
     add_test(NAME android_tool COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/android.py $<TARGET_FILE:castrel_android>)
+    add_test(NAME web_tool COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/web.py $<TARGET_FILE:castrel_web_tool>)
 endif()
 
 add_test(NAME documentation COMMAND ${Python3_EXECUTABLE}

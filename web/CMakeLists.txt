@@ -31,13 +31,6 @@ set(CASTREL_STAGED_INCLUDES "${CMAKE_BINARY_DIR}/staged-include")
 file(MAKE_DIRECTORY "${CASTREL_STAGED_INCLUDES}")
 file(CREATE_LINK "${CASTREL_NLOHMANN_JSON_DIR}" "${CASTREL_STAGED_INCLUDES}/nlohmann" SYMBOLIC)
 
-set(CASTREL_WEB_GAME_RBC "" CACHE FILEPATH "Compiled Rook bytecode (.rbc) to bundle")
-if(NOT CASTREL_WEB_GAME_RBC OR NOT EXISTS "${CASTREL_WEB_GAME_RBC}")
-    message(FATAL_ERROR "Set -DCASTREL_WEB_GAME_RBC=/path/to/game.rbc")
-endif()
-
-set(CASTREL_WEB_ASSETS_DIR "" CACHE PATH "Optional game assets directory to preload at /game/assets")
-
 set(CASTREL_EMSCRIPTEN_PORTS
     -sUSE_SDL=3
     -sUSE_LIBPNG=1
@@ -109,18 +102,13 @@ set(CASTREL_WEB_LINK_FLAGS
     -sSTACK_SIZE=2097152
     -sFORCE_FILESYSTEM=1
     "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']"
+    "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=['$addRunDependency','$removeRunDependency']"
     "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
-    "SHELL:--preload-file ${CASTREL_WEB_GAME_RBC}@/game/game.rbc"
+    "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/loader.js"
 )
-
-if(CASTREL_WEB_ASSETS_DIR AND EXISTS "${CASTREL_WEB_ASSETS_DIR}")
-    list(APPEND CASTREL_WEB_LINK_FLAGS
-        "SHELL:--preload-file ${CASTREL_WEB_ASSETS_DIR}@/game/assets"
-    )
-endif()
 
 target_link_options(castrel_web PRIVATE ${CASTREL_WEB_LINK_FLAGS})
 set_property(TARGET castrel_web APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
-    "${CASTREL_WEB_GAME_RBC}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/loader.js"
 )
