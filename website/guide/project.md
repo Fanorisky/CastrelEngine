@@ -27,6 +27,8 @@ demo/
 }
 ```
 
+The icons are optional. If you name one, put that PNG in the project folder.
+
 | Field | Meaning |
 | --- | --- |
 | `name` | Project name with letters, digits and underscores. It names the built files |

@@ -110,7 +110,7 @@ fn main() {
 | Linux | `~/.local/share/Castrel/NAME/` |
 | Windows | `%APPDATA%\Castrel\NAME\` |
 | Android | The app's private storage |
-| Browser | The browser's storage for the page address |
+| Browser | The browser's storage (IndexedDB) for the page address. If the browser has none, data lasts until the page closes |
 
 `save.directory("NAME")` returns this folder, for example to store a screenshot. Saving replaces the old file in one step, so a crash during a save does not leave half a file.
 

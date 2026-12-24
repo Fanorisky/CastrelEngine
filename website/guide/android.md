@@ -98,10 +98,10 @@ export CASTREL_GRADLE_TASK=bundleRelease
 ./android/build.sh path/to/demo
 ```
 
-The script does not read the Android settings in `rook.json` or the key variables above. Set the version in `android/project/app/build.gradle`, and sign the finished file before you upload it.
+The script does not read the Android settings in `rook.json` or the key variables above. Set the version in `android/project/app/build.gradle` and add permissions to `android/project/app/src/main/AndroidManifest.xml` before you build. The script prints the path of the finished file. Sign that file before you upload it.
 
 ```sh
-jarsigner -keystore ~/keys/demo.jks demo.aab demo
+jarsigner -keystore ~/keys/demo.jks path/to/castrel-demo-arm64-v8a.aab demo
 ```
 
 ## Read the log

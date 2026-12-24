@@ -42,7 +42,7 @@ runtime error: assertion failed: clamped
 
 Keep rules in classes that do not draw, as `Hero` does here. They are then easy to test. Each test starts fresh and stops after 10 million instructions, which `--limit` can change.
 
-A test that needs images, meshes, saved data or other engine functions must open a window first. No real window appears.
+A test that needs images, meshes, saved data or other engine functions must open a window first. No real window appears. `sprites.png` is one of the [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game

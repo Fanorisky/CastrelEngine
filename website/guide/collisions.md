@@ -88,9 +88,10 @@ import game
 import game.tiles as tiles
 
 fn blocked(layer: tiles.TileLayer, body: Box) -> Bool {
-    let size = 16
-    for row in int(floor(body.y / size))..int(ceil((body.y + body.h) / size)) {
-        for col in int(floor(body.x / size))..int(ceil((body.x + body.w) / size)) {
+    let w = layer.tiles.width
+    let h = layer.tiles.height
+    for row in int(floor(body.y / h))..int(ceil((body.y + body.h) / h)) {
+        for col in int(floor(body.x / w))..int(ceil((body.x + body.w) / w)) {
             if layer.at(col, row) > 0 { return true }
         }
     }
@@ -106,7 +107,7 @@ fn main() {
 }
 ```
 
-Use `blocked` in place of the loop over `walls`. After a hit while falling, snap to the tile's edge with `floor((body.y + body.h) / 16) * 16 - body.h`.
+Use `blocked` in place of the loop over `walls`. After a hit while falling, snap to the tile's edge with `floor((body.y + body.h) / h) * h - body.h`, where `h` is the tile height.
 
 ## See the boxes
 
