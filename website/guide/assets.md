@@ -10,6 +10,19 @@ Put images, sounds, fonts and models in the project's `assets` folder and refer 
 | Models | OBJ, glTF 2.0 and GLB |
 | Data | JSON up to 16 MiB |
 
+## Files for the examples
+
+The programs in this documentation use files from the example games. To run them in your own project, copy what you need from the [examples folder](https://github.com/Fanorisky/CastrelEngine/tree/main/examples) into `assets`.
+
+| File | Folder |
+| --- | --- |
+| `sprites.png`, `tiles.png`, `sky.png`, `city.png`, `chime.wav`, `nocturne.wav` | `examples/moonkeep/assets` |
+| `DejaVuSans.ttf` | `examples/workshop/assets` |
+| `cloudstep.glb`, `dusk.png` | `examples/gltf-gallery/assets` |
+| `cube.obj` | `examples/gpu-scene/assets` |
+
+Or change the file name in the program to one of yours.
+
 ## The short way
 
 Small games can load a file when they need it. The result stays in memory until the game ends, and loading the same path again returns the same handle.
@@ -62,6 +75,7 @@ class Loading extends App {
     }
 
     override fn update(dt: Float) {
+        for ticket in this.wanted { assert(ticket.error() == "", ticket.error()) }
         if this.pictures.length > 0 || !this.files.ready() { return }
         for ticket in this.wanted { this.pictures.push(ticket.texture()) }
     }

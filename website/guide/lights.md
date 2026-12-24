@@ -104,5 +104,5 @@ fn main() {
 
 - Up to 16 lamps and spotlights can be active in one frame. In a large level, add the nearest ones after `world.clearLights()`.
 - Lamps and spotlights do not cast shadows, so they shine through walls. Keep their radius small indoors.
-- `power` has no upper limit. Double the distance needs about four times the power.
+- `power` goes from 0 to 1,000,000. Double the distance needs about four times the power.
 - The software renderer lights each face as a whole. A lamp hardly shows on one large floor there, so test lamps with [OpenGL](/guide/performance#renderers).

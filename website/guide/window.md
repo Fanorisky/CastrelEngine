@@ -31,7 +31,7 @@ fn main() {
 | Mode | Result |
 | --- | --- |
 | `"fit"` | The default. As large as possible, with black bars |
-| `"integer"` | Whole multiples only, so all pixels have the same size |
+| `"integer"` | Whole multiples only, so all pixels have the same size. Works like `"fit"` when the window is smaller than the canvas |
 | `"stretch"` | Fills the window and distorts the picture |
 | `"expand"` | Fills the window by making the canvas wider or taller |
 
@@ -92,10 +92,17 @@ import game.display as display
 import game.save as save
 
 class Photo extends App {
+    var wanted: Bool = false
+
+    override fn update(dt: Float) { if pressed("f12") { this.wanted = true } }
+
     override fn draw() {
         clear(0x2b2352)
         circle(160, 90, 40, 0xffe2a8)
-        if pressed("f12") { display.screenshot(save.directory("photo") + "moon.png") }
+        if this.wanted {
+            this.wanted = false
+            display.screenshot(save.directory("photo") + "moon.png")
+        }
     }
 }
 

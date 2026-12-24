@@ -1,6 +1,6 @@
 # Sky, fog and shadows
 
-The sky colors the background, lights the scene and appears in reflections. Fog and the sun's shadows are set in the same place.
+The sky colors the background and lights the scene. Fog and the sun's shadows are set in the same place.
 
 <LiveSample id="shadows" />
 

@@ -44,7 +44,7 @@ fn main() {
 | `moveTowards(v, target, distance)` | Step towards a number without passing it |
 | `approach(v, target, distance)` | The same for a `Vec2` |
 
-For steady movement, use `moveTowards(x, target, speed * dt)`. For a movement that slows down as it arrives, use `lerp(x, target, 5 * dt)`.
+For steady movement, use `moveTowards(x, target, speed * dt)`. For a movement that slows down as it arrives, use `lerp(x, target, min(1, 5 * dt))`.
 
 ## Angles
 

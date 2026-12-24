@@ -67,7 +67,7 @@ fn main() { run(Panel(), 320, 180, "Panel", 3) }
 | `thickLine(x1, y1, x2, y2, thickness, color)` | A line of any thickness |
 | `polygon(points, color)` | A filled shape with 3 to 1024 corners. Its edges may not cross |
 
-`Color.mix(other, amount)` blends two colors. `gfx.rgba(red, green, blue, alpha)` builds one from parts between 0 and 255.
+`Color.mix(other, amount)` blends two colors. `gfx.rgba(red, green, blue, alpha)` builds one from red, green and blue between 0 and 255 and alpha between 0 and 1.
 
 ## Pixels and fractions
 

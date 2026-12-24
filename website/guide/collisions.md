@@ -81,7 +81,7 @@ Limiting the fall speed matters. If an object moves farther in one step than a w
 
 ## Collide with tiles
 
-With a [tile layer](/guide/tiles), check only the cells under the box.
+With a [tile layer](/guide/tiles), check only the cells under the box. This assumes that the layer has no `offset`.
 
 ```rook
 import game

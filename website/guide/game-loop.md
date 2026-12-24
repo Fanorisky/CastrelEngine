@@ -48,7 +48,7 @@ The default versions pass each call on to the current [scene](/guide/scenes). If
 
 ## Fixed steps
 
-The simulation always advances in equal steps of 1/60 second. A fast display may draw several frames for the same step, and a slow frame is followed by several steps to catch up. Game rules therefore behave the same on every computer.
+The simulation always advances in equal steps, 1/60 second unless you change `fixedHz` in [`GameConfig`](/api/). A fast display may draw several frames for the same step, and a slow frame is followed by several steps to catch up. Game rules therefore behave the same on every computer.
 
 After a long stall the loop catches up by at most eight steps and drops the rest. The game then runs slower for a moment and does not jump.
 

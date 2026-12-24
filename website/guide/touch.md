@@ -100,24 +100,33 @@ fn main() { run(Fingers(), 320, 180, "Fingers", 3) }
 Compare the end of a touch with its start.
 
 ```rook
+import game
 import game.touch as touch
 
-fn swipe() -> String {
-    for finger in touch.touches() {
-        if !finger.released { continue }
+class Swipes extends App {
+    var last: String = "SWIPE"
+
+    fn direction(finger: touch.Touch) -> String {
         let dx = finger.x - finger.startX
         let dy = finger.y - finger.startY
-        if abs(dx) < 30 && abs(dy) < 30 { return "tap" }
-        if abs(dx) > abs(dy) { return match dx > 0 { true => "right", false => "left" } }
-        return match dy > 0 { true => "down", false => "up" }
+        if abs(dx) < 30 && abs(dy) < 30 { return "TAP" }
+        if abs(dx) > abs(dy) { return match dx > 0 { true => "RIGHT", false => "LEFT" } }
+        return match dy > 0 { true => "DOWN", false => "UP" }
     }
-    return ""
+
+    override fn update(dt: Float) {
+        for finger in touch.touches() {
+            if finger.released { this.last = this.direction(finger) }
+        }
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        text(this.last, 20, 80, 0xffffff, 2)
+    }
 }
 
-fn main() {
-    window(320, 180, "Swipe", 1)
-    if swipe() != "" { print(swipe()) }
-}
+fn main() { run(Swipes(), 320, 180, "Swipe", 3) }
 ```
 
 You can test touch input without a phone by [recording it in a replay](/guide/testing#touch-and-other-input).

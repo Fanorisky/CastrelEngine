@@ -13,13 +13,13 @@ A mesh is the shape of a 3D object. Castrel creates simple shapes itself and loa
 | `mesh.sphere(segments, rings)` | Sphere |
 | `mesh.cylinder(segments)` | Cylinder |
 | `mesh.cone(segments)` | Cone |
-| `mesh.torus(segments, sides, tube)` | Ring. `tube` is its thickness, up to 0.25 |
+| `mesh.torus(segments, sides, tube)` | Ring. `tube` is its thickness, more than 0 and less than 0.25 |
 
 All of them are one unit in size and centered on their node. Segments go from 3 to 512. A sphere of 24 by 16 looks round from most distances, and fewer segments give a faceted look and draw faster.
 
 ## Load a model
 
-Put a `.glb`, `.gltf` or `.obj` file in `assets`.
+Put a `.glb`, `.gltf` or `.obj` file in `assets`. The example uses `cloudstep.glb` from the [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game
@@ -51,7 +51,7 @@ class Viewer extends App {
 fn main() { run(Viewer(), 640, 360, "Viewer", 2) }
 ```
 
-`bounds()` returns the center and radius of a sphere around the model. The example uses it to fit any model on screen, which helps when you do not know a file's size.
+`bounds()` returns the center and radius of a sphere around the model. The example uses it to fit a model on screen when you do not know its size. For very small or very large models, also set the camera's `nearPlane` and `farPlane`.
 
 A glTF model brings its own materials and textures. `setMaterial` replaces them all with one material.
 
@@ -64,7 +64,7 @@ A glTF model brings its own materials and textures. `setMaterial` replaces them 
 | Opaque, masked and transparent materials | Draco and other mesh compression |
 | Unlit and emissive strength extensions | Cameras and lights in the file |
 
-Models appear in their rest position. In Blender, export as **glTF Binary (.glb)**, apply modifiers and leave compression off. Castrel shows Blender's up direction correctly with the default export settings.
+A file with a skin (armature) or GPU instancing is refused with an error, so apply the armature modifier and export a plain mesh. Animations are ignored. In Blender, export as **glTF Binary (.glb)**, apply modifiers and leave compression off. Castrel shows Blender's up direction correctly with the default export settings.
 
 ## Many copies
 

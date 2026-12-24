@@ -36,7 +36,7 @@
 
 **3D has no shadows or bloom.** The software renderer is active. Start with `--renderer gl` to see why OpenGL fails. See [renderers](/guide/performance#renderers).
 
-**A metal object is black.** It reflects a dark sky. See [materials](/guide/materials#metals-look-dark).
+**A metal object is dark.** Metals show only highlights and ambient light. See [materials](/guide/materials#metals-look-dark).
 
 **The web build shows an empty page when opened as a file.** Browsers need a web server. Use `rook run --target web`.
 

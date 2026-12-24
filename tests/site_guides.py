@@ -19,17 +19,19 @@ def execute(job):
     home.mkdir()
     source = home / "main.rook"
     source.write_text(code, encoding="utf-8")
+    commands = []
     if re.search(r"^fn main\(", code, re.M):
-        args = ["run", source, "--headless", "--frames", "3"]
-    elif re.search(r'^test "', code, re.M):
-        args = ["test", source]
-    else:
+        commands.append(["run", source, "--headless", "--frames", "3"])
+    if re.search(r'^test "', code, re.M):
+        commands.append(["test", source])
+    if not commands:
         return f"{page.name}:{line} needs a runnable main or test"
-    result = subprocess.run([rook, *args, "--limit", "20000000", "--assets", folder / "assets"],
-                            capture_output=True, text=True, timeout=60,
-                            env=dict(os.environ, XDG_DATA_HOME=str(home)))
-    if result.returncode:
-        return f"{page.name}:{line}\n{result.stdout}{result.stderr}"
+    for args in commands:
+        result = subprocess.run([rook, *args, "--limit", "20000000", "--assets", folder / "assets"],
+                                capture_output=True, text=True, timeout=60,
+                                env=dict(os.environ, XDG_DATA_HOME=str(home)))
+        if result.returncode:
+            return f"{page.name}:{line}\n{result.stdout}{result.stderr}"
 
 
 with tempfile.TemporaryDirectory(prefix="castrel guides ") as tmp:

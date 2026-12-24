@@ -8,13 +8,18 @@ The easiest way is a [`TextInput`](/guide/ui-controls#text-input) from the user 
 
 ```rook
 import game
+import game.graphics as gfx
 import game.input as input
 import game.text as fonts
 
 class NameEntry extends App {
     var name: String = ""
+    var font: [fonts.Font] = []
 
-    override fn init() { input.startTextInput() }
+    override fn init() {
+        this.font = [fonts.load("DejaVuSans.ttf", 20)]
+        input.startTextInput()
+    }
 
     override fn update(dt: Float) {
         this.name = this.name + input.typedText()
@@ -24,7 +29,7 @@ class NameEntry extends App {
 
     override fn draw() {
         clear(0x171633)
-        text("NAME: ${this.name}", 40, 80, 0xffffff, 2)
+        this.font[0].draw("Name: ${this.name}", 40, 76, gfx.Color(0xffffff))
     }
 
     override fn shutdown() { input.stopTextInput() }
@@ -57,6 +62,8 @@ class Room extends App {
 
 fn main() { run(Room(), 320, 180, "Clipboard", 3) }
 ```
+
+In a browser, `setClipboard` returns before the browser has decided, so `true` means only that the request was sent.
 
 Read the clipboard only when the player asks for it. A browser may show a permission question, and the game waits for the answer.
 

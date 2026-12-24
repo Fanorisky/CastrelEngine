@@ -6,7 +6,7 @@ Castrel has a small built-in font for quick labels and can load TrueType and Ope
 
 ## Load a font
 
-Put a `.ttf` or `.otf` file in `assets` and load it at the size you need.
+Put a `.ttf` or `.otf` file in `assets` and load it at the size you need. The examples use `DejaVuSans.ttf` from the [example files](/guide/assets#files-for-the-examples).
 
 ```rook
 import game
@@ -70,7 +70,7 @@ fn main() { run(Card(), 400, 225, "Card", 2) }
 
 ## Typewriter effect
 
-Show a growing part of the text. `length` and `substring` count letters, so accents stay whole.
+Show a growing part of the text. `length` and `substring` count letters, so accents stay whole. Draw text with accents with a loaded font.
 
 ```rook
 import game

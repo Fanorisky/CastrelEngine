@@ -62,7 +62,7 @@ Inside `draw`, the point (0, 0) is the node's own position. The lower arm sits a
 | `toWorld(point)`, `toLocal(point)` | Convert between the node's coordinates and the root's |
 | `dispose()` | Detach the node and dispose its children |
 
-Nodes may add or remove children during `updateTree`. A node added during the walk is updated from the next step on.
+Nodes may add or remove children during `updateTree`. A child that a node adds to itself in `update` is updated in the same step.
 
 ## Find where a part is
 
