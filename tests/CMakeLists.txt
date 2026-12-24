@@ -66,7 +66,8 @@ set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
 
 add_executable(asset_tests assets.cpp)
 target_include_directories(asset_tests PRIVATE ../src/runtime)
-target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3)
+target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3
+    nlohmann_json::nlohmann_json)
 add_test(NAME asset_reload COMMAND asset_tests)
 
 add_executable(mixer_tests audio.cpp)
