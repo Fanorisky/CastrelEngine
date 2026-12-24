@@ -1,0 +1,62 @@
+import game
+import game.debug as debug
+
+class Crates extends App {
+    var player: Box = Box(150, 30, 18, 18)
+    var velocity: Vec2 = Vec2(60, 0)
+    var walls: [Box] = [Box(0, 164, 320, 16), Box(40, 124, 70, 12), Box(200, 100, 80, 12),
+                        Box(130, 140, 24, 24), Box(0, 0, 6, 180), Box(314, 0, 6, 180)]
+    var grounded: Bool = false
+    var time: Float = 0
+
+    fn hits() -> [Box] {
+        let list: [Box] = []
+        for wall in this.walls { if this.player.overlaps(wall) { list.push(wall) } }
+        return list
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        var move = 0.0
+        if down("left") { move = -1 }
+        if down("right") { move = 1 }
+        this.velocity.x = move * 110
+        if this.grounded && (pressed("space") || pressed("up")) { this.velocity.y = -250 }
+        this.velocity.y += 640 * dt
+
+        // Resolve one axis at a time, so the box slides along walls.
+        this.player.x += this.velocity.x * dt
+        for wall in this.hits() {
+            this.player.x = match this.velocity.x > 0 {
+                true => wall.x - this.player.w
+                false => wall.x + wall.w
+            }
+        }
+        this.player.y += this.velocity.y * dt
+        this.grounded = false
+        for wall in this.hits() {
+            this.grounded = this.velocity.y > 0
+            this.player.y = match this.grounded {
+                true => wall.y - this.player.h
+                false => wall.y + wall.h
+            }
+            this.velocity.y = 0
+        }
+    }
+
+    override fn draw() {
+        clear(0x1c2b36)
+        for wall in this.walls {
+            rect(wall.x, wall.y, wall.w, wall.h, 0x35505f)
+            debug.bounds(wall, 0x6f97a8)
+        }
+        let orb = Vec2(160 + sin(this.time) * 90, 70)
+        let touching = this.player.contains(orb.x, orb.y)
+        rect(this.player.x, this.player.y, this.player.w, this.player.h,
+             match touching { true => 0xff6b6b, false => 0xffc766 })
+        debug.bounds(this.player, 0xffffff)
+        circle(orb.x, orb.y, 4, 0xff6b6b)
+    }
+}
+
+fn main() { run(Crates(), 320, 180, "Collisions", 3) }

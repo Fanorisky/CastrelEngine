@@ -300,7 +300,7 @@ def scene():
             q=(t-.5)*2
             a,b=(75,65,116),(243,166,120)
         color=tuple(int(a[i]*(1-q)+b[i]*q) for i in range(3))
-        draw.line((0,y,511,y),fill=color)
+        draw.line((0,y,2047,y),fill=color)
     halo=Image.new("RGBA",sky.size)
     halo_draw=ImageDraw.Draw(halo)
     halo_draw.ellipse((1470,414,1778,722),fill=(255,190,125,62))

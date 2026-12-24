@@ -1,0 +1,64 @@
+import game
+import game.debug as debug
+import three
+import three.camera as camera
+import three.effects as effects
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+const Side = 22
+
+class Wave extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var blocks: [scene.Node3D] = []
+    var time: Float = 0
+    var total: debug.Stats = debug.Stats(0, 0, 0, 0, 0, 0, 0, 0)
+
+    // Every block shares one mesh, so the renderer can batch them.
+    override fn init() {
+        let block = mesh.cube()
+        let paint = [material.pbr(0x5b4bd6, 0.5, 0), material.pbr(0x8a5cf0, 0.5, 0),
+                     material.pbr(0xd865c8, 0.5, 0), material.pbr(0xff9a6b, 0.5, 0)]
+        for i in 0..Side * Side {
+            let node = mesh.instance(block.mesh)
+            node.setMaterial(paint[(i / Side + i % Side) * 4 / (Side * 2)])
+            this.blocks.push(node)
+            this.world.addChild(node)
+        }
+        this.world.sky.zenith = 0x2a2150
+        this.world.sky.horizon = 0x6b4a8c
+        this.world.sky.shadowRadius = 16
+        this.world.camera = this.view
+        this.view.distance = 21
+        this.view.pitch = 0.62
+        this.view.fov = 45
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.view.orbit(dt * 0.15, 0)
+        for i in 0..this.blocks.length {
+            let x = i % Side - Side / 2
+            let z = i / Side - Side / 2
+            let height = 1.6 + sin(this.time * 2 + sqrt(x * x + z * z) * 0.7) * 1.2
+            this.blocks[i].position = Vec3(x * 0.9, height / 2 - 1, z * 0.9)
+            this.blocks[i].scale = Vec3(0.8, height, 0.8)
+        }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        this.post.apply()
+        let now = debug.stats()
+        let frame = now.since(this.total)
+        this.total = now
+        text("${this.blocks.length} BLOCKS, ${frame.draws} DRAW CALLS", 14, 14, 0xffffff, 2)
+    }
+}
+
+fn main() { run(Wave(), 640, 360, "Instances", 2) }

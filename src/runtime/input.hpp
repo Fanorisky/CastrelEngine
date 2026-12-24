@@ -92,6 +92,8 @@ class Input {
     SDL_FPoint toCanvas(float windowX, float windowY, int width, int height) const;
     SDL_FPoint toWindow(float canvasX, float canvasY, int width, int height) const;
     void attach(SDL_Window* window);
+    // Map the pointer and touches again after the canvas or its scale mode changed.
+    void remap(SDL_Window* window, int width, int height);
     void textInput(bool active);
     bool textActive() const;
     void textArea(SDL_FRect area, float cursor, int width, int height);

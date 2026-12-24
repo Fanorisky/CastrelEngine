@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { access, readFile, readdir, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { games, samples } from '../.vitepress/theme/games.mjs'
+
+const site = path.resolve(import.meta.dirname, '..')
+const play = path.join(site, 'public/play')
+const media = path.join(site, 'public/media')
+const packs = JSON.parse(await readFile(path.join(play, 'packs.json'), 'utf8'))
+const ids = [...Object.keys(games), ...Object.keys(samples)]
+assert.deepEqual(Object.keys(packs).sort(), [...ids].sort(), 'Every demo needs one pack')
+
+const sources = (await readdir(path.join(site, 'samples'))).filter(f => f.endsWith('.rook')).map(f => f.slice(0, -5))
+assert.deepEqual(sources.sort(), Object.keys(samples).sort(), 'Every sample needs an entry in games.mjs')
+
+for (const id of ids) {
+  const { size } = await stat(path.join(play, id + '.data'))
+  assert.equal(size, packs[id].pack.remote_package_size, 'Stale pack for ' + id)
+}
+for (const id of Object.keys(samples)) {
+  const hash = createHash('sha256').update(await readFile(path.join(site, 'samples', id + '.rook'))).digest('hex')
+  assert.equal(packs[id].source, hash, 'Run build-play.sh again: ' + id + '.rook has changed')
+  await access(path.join(media, 'sample-' + id + '.webp'))
+}
+for (const id of Object.keys(games)) {
+  for (const type of ['.webp', '.mp4']) await access(path.join(media, id + type))
+}
+await access(path.join(play, 'runtime.js'))
+await access(path.join(play, 'runtime.wasm'))
+console.log('Demo checks passed: ' + ids.length + ' packs')

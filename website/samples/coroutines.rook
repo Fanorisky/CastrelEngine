@@ -1,0 +1,36 @@
+import game
+import game.tasks as tasks
+
+class Lights extends App {
+    var jobs: tasks.Scheduler = tasks.Scheduler()
+    var lit: [Bool] = [false, false, false, false, false]
+
+    override fn init() { this.jobs.start(this.sequence()) }
+
+    // Each yield waits for the next simulation tick.
+    coroutine fn sequence() {
+        while true {
+            for i in 0..5 {
+                this.lit[i] = true
+                tone(330 + i * 70, 0.08)
+                for tick in 0..18 { yield }
+            }
+            for tick in 0..30 { yield }
+            for i in 0..5 { this.lit[i] = false }
+            for tick in 0..40 { yield }
+        }
+    }
+
+    override fn update(dt: Float) { this.jobs.update() }
+
+    override fn draw() {
+        clear(0x1a1630)
+        for i in 0..5 {
+            let x = 64 + i * 48
+            circle(x, 90, 18, 0x322a55)
+            if this.lit[i] { circle(x, 90, 15, 0xff5d73) }
+        }
+    }
+}
+
+fn main() { run(Lights(), 320, 180, "Coroutines", 3) }

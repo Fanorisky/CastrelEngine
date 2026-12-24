@@ -1,0 +1,50 @@
+import game
+
+class Pong extends App {
+    var ball: Vec2 = Vec2(160, 90)
+    var speed: Vec2 = Vec2(120, 70)
+    var left: Float = 90
+    var right: Float = 90
+    var score: [Int] = [0, 0]
+
+    fn serve(way: Float) {
+        this.ball = Vec2(160, 90)
+        this.speed = Vec2(120 * way, 70)
+    }
+
+    // A hit near the edge of the paddle sends the ball off at a steeper angle.
+    fn bounce(paddle: Float) {
+        this.speed.x = -this.speed.x * 1.05
+        this.speed.y = (this.ball.y - paddle) * 7
+        tone(440, 0.04)
+    }
+
+    override fn update(dt: Float) {
+        if down("up") { this.left -= 150 * dt }
+        if down("down") { this.left += 150 * dt }
+        if down("mouse1") { this.left = mouseY() }
+        this.left = clamp(this.left, 18, 162)
+        this.right = clamp(this.right + clamp(this.ball.y - this.right, -1.6, 1.6), 18, 162)
+
+        this.ball = this.ball + this.speed * dt
+        if this.ball.y < 4 { this.speed.y = abs(this.speed.y) }
+        if this.ball.y > 176 { this.speed.y = -abs(this.speed.y) }
+        if this.speed.x < 0 && this.ball.x < 22 && abs(this.ball.y - this.left) < 21 { this.bounce(this.left) }
+        if this.speed.x > 0 && this.ball.x > 298 && abs(this.ball.y - this.right) < 21 { this.bounce(this.right) }
+
+        if this.ball.x < -10 { this.score[1] += 1; this.serve(1) }
+        if this.ball.x > 330 { this.score[0] += 1; this.serve(-1) }
+    }
+
+    override fn draw() {
+        clear(0x14302c)
+        for i in 0..12 { rect(159, i * 16, 2, 8, 0x2c5a50) }
+        text("${this.score[0]}", 120, 14, 0x9fe0c8, 3)
+        text("${this.score[1]}", 186, 14, 0x9fe0c8, 3)
+        rect(14, this.left - 17, 5, 34, 0xffd27a)
+        rect(301, this.right - 17, 5, 34, 0xff8f6b)
+        circle(this.ball.x, this.ball.y, 4, 0xffffff)
+    }
+}
+
+fn main() { run(Pong(), 320, 180, "Pong", 3) }

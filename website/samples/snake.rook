@@ -1,0 +1,72 @@
+import game
+import game.math as math
+
+class Snake extends App {
+    var body: [Vec2] = []
+    var way: Vec2 = Vec2(1, 0)
+    var next: Vec2 = Vec2(1, 0)
+    var fruit: Vec2 = Vec2(14, 5)
+    var random: math.RandomStream = math.RandomStream(9)
+    var wait: Float = 0
+    var best: Int = 4
+
+    override fn init() { this.reset() }
+
+    fn reset() {
+        this.body = [Vec2(6, 5), Vec2(5, 5), Vec2(4, 5), Vec2(3, 5)]
+        this.way = Vec2(1, 0)
+        this.next = Vec2(1, 0)
+    }
+
+    fn turn(x: Float, y: Float) {
+        if x != -this.way.x || y != -this.way.y { this.next = Vec2(x, y) }
+    }
+
+    fn covers(cell: Vec2) -> Bool {
+        for part in this.body { if part.x == cell.x && part.y == cell.y { return true } }
+        return false
+    }
+
+    fn step() {
+        this.way = this.next
+        let head = this.body[0] + this.way
+        if head.x < 0 || head.y < 0 || head.x > 19 || head.y > 10 || this.covers(head) {
+            tone(120, 0.2)
+            this.reset()
+            return
+        }
+        let body = [head]
+        for part in this.body { body.push(part) }
+        this.body = body
+        if head.x != this.fruit.x || head.y != this.fruit.y { this.body.pop(); return }
+        tone(660, 0.06)
+        this.best = int(max(this.best, this.body.length))
+        while this.covers(this.fruit) {
+            this.fruit = Vec2(this.random.nextInt(20), this.random.nextInt(11))
+        }
+    }
+
+    override fn update(dt: Float) {
+        if pressed("left") { this.turn(-1, 0) }
+        if pressed("right") { this.turn(1, 0) }
+        if pressed("up") { this.turn(0, -1) }
+        if pressed("down") { this.turn(0, 1) }
+        this.wait += dt
+        if this.wait > 0.13 { this.wait = 0; this.step() }
+    }
+
+    override fn draw() {
+        clear(0xb9d48b)
+        for i in 0..220 {
+            if (i % 20 + i / 20) % 2 == 0 { rect(i % 20 * 16, 4 + i / 20 * 16, 16, 16, 0xafcb80) }
+        }
+        for i in 0..this.body.length {
+            let part = this.body[i]
+            rect(part.x * 16 + 1, part.y * 16 + 5, 14, 14, match i { 0 => 0x2c5b4a, _ => 0x3f7d63 })
+        }
+        circle(this.fruit.x * 16 + 8, this.fruit.y * 16 + 12, 6, 0xd9483b)
+        text("${this.body.length}  BEST ${this.best}", 8, 8, 0x2c5b4a, 1)
+    }
+}
+
+fn main() { run(Snake(), 320, 180, "Snake", 3) }

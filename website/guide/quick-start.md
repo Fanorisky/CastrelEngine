@@ -34,4 +34,4 @@ Use the left and right arrow keys to move the square. Edit the movement speed in
 - `draw()` renders the current state.
 - `run()` opens the window and starts the loop.
 
-Continue with the [engine guide](/reference/engine-guide) for scenes, input, audio and 3D.
+Try the [samples](/samples/) in your browser, then continue with the [engine guide](/reference/engine-guide) for scenes, input, audio and 3D.
