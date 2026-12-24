@@ -11,8 +11,6 @@ extern "C" int rook_game_main(int argc, char** argv);
 
 #include <atomic>
 #include <filesystem>
-#include <mutex>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -21,24 +19,10 @@ extern "C" int rook_game_main(int argc, char** argv);
 namespace {
 
 struct AndroidRuntimeState {
-    std::mutex guard;
-    std::set<SDL_FingerID> activeFingers;
     std::atomic<int> pauseCount{0};
     std::atomic<int> resumeCount{0};
     std::atomic<int> touchCount{0};
-    bool pulseKeyInjected{false};
 };
-
-void pushSyntheticKey(SDL_Keycode key, SDL_Scancode scancode, bool down) {
-    SDL_Event ev{};
-    ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-    ev.key.timestamp = SDL_GetTicksNS();
-    ev.key.key = key;
-    ev.key.scancode = scancode;
-    ev.key.down = down;
-    ev.key.repeat = false;
-    SDL_PushEvent(&ev);
-}
 
 bool SDLCALL androidEventWatch(void* userdata, SDL_Event* event) {
     auto* state = static_cast<AndroidRuntimeState*>(userdata);
@@ -50,11 +34,6 @@ bool SDLCALL androidEventWatch(void* userdata, SDL_Event* event) {
         break;
     case SDL_EVENT_DID_ENTER_BACKGROUND: {
         const int pauses = state->pauseCount.fetch_add(1) + 1;
-        {
-            std::lock_guard<std::mutex> lock(state->guard);
-            state->activeFingers.clear();
-            state->pulseKeyInjected = false;
-        }
         SDL_Log("CastrelAndroid: lifecycle DID_ENTER_BACKGROUND (pauses=%d)", pauses);
         break;
     }
@@ -76,47 +55,21 @@ bool SDLCALL androidEventWatch(void* userdata, SDL_Event* event) {
     case SDL_EVENT_TERMINATING:
         SDL_Log("CastrelAndroid: lifecycle TERMINATING");
         break;
+    // Castrel reads fingers itself. The first one also drives mouse1 through
+    // SDL_HINT_TOUCH_MOUSE_EVENTS.
     case SDL_EVENT_FINGER_DOWN: {
-        bool triggerPulse = false;
-        size_t active = 0;
-        {
-            std::lock_guard<std::mutex> lock(state->guard);
-            state->activeFingers.insert(event->tfinger.fingerID);
-            active = state->activeFingers.size();
-            // Primary finger maps directly to Castrel mouse1 via SDL_HINT_TOUCH_MOUSE_EVENTS.
-            // A two-finger touch triggers the secondary "space" action (e.g. Workshop pulse).
-            if (active == 2 && !state->pulseKeyInjected) {
-                state->pulseKeyInjected = true;
-                triggerPulse = true;
-            }
-        }
         const int count = state->touchCount.fetch_add(1) + 1;
-        SDL_Log("CastrelAndroid: touch DOWN finger=%lld norm=(%.3f,%.3f) active=%zu total=%d",
+        SDL_Log("CastrelAndroid: touch DOWN finger=%lld norm=(%.3f,%.3f) total=%d",
                 static_cast<long long>(event->tfinger.fingerID), event->tfinger.x, event->tfinger.y,
-                active, count);
-        if (triggerPulse) pushSyntheticKey(SDLK_SPACE, SDL_SCANCODE_SPACE, true);
+                count);
         break;
     }
     case SDL_EVENT_FINGER_UP:
-    case SDL_EVENT_FINGER_CANCELED: {
-        bool releasePulse = false;
-        size_t active = 0;
-        {
-            std::lock_guard<std::mutex> lock(state->guard);
-            state->activeFingers.erase(event->tfinger.fingerID);
-            active = state->activeFingers.size();
-            if (active < 2 && state->pulseKeyInjected) {
-                state->pulseKeyInjected = false;
-                releasePulse = true;
-            }
-        }
-        SDL_Log("CastrelAndroid: touch %s finger=%lld norm=(%.3f,%.3f) active=%zu",
+    case SDL_EVENT_FINGER_CANCELED:
+        SDL_Log("CastrelAndroid: touch %s finger=%lld norm=(%.3f,%.3f)",
                 event->type == SDL_EVENT_FINGER_CANCELED ? "CANCELED" : "UP",
-                static_cast<long long>(event->tfinger.fingerID), event->tfinger.x, event->tfinger.y,
-                active);
-        if (releasePulse) pushSyntheticKey(SDLK_SPACE, SDL_SCANCODE_SPACE, false);
+                static_cast<long long>(event->tfinger.fingerID), event->tfinger.x, event->tfinger.y);
         break;
-    }
     default:
         break;
     }

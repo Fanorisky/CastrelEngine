@@ -79,7 +79,11 @@ void Input::parse(Snapshot& s, std::string token) {
         ++s.wheelX;
     else if (key.starts_with("mouse="))
         s.pointer = pair(key.substr(6), -100000);
-    else if (key.starts_with("resize="))
+    else if (key.starts_with("touch") && key.find('=') != key.npos) {
+        auto split = key.find('=');
+        int slot = number(key.substr(5, split - 5), 0, int(MaxTouches) - 1);
+        s.touches[slot] = pair(key.substr(split + 1), -100000);
+    } else if (key.starts_with("resize="))
         s.resize = pair(key.substr(7), 1);
     else if (key == "focus=lost")
         s.pause = true;
@@ -214,6 +218,8 @@ void Input::pauseInput() {
     up.insert(keys.begin(), keys.end());
     keys.clear();
     setPads({});
+    for (size_t i = 0; i < touches.size(); ++i)
+        release(i);
     resetRelative();
 }
 
@@ -226,8 +232,18 @@ void Input::event(const SDL_Event& e) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (!paused)
-            key("mouse" + std::to_string(e.button.button), e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        if (!paused) {
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT)
+                touchMouse = e.button.which == SDL_TOUCH_MOUSEID;
+            key("mouse" + std::to_string(e.button.button),
+                e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        }
+        break;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        touch(e.tfinger, e.type);
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
         if (paused) break;
@@ -272,6 +288,8 @@ void Input::event(const SDL_Event& e) {
 void Input::clearPresses() {
     hit.clear();
     pressed.clear();
+    for (auto& t : touches)
+        t.pressed = false;
     dx = dy = wheelX = wheelY = 0;
     text.clear();
 }
@@ -279,6 +297,8 @@ void Input::clearEdges() {
     clearPresses();
     up.clear();
     released.clear();
+    for (auto& t : touches)
+        t.released = false;
 }
 void Input::resetRelative() {
     relX = 0;
@@ -358,6 +378,15 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             float rmx = 0, rmy = 0;
             if (relative) SDL_GetRelativeMouseState(&rmx, &rmy);
             updateMouse(int(logical.x), int(logical.y), relative, rmx, rmy);
+            for (auto& t : touches) {
+                if (!t.active()) continue;
+                auto canvas = [&](SDL_FPoint p) {
+                    return toCanvas(p.x * windowWidth, p.y * windowHeight, width, height);
+                };
+                t.position = canvas(t.normal);
+                if (t.fresh) t.start = canvas(t.normalStart);
+                t.fresh = false;
+            }
             if (!paused && (!devices.empty() || !pads.empty())) {
                 std::map<int, Pad> next;
                 for (size_t i = 0; i < devices.size(); ++i) {
@@ -386,6 +415,20 @@ void Input::poll(SDL_Window* window, int width, int height, uint64_t tick, bool&
             if (!s.keys.contains(k)) up.insert(k);
         keys = s.keys;
         setPads(s.pads);
+        for (size_t i = 0; i < touches.size(); ++i) {
+            auto next = s.touches.find(int(i));
+            if (next == s.touches.end()) {
+                release(i);
+                continue;
+            }
+            auto& t = touches[i];
+            const SDL_FPoint point{float(next->second.x), float(next->second.y)};
+            if (!t.held) {
+                press(i, 0, 0);
+                t.start = point;
+            }
+            t.position = point;
+        }
         text = s.text;
         wheelX = s.wheelX;
         wheelY = s.wheelY;
@@ -407,6 +450,56 @@ SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) 
 SDL_FPoint Input::toWindow(float canvasX, float canvasY, int width, int height) const {
     return {float(double(canvasX) * windowWidth / std::max(1, width)),
             float(double(canvasY) * windowHeight / std::max(1, height))};
+}
+
+void Input::press(size_t slot, SDL_TouchID device, SDL_FingerID finger) {
+    touches[slot] = {};
+    auto& t = touches[slot];
+    t.device = device;
+    t.finger = finger;
+    t.held = t.pressed = t.fresh = touchSeen = true;
+}
+void Input::release(size_t slot) {
+    auto& t = touches[slot];
+    if (t.held) t.released = true;
+    t.held = false;
+}
+void Input::touch(const SDL_TouchFingerEvent& e, Uint32 type) {
+    // Trackpads report positions on the pad, and a mouse already has its own state.
+    const auto device = SDL_GetTouchDeviceType(e.touchID);
+    if (paused || e.touchID == SDL_MOUSE_TOUCHID ||
+        device == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE ||
+        device == SDL_TOUCH_DEVICE_INDIRECT_RELATIVE)
+        return;
+    auto it = std::find_if(touches.begin(), touches.end(), [&](const Touch& t) {
+        return t.held && t.device == e.touchID && t.finger == e.fingerID;
+    });
+    if (type == SDL_EVENT_FINGER_DOWN && it == touches.end()) {
+        it = std::find_if(touches.begin(), touches.end(),
+                          [](const Touch& t) { return !t.active(); });
+        if (it == touches.end()) return;
+        press(size_t(it - touches.begin()), e.touchID, e.fingerID);
+        it->normalStart = {e.x, e.y};
+    }
+    if (it == touches.end()) return;
+    it->normal = {e.x, e.y};
+    if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
+        release(size_t(it - touches.begin()));
+}
+int Input::touchCount() const {
+    return int(std::count_if(touches.begin(), touches.end(),
+                             [](const Touch& t) { return t.held; }));
+}
+bool Input::touchAvailable() const {
+    if (touchSeen || replaying || !textWindow) return touchSeen;
+    int count = 0;
+    auto* ids = SDL_GetTouchDevices(&count);
+    const bool found = std::any_of(ids, ids + count, [](SDL_TouchID id) {
+        return id != SDL_MOUSE_TOUCHID && id != SDL_PEN_TOUCHID &&
+               SDL_GetTouchDeviceType(id) == SDL_TOUCH_DEVICE_DIRECT;
+    });
+    SDL_free(ids);
+    return found;
 }
 
 void Input::attach(SDL_Window* window) {

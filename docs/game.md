@@ -27,6 +27,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.tasks` | Tick-based callbacks and coroutine scheduling with owner and group controls |
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
+| `game.touch` | Simultaneous touches with stable identifiers, logical positions, and press and release edges |
 | `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |
 | `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
 | `three.camera` | Perspective, orthographic, orbit, and free cameras |
@@ -50,7 +51,7 @@ Import a module through an alias, for example `import game.input as input`. Exis
 
 ### Input and rendering
 
-`InputMap` supports keyboard, mouse, gamepad buttons, and analog axes. The replay format records held keys and controller buttons alongside per frame wheel, pointer, text, resize, and controller axis data. Replay does not depend on attached hardware. Call `consume()` between multiple simulation ticks that share one presentation frame.
+`InputMap` supports keyboard, mouse, gamepad buttons, and analog axes. The replay format records held keys, touches and controller buttons alongside per frame wheel, pointer, text, resize, and controller axis data. Replay does not depend on attached hardware. Call `consume()` between multiple simulation ticks that share one presentation frame.
 
 The 2D renderer accepts nested transforms, rectangular clipping, opacity and alpha, additive and multiply blends, rounded rectangles, thick lines, polygons, rotated or flipped sprites, and nine slice images. `TileLayer.draw(view)` limits work to the visible tile region and reports how many cells it drew. `Camera2D` offers smooth following, zoom, coordinate conversion, and shake.
 
@@ -93,13 +94,17 @@ fn main() {
 }
 ```
 
-A replay records held inputs by tick. Optional tokens describe pointer, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
+A replay records held inputs by tick. Optional tokens describe pointer, touches, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [Workshop replay](../tests/cases/workshop.input) exercises keyboard, mouse, text entry, controller movement, and UI. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
 
 `TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
 
 On desktop, text input is active from the moment the window opens, so a game can poll `typedText()` directly. Where text entry would open an on-screen keyboard, it starts on request. A `ui.Root` requests it while a `TextInput` has focus and stops it when focus leaves. Call `root.dispose()` when a scene stops updating its root. Without `game.ui`, call `startTextInput()` and `stopTextInput()`, and pass the edited area to `textInputArea(x, y, width, height, cursor)` to keep it visible above the keyboard. `textInputActive()` reports the current state. Replays deliver recorded text in either state.
 
 On Android, Back leaves the game by default. After `trapBack(true)` it arrives as the `"back"` key, for example to open a pause menu. `trapBack(false)` restores the system behavior.
+
+## Touch controls
+
+`game.touch` reports up to ten fingers. `touches()` returns each `Touch` with an `id`, its position `x` and `y`, and the `startX` and `startY` where it began. Positions use logical canvas coordinates. The `id` stays the same until the finger lifts and can then be reused. A touch is listed with `held` false and `released` true for one tick after it lifts. A quick tap can report `pressed` and `released` together. `count()` returns the number of fingers held down. The first finger also moves the mouse pointer and presses `"mouse1"`, so UI controls respond to touch.
 
 ## Compose 2D interfaces
 
@@ -221,6 +226,15 @@ rook run examples/moonkeep --headless --frames 550 \
 ```
 
 Expect `Moonkeep cleared: 9/9, falls: 0`. The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
+
+Touches use `touch0=x,y` to `touch9=x,y` in logical canvas coordinates. List every held touch on each line. A touch missing from the next line is released. Replayed touches do not move the mouse, so add `mouse=x,y mouse1` when a game reads both.
+
+```text
+0 touch0=40,140
+10 touch0=60,140 touch1=284,140
+20 touch0=60,140
+30
+```
 
 ## 2D drawing
 

@@ -270,6 +270,18 @@ struct Game final : Platform {
         total.uploadBytes += drawing.uploadBytes;
         return total;
     }
+    CvValue touches(CvContext* ctx) const {
+        std::vector<CvValue> values;
+        for (size_t i = 0; i < input.touches.size(); ++i) {
+            auto& t = input.touches[i];
+            if (!t.active()) continue;
+            for (double n : {double(i), double(t.position.x), double(t.position.y),
+                             double(t.start.x), double(t.start.y),
+                             double(t.held + 2 * t.pressed + 4 * t.released)})
+                values.push_back(cv_float(n));
+        }
+        return cv_array(ctx, int(values.size()), values.data());
+    }
     CvValue counters(CvContext* ctx) const {
         const auto s = stats();
         const CvValue values[]{cv_int(s.draws),       cv_int(s.triangles), cv_int(s.models),
