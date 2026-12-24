@@ -17,35 +17,95 @@
 #endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-EM_ASYNC_JS(void, castrelWebWaitFrame, (), {
-    await new Promise((resolve) => {
-        let settled = false;
-        const done = () => {
-            if (settled) return;
-            settled = true;
-            resolve();
+// Resolves with the display timestamp of the next frame to draw. Displays faster
+// than the interval skip refreshes, and a hidden page only ticks a few times a second.
+EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval), {
+    let pace = Module.castrelPace;
+    if (!pace) {
+        pace = Module.castrelPace = {next : 0, interval : 0, resolve : null};
+        const finish = (time) => {
+            const resolve = pace.resolve;
+            pace.resolve = null;
+            if (resolve) resolve(time);
         };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => done());
-        }
-        setTimeout(done, 50);
+        const idle = () => setTimeout(() => {
+            if (!pace.resolve) return;
+            if (document.hidden) finish(performance.now());
+            else requestAnimationFrame(refresh);
+        }, 250);
+        const refresh = (time) => {
+            if (!pace.resolve) return;
+            if (time < pace.next - 2) {
+                requestAnimationFrame(refresh);
+                return;
+            }
+            pace.next = Math.max(pace.next, time - pace.interval) + pace.interval;
+            finish(time);
+        };
+        pace.wait = () => document.hidden ? idle() : requestAnimationFrame(refresh);
+        // A pending refresh never fires once the page is hidden.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && pace.resolve) idle();
+        });
+    }
+    pace.interval = interval;
+    return await new Promise((resolve) => {
+        pace.resolve = resolve;
+        pace.wait();
     });
 });
+// Shrinks the area by the part of the canvas under a notch or rounded corners.
+EM_JS(void, castrelWebSafeArea, (SDL_Rect* area), {
+    let insets = Module.castrelInsets;
+    if (!insets) {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none;' +
+            'padding:env(safe-area-inset-top) env(safe-area-inset-right) ' +
+            'env(safe-area-inset-bottom) env(safe-area-inset-left)';
+        document.body.append(probe);
+        const measure = () => {
+            const style = getComputedStyle(probe);
+            const canvas = Module.canvas.getBoundingClientRect();
+            const page = probe.getBoundingClientRect();
+            insets.left = Math.max(0, page.left + parseFloat(style.paddingLeft) - canvas.left);
+            insets.top = Math.max(0, page.top + parseFloat(style.paddingTop) - canvas.top);
+            insets.right = Math.max(0, canvas.right - page.right + parseFloat(style.paddingRight));
+            insets.bottom =
+                Math.max(0, canvas.bottom - page.bottom + parseFloat(style.paddingBottom));
+        };
+        insets = Module.castrelInsets = {};
+        measure();
+        addEventListener('resize', measure);
+    }
+    const at = area >> 2;
+    HEAP32[at] += insets.left;
+    HEAP32[at + 1] += insets.top;
+    HEAP32[at + 2] -= insets.left + insets.right;
+    HEAP32[at + 3] -= insets.top + insets.bottom;
+});
+EM_JS(void, castrelWebReportDriver, (const char* driver, int width, int height), {
+    // SDL only follows the size of the browser window.
+    new ResizeObserver(() => dispatchEvent(new Event('resize'))).observe(Module.canvas);
+    globalThis.__castrel = {
+        ready : true,
+        frame : 0,
+        width : 0,
+        height : 0,
+        draws : 0,
+        triangles : 0,
+        driver : UTF8ToString(driver),
+        landscape : width > height
+    };
+});
 EM_JS(void, castrelWebReportFrame,
-      (int frame, int width, int height, double draws, double triangles, const char* driver), {
-          const info = {
-              ready: true,
-              frame: frame,
-              width: width,
-              height: height,
-              draws: draws,
-              triangles: triangles,
-              driver: driver ? UTF8ToString(driver) : 'software'
-          };
-          globalThis.__castrel = info;
-          if (typeof Module !== 'undefined' && typeof Module.onCastrelFrame === 'function') {
-              Module.onCastrelFrame(info);
-          }
+      (int frame, int width, int height, double draws, double triangles), {
+          const info = globalThis.__castrel;
+          info.frame = frame;
+          info.width = width;
+          info.height = height;
+          info.draws = draws;
+          info.triangles = triangles;
+          if (typeof Module.onCastrelFrame === 'function') Module.onCastrelFrame(info);
       });
 EM_JS(void, castrelWebDownload, (const char* name, const void* data, int size), {
     const link = document.createElement('a');
@@ -332,6 +392,13 @@ struct Game final : Platform {
     Clock::time_point deadline, previous;
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
+#ifdef __EMSCRIPTEN__
+    Clock::time_point presented;
+    // Display timestamps are steady, unlike the moment a frame happens to run.
+    Clock::time_point now() const { return presented; }
+#else
+    static Clock::time_point now() { return Clock::now(); }
+#endif
     bool preserveEdges = false;
     // Set by `rook run --watch`.
     const bool watch = [] {
@@ -340,11 +407,16 @@ struct Game final : Platform {
     }();
     Clock::time_point nextRefresh;
     int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
-    void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
+    void configure(int64_t fps, int64_t hz, bool fullscreen,
+                   [[maybe_unused]] bool vsync, bool resizable) {
         resizable |= rotates();
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
         if (!opts.headless) {
+#ifdef __EMSCRIPTEN__
+            // The page decides the size.
+            resizable = true;
+#endif
             const bool currentlyResizable = SDL_GetWindowFlags(win.get()) & SDL_WINDOW_RESIZABLE;
             // Some video drivers have a fixed window.
             if (currentlyResizable != resizable) SDL_SetWindowResizable(win.get(), resizable);
@@ -370,7 +442,7 @@ struct Game final : Platform {
     }
     bool setWindowSize(int64_t w, int64_t h) {
         [[maybe_unused]] const int nextWidth = dim(w, 1, 8192), nextHeight = dim(h, 1, 8192);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
         return false;
 #else
         if (opts.headless || !SDL_SetWindowSize(win.get(), nextWidth, nextHeight)) return false;
@@ -437,12 +509,18 @@ struct Game final : Platform {
     CvValue safeArea(CvContext* ctx) const {
         SDL_Rect area;
         SDL_FPoint from{0, 0}, to{float(width), float(height)};
-        if (!opts.headless && SDL_GetWindowSafeArea(win.get(), &area) && area.w > 0 && area.h > 0) {
+        bool known = !opts.headless && SDL_GetWindowSafeArea(win.get(), &area);
+#ifdef __EMSCRIPTEN__
+        if (known) castrelWebSafeArea(&area);
+#endif
+        if (known && area.w > 0 && area.h > 0) {
             // The window may have changed since the last poll.
             int w = 0, h = 0;
             SDL_GetWindowSize(win.get(), &w, &h);
+            const float scale = input.density;
             auto map = [&](int x, int y) {
-                return toCanvas(float(x), float(y), width, height, w, h, input.scaleMode);
+                return toCanvas(x * scale, y * scale, width, height, int(std::lround(w * scale)),
+                                int(std::lround(h * scale)), input.scaleMode);
             };
             const auto a = map(area.x, area.y), b = map(area.x + area.w, area.y + area.h);
             from = {std::clamp(a.x, 0.f, to.x), std::clamp(a.y, 0.f, to.y)};
@@ -453,7 +531,7 @@ struct Game final : Platform {
         return cv_array(ctx, 4, values);
     }
     int steps(bool paused) {
-        auto now = Clock::now();
+        const auto now = this->now();
         // Replays and headless simulations use one tick per presented frame.
         bool deterministic = opts.headless || !opts.input.empty();
         if (paused || !frame || deterministic) {
@@ -462,7 +540,12 @@ struct Game final : Platform {
             preserveEdges = false;
             return paused ? 0 : 1;
         }
-        accumulator += std::chrono::duration<double>(now - previous).count() * fixedHz;
+        double due = std::chrono::duration<double>(now - previous).count() * fixedHz;
+        // A display close to the simulation rate would otherwise drift between zero and two
+        // steps per frame, which is visible as stutter.
+        if (const double whole = std::round(due); whole > 0 && std::abs(due - whole) < 0.05 * whole)
+            due = whole;
+        accumulator += due;
         previous = now;
         int count = int(std::min(8., accumulator));
         accumulator -= std::floor(accumulator);
@@ -519,7 +602,7 @@ struct Game final : Platform {
         if (live) fitCanvas();
         if (input.resumed) {
             // SDL may have blocked the entire game thread during the pause.
-            previous = lastPresent = deadline = Clock::now();
+            previous = lastPresent = deadline = now();
             accumulator = elapsedMillis = 0;
             preserveEdges = false;
         }
@@ -549,6 +632,9 @@ struct Game final : Platform {
         int zoom = opts.headless ? 1 : scale;
         Uint32 flags = SDL_WINDOW_OPENGL | (opts.headless ? SDL_WINDOW_HIDDEN : 0) |
                        (rotates() ? SDL_WINDOW_RESIZABLE : 0);
+#ifdef __EMSCRIPTEN__
+        flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#endif
         win.reset(SDL_CreateWindow(title, width * zoom, height * zoom, flags));
         sdlCheck(win != nullptr);
         if (!opts.headless)
@@ -608,7 +694,10 @@ struct Game final : Platform {
         drawing.open(gpu.get(), render.get(), width, height);
         if (!opts.headless) input.attach(win.get());
         live = true;
-        lastPresent = deadline = Clock::now();
+#ifdef __EMSCRIPTEN__
+        presented = Clock::now();
+#endif
+        lastPresent = deadline = now();
         poll();
     }
     void present() {
@@ -641,10 +730,12 @@ struct Game final : Platform {
         }
 #ifdef __EMSCRIPTEN__
         const auto s = stats();
-        const std::string driverName = gpu ? gpu->driver() : "software";
-        castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles),
-                              driverName.c_str());
-        castrelWebWaitFrame();
+        if (!frame) castrelWebReportDriver(gpu ? gpu->driver().c_str() : "software", baseWidth,
+                                           baseHeight);
+        castrelWebReportFrame(int(frame + 1), width, height, double(s.draws), double(s.triangles));
+        const double time = castrelWebWaitFrame(targetFPS > 0 ? 1000. / targetFPS : 0);
+        presented = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double, std::milli>(time)));
 #else
         if (!opts.headless && targetFPS > 0) {
             deadline += std::chrono::nanoseconds(1000000000 / targetFPS);
@@ -652,7 +743,7 @@ struct Game final : Platform {
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }
 #endif
-        auto now = Clock::now();
+        const auto now = this->now();
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
         audio.advance(1.0 / fixedHz);

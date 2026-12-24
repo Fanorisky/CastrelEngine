@@ -371,6 +371,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
                 windowWidth = w;
                 windowHeight = h;
             }
+            if (const float d = SDL_GetWindowPixelDensity(window); d > 0) density = d;
             const auto [width, height] = canvasFor(baseW, baseH);
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
@@ -463,12 +464,15 @@ SDL_Point Input::canvasFor(int baseW, int baseH) const {
     return expandedCanvas(baseW, baseH, windowWidth, windowHeight);
 }
 SDL_FPoint Input::toCanvas(float windowX, float windowY, int width, int height) const {
-    return rook::toCanvas(windowX, windowY, width, height, windowWidth, windowHeight, scaleMode);
+    return rook::toCanvas(windowX * density, windowY * density, width, height,
+                          int(std::lround(windowWidth * density)),
+                          int(std::lround(windowHeight * density)), scaleMode);
 }
 SDL_FPoint Input::toWindow(float canvasX, float canvasY, int width, int height) const {
-    const auto view = viewport(width, height, windowWidth, windowHeight, scaleMode);
-    return {float(view.x + double(canvasX) * view.w / std::max(1, width)),
-            float(view.y + double(canvasY) * view.h / std::max(1, height))};
+    const auto view = viewport(width, height, int(std::lround(windowWidth * density)),
+                               int(std::lround(windowHeight * density)), scaleMode);
+    return {float((view.x + double(canvasX) * view.w / std::max(1, width)) / density),
+            float((view.y + double(canvasY) * view.h / std::max(1, height)) / density)};
 }
 
 void Input::press(size_t slot, SDL_TouchID device, SDL_FingerID finger) {

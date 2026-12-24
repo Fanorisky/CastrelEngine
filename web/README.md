@@ -74,9 +74,21 @@ For a custom build set `ROOK_BIN` and `CASTLEVM_DIR` to matching versions.
 
 The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and emits a self-contained web bundle in `$BUILD_DIR/dist/`:
 - `index.html`
-- `index.js`
-- `index.wasm`
+- `index.js` and `index.wasm` for browsers with JavaScript Promise Integration (Chrome 137, Firefox 153, Safari 27, Samsung Internet 30 or newer)
+- `index.compat.js` and `index.compat.wasm` for older browsers. They need about 20 to 60% more CPU time. Add `?compat` to the address to test them
 - `game.data` (the bytecode and `assets`, unpacked into `/game` by `loader.js`)
+
+### Native mode
+
+`CASTREL_WEB_MODE=native ./web/build.sh GAME` compiles the game's Rook code to WebAssembly instead of running its bytecode. It lowers the CPU time of games with heavy update code. The runtime must then be linked for each game, so it needs Emscripten.
+
+## Page and display
+
+The canvas covers the page and is drawn at the resolution of the screen. Scaling happens in the final copy, so a larger screen does not make a game render more pixels. Set `scaleMode("expand")` to fill the bars on phones. The first tap on a touch screen switches to fullscreen and turns the screen to suit the game, except inside another page's frame. `game.display.safeArea()` leaves out the notch.
+
+A page of your own needs `<canvas id="canvas">` with a CSS size and `Module.canvas` before `index.js` loads. See [shell.html](shell.html).
+
+Frames follow the display and never exceed `targetFPS`. A hidden tab runs four frames a second.
 
 ## Saves
 
@@ -95,4 +107,4 @@ python3 -m http.server 8080 --directory /tmp/castrel-web-build/dist
 node ./web/verify.mjs --dist /tmp/castrel-web-build/dist --screenshot /tmp/castrel-web-build/moonkeep.png
 ```
 
-`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot.
+`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot. `--compat` tests the build for older browsers and `--phone` an emulated phone screen.

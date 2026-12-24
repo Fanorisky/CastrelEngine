@@ -312,7 +312,7 @@ fn main() {
 
 Take a screenshot after drawing the frame. Called from `App.update`, it saves the previous frame. An existing file is replaced, and missing folders are not created. Browsers download the picture under the last part of the path. On a phone, save to the [save folder](#save-folder), which other apps cannot open.
 
-Android games always start fullscreen, and their window size is fixed. Browsers only allow fullscreen right after a key press or click, and always use vsync. Headless runs have no window, so the calls that change it return `false` and the safe area is the whole canvas. Screenshots still work.
+Android games always start fullscreen, and their window size is fixed. In a browser the page decides the size. Browsers only allow fullscreen right after a key press or click, and always use vsync. Headless runs have no window, so the calls that change it return `false` and the safe area is the whole canvas. Screenshots still work.
 
 ## Clipboard and vibration
 

@@ -27,11 +27,15 @@ const args = process.argv.slice(2);
 let distDir = '/tmp/castrel-web-build/dist';
 let screenshotPath = '';
 let mode = 'moonkeep';
+let compat = false;
+let phone = false;
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--dist' && args[i + 1]) distDir = path.resolve(args[++i]);
   else if (args[i] === '--screenshot' && args[i + 1]) screenshotPath = path.resolve(args[++i]);
   else if (args[i] === '--mode' && args[i + 1]) mode = args[++i];
+  else if (args[i] === '--compat') compat = true;
+  else if (args[i] === '--phone') phone = true;
 }
 
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
@@ -72,8 +76,9 @@ function startServer(root) {
 }
 
 async function run() {
-  const { chromium } = loadPlaywright();
-  const { server, url } = await startServer(distDir);
+  const { chromium, devices } = loadPlaywright();
+  const { server, url: root } = await startServer(distDir);
+  const url = root + (compat ? '?compat' : '');
   const browser = await chromium.launch({
     headless: true,
     args: [
@@ -92,7 +97,8 @@ async function run() {
   const gameplay = [];
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    const context = await browser.newContext(
+      phone ? devices['Pixel 7 landscape'] : { viewport: { width: 1280, height: 820 } });
     const page = await context.newPage();
 
     page.on('console', (msg) => {
@@ -262,11 +268,17 @@ async function run() {
     }
 
     const fatalError = await page.evaluate(() => globalThis.__castrelError || null);
+    const screen = await page.evaluate(() => ({
+      runtime: document.querySelector('script[src]').getAttribute('src'),
+      width: Math.round(innerWidth * devicePixelRatio),
+      height: Math.round(innerHeight * devicePixelRatio),
+    }));
 
     const summary = {
       ok: true,
       url,
       mode,
+      runtime: screen.runtime,
       driver: after.driver,
       canvasSize: [after.width, after.height],
       frameBefore: before.frame,
@@ -297,6 +309,10 @@ async function run() {
           scores.length < 2 || !(scores[0] > 0 && scores[1] > scores[0])) {
         failures.push('Expected a second drop and an increased SQLite score');
       }
+    }
+    if ((screen.runtime === 'index.compat.js') !== compat) failures.push(`Unexpected runtime ${screen.runtime}`);
+    if (Math.abs(after.width - screen.width) > 1 || Math.abs(after.height - screen.height) > 1) {
+      failures.push(`The canvas does not fill the ${screen.width}x${screen.height} screen: ${after.width}x${after.height}`);
     }
     if (fatalError) failures.push(`Castrel fatal error: ${fatalError}`);
     if (consoleErrors.length > 0) failures.push(`Console errors: ${consoleErrors.join('; ')}`);

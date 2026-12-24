@@ -48,8 +48,11 @@ fi
 mkdir -p "${BUILD_DIR}"
 BUILD_DIR="$(cd "$BUILD_DIR" && pwd -P)"
 source "${CASTREL_ROOT}/tools/stage-game.sh"
-castrel_stage_game "$ROOK_BIN" "$GAME_INPUT" "$BUILD_DIR" wasm32-web-emscripten bytecode
-GAME_RBC="${CASTREL_GAME_STAGE}/game.rbc"
+# Native mode compiles the game itself to WebAssembly instead of running its bytecode.
+MODE="${CASTREL_WEB_MODE:-bytecode}"
+castrel_stage_game "$ROOK_BIN" "$GAME_INPUT" "$BUILD_DIR" wasm32-web-emscripten "$MODE"
+GAME_RBC="" GAME_C=""
+if [[ "$MODE" == native ]]; then GAME_C="${CASTREL_GAME_STAGE}/game.c"; else GAME_RBC="${CASTREL_GAME_STAGE}/game.rbc"; fi
 
 ASSETS_DIR=""
 if [[ -d "${GAME_INPUT}/assets" ]]; then
@@ -64,6 +67,7 @@ CMAKE_ARGS=(
     -DCMAKE_BUILD_TYPE=Release
     "-DCASTREL_CASTLEVM_SOURCE=${CASTLEVM_DIR}"
     "-DCASTREL_PLUGIN_DIR=${CASTREL_GAME_STAGE}/plugins"
+    "-DCASTREL_WEB_NATIVE_SOURCE=${GAME_C}"
 )
 echo "==> Configuring Emscripten Web/WASM build in ${BUILD_DIR}"
 emcmake cmake "${CMAKE_ARGS[@]}"
