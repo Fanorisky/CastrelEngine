@@ -57,6 +57,11 @@ add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
 set_tests_properties(plugin_physics PROPERTIES TIMEOUT 1200
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
+add_test(NAME nightmarket COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/nightmarket.py $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
+set_tests_properties(nightmarket PROPERTIES TIMEOUT 600
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+
 add_executable(geometry_tests geometry.cpp)
 target_include_directories(geometry_tests PRIVATE ../src/graphics)
 target_link_libraries(geometry_tests PRIVATE CastrelEngine::castrel_platform)

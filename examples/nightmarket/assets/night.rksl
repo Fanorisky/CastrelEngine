@@ -1,0 +1,15 @@
+// Darkens the market around the player.
+shader Night {
+    uniform texture: Sampler2D
+    uniform player: Vec2
+    uniform strength: Float = 0.75
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let color = sample(texture, input.uv).rgb
+        let light = 1 - smoothstep(40, 170, distance(input.position, player))
+        // Bright colors such as lanterns shine through the dark.
+        let glow = smoothstep(0.75, 1, max(color.r, max(color.g, color.b)))
+        let dark = color * mix(Vec3(0.35, 0.4, 0.75), Vec3(1), max(light, glow))
+        return Vec4(mix(color, dark, strength), 1)
+    }
+}

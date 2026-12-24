@@ -1,0 +1,22 @@
+// Run with: rook run examples/nightmarket/src/server.rook -- [PORT] [HOST]
+import core
+import env
+import io
+import netplay
+import room
+import strings
+
+async fn main() {
+    let map = room.readMap()
+    var port = 7777
+    var host = "127.0.0.1"
+    let args = env.args()
+    if args.length > 0 { port = core.valueOr(strings.parseInt(args[0]), port) }
+    if args.length > 1 { host = args[1] }
+    let server = netplay.Server(fn(name: String) -> netplay.Room { return room.MarketRoom(map) })
+    match server.listen(host, port) {
+        Ok(port) => io.write("ws://${host}:${port}\n")
+        Err(error) => assert(false, error)
+    }
+    await server.run()
+}

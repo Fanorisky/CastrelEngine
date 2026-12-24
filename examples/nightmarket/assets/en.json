@@ -1,0 +1,17 @@
+{
+  "title": "NIGHT MARKET",
+  "menu": {
+    "solo": "ENTER  PLAY ALONE",
+    "online": "M  PLAY TOGETHER",
+    "language": "L  BAHASA INDONESIA"
+  },
+  "help": "LIGHT EVERY LANTERN AND AVOID THE GHOSTS",
+  "lanterns": { "one": "{count} LANTERN LEFT", "other": "{count} LANTERNS LEFT" },
+  "score": "{name}: {score}",
+  "you": "YOU",
+  "won": "THE MARKET SHINES AGAIN",
+  "again": "ENTER  BACK TO THE MENU",
+  "connecting": "CONNECTING TO {address}",
+  "waiting": "WAITING FOR A FRIEND",
+  "ended": "CONNECTION ENDED: {reason}"
+}

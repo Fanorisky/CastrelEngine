@@ -1,0 +1,59 @@
+{
+  "lockfileVersion": 1,
+  "root": {
+    "grid": {
+      "id": "github:fanorisky/rook-grid",
+      "spec": "github:Fanorisky/rook-grid@8c3f2c0d50ee053631d01dd763bdb2fc67a0f63a"
+    },
+    "locale": {
+      "id": "github:fanorisky/rook-locale",
+      "spec": "github:Fanorisky/rook-locale@a58cddee951140fddea58fcc869cf8330ad2d759"
+    },
+    "netplay": {
+      "id": "github:fanorisky/rook-netplay",
+      "spec": "github:Fanorisky/rook-netplay@bd5f0ac08b4e4a94c2e1ac0debb36cd11ba4d6fc"
+    },
+    "tilemaps": {
+      "id": "github:fanorisky/rook-tilemaps",
+      "spec": "github:Fanorisky/rook-tilemaps@1d1a5ff81d7f84b6d9c5791c2f786822449fef0b"
+    }
+  },
+  "packages": [
+    {
+      "id": "github:fanorisky/rook-grid",
+      "source": "github:Fanorisky/rook-grid",
+      "version": "1.0.0",
+      "rev": "8c3f2c0d50ee053631d01dd763bdb2fc67a0f63a",
+      "commit": "8c3f2c0d50ee053631d01dd763bdb2fc67a0f63a",
+      "integrity": "sha256:516812a7442a170065d3584c3453b75fd266ba868f4adb505d712681a9c9f2d9",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-locale",
+      "source": "github:Fanorisky/rook-locale",
+      "version": "1.0.0",
+      "rev": "a58cddee951140fddea58fcc869cf8330ad2d759",
+      "commit": "a58cddee951140fddea58fcc869cf8330ad2d759",
+      "integrity": "sha256:db53c2a3439999a0b0275005ca718158318b34719b579a843410773772ceb9a8",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-netplay",
+      "source": "github:Fanorisky/rook-netplay",
+      "version": "1.0.0",
+      "rev": "bd5f0ac08b4e4a94c2e1ac0debb36cd11ba4d6fc",
+      "commit": "bd5f0ac08b4e4a94c2e1ac0debb36cd11ba4d6fc",
+      "integrity": "sha256:2e22c5f96f12169006474ee6953247b24c81c4898004ea228fec970f462f71ee",
+      "dependencies": {}
+    },
+    {
+      "id": "github:fanorisky/rook-tilemaps",
+      "source": "github:Fanorisky/rook-tilemaps",
+      "version": "1.0.0",
+      "rev": "1d1a5ff81d7f84b6d9c5791c2f786822449fef0b",
+      "commit": "1d1a5ff81d7f84b6d9c5791c2f786822449fef0b",
+      "integrity": "sha256:1071c0dfdef394313665c327c7e6d232c1c9dc13a0815f168e8e9ebaa064511d",
+      "dependencies": {}
+    }
+  ]
+}

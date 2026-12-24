@@ -1,0 +1,182 @@
+// The rules of the game. The server and the single-player mode run the same code, so this
+// file does not import anything from the engine.
+namespace rules
+import core
+import grid
+import tilemaps
+
+const TILE = 16
+const SPEED = 72.0
+private const GhostSpeed = 38.0
+private const Sight = 9.0
+
+class Lantern {
+    var x: Float
+    var y: Float
+    var lit: Bool = false
+}
+
+class Player {
+    var id: Int
+    var x: Float
+    var y: Float
+    var goX: Float = 0
+    var goY: Float = 0
+    var score: Int = 0
+    // Counts returns to the start, so that clients do not blend across the map.
+    var returns: Int = 0
+    var safe: Float = 2
+}
+
+class Ghost {
+    var x: Float
+    var y: Float
+    var home: grid.Cell
+    var way: [grid.Cell] = []
+}
+
+fn cellAt(x: Float, y: Float) -> grid.Cell { return grid.Cell(int(x) / TILE, int(y) / TILE) }
+
+private fn near(x: Float, y: Float, u: Float, v: Float, reach: Float) -> Bool {
+    return (x - u) * (x - u) + (y - v) * (y - v) < reach * reach
+}
+
+private fn blocked(level: grid.Grid, x: Float, y: Float) -> Bool {
+    for corner in [(-5, -4), (4, -4), (-5, 6), (4, 6)] {
+        let cell = cellAt(x + corner.0, y + corner.1)
+        if !level.open(cell.x, cell.y) { return true }
+    }
+    return false
+}
+
+// Walk one step and slide along walls.
+fn walk(level: grid.Grid, player: Player, dt: Float) {
+    let length = max(1, sqrt(player.goX * player.goX + player.goY * player.goY))
+    let x = player.x + player.goX / length * SPEED * dt
+    let y = player.y + player.goY / length * SPEED * dt
+    if !blocked(level, x, player.y) { player.x = x }
+    if !blocked(level, player.x, y) { player.y = y }
+}
+
+class Market {
+    var map: tilemaps.Map
+    var level: grid.Grid
+    var players: [Player] = []
+    var ghosts: [Ghost] = []
+    var lanterns: [Lantern] = []
+    private var places: [String] = []
+    private var flow: [grid.Flow] = []
+
+    constructor(map: tilemaps.Map) {
+        this.map = map
+        this.level = grid.Grid(map.width, map.height)
+        for layer in map.layers {
+            for y in 0..map.height {
+                for x in 0..map.width {
+                    if map.tileProperties(layer.at(x, y)).flag("solid") { this.level.setWall(x, y) }
+                }
+            }
+        }
+        for item in map.entities("lantern") { this.lanterns.push(Lantern(item.x, item.y)) }
+        for item in map.entities("ghost") {
+            this.ghosts.push(Ghost(item.x, item.y, cellAt(item.x, item.y)))
+        }
+    }
+
+    fn left() -> Int {
+        var count = 0
+        for lantern in this.lanterns { if !lantern.lit { count += 1 } }
+        return count
+    }
+
+    fn player(id: Int) -> core.Option<Player> {
+        for player in this.players { if player.id == id { return Some(player) } }
+        return None
+    }
+
+    fn join(id: Int) -> Player {
+        let starts = this.map.entities("spawn")
+        let start = starts[id % starts.length]
+        let player = Player(id, start.x, start.y)
+        this.players.push(player)
+        return player
+    }
+
+    fn leave(id: Int) {
+        for i in 0..this.players.length {
+            if this.players[i].id == id { this.players.remove(i); return }
+        }
+    }
+
+    fn step(dt: Float) {
+        if this.left() == 0 { return }
+        for player in this.players {
+            player.safe = max(0, player.safe - dt)
+            walk(this.level, player, dt)
+            for lantern in this.lanterns {
+                if !lantern.lit && near(player.x, player.y, lantern.x, lantern.y, 12) {
+                    lantern.lit = true
+                    player.score += 1
+                }
+            }
+            for ghost in this.ghosts {
+                if player.safe == 0 && near(player.x, player.y, ghost.x, ghost.y, 10) {
+                    this.sendBack(player)
+                }
+            }
+        }
+        this.updateFlow()
+        for ghost in this.ghosts { this.haunt(ghost, dt) }
+    }
+
+    private fn sendBack(player: Player) {
+        let starts = this.map.entities("spawn")
+        let start = starts[player.id % starts.length]
+        player.x = start.x
+        player.y = start.y
+        player.safe = 2
+        player.returns += 1
+        if player.score > 0 { player.score -= 1 }
+    }
+
+    // One field leads all ghosts to the nearest player. It changes when a player enters
+    // another cell.
+    private fn updateFlow() {
+        let goals: [grid.Cell] = []
+        let places: [String] = []
+        for player in this.players {
+            if player.safe > 0 { continue }
+            let cell = cellAt(player.x, player.y)
+            goals.push(cell)
+            places.push("${cell.x},${cell.y}")
+        }
+        var same = places.length == this.places.length && this.flow.length > 0
+        if same { for i in 0..places.length { if places[i] != this.places[i] { same = false } } }
+        if same { return }
+        this.places = places
+        this.flow = [this.level.flow(goals)]
+    }
+
+    private fn haunt(ghost: Ghost, dt: Float) {
+        let at = cellAt(ghost.x, ghost.y)
+        let distance = this.flow[0].distance(at)
+        var next = at
+        if distance >= 0 && distance < Sight {
+            next = this.flow[0].next(at)
+            ghost.way.clear()
+        } else {
+            // Nobody is close, so walk home.
+            if ghost.way.length == 0 && at != ghost.home { ghost.way = this.level.path(at, ghost.home) }
+            while ghost.way.length > 0 && ghost.way[0] == at { ghost.way.remove(0) }
+            if ghost.way.length > 0 { next = ghost.way[0] }
+        }
+        let goX = next.x * TILE + TILE / 2 - ghost.x
+        let goY = next.y * TILE + TILE / 2 - ghost.y
+        let length = sqrt(goX * goX + goY * goY)
+        if length > 0 {
+            let reach = min(GhostSpeed * dt, length)
+            ghost.x += goX / length * reach
+            ghost.y += goY / length * reach
+        }
+    }
+}

@@ -1,0 +1,150 @@
+// The multiplayer room and the data that clients and the server exchange.
+namespace room
+import fs
+import json
+import netplay
+import rules
+import tilemaps
+import time
+
+struct Steer { var x: Float; var y: Float }
+struct Status { var left: Int; var lit: [Int]; var scores: [(Int, Int)] }
+
+// Snapshot IDs of players are 1000 * player + returns. Ghosts count down from -1.
+const PLAYER = 1000
+
+// The server runs from the project directory or from the root of the repository.
+fn readMap() -> tilemaps.Map {
+    var problem = ""
+    for path in ["assets/market.tmj", "examples/nightmarket/assets/market.tmj"] {
+        match fs.readText(path) {
+            Err(error) => { problem = error }
+            Ok(text) => {
+                match tilemaps.parseTiled(text) {
+                    Ok(map) => { return map }
+                    Err(error) => { problem = error; break }
+                }
+            }
+        }
+    }
+    assert(false, problem)
+    return tilemaps.Map()
+}
+
+class MarketRoom extends netplay.Room {
+    private var market: rules.Market
+    private var sent: String = ""
+    private var pause: Float = 0
+
+    constructor(map: tilemaps.Map) {
+        this.market = rules.Market(map)
+        this.capacity = 4
+    }
+
+    override fn joined(member: netplay.Member) {
+        this.market.join(member.id)
+        this.sent = ""
+    }
+    override fn left(member: netplay.Member) { this.market.leave(member.id) }
+
+    override fn received(member: netplay.Member, kind: String, data: json.Value) {
+        if kind != "steer" { return }
+        match json.fromValue<Steer>(data) {
+            Err(_) => member.kick("invalid steering")
+            Ok(steer) => {
+                match this.market.player(member.id) {
+                    None => {}
+                    Some(player) => {
+                        player.goX = clamp(steer.x, -1, 1)
+                        player.goY = clamp(steer.y, -1, 1)
+                    }
+                }
+            }
+        }
+    }
+
+    override fn step(dt: Float) {
+        // The market waits for a second player and starts again after a win.
+        if this.members.length > 1 { this.market.step(dt) }
+        if this.market.left() == 0 {
+            this.pause += dt
+            if this.pause > 5 {
+                this.pause = 0
+                this.market = rules.Market(this.market.map)
+                for member in this.members { this.market.join(member.id) }
+            }
+        }
+        this.report()
+    }
+
+    private fn report() {
+        let status = Status(this.market.left(), [], [])
+        for i in 0..this.market.lanterns.length {
+            if this.market.lanterns[i].lit { status.lit.push(i) }
+        }
+        for player in this.market.players { status.scores.push((player.id, player.score)) }
+        let mark = "${status.lit.length} ${this.members.length} ${str(this.pause > 0)}" +
+            match json.encode(status) { Ok(text) => text, Err(error) => error }
+        if mark == this.sent { return }
+        this.sent = mark
+        this.broadcast("status", status)
+    }
+
+    override fn states() -> [netplay.State] {
+        let result: [netplay.State] = []
+        for player in this.market.players {
+            result.push(netplay.State(player.id * PLAYER + player.returns % PLAYER,
+                [player.x, player.y, player.safe]))
+        }
+        for i in 0..this.market.ghosts.length {
+            let ghost = this.market.ghosts[i]
+            result.push(netplay.State(-1 - i, [ghost.x, ghost.y]))
+        }
+        return result
+    }
+}
+
+test "two players share a market" {
+    let map = readMap()
+    let server = netplay.Server(fn(name: String) -> netplay.Room { return MarketRoom(map) })
+    var port = 0
+    match server.listen("127.0.0.1", 0) {
+        Ok(value) => { port = value }
+        Err(error) => assert(false, error)
+    }
+    let running = server.run()
+    let clients = [netplay.Client(), netplay.Client()]
+    for client in clients { client.connect("ws://127.0.0.1:${port}", "market", "P") }
+    let start = time.monotonicMillis()
+    var lit = [0, 0]
+    // Both walk along the pond to the lantern at its side.
+    while lit[0] == 0 || lit[1] == 0 {
+        assert(time.monotonicMillis() - start < 20000, "no lantern was lit")
+        running.resume()
+        for i in 0..2 {
+            clients[i].update()
+            while true {
+                match clients[i].poll() {
+                    None => { break }
+                    Some(event) => {
+                        match event {
+                            Open(_) => clients[i].send("steer", Steer([1, -1][i], -1))
+                            Message(_, data) => {
+                                match json.fromValue<Status>(data) {
+                                    Ok(status) => { lit[i] = status.lit.length }
+                                    Err(error) => assert(false, error)
+                                }
+                            }
+                            Closed(reason) => assert(false, reason)
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        time.sleepMillis(1)
+    }
+    assert(clients[0].latest().length == 2 + map.entities("ghost").length, "players and ghosts")
+    server.stop()
+    while !running.done() { running.resume(); for client in clients { client.update() } }
+}

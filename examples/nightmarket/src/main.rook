@@ -1,0 +1,361 @@
+import core
+import env
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.input as input
+import game.shader as shader
+import game.state as state
+import game.tiles as tiles
+import game.touchpad as touchpad
+import grid
+import json
+import locale
+import netplay
+import room
+import rules
+import strings
+import tilemaps
+
+const WIDTH = 416
+const HEIGHT = 240
+const TOP = 16
+fn playerColor(id: Int) -> Int { return [0xffd166, 0x6fd3ff, 0xff8fb3, 0x9be564][id % 4] }
+
+fn center(label: String, y: Float, color: Int, scale: Int) {
+    let x = WIDTH / 2 - (label.length * 6 - 1) * scale / 2
+    text(label, x + scale, y + scale, 0x0d0a1c, scale)
+    text(label, x, y, color, scale)
+}
+
+// Everything that the scenes share.
+class Kit {
+    var texts: locale.Catalog = locale.Catalog()
+    var actions: input.InputMap = input.InputMap()
+    var stick: touchpad.VirtualStick = touchpad.VirtualStick(56, HEIGHT - 50, 32)
+    var map: tilemaps.Map = tilemaps.Map()
+    var night: shader.Shader = shader.load("night.rksl")
+    private var image: Int = texture("market.png")
+    private var layers: [tiles.TileLayer] = []
+
+    constructor() {
+        for language in ["en", "id"] {
+            match this.texts.load(language, assets.readText(language + ".json")) {
+                Ok(_) => {}
+                Err(error) => assert(false, error)
+            }
+        }
+        match tilemaps.parseTiled(assets.readText("market.tmj")) {
+            Ok(map) => { this.map = map }
+            Err(error) => assert(false, error)
+        }
+        for source in this.map.layers {
+            let tileset = this.map.tilesets[0]
+            let layer = tiles.TileLayer(
+                tiles.TileSet(this.image, tileset.tileWidth, tileset.tileHeight),
+                source.width, source.height)
+            layer.load(source.using(tileset))
+            this.layers.push(layer)
+        }
+        let map = this.actions
+        map.bindAxis("x", "left", "right")
+        map.bindAxis("x", "a", "d")
+        map.bindAxis("y", "up", "down")
+        map.bindAxis("y", "w", "s")
+        map.bindGamepadAxis("x", 0, "leftx", 1)
+        map.bindGamepadAxis("y", 0, "lefty", 1)
+        let stick = this.stick
+        map.bindAxisSource("x", fn() -> Float { return stick.axisX() })
+        map.bindAxisSource("y", fn() -> Float { return stick.axisY() })
+        for key in ["enter", "gamepad.a"] { map.bind("start", key) }
+        map.bind("online", "m")
+        map.bind("language", "l")
+        for key in ["escape", "back"] { map.bind("leave", key) }
+    }
+
+    fn say(key: String, values: [(String, String)] = []) -> String { return this.texts.text(key, values) }
+    fn address() -> String {
+        let args = env.args()
+        if args.length > 0 { return args[0] }
+        return "ws://127.0.0.1:7777"
+    }
+    fn ground() { for layer in this.layers { layer.draw(Box(0, 0, WIDTH, HEIGHT)) } }
+    fn picture(index: Int, x: Float, y: Float, color: Int, opacity: Float) {
+        gfx.push()
+        gfx.opacity(opacity)
+        castrelSprite(this.image, index * 16, 16, 16, 16, x - 8, y - 9, 16, 16, 0, 0, 0, false, false,
+            color, 1)
+        gfx.pop()
+    }
+}
+
+class Title extends Scene {
+    var solo: Bool = false
+    var online: Bool = false
+    var kit: Kit
+    constructor(kit: Kit) { this.kit = kit }
+
+    override fn update(dt: Float) {
+        let actions = this.kit.actions
+        this.solo = actions.pressed("start") || pressed("mouse1")
+        this.online = actions.pressed("online")
+        if actions.pressed("language") {
+            let texts = this.kit.texts
+            if texts.language() == "en" { texts.use("id") } else { texts.use("en") }
+        }
+    }
+    override fn draw() {
+        clear(0x14102a)
+        gfx.transform(0, TOP, 0, 1, 1)
+        gfx.opacity(0.35)
+        this.kit.ground()
+        gfx.pop()
+        center(this.kit.say("title"), 50, 0xffc766, 4)
+        center(this.kit.say("help"), 92, 0xd8d2f0, 1)
+        center(this.kit.say("menu.solo"), 130, 0xffffff, 1)
+        center(this.kit.say("menu.online"), 146, 0xffffff, 1)
+        center(this.kit.say("menu.language"), 162, 0xffffff, 1)
+    }
+}
+
+// Draws the market for both modes.
+class View {
+    var kit: Kit
+    private var time: Float = 0
+
+    fn update(dt: Float) { this.time += dt }
+    fn begin(lit: fn(Int) -> Bool) {
+        clear(0x14102a)
+        gfx.transform(0, TOP, 0, 1, 1)
+        this.kit.ground()
+        let lanterns = this.kit.map.entities("lantern")
+        for i in 0..lanterns.length {
+            var frame = 3
+            if lit(i) {
+                frame = 4
+                circle(lanterns[i].x, lanterns[i].y, 11 + sin(this.time * 5 + i) * 1.5,
+                    0x7a5638)
+            }
+            this.kit.picture(frame, lanterns[i].x, lanterns[i].y, 0xffffff, 1)
+        }
+    }
+    fn player(id: Int, x: Float, y: Float, moving: Bool, safe: Float) {
+        var frame = 0
+        if moving && int(this.time * 8) % 2 == 1 { frame = 1 }
+        var opacity = 1.0
+        if safe > 0 && int(this.time * 10) % 2 == 1 { opacity = 0.4 }
+        this.kit.picture(frame, x, y, playerColor(id), opacity)
+    }
+    fn ghost(index: Int, x: Float, y: Float) {
+        this.kit.picture(2, x, y + sin(this.time * 4 + index) * 2, 0xffffff, 0.9)
+    }
+    fn end(x: Float, y: Float) {
+        gfx.pop()
+        this.kit.night.setVec2("player", x, y + TOP)
+        this.kit.night.apply()
+        if touchpad.available() { this.kit.stick.draw() }
+    }
+    fn status(left: Int, line: String) {
+        rect(0, 0, WIDTH, TOP, 0x0d0a1c)
+        text(this.kit.texts.plural("lanterns", left), 6, 5, 0xffc766, 1)
+        text(line, WIDTH - line.length * 6 - 6, 5, 0xffffff, 1)
+        if left == 0 {
+            center(this.kit.say("won"), 100, 0xffc766, 2)
+            center(this.kit.say("again"), 126, 0xffffff, 1)
+        }
+    }
+}
+
+class Solo extends Scene {
+    var finished: Bool = false
+    private var kit: Kit
+    private var view: View
+    private var market: rules.Market
+    private var me: rules.Player
+
+    constructor(kit: Kit) {
+        this.kit = kit
+        this.view = View(kit)
+        this.market = rules.Market(kit.map)
+        this.me = this.market.join(0)
+    }
+    override fn update(dt: Float) {
+        this.view.update(dt)
+        this.kit.stick.update()
+        this.me.goX = this.kit.actions.axis("x")
+        this.me.goY = this.kit.actions.axis("y")
+        let before = this.market.left()
+        this.market.step(dt)
+        if before > 0 && this.market.left() == 0 {
+            let all = this.market.lanterns.length
+            print("Night Market cleared: ${this.me.score}/${all}, returns: ${this.me.returns}")
+        }
+        this.finished = this.kit.actions.pressed("leave") ||
+            (this.market.left() == 0 && this.kit.actions.pressed("start"))
+    }
+    override fn draw() {
+        let market = this.market
+        this.view.begin(fn(index: Int) -> Bool { return market.lanterns[index].lit })
+        for i in 0..market.ghosts.length { this.view.ghost(i, market.ghosts[i].x, market.ghosts[i].y) }
+        let me = this.me
+        this.view.player(0, me.x, me.y, me.goX != 0 || me.goY != 0, me.safe)
+        this.view.end(me.x, me.y)
+        this.view.status(market.left(), this.kit.say("score", [("name", this.kit.say("you")), ("score", str(me.score))]))
+    }
+}
+
+class Online extends Scene {
+    var finished: Bool = false
+    private var kit: Kit
+    private var view: View
+    private var client: netplay.Client = netplay.Client()
+    private var level: grid.Grid
+    private var status: room.Status = room.Status(1, [], [])
+    private var names: [(Int, String)] = []
+    // The own player reacts at once. The server's position corrects it.
+    private var me: rules.Player = rules.Player(0, 0, 0)
+    private var sent: room.Steer = room.Steer(0, 0)
+    private var wait: Float = 0
+    private var ended: String = ""
+
+    constructor(kit: Kit) {
+        this.kit = kit
+        this.view = View(kit)
+        this.level = rules.Market(kit.map).level
+        this.client.connect(kit.address(), "market", "P")
+    }
+
+    override fn update(dt: Float) {
+        this.view.update(dt)
+        this.kit.stick.update()
+        this.client.update()
+        while true {
+            match this.client.poll() {
+                None => { break }
+                Some(event) => this.handle(event)
+            }
+        }
+        if this.client.id != 0 { this.steer(dt) }
+        this.finished = this.kit.actions.pressed("leave") ||
+            (this.ended != "" && this.kit.actions.pressed("start"))
+    }
+
+    private fn handle(event: netplay.Event) {
+        match event {
+            Open(id) => {
+                this.me = rules.Player(id, 0, 0)
+                print("Night Market joined as player ${id}")
+            }
+            Closed(reason) => { this.ended = reason; if reason == "" { this.ended = "-" } }
+            Message(kind, data) => {
+                if kind != "status" { return }
+                match json.fromValue<room.Status>(data) {
+                    Ok(status) => { this.status = status }
+                    Err(_) => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    private fn steer(dt: Float) {
+        let now = room.Steer(this.kit.actions.axis("x"), this.kit.actions.axis("y"))
+        this.wait -= dt
+        if now != this.sent && this.wait <= 0 {
+            this.client.send("steer", now)
+            this.sent = now
+            this.wait = 0.03
+        }
+        this.me.goX = now.x
+        this.me.goY = now.y
+        if this.status.scores.length > 1 && this.status.left > 0 { rules.walk(this.level, this.me, dt) }
+        for item in this.client.latest() {
+            if item.id / room.PLAYER != this.me.id || item.id < 0 { continue }
+            let goX = item.values[0] - this.me.x
+            let goY = item.values[1] - this.me.y
+            let far = goX * goX + goY * goY > 40 * 40
+            var share = min(1, 4 * dt)
+            if far || item.id % room.PLAYER != this.me.returns { share = 1 }
+            this.me.returns = item.id % room.PLAYER
+            this.me.x += goX * share
+            this.me.y += goY * share
+            this.me.safe = item.values[2]
+        }
+    }
+
+    override fn draw() {
+        if this.client.id == 0 {
+            clear(0x14102a)
+            var line = this.kit.say("connecting", [("address", this.kit.address())])
+            if this.ended != "" {
+                line = this.kit.say("ended", [("reason", this.ended)])
+                center(this.kit.say("again"), 130, 0xffffff, 1)
+            }
+            center(line, 110, 0xffc766, 1)
+            return
+        }
+        let status = this.status
+        this.view.begin(fn(index: Int) -> Bool {
+            for lit in status.lit { if lit == index { return true } }
+            return false
+        })
+        for item in this.client.states() {
+            if item.id < 0 { this.view.ghost(-item.id, item.values[0], item.values[1]) }
+            else if item.id / room.PLAYER != this.me.id {
+                this.view.player(item.id / room.PLAYER, item.values[0], item.values[1], true, item.values[2])
+            }
+        }
+        let me = this.me
+        this.view.player(me.id, me.x, me.y, me.goX != 0 || me.goY != 0, me.safe)
+        this.view.end(me.x, me.y)
+        var line = ""
+        for (id, score) in status.scores {
+            var name = "P${id}"
+            if id == me.id { name = this.kit.say("you") }
+            line += this.kit.say("score", [("name", name), ("score", str(score))]) + "  "
+        }
+        this.view.status(status.left, strings.trimEnd(line))
+        if status.scores.length < 2 { center(this.kit.say("waiting"), 100, 0xffffff, 1) }
+    }
+
+    override fn dispose() {
+        this.client.close()
+        for _ in 0..50 { this.client.update() }
+    }
+}
+
+class NightMarket extends App {
+    private var stack: state.SceneStack = state.SceneStack()
+    // Filled by init, because images and shaders need the window.
+    private var titles: [Title] = []
+    private var solo: [Solo] = []
+    private var online: [Online] = []
+
+    override fn init() {
+        input.trapBack(true)
+        this.setScene(this.stack)
+        this.titles = [Title(Kit())]
+        this.stack.push(this.titles[0])
+    }
+    override fn update(dt: Float) {
+        this.stack.update(dt)
+        for game in this.solo { if game.finished { this.back(); return } }
+        for game in this.online { if game.finished { this.back(); return } }
+        if this.solo.length + this.online.length > 0 { return }
+        let title = this.titles[0]
+        if title.solo {
+            this.solo = [Solo(title.kit)]
+            this.stack.push(this.solo[0])
+        } else if title.online {
+            this.online = [Online(title.kit)]
+            this.stack.push(this.online[0])
+        }
+    }
+    private fn back() {
+        this.stack.pop()
+        this.solo = []
+        this.online = []
+    }
+}
+
+fn main() { run(NightMarket(), WIDTH, HEIGHT, "Night Market", 3) }

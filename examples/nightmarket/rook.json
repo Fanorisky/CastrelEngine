@@ -1,0 +1,10 @@
+{
+  "name": "nightmarket",
+  "entry": "src/main.rook",
+  "dependencies": {
+    "grid": "github:Fanorisky/rook-grid@8c3f2c0d50ee053631d01dd763bdb2fc67a0f63a",
+    "locale": "github:Fanorisky/rook-locale@a58cddee951140fddea58fcc869cf8330ad2d759",
+    "netplay": "github:Fanorisky/rook-netplay@bd5f0ac08b4e4a94c2e1ac0debb36cd11ba4d6fc",
+    "tilemaps": "github:Fanorisky/rook-tilemaps@1d1a5ff81d7f84b6d9c5791c2f786822449fef0b"
+  }
+}

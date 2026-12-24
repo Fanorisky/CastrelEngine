@@ -99,6 +99,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | Project | Run from the repository root | Focus |
 | --- | --- | --- |
 | [Moonkeep](examples/moonkeep) | `rook run examples/moonkeep` | The reference game: scenes, asset manager, keyboard, gamepad and touch actions, music, saved records, and a pause menu |
+| [Night Market](examples/nightmarket) | `rook run examples/nightmarket` | A Tiled map, ghosts that find their way, two languages, a custom shader, and multiplayer with a Rook server |
 | [Neon Relay](examples/relay) | `rook run examples/relay` | A rhythm game with typed events, scheduled tasks, audio, and a perfect-run replay |
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Castrel Workshop](examples/workshop) | `rook run examples/workshop` | Unicode text entry, themed UI, keyboard and gamepad focus, input maps, and particles |

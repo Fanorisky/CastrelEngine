@@ -12,6 +12,8 @@
 - Let the page run while a browser game waits with `await` outside its game loop.
 - Read text files with `assets.readText`, and replace all cells of a `TileLayer`
   with `load`.
+- Add Night Market, an example with a Tiled map, pathfinding, two languages, a shader
+  and multiplayer. It uses the new packages `tilemaps`, `grid`, `locale` and `netplay`.
 - Use Rook 2.3 with hash maps, sets, sorting, and modules for text, math, dates,
   encoding and digests.
 

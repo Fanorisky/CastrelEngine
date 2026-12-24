@@ -19,6 +19,30 @@ rook run examples/moonkeep
 
 It is the best project to copy from when you start a 2D game. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/moonkeep).
 
+## Night Market
+
+Light every lantern before the ghosts catch you, alone or with up to three friends.
+
+```sh
+rook run examples/nightmarket
+```
+
+To play together, start the server first. Then run the game twice and press **M** in both windows.
+
+```sh
+rook run examples/nightmarket/src/server.rook
+```
+
+For players on other computers, start the server with `-- 7777 0.0.0.0`, and the game with `-- ws://ADDRESS:7777`.
+
+| File | Look here for |
+| --- | --- |
+| `rules.rook` | The game without any drawing. The server runs the same file |
+| `room.rook` | A multiplayer room, and a test with two players |
+| `main.rook` | A map from Tiled, two languages, a night shader and smooth online movement |
+
+It uses the packages `tilemaps`, `grid`, `locale` and `netplay`. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/nightmarket).
+
 ## Neon Relay
 
 A rhythm game about steering a courier through a course in time with the beat.

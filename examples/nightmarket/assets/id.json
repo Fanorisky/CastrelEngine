@@ -1,0 +1,17 @@
+{
+  "title": "PASAR MALAM",
+  "menu": {
+    "solo": "ENTER  MAIN SENDIRI",
+    "online": "M  MAIN BERSAMA",
+    "language": "L  ENGLISH"
+  },
+  "help": "NYALAKAN SEMUA LAMPION DAN HINDARI HANTU",
+  "lanterns": { "other": "SISA {count} LAMPION" },
+  "score": "{name}: {score}",
+  "you": "KAMU",
+  "won": "PASAR KEMBALI BERSINAR",
+  "again": "ENTER  KEMBALI KE MENU",
+  "connecting": "MENGHUBUNGI {address}",
+  "waiting": "MENUNGGU TEMAN",
+  "ended": "KONEKSI BERAKHIR: {reason}"
+}
