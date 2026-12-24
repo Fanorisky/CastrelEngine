@@ -24,11 +24,7 @@ if(video STREQUAL "x11")
 endif()
 message(STATUS "Castrel graphics tests use SDL video driver: ${video}")
 
-function(add_graphics_test name file)
-    add_test(NAME ${name} COMMAND ${display_command} ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${ARGN})
-    set_tests_properties(${name} PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_gl
-        ENVIRONMENT "SDL_VIDEO_DRIVER=${video};SDL_AUDIO_DRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+function(retain_mesa name)
     if(CASTREL_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Retain Mesa's EGL globals until LeakSanitizer inspects them. SDL
         # normally unloads the driver when the last context closes.
@@ -40,6 +36,13 @@ function(add_graphics_test name file)
         endif()
         set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "LD_PRELOAD=${preload}")
     endif()
+endfunction()
+function(add_graphics_test name file)
+    add_test(NAME ${name} COMMAND ${display_command} ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${ARGN})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_gl
+        ENVIRONMENT "SDL_VIDEO_DRIVER=${video};SDL_AUDIO_DRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+    retain_mesa(${name})
 endfunction()
 add_graphics_test(opengl opengl.py)
 add_graphics_test(render_api render_api.py)
@@ -70,6 +73,7 @@ target_link_libraries(viewport_tests PRIVATE CastrelEngine::castrel_platform SDL
 add_test(NAME viewport COMMAND ${display_command} $<TARGET_FILE:viewport_tests>)
 set_tests_properties(viewport PROPERTIES TIMEOUT 60 RESOURCE_LOCK castrel_gl
     ENVIRONMENT "SDL_VIDEO_DRIVER=${video};LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+retain_mesa(viewport)
 
 add_executable(asset_tests assets.cpp)
 target_include_directories(asset_tests PRIVATE ../src/runtime "${vm_root}/include")
