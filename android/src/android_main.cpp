@@ -155,19 +155,36 @@ void stagePackagedAsset(const std::string& assetRelPath, const std::filesystem::
     }
 }
 
+// Saves live beside castrel-app in internal storage, so only assetRoot is pruned.
+void removeStaleAssets(const std::filesystem::path& assetRoot, const std::set<std::string>& keep) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+    std::vector<fs::path> found;
+    for (fs::recursive_directory_iterator it(assetRoot, error), end; !error && it != end;
+         it.increment(error))
+        found.push_back(it->path());
+    // Children follow their directory, and remove() leaves directories still in use.
+    for (auto path = found.rbegin(); path != found.rend(); ++path) {
+        if (!fs::is_directory(fs::symlink_status(*path, error)) &&
+            keep.contains(path->lexically_relative(assetRoot).generic_string()))
+            continue;
+        fs::remove(*path, error);
+    }
+}
+
 size_t stageAllAssets(const std::filesystem::path& assetRoot) {
     std::filesystem::create_directories(assetRoot);
     const std::string manifest = loadAssetText("castrel/assets.txt");
     std::istringstream lines(manifest);
     std::string entry;
-    size_t count = 0;
+    std::set<std::string> entries;
     while (std::getline(lines, entry)) {
         while (!entry.empty() && (entry.back() == '\r' || entry.back() == '\n')) entry.pop_back();
-        if (entry.empty()) continue;
-        stagePackagedAsset(entry, assetRoot);
-        ++count;
+        if (!entry.empty()) entries.insert(entry);
     }
-    return count;
+    removeStaleAssets(assetRoot, entries);
+    for (const auto& asset : entries) stagePackagedAsset(asset, assetRoot);
+    return entries.size();
 }
 
 #ifndef ROOK_EMBEDDED
