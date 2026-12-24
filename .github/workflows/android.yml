@@ -42,6 +42,8 @@ jobs:
             "system-images;android-35;default;x86_64" > /dev/null
           {
             echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_USER_HOME=$HOME/.android"
+            echo "ANDROID_AVD_HOME=$HOME/.android/avd"
             echo "ANDROID_SDK_ROOT=$sdk"
             echo "ANDROID_NDK_HOME=$sdk/ndk/$NDK_VERSION"
             echo "SDL3_SOURCE_ROOT=$RUNNER_TEMP/SDL3-$SDL_VERSION"
@@ -91,32 +93,50 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n castrel \
             -k "system-images;android-35;default;x86_64" -d pixel_5
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd castrel -port 5554 -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+          emulator=$!
+          for ((i = 0; i < 300; i++)); do
+            if ! kill -0 $emulator 2> /dev/null; then break; fi
+            if [[ $(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2> /dev/null) == 1* ]]; then break; fi
+            sleep 2
+          done
+          cat emulator.log
+          [[ $(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed) == 1* ]]
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell settings put global window_animation_scale 0
+          # The launcher can stop responding on a slow runner, and its dialog would cover the game.
+          adb shell settings put global hide_error_dialogs 1
           adb shell input keyevent 82
+          timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
       - name: Run a game on the emulator
         env:
           ANDROID_SERIAL: emulator-5554
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           build/rook run examples/workshop --target android -- --no-logs
+          # Android relaunches a new app once its package broadcasts arrive, late after a first boot.
+          timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
           python3 android/verify.py --out check --cycles 2 --timeout 120
           build/rook run examples/moonkeep --target android -- --no-logs
           sleep 10
           adb exec-out screencap -p > check/moonkeep.png
           adb shell pidof org.castrel.moonkeep
+          # A game that failed keeps its process alive behind an error dialog.
+          adb logcat -d > moonkeep.log
+          grep -q "launching Rook bytecode" moonkeep.log
+          if grep "CastrelAndroid: fatal error\|runtime error: " moonkeep.log; then exit 1; fi
           tests/device.sh build/rook
       - name: Collect emulator logs
         if: failure()
         run: |
           mkdir -p check
-          "$ANDROID_HOME/platform-tools/adb" logcat -d > check/logcat.txt || true
+          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > check/logcat.txt || true
+          grep -E "castrel|rook|AndroidRuntime|DEBUG|SDL" check/logcat.txt | tail -200 || true
           cp emulator.log check/ || true
       - uses: actions/upload-artifact@v4
         if: always()

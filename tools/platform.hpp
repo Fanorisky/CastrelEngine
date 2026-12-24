@@ -34,11 +34,12 @@ inline void write(const fs::path& path, const std::string& data) {
     if (!(out << data).flush()) throw std::runtime_error("cannot write " + text(path));
 }
 
-// The prebuilt runtime sits in the SDK unless the variable names another directory.
-inline fs::path runtimePath(const char* variable, const char* platform) {
+// The prebuilt runtime sits in the SDK, at a path relative to the tool, unless the variable
+// names another directory.
+inline fs::path runtimePath(const char* variable, const char* data) {
     if (!env(variable).empty()) return file(env(variable));
     const char* base = SDL_GetBasePath();
-    return file(base ? base : "").parent_path().parent_path() / "share/castrel" / platform;
+    return (file(base ? base : "") / data).lexically_normal();
 }
 inline std::string runtimeVersion(const fs::path& runtime) {
     try {
