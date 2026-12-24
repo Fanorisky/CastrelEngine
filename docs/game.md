@@ -28,6 +28,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
 | `game.touch` | Simultaneous touches with stable identifiers, logical positions, and press and release edges |
+| `game.touchpad` | On-screen buttons and analog sticks for touch screens |
 | `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |
 | `three` | 3D vector and quaternion math, OBJ and static glTF/GLB, scene graphs, PBR materials, and lights |
 | `three.camera` | Perspective, orthographic, orbit, and free cameras |
@@ -105,6 +106,46 @@ On Android, Back leaves the game by default. After `trapBack(true)` it arrives a
 ## Touch controls
 
 `game.touch` reports up to ten fingers. `touches()` returns each `Touch` with an `id`, its position `x` and `y`, and the `startX` and `startY` where it began. Positions use logical canvas coordinates. The `id` stays the same until the finger lifts and can then be reused. A touch is listed with `held` false and `released` true for one tick after it lifts. A quick tap can report `pressed` and `released` together. `count()` returns the number of fingers held down. The first finger also moves the mouse pointer and presses `"mouse1"`, so UI controls respond to touch.
+
+`game.touchpad` builds on-screen controls. Each control follows the finger that started on it, so several work at once. Call `update()` once per simulation tick and `draw()` after resetting the camera. The mouse operates one control at a time for testing on a desktop. `available()` tells whether a touch screen is present or has been used.
+
+```rook
+import game
+import game.input as input
+import game.touchpad as touchpad
+
+class Runner extends App {
+    var controls: input.InputMap = input.InputMap()
+    var stick: touchpad.VirtualStick = touchpad.VirtualStick(40, 140, 28)
+    var jump: touchpad.VirtualButton = touchpad.VirtualButton(284, 140, 22, "JUMP")
+    var x: Float = 160
+
+    override fn init() {
+        let stick = this.stick
+        this.controls.bind("jump", "space")
+        this.controls.bindSource("jump", this.jump)
+        this.controls.bindAxis("move", "left", "right")
+        this.controls.bindAxisSource("move", fn() -> Float { return stick.axisX() })
+    }
+
+    override fn update(dt: Float) {
+        this.stick.update()
+        this.jump.update()
+        this.x += this.controls.axis("move") * 120 * dt
+        if this.controls.pressed("jump") { tone(440, 0.05) }
+    }
+
+    override fn draw() {
+        clear(0x171633)
+        circle(this.x, 90, 10, 0xfee08c)
+        if touchpad.available() { this.stick.draw(); this.jump.draw() }
+    }
+}
+
+fn main() { run(Runner(), 320, 180, "Runner", 3) }
+```
+
+`VirtualStick.axisX()` and `axisY()` range from -1 to 1 with a radial `deadzone` of 0.15. Positive Y points down. Every control has `color`, `alpha`, and `enabled` fields. `InputMap.bindSource` accepts any `input.Source` subclass that overrides `down()`, `pressed()`, and `released()`.
 
 ## Compose 2D interfaces
 

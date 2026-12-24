@@ -58,11 +58,30 @@ private class AxisBinding {
     var scale: Float
 }
 
+// A button implemented by game code, such as an on-screen control.
+class Source {
+    fn down() -> Bool { return false }
+    fn pressed() -> Bool { return false }
+    fn released() -> Bool { return false }
+}
+
+private class SourceBinding {
+    var action: String
+    var source: Source
+}
+
+private class AxisSourceBinding {
+    var action: String
+    var source: fn() -> Float
+}
+
 // Action mappings are polled once by gameplay code and can have several inputs.
 class InputMap {
     var stickDeadzone: Float = 0.15
     private var bindings: [Binding] = []
     private var axes: [AxisBinding] = []
+    private var sources: [SourceBinding] = []
+    private var axisSources: [AxisSourceBinding] = []
 
     fn bind(action: String, source: String) {
         assert(action.length > 0 && source.length > 0, "input binding cannot be empty")
@@ -89,6 +108,16 @@ class InputMap {
         this.axes.push(AxisBinding(action, "", "", pad, axisName, scale))
     }
 
+    fn bindSource(action: String, source: Source) {
+        assert(action.length > 0, "input binding cannot be empty")
+        this.sources.push(SourceBinding(action, source))
+    }
+
+    fn bindAxisSource(action: String, source: fn() -> Float) {
+        assert(action.length > 0, "input binding cannot be empty")
+        this.axisSources.push(AxisSourceBinding(action, source))
+    }
+
     fn unbind(action: String, source: String) -> Bool {
         for i in 0..this.bindings.length {
             let item = this.bindings[i]
@@ -112,6 +141,16 @@ class InputMap {
             if this.axes[i].action == action { this.axes.remove(i) }
             else { i += 1 }
         }
+        i = 0
+        while i < this.sources.length {
+            if this.sources[i].action == action { this.sources.remove(i) }
+            else { i += 1 }
+        }
+        i = 0
+        while i < this.axisSources.length {
+            if this.axisSources[i].action == action { this.axisSources.remove(i) }
+            else { i += 1 }
+        }
     }
 
     fn rebind(action: String, source: String) {
@@ -127,6 +166,9 @@ class InputMap {
                (item.pad < 0 && released(item.source) ||
                 item.pad >= 0 && gamepadReleased(item.pad, item.source)) { return true }
         }
+        for item in this.sources {
+            if item.action == action && item.source.released() { return true }
+        }
         return false
     }
 
@@ -136,6 +178,9 @@ class InputMap {
                (item.pad < 0 && down(item.source) ||
                 item.pad >= 0 && gamepadDown(item.pad, item.source)) { return true }
         }
+        for item in this.sources {
+            if item.action == action && item.source.down() { return true }
+        }
         return false
     }
 
@@ -144,6 +189,9 @@ class InputMap {
             if item.action == action &&
                (item.pad < 0 && pressed(item.source) ||
                 item.pad >= 0 && gamepadPressed(item.pad, item.source)) { return true }
+        }
+        for item in this.sources {
+            if item.action == action && item.source.pressed() { return true }
         }
         return false
     }
@@ -159,10 +207,21 @@ class InputMap {
                 value += deadzone(gamepadAxis(item.pad, item.axisName), this.stickDeadzone) * item.scale
             }
         }
+        for item in this.axisSources {
+            let read = item.source
+            if item.action == action { value += read() }
+        }
         return clamp(value, -1, 1)
     }
 
-    fn bindingsCount() -> Int { return this.bindings.length + this.axes.length }
+    fn bindingsCount() -> Int {
+        return this.bindings.length + this.axes.length + this.sources.length + this.axisSources.length
+    }
 
-    fn clear() { this.bindings.clear(); this.axes.clear() }
+    fn clear() {
+        this.bindings.clear()
+        this.axes.clear()
+        this.sources.clear()
+        this.axisSources.clear()
+    }
 }
