@@ -1,13 +1,84 @@
-# Castrel Engine Android Build
+# Castrel on Android
 
-This directory contains the Android APK integration for running real Castrel Rook games (compiled to `.rbc` bytecode and executed on CastleVM + CastrelEngine + SDL3) on Android devices and emulators.
+## Build and run a game
+
+A Castrel SDK that includes the Android runtime turns a project into a signed APK with one
+command. It needs JDK 17 or newer and the Android SDK packages below, but no NDK, Gradle,
+CMake or vcpkg.
+
+```sh
+sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+rook doctor android
+rook build my_game --target android
+rook run my_game --target android
+```
+
+`rook doctor android` lists what is installed and how to get what is missing. Set
+`ANDROID_HOME` if the Android SDK is not in its default directory. `build` writes
+`out/NAME.apk`. `run` installs a package for the connected device,
+starts it and shows its log until the game closes. It leaves `out/NAME.apk` alone. Turn on USB debugging on the phone first. With several devices,
+add `-- --device SERIAL`. `-- --no-logs` returns as soon as the game starts.
+
+Describe the app in `rook.json`. Every field is optional.
+
+```json
+{
+  "name": "my_game",
+  "version": "1.2.0",
+  "entry": "src/main.rook",
+  "platforms": {
+    "android": {
+      "id": "com.example.mygame",
+      "label": "My Game",
+      "versionCode": 3,
+      "icon": "icon.png",
+      "orientation": "landscape",
+      "permissions": ["INTERNET"],
+      "abis": ["arm64-v8a"]
+    }
+  }
+}
+```
+
+| Field | Default |
+| --- | --- |
+| `id` | `org.castrel.NAME`. A release needs its own ID, which can never change after publishing |
+| `label` | The project name |
+| `versionName`, `versionCode` | The project version and `1`. Raise `versionCode` for every published update |
+| `icon` | The SDL logo. Use a square PNG of 192 pixels or more |
+| `orientation` | `"landscape"`, or `"portrait"` or `"any"` |
+| `permissions` | None. Short names stand for `android.permission.NAME` |
+| `abis` | Every ABI in the runtime |
+
+Debug builds use the shared key in `~/.android/debug.keystore`. Sign a release with your own
+key. Passwords are read from the environment and never appear on a command line.
+
+```sh
+export CASTREL_ANDROID_KEYSTORE=$HOME/keys/my_game.jks
+export CASTREL_ANDROID_KEY_ALIAS=my_game
+export CASTREL_ANDROID_KEYSTORE_PASSWORD=...
+rook build my_game --target android --release
+```
+
+Set `CASTREL_ANDROID_KEY_PASSWORD` when it differs from the keystore password.
+Games with native plugins, generated C11 and `.aab` packages still use
+[`build.sh`](#building-from-source).
+
+## Build the runtime
+
+`tools/android-runtime.sh OUTPUT [ABI...]` builds the runtime once with the
+[full toolchain](#building-from-source). Set `VCPKG_INSTALLED_DIR` to a directory with every
+triplet: `arm64-android`, `arm-neon-android` and `x64-android`. Configure the desktop build
+with `-DCASTREL_ANDROID_RUNTIME=OUTPUT` to install it with the SDK, or set the environment
+variable of the same name to use it directly. Library notices are copied into every APK
+under `assets/licenses`.
 
 ## Layout
 
 - `CMakeLists.txt` — Native Android CMake root building SDL3, `castrel_platform`, CastleVM (`CastleVM::castle`), and `libmain.so`.
 - `src/log_redirect.hpp` — Redirects `stdout` and `stderr` to logcat.
 - `src/android_main.cpp` — SDL3 Android entry point (`SDL_main`), packaged asset staging, touch input wiring, and Android lifecycle event handling.
-- `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libsndfile`).
+- `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libvorbis`).
 - `project/` — Clean Gradle/Android manifest and resource templates (no build caches, JARs, or vendored SDL Java sources in git).
 - `build.sh` — End-to-end build script that compiles a Rook game project to `.rbc` bytecode, stages its assets and SDL3 Android Java runtime under `/tmp/castrel-android-build`, and builds a debug APK.
 
@@ -26,13 +97,20 @@ This directory contains the Android APK integration for running real Castrel Roo
   - The software canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
 
+## Audio Files
+
+Android decodes Ogg Vorbis with libvorbisfile and reads WAV files directly. WAV files
+can hold 8, 16, 24 or 32-bit PCM or 32 or 64-bit float samples. Convert ADPCM, A-law and
+u-law files, which only the desktop accepts. Truncated files are rejected. Configure the
+desktop build with `-DCASTREL_AUDIO_DECODER=vorbisfile` to test a game with this decoder.
+
 ## Errors and Logs
 
 - A fatal runtime error opens a dialog with the message and Rook trace before the app closes. The dialog is shortened to fit the screen. The full text is in logcat.
 - `stdout` and `stderr` go to logcat under the `Castrel` tag, with `stderr` at error priority. SDL messages keep the `SDL/APP` tag. Read both with `adb logcat -s Castrel SDL/APP`.
 - Each launch copies the packaged assets to `castrel-app/assets` in internal storage and removes files that are no longer in the package. Saves are stored outside that directory and are kept.
 
-## Building an APK
+## Building from source
 
 You need the following tools.
 - Host `rook` compiler (built via desktop CastrelEngine CMake build)
@@ -70,8 +148,8 @@ To build another project, pass its directory as the first argument.
 The default Workshop APK is staged at
 `/tmp/castrel-android-build/castrel-workshop-arm64-v8a.apk`.
 Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
-an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies),
-including the relinking requirements for statically linked libsndfile.
+an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies)
+and ship the applicable notices.
 
 The script uses NDK `30.0.16248370` when it is installed. Otherwise it prints a
 warning and uses the newest one. Set `CASTREL_NDK_VERSION` to choose a version.
@@ -99,6 +177,9 @@ adb install -r "${CASTREL_ANDROID_BUILD_DIR:-/tmp/castrel-android-build}/castrel
 adb shell am start -n org.castrel.workshop/org.libsdl.app.SDLActivity
 python3 android/verify.py --out /tmp/castrel-android-check --cycles 3
 ```
+
+The `android` workflow runs the same check on an x86_64 emulator with an APK built by
+`rook run --target android`.
 
 The verifier restarts only Workshop. It checks that a tap changes the palette,
 opens Home, returns to the same process and verifies that the selected palette

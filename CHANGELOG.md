@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Build Android games with `rook build --target android` and run them on a phone
+  with `rook run --target android`. The SDK can include a prebuilt runtime, so
+  bytecode games need no NDK, Gradle or vcpkg. `rook doctor android` checks the
+  tools. Set the app ID, label, icon, orientation, permissions and version under
+  `platforms.android` in `rook.json`. Release builds use your own signing key.
+- Add `game.display` with run-time fullscreen switching and the safe area of
+  displays with a notch.
+- Add the `"expand"` scale mode, which grows the canvas to fill a window of any
+  shape. Moonkeep uses it to cover the whole phone screen.
 - Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
   lose a row of pixels.
 - Stop `Emitter3D` from failing when a particle shrinks almost to zero.
@@ -39,8 +48,12 @@
   SDK, frame adapter and locked native package inputs in the distribution.
 - Link native plugins into Android and Web builds. Android supports both RBC
   assets and generated C11 with ARM64, ARMv7 NEON and x86_64 toolchains.
-- Keep music and loops playing when all 32 mixer voices are busy. A new sound
-  replaces the oldest one-shot effect first.
+- Prefer one-shot effects when a new sound needs one of 32 busy mixer voices.
+  Music and loops are only replaced when every voice holds one.
+- Decode audio on Android with libvorbisfile and a built-in WAV reader instead of the
+  statically linked LGPL libsndfile. Ogg Vorbis files now load on Android. ADPCM, A-law
+  and u-law WAV files no longer do. Set `CASTREL_AUDIO_DECODER=vorbisfile` to use the
+  same decoder on the desktop.
 - Reload changed asset files under `rook run --watch`. A file that fails to load
   keeps the last good asset and is tried once per version.
 - Use Rook 2.0 and CastleVM RBC 7 from recursive Git submodules on desktop,

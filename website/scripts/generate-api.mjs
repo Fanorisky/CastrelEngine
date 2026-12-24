@@ -15,6 +15,7 @@ const summaries = {
   'game.audio': 'Sound effects, music and audio buses.',
   'game.camera': '2D camera behavior and view control.',
   'game.debug': 'Runtime statistics and debug overlays.',
+  'game.display': 'Fullscreen switching and the safe area.',
   'game.events': 'Signals and event subscriptions.',
   'game.graphics': '2D drawing and coordinate transforms.',
   'game.math': 'Gameplay math and random number streams.',

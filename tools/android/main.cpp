@@ -1,0 +1,623 @@
+// Backend of `rook build|run --target android`: packs bytecode into the prebuilt runtime APK.
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <thread>
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+
+namespace {
+#if defined(_WIN32)
+constexpr const char* exe = ".exe";
+#else
+constexpr const char* exe = "";
+#endif
+
+std::string text(const fs::path& path) {
+    const auto value = path.u8string();
+    return {value.begin(), value.end()};
+}
+fs::path file(const std::string& utf8) {
+    return fs::path(std::u8string(utf8.begin(), utf8.end()));
+}
+std::string env(const char* name) {
+    const char* value = SDL_getenv(name);
+    return value ? value : "";
+}
+std::string read(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + text(path));
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+void write(const fs::path& path, const std::string& data) {
+    std::ofstream out(path, std::ios::binary);
+    if (!(out << data).flush()) throw std::runtime_error("cannot write " + text(path));
+}
+
+struct Result {
+    int code = -1;
+    std::string output;
+};
+using Process = std::unique_ptr<SDL_Process, decltype(&SDL_DestroyProcess)>;
+Process start(const std::vector<std::string>& args, bool capture, bool quiet = false) {
+    std::vector<const char*> argv;
+    for (auto& arg : args)
+        argv.push_back(arg.c_str());
+    argv.push_back(nullptr);
+    const auto options = SDL_CreateProperties();
+    SDL_SetPointerProperty(options, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    SDL_SetNumberProperty(options, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER,
+                          capture ? SDL_PROCESS_STDIO_APP : SDL_PROCESS_STDIO_INHERITED);
+    if (quiet) SDL_SetBooleanProperty(options, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+    else
+        SDL_SetNumberProperty(options, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER,
+                              SDL_PROCESS_STDIO_INHERITED);
+    Process process(SDL_CreateProcessWithProperties(options), SDL_DestroyProcess);
+    SDL_DestroyProperties(options);
+    return process;
+}
+// Runs a tool and captures its output, with stderr included.
+Result query(const std::vector<std::string>& args) {
+    auto process = start(args, true, true);
+    if (!process) return {};
+    Result result;
+    size_t size = 0;
+    void* data = SDL_ReadProcess(process.get(), &size, &result.code);
+    if (!data) return {};
+    result.output.assign(static_cast<char*>(data), size);
+    SDL_free(data);
+    return result;
+}
+void require(const std::vector<std::string>& args, const std::string& step) {
+    const auto result = query(args);
+    if (result.code != 0)
+        throw std::runtime_error(step + " failed: " +
+                                 (result.code < 0 ? "cannot start " + args[0] : result.output));
+}
+
+struct Check {
+    std::string name, detail, hint;
+    bool ok;
+};
+
+// Everything an APK needs from the host. Missing parts are reported together.
+struct Toolchain {
+    fs::path sdk, buildTools, platform, runtime;
+    std::string java, jar, keytool, adb;
+    std::vector<Check> checks;
+
+    static fs::path newest(const fs::path& parent, const std::string& prefix, int minimum,
+                           const std::vector<std::string>& needed) {
+        fs::path best;
+        std::vector<int> bestVersion;
+        std::error_code ec;
+        for (auto& item : fs::directory_iterator(parent, ec)) {
+            auto name = item.path().filename().string();
+            if (!name.starts_with(prefix)) continue;
+            std::vector<int> version;
+            std::istringstream parts(name.substr(prefix.size()));
+            // Previews such as 37.0.0-rc1 are ignored.
+            if (name.find('-', prefix.size()) != std::string::npos) continue;
+            for (std::string part; std::getline(parts, part, '.');)
+                version.push_back(std::atoi(part.c_str()));
+            if (version.empty() || version[0] < minimum || version <= bestVersion) continue;
+            if (!std::ranges::all_of(needed, [&](auto& f) { return fs::exists(item.path() / f); }))
+                continue;
+            best = item.path();
+            bestVersion = version;
+        }
+        return best;
+    }
+
+    void add(bool ok, std::string name, std::string detail, std::string hint) {
+        checks.push_back({std::move(name), std::move(detail), std::move(hint), ok});
+    }
+
+    Toolchain() {
+        const char* base = SDL_GetBasePath();
+        runtime = env("CASTREL_ANDROID_RUNTIME").empty()
+                      ? (file(base ? base : "") / CASTREL_ANDROID_DATA).lexically_normal()
+                      : file(env("CASTREL_ANDROID_RUNTIME"));
+        std::string built;
+        try {
+            built = Json::parse(read(runtime / "runtime.json")).at("castrel").get<std::string>();
+        } catch (const std::exception&) {
+        }
+        add(built == CASTREL_VERSION, "Castrel runtime", text(runtime),
+            built.empty() ? "this SDK was built without it, run tools/android-runtime.sh"
+                          : "it is for Castrel " + built + ", expected " CASTREL_VERSION);
+
+        std::vector<fs::path> candidates;
+        for (auto* name : {"ANDROID_HOME", "ANDROID_SDK_ROOT"})
+            if (!env(name).empty()) candidates.push_back(file(env(name)));
+#if defined(_WIN32)
+        candidates.push_back(file(env("LOCALAPPDATA")) / "Android/Sdk");
+#else
+        candidates.push_back(file(env("HOME")) / "Android/Sdk");
+        candidates.push_back(file(env("HOME")) / "Library/Android/sdk");
+#endif
+        for (auto& path : candidates)
+            if (sdk.empty() && fs::is_directory(path)) sdk = path;
+        add(!sdk.empty(), "Android SDK", text(sdk),
+            "install the command line tools from developer.android.com/studio and set ANDROID_HOME");
+
+        buildTools = newest(sdk / "build-tools", "", 35,
+                            {std::string("aapt2") + exe, std::string("zipalign") + exe,
+                             "lib/apksigner.jar"});
+        add(!buildTools.empty(), "Build tools", text(buildTools),
+            "sdkmanager \"build-tools;36.0.0\"");
+        platform = newest(sdk / "platforms", "android-", CASTREL_ANDROID_TARGET, {"android.jar"});
+        add(!platform.empty(), "Android platform", text(platform),
+            "sdkmanager \"platforms;android-" + std::to_string(CASTREL_ANDROID_TARGET) + "\"");
+
+        const auto home = env("JAVA_HOME");
+        auto jdk = [&](const char* name) {
+            return home.empty() ? name : text(file(home) / "bin" / (std::string(name) + exe));
+        };
+        java = jdk("java");
+        jar = jdk("jar");
+        keytool = jdk("keytool");
+        const auto version = query({java, "-version"});
+        std::smatch found;
+        int major = 0;
+        if (std::regex_search(version.output, found, std::regex("version \"(\\d+)")))
+            major = std::atoi(found[1].str().c_str());
+        add(major >= 17 && query({jar, "--version"}).code == 0, "Java 17 JDK",
+            major ? java + " " + std::to_string(major) : java,
+            major && major < 17 ? "found Java " + std::to_string(major) + ", install JDK 17 or newer"
+                                : "install JDK 17 or newer and set JAVA_HOME");
+
+        const auto local = sdk / "platform-tools" / (std::string("adb") + exe);
+        adb = fs::exists(local) ? text(local) : "adb";
+        const bool works = query({adb, "version"}).code == 0;
+        add(works, "adb (for rook run)", adb, "sdkmanager \"platform-tools\"");
+    }
+
+    void need(bool device) const {
+        std::string missing;
+        for (size_t i = 0; i < checks.size() - (device ? 0 : 1); ++i)
+            if (!checks[i].ok) missing += "\n  " + checks[i].name + ": " + checks[i].hint;
+        if (!missing.empty())
+            throw std::runtime_error("Android tools are missing:" + missing +
+                                     "\nRun `rook doctor android` to check again.");
+    }
+    std::string tool(const char* name) const {
+        return text(buildTools / (std::string(name) + exe));
+    }
+};
+
+struct Config {
+    std::string id, label, versionName, orientation = "landscape";
+    int64_t versionCode = 1;
+    fs::path icon;
+    std::vector<std::string> permissions;
+    std::vector<std::string> abis;
+};
+
+std::set<std::string> runtimeAbis(const fs::path& runtime) {
+    // An SDK installed over an older one may still hold directories of other ABIs.
+    return Json::parse(read(runtime / "runtime.json")).at("abis").get<std::set<std::string>>();
+}
+
+Config configure(const Json& project, const fs::path& runtime) {
+    const auto& raw = project.at("config");
+    auto fail = [](const std::string& message) -> void {
+        throw std::runtime_error("rook.json platforms.android: " + message);
+    };
+    static const std::set<std::string> known{"id",          "label",       "versionName",
+                                             "versionCode", "orientation", "icon",
+                                             "permissions", "abis"};
+    for (auto& [key, value] : raw.items())
+        if (!known.contains(key)) fail("unknown field '" + key + "'");
+    auto string = [&](const char* key, std::string fallback) {
+        if (!raw.contains(key)) return fallback;
+        if (!raw.at(key).is_string() || raw.at(key).get_ref<const std::string&>().empty())
+            fail(std::string("'") + key + "' must be a non-empty string");
+        return raw.at(key).get<std::string>();
+    };
+    auto list = [&](const char* key) {
+        std::vector<std::string> values;
+        if (!raw.contains(key)) return values;
+        const auto& array = raw.at(key);
+        if (!array.is_array() ||
+            !std::ranges::all_of(array, [](auto& item) { return item.is_string(); }))
+            fail(std::string("'") + key + "' must be an array of strings");
+        return array.template get<std::vector<std::string>>();
+    };
+
+    Config config;
+    const auto name = project.at("name").get<std::string>();
+    std::string slug;
+    for (char c : name)
+        slug += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    config.id = string("id", "org.castrel." + (std::isalpha(static_cast<unsigned char>(slug[0]))
+                                                   ? slug
+                                                   : "game" + slug));
+    static const std::regex id("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+    if (!std::regex_match(config.id, id)) fail("'id' must look like com.example.game");
+    if (project.at("release").get<bool>() && !raw.contains("id"))
+        fail("a release needs its own 'id', such as com.example.game");
+    config.label = string("label", name);
+    const auto version = project.at("version").get<std::string>();
+    config.versionName = string("versionName", version.empty() ? "1.0.0" : version);
+    if (raw.contains("versionCode")) {
+        if (!raw.at("versionCode").is_number_integer()) fail("'versionCode' must be an integer");
+        config.versionCode = raw.at("versionCode").get<int64_t>();
+        if (config.versionCode < 1 || config.versionCode > 2100000000)
+            fail("'versionCode' must be 1 to 2100000000");
+    }
+    config.orientation = string("orientation", config.orientation);
+    if (config.orientation != "landscape" && config.orientation != "portrait" &&
+        config.orientation != "any")
+        fail("'orientation' must be landscape, portrait or any");
+    static const std::regex permission("[A-Za-z][A-Za-z0-9_.]*");
+    for (auto& item : list("permissions")) {
+        if (!std::regex_match(item, permission)) fail("invalid permission '" + item + "'");
+        config.permissions.push_back(item.find('.') == std::string::npos
+                                         ? "android.permission." + item
+                                         : item);
+    }
+    if (raw.contains("icon")) {
+        const auto root = fs::weakly_canonical(file(project.at("root").get<std::string>()));
+        config.icon = fs::weakly_canonical(root / file(string("icon", "")));
+        const auto inside = config.icon.lexically_relative(root);
+        if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(config.icon) ||
+            !read(config.icon).starts_with("\x89PNG\r\n\x1a\n"))
+            fail("'icon' must be a PNG file inside the project");
+    }
+    const auto available = runtimeAbis(runtime);
+    config.abis = list("abis");
+    if (config.abis.empty()) config.abis.assign(available.begin(), available.end());
+    for (auto& abi : config.abis)
+        if (!available.contains(abi)) {
+            std::string names;
+            for (auto& item : available)
+                names += " " + item;
+            fail("ABI '" + abi + "' is not in this SDK, available:" + names);
+        }
+    return config;
+}
+
+std::string escapeXml(const std::string& value) {
+    std::string out;
+    for (char c : value) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '"') out += "&quot;";
+        else if (static_cast<unsigned char>(c) < 32) out += ' ';
+        else out += c;
+    }
+    return out;
+}
+// Android strings also give quotes, backslashes and a leading @ or ? a meaning.
+std::string escapeResource(const std::string& value) {
+    std::string out;
+    for (char c : value) {
+        if (c == '\\' || c == '\'' || c == '"' || ((c == '@' || c == '?') && out.empty()))
+            out += '\\';
+        out += c;
+    }
+    return escapeXml(out);
+}
+void replace(std::string& in, const std::string& from, const std::string& to) {
+    const auto at = in.find(from);
+    if (at == std::string::npos)
+        throw std::runtime_error("the runtime's AndroidManifest.xml has no " + from);
+    in.replace(at, from.size(), to);
+}
+
+void stageAssets(const fs::path& from, const fs::path& to) {
+    std::set<std::string> names;
+    if (fs::is_directory(from))
+        for (fs::recursive_directory_iterator it(from), end; it != end; ++it) {
+            if (it->is_symlink()) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file()) continue;
+            const auto name = text(it->path().lexically_relative(from).generic_u8string());
+            if (name.find_first_of("\r\n") != std::string::npos)
+                throw std::runtime_error("asset name contains a line break: " + name);
+            fs::create_directories((to / file(name)).parent_path());
+            fs::copy_file(it->path(), to / file(name));
+            names.insert(name);
+        }
+    fs::create_directories(to);
+    std::string lines;
+    for (auto& name : names)
+        lines += name + "\n";
+    write(to.parent_path() / "assets.txt", lines);
+}
+
+struct Signing {
+    std::string keystore, alias, storePassword, keyPassword;
+};
+Signing signing(const Toolchain& tools, bool release) {
+    const auto keystore = env("CASTREL_ANDROID_KEYSTORE");
+    if (release) {
+        if (keystore.empty() || env("CASTREL_ANDROID_KEY_ALIAS").empty() ||
+            env("CASTREL_ANDROID_KEYSTORE_PASSWORD").empty())
+            throw std::runtime_error(
+                "a release is signed with your own key. Set CASTREL_ANDROID_KEYSTORE, "
+                "CASTREL_ANDROID_KEYSTORE_PASSWORD and CASTREL_ANDROID_KEY_ALIAS, and "
+                "CASTREL_ANDROID_KEY_PASSWORD when it differs from the keystore password.");
+        if (!fs::is_regular_file(file(keystore)))
+            throw std::runtime_error("keystore not found: " + keystore);
+        const char* key = env("CASTREL_ANDROID_KEY_PASSWORD").empty()
+                              ? "env:CASTREL_ANDROID_KEYSTORE_PASSWORD"
+                              : "env:CASTREL_ANDROID_KEY_PASSWORD";
+        return {keystore, env("CASTREL_ANDROID_KEY_ALIAS"), "env:CASTREL_ANDROID_KEYSTORE_PASSWORD",
+                key};
+    }
+#if defined(_WIN32)
+    const auto home = file(env("USERPROFILE"));
+#else
+    const auto home = file(env("HOME"));
+#endif
+    // The same debug key as Android Studio, so either tool can update the other's install.
+    const auto debug = home / ".android/debug.keystore";
+    if (!fs::exists(debug)) {
+        fs::create_directories(debug.parent_path());
+        require({tools.keytool, "-genkeypair", "-keystore", text(debug), "-storepass", "android",
+                 "-alias", "androiddebugkey", "-keypass", "android", "-keyalg", "RSA", "-keysize",
+                 "2048", "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"},
+                "creating the debug key");
+    }
+    return {text(debug), "androiddebugkey", "pass:android", "pass:android"};
+}
+
+fs::path package(const Toolchain& tools, const Json& project, const Config& config,
+                 const fs::path& stage) {
+    const bool release = project.at("release").get<bool>();
+    const auto name = project.at("name").get<std::string>();
+    auto output = file(project.at("output").get<std::string>());
+    if (output.empty())
+        output = file(project.at("root").get<std::string>()) / "out" / file(name + ".apk");
+    if (output.extension() != ".apk") throw std::runtime_error("the output must end in .apk");
+    if (fs::exists(output) && !fs::is_regular_file(output))
+        throw std::runtime_error("invalid output: " + text(output));
+    const auto key = signing(tools, release);
+
+    const auto work = stage / "apk", res = work / "res", assets = work / "assets/castrel";
+    fs::create_directories(assets);
+    fs::copy(tools.runtime / "res", res, fs::copy_options::recursive);
+    fs::create_directories(res / "values");
+    write(res / "values/strings.xml", "<resources><string name=\"app_name\">" +
+                                          escapeResource(config.label) + "</string></resources>\n");
+    if (!config.icon.empty()) {
+        for (auto& item : fs::directory_iterator(res))
+            if (item.path().filename().string().starts_with("mipmap-"))
+                fs::remove(item.path() / "ic_launcher.png");
+        fs::create_directories(res / "mipmap-xxxhdpi");
+        fs::copy_file(config.icon, res / "mipmap-xxxhdpi/ic_launcher.png");
+    }
+    auto manifest = read(tools.runtime / "AndroidManifest.xml");
+    replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
+    std::string permissions;
+    for (auto& item : config.permissions)
+        permissions += "<uses-permission android:name=\"" + item + "\" />\n    ";
+    replace(manifest, "<application", permissions + "<application");
+    replace(manifest, "\"sensorLandscape\"",
+            config.orientation == "portrait" ? "\"sensorPortrait\""
+            : config.orientation == "any"    ? "\"fullSensor\""
+                                             : "\"sensorLandscape\"");
+    write(work / "AndroidManifest.xml", manifest);
+    write(assets / "orientation.txt", config.orientation);
+    fs::copy_file(stage / "game.rbc", assets / "game.rbc");
+    stageAssets(file(project.at("assets").get<std::string>()), assets / "assets");
+    if (fs::is_directory(tools.runtime / "licenses"))
+        fs::copy(tools.runtime / "licenses", work / "assets/licenses");
+    for (auto& abi : config.abis) {
+        fs::create_directories(work / "native/lib");
+        fs::copy(tools.runtime / "lib" / abi, work / "native/lib" / abi);
+    }
+    for (auto& item : fs::directory_iterator(tools.runtime))
+        if (item.path().extension() == ".dex")
+            fs::copy_file(item.path(), work / "native" / item.path().filename());
+
+    const auto base = text(work / "base.apk"), aligned = text(work / "aligned.apk");
+    require({tools.tool("aapt2"), "compile", "--dir", text(res), "-o", text(work / "res.zip")},
+            "compiling resources");
+    std::vector<std::string> link{tools.tool("aapt2"), "link", "-o", base, "-I",
+                                  text(tools.platform / "android.jar"), "--manifest",
+                                  text(work / "AndroidManifest.xml"), "--min-sdk-version",
+                                  std::to_string(CASTREL_ANDROID_MIN), "--target-sdk-version",
+                                  std::to_string(CASTREL_ANDROID_TARGET), "--version-code",
+                                  std::to_string(config.versionCode), "--version-name",
+                                  config.versionName, "--auto-add-overlay"};
+    if (!release) link.push_back("--debug-mode");
+    link.push_back(text(work / "res.zip"));
+    require(link, "linking resources");
+    // Android maps libraries straight from the package, so they stay uncompressed.
+    require({tools.jar, "--update", "--file", base, "--no-manifest", "--no-compress", "-C",
+             text(work / "native"), "."},
+            "adding the runtime");
+    require({tools.jar, "--update", "--file", base, "--no-manifest", "-C", text(work), "assets"},
+            "adding the game");
+    require({tools.tool("zipalign"), "-P", "16", "-f", "4", base, aligned}, "aligning");
+    const auto signedApk = work / "signed.apk";
+    require({tools.java, "-jar", text(tools.buildTools / "lib/apksigner.jar"), "sign", "--ks",
+             key.keystore, "--ks-key-alias", key.alias, "--ks-pass", key.storePassword, "--key-pass",
+             key.keyPassword, "--v4-signing-enabled", "false", "--out", text(signedApk), aligned},
+            "signing");
+    fs::create_directories(fs::absolute(output).parent_path());
+    // Replace the previous package only once the new one is complete.
+    auto partial = output;
+    partial += ".partial";
+    fs::copy_file(signedApk, partial, fs::copy_options::overwrite_existing);
+    fs::rename(partial, output);
+    return output;
+}
+
+std::string trim(std::string value) {
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back())))
+        value.pop_back();
+    return value;
+}
+
+struct Device {
+    std::vector<std::string> adb;
+    Result shell(const std::vector<std::string>& args) const {
+        auto command = adb;
+        command.push_back("shell");
+        command.insert(command.end(), args.begin(), args.end());
+        return query(command);
+    }
+};
+Device connect(const Toolchain& tools, const std::string& wanted) {
+    std::vector<std::string> ready;
+    std::string blocked;
+    std::istringstream lines(query({tools.adb, "devices"}).output);
+    for (std::string line; std::getline(lines, line);) {
+        const auto tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        const auto serial = line.substr(0, tab), state = trim(line.substr(tab + 1));
+        if (state == "device") ready.push_back(serial);
+        else blocked += "\n  " + serial + ": " + state;
+    }
+    auto serial = wanted.empty() ? env("ANDROID_SERIAL") : wanted;
+    if (serial.empty()) {
+        if (ready.empty())
+            throw std::runtime_error(
+                "no Android device is ready. Turn on USB debugging in the developer options, "
+                "connect the phone and accept the prompt on its screen." +
+                (blocked.empty() ? "" : "\nNot ready:" + blocked));
+        if (ready.size() > 1) {
+            std::string names;
+            for (auto& name : ready)
+                names += "\n  " + name;
+            throw std::runtime_error("choose a device with `-- --device SERIAL`:" + names);
+        }
+        serial = ready[0];
+    } else if (std::ranges::find(ready, serial) == ready.end())
+        throw std::runtime_error("device " + serial + " is not ready" +
+                                 (blocked.empty() ? "" : ":" + blocked));
+    return {{tools.adb, "-s", serial}};
+}
+
+std::string pid(const Device& device, const std::string& id) {
+    return trim(device.shell({"pidof", id}).output);
+}
+int launch(const Device& device, const Config& config, const fs::path& apk, bool logs) {
+    using namespace std::chrono_literals;
+    auto install = device.adb;
+    install.insert(install.end(), {"install", "-r", text(apk)});
+    std::cout << "Installing " << config.id << std::endl;
+    const auto installed = query(install);
+    if (installed.code != 0) {
+        const bool other = installed.output.find("UPDATE_INCOMPATIBLE") != std::string::npos;
+        throw std::runtime_error("install failed: " + trim(installed.output) +
+                                 (other ? "\nThe installed game has another signature. Uninstalling "
+                                          "it also removes its saves:\n  adb -s " +
+                                              device.adb.back() + " uninstall " + config.id
+                                        : ""));
+    }
+    device.shell({"am", "force-stop", config.id});
+    const auto started =
+        device.shell({"am", "start", "-n", config.id + "/org.libsdl.app.SDLActivity"});
+    if (started.code != 0 || started.output.find("Error") != std::string::npos)
+        throw std::runtime_error("cannot start the game: " + trim(started.output));
+    std::string process;
+    for (int i = 0; i < 25 && process.empty(); ++i) {
+        std::this_thread::sleep_for(200ms);
+        process = pid(device, config.id);
+    }
+    if (process.empty()) {
+        // Other apps' errors stay out of this terminal.
+        std::istringstream lines(device.shell({"logcat", "-d", "-t", "500", "*:E"}).output);
+        for (std::string line; std::getline(lines, line);)
+            if (line.find(config.id) != std::string::npos ||
+                line.find("Castrel") != std::string::npos)
+                std::cerr << line << "\n";
+        throw std::runtime_error("the game stopped right after starting");
+    }
+    if (!logs) return 0;
+    std::cout << "Showing the game's log. Press Ctrl+C to stop watching." << std::endl;
+    auto command = device.adb;
+    command.insert(command.end(), {"logcat", "--pid=" + process, "-v", "tag", "Castrel:V",
+                                   "SDL/APP:V", "SDL:W", "AndroidRuntime:E", "libc:F", "*:S"});
+    auto log = start(command, false);
+    if (!log) throw std::runtime_error("cannot read the device log");
+    while (pid(device, config.id) == process)
+        std::this_thread::sleep_for(1s);
+    std::this_thread::sleep_for(500ms);
+    SDL_KillProcess(log.get(), true);
+    SDL_WaitProcess(log.get(), true, nullptr);
+    std::cout << "The game was closed." << std::endl;
+    return 0;
+}
+
+int doctor() {
+    const Toolchain tools;
+    bool ok = true;
+    for (auto& check : tools.checks) {
+        std::cout << (check.ok ? "ok       " : "MISSING  ") << check.name << ": "
+                  << (check.ok ? check.detail : check.hint) << "\n";
+        ok &= check.ok;
+    }
+    if (ok) std::cout << "Ready to build and run Android games.\n";
+    return ok ? 0 : 1;
+}
+
+int run(const std::vector<std::string>& args) {
+    if (args.size() == 1 && args[0] == "doctor") return doctor();
+    if (args.size() < 2 || (args[0] != "build" && args[0] != "run"))
+        throw std::runtime_error("use `rook build --target android`, `rook run --target android` "
+                                 "or `rook doctor android`");
+    const bool running = args[0] == "run";
+    std::string serial;
+    bool logs = true;
+    for (size_t i = 2; i < args.size(); ++i) {
+        if (running && args[i] == "--device" && i + 1 < args.size()) serial = args[++i];
+        else if (running && args[i] == "--no-logs") logs = false;
+        else throw std::runtime_error("unexpected Android option: " + args[i]);
+    }
+    const auto stage = file(args[1]);
+    auto project = Json::parse(read(stage / "project.json"));
+    if (project.at("format") != 1) throw std::runtime_error("unsupported Rook version for this SDK");
+    if (!project.at("plugins").empty())
+        throw std::runtime_error("this game uses native plugins (" +
+                                 project.at("plugins")[0].get<std::string>() +
+                                 "), which need the NDK. Build it with android/build.sh.");
+    const Toolchain tools;
+    tools.need(running);
+    auto config = configure(project, tools.runtime);
+    std::optional<Device> device;
+    if (running) {
+        device = connect(tools, serial);
+        std::istringstream supported(device->shell({"getprop", "ro.product.cpu.abilist"}).output);
+        std::string chosen;
+        for (std::string abi; chosen.empty() && std::getline(supported, abi, ',');)
+            if (std::ranges::find(config.abis, trim(abi)) != config.abis.end()) chosen = trim(abi);
+        if (chosen.empty()) throw std::runtime_error("the game has no libraries for this device");
+        config.abis = {chosen};
+        // A package for one device must not replace the one from `rook build`.
+        project["output"] = text(stage / "run.apk");
+    }
+    const auto apk = package(tools, project, config, stage);
+    if (!running) std::cout << text(apk) << std::endl;
+    return running ? launch(*device, config, apk, logs) : 0;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run({argv + 1, argv + argc});
+    } catch (const std::exception& e) {
+        std::cerr << "android: " << e.what() << "\n";
+        return 1;
+    }
+}

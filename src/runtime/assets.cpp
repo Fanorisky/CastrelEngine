@@ -32,7 +32,7 @@ Stamp stamp(const fs::path& path) {
     return ec ? Stamp{} : result;
 }
 
-Decoded decode(const Key& key, const fs::path& root, std::vector<fs::path>* visited = nullptr) {
+Decoded decode(const Key& key, const fs::path& root, const std::function<void(const fs::path&)>& visit = {}) {
     auto& [kind, path] = key;
     switch (kind) {
     case Assets::Texture:
@@ -45,7 +45,7 @@ Decoded decode(const Key& key, const fs::path& root, std::vector<fs::path>* visi
     case Assets::Json:
         return Documents::decode(path);
     case Assets::Mesh:
-        return castrel::readModel(path, root, visited);
+        return castrel::readModel(path, root, visit);
     }
     throw std::runtime_error("unknown asset kind");
 }
@@ -291,19 +291,18 @@ bool Assets::reload(int64_t id) {
     auto dependencies = record.dependencies;
     for (auto& [path, version] : dependencies)
         version = stamp(path);
-    std::vector<fs::path> visited;
     try {
         record.start = Clock::now();
         auto canonical = resolve(record.key.second.lexically_relative(store->root));
         if (canonical != record.key.second) throw std::runtime_error("asset path changed");
-        store->publish(record, decode(record.key, store->root, &visited));
+        store->publish(record, decode(record.key, store->root, [&](const fs::path& path) {
+                           dependencies.try_emplace(path, stamp(path));
+                       }));
         for (auto& [path, version] : record.dependencies)
             if (auto it = dependencies.find(path); it != dependencies.end()) version = it->second;
         return true;
     } catch (const std::exception& e) {
         record.error = e.what();
-        for (const auto& path : visited)
-            dependencies.try_emplace(path, stamp(path));
         record.dependencies = std::move(dependencies);
         return false;
     }

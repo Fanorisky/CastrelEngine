@@ -93,7 +93,7 @@ class Courtyard extends Scene {
         this.deaths = 0
         this.grounded = true
         this.time = 0
-        this.view.x = 0
+        this.follow()
     }
 
     fn body() -> Box {
@@ -140,7 +140,14 @@ class Courtyard extends Scene {
             hero.y = 106
             tone(115, 0.3)
         }
-        this.view.x = clamp(hero.x - 122, 0, 768)
+        this.follow()
+    }
+
+    // The whole level is 1152 pixels wide and stands on the bottom of the canvas.
+    private fn follow() {
+        let wide = canvasWidth()
+        this.view.x = clamp(this.player.x - 122 - (wide - 384) / 4, 0, max(0, 1152 - wide))
+        this.view.y = 216 - canvasHeight()
     }
 
     fn animate(dt: Float) { for item in this.gems { item.update(dt) } }
@@ -148,7 +155,8 @@ class Courtyard extends Scene {
     override fn update(dt: Float) {
         this.kit.updateTouch()
         this.animate(dt)
-        if this.kit.actions.pressed("pause") { this.paused.emit(0); return }
+        // Start on a gamepad also opens the level, so ignore it on the first tick.
+        if this.time > 0 && this.kit.actions.pressed("pause") { this.paused.emit(0); return }
         if this.kit.actions.pressed("restart") { this.reset() }
         this.time += dt
         this.move(dt)
@@ -170,12 +178,21 @@ class Courtyard extends Scene {
     }
 
     fn background() {
-        blit(this.sky, 0, 0, 384, 216, 0, 0, 1, false)
-        blit(this.city, int(this.view.x / 8), 0, 384, 216, 0, 0, 1, false)
+        // Menus draw the level without updating it, and the canvas may have changed.
+        this.follow()
+        // Mirrored edges continue both layers on a wide screen.
+        let wide = canvasWidth()
+        let top = canvasHeight() - 216
+        clear(0x121535)
+        blit(this.sky, 0, 0, 384, 216, wide - 384, top, 1, false)
+        blit(this.sky, 0, 0, 384, 216, wide - 768, top, 1, true)
+        let shift = int(this.view.x / 8)
+        blit(this.city, 0, 0, 480, 216, -shift, top, 1, false)
+        blit(this.city, 0, 0, 480, 216, 480 - shift, top, 1, true)
         for i in 0..38 {
             let t = frame() / 60.0 + i * 4
-            let x = (i * 97 + 11) % 384 + sin(t) * 3
-            let y = 67 + i * 37 % 111 + cos(t * 0.6) * 5
+            let x = (i * 97 + 11) % wide + sin(t) * 3
+            let y = top + 67 + i * 37 % 111 + cos(t * 0.6) * 5
             if sin(t * 2) > 0 { pixel(x, y, 0xffe6a1) }
             else { pixel(x, y, 0x9897eb) }
         }
@@ -183,10 +200,10 @@ class Courtyard extends Scene {
 
     fn world() {
         this.view.apply()
-        this.map.draw(Box(this.view.x, 0, 384, 216))
+        this.map.draw(Box(this.view.x, 0, canvasWidth(), 224))
         for i in 0..72 {
             let x = i * 16
-            if x < this.view.x - 16 || x > this.view.x + 384 { continue }
+            if x < this.view.x - 16 || x > this.view.x + canvasWidth() { continue }
             for row in 9..12 {
                 if this.map.at(i, row) != 0 {
                     let y = row * 16
@@ -204,7 +221,7 @@ class Courtyard extends Scene {
         this.gate.draw()
         for i in 0..this.gems.length {
             let s = this.gems[i]
-            if s.x > this.view.x - 24 && s.x < this.view.x + 384 {
+            if s.x > this.view.x - 24 && s.x < this.view.x + canvasWidth() {
                 s.draw()
                 let y = s.y + 8 + sin(s.time * 4 + i) * 4
                 pixel(s.x + 2, y, 0xfff296)
@@ -216,13 +233,17 @@ class Courtyard extends Scene {
     }
 
     fn scenery() {
+        this.kit.layout()
         this.background()
         this.world()
-        rect(9, 9, 64, 19, 0x15142f)
-        blit(this.sprites, 0, 24, 24, 24, 8, 6, 1, false)
-        text("${this.score} / ${this.total}", 34, 15, 0xffe6a1, 1)
-        rect(286, 9, 89, 19, 0x15142f)
-        text("TIME ${int(this.time)} S", 296, 15, 0xc7ecff, 1)
+        let left = this.kit.safe.x
+        let right = left + this.kit.safe.w
+        let top = this.kit.safe.y
+        rect(left + 9, top + 9, 64, 19, 0x15142f)
+        blit(this.sprites, 0, 24, 24, 24, left + 8, top + 6, 1, false)
+        text("${this.score} / ${this.total}", left + 34, top + 15, 0xffe6a1, 1)
+        rect(right - 98, top + 9, 89, 19, 0x15142f)
+        text("TIME ${int(this.time)} S", right - 88, top + 15, 0xc7ecff, 1)
     }
 
     override fn draw() {

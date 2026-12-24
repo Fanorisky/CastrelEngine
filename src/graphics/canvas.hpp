@@ -8,9 +8,10 @@ struct Bitmap {
     std::vector<uint8_t> pixels;
 };
 
+using SoftwareTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+
 struct Sprite : Bitmap {
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr,
-                                                                        SDL_DestroyTexture};
+    SoftwareTexture texture{nullptr, SDL_DestroyTexture};
 };
 
 struct Point2 {
@@ -37,6 +38,7 @@ class Canvas {
     SDL_Renderer* renderer = nullptr;
     int width = 0, height = 0;
     std::vector<SDL_Vertex> buffer;
+    SoftwareTexture createTexture(SDL_Renderer* software, const Sprite& sprite) const;
     SDL_Vertex vertex(Point2 point, SDL_FColor color, float u = 0, float v = 0) const;
     SDL_FColor tint(uint32_t rgb, double alpha) const;
     void triangles(std::span<const SDL_Vertex> vertices, int64_t handle = 0);
@@ -46,6 +48,8 @@ class Canvas {
     uint64_t calls = 0, triangleCount = 0, uploads = 0, uploadBytes = 0;
     double cameraX = 0, cameraY = 0;
     void open(Device* device, SDL_Renderer* software, int width, int height);
+    // Rebuild software textures for a new renderer, before the old one goes away.
+    void resize(SDL_Renderer* software, int width, int height);
     int64_t upload(Bitmap bitmap, int64_t replace = 0);
     void update(int64_t handle, const Bitmap& bitmap, SDL_Rect area);
     void release(int64_t handle);

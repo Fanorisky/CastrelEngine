@@ -92,17 +92,22 @@ class Input {
     SDL_FPoint toCanvas(float windowX, float windowY, int width, int height) const;
     SDL_FPoint toWindow(float canvasX, float canvasY, int width, int height) const;
     void attach(SDL_Window* window);
+    // Map the pointer and touches again after the canvas or its scale mode changed.
+    void remap(SDL_Window* window, int width, int height);
     void textInput(bool active);
     bool textActive() const;
     void textArea(SDL_FRect area, float cursor, int width, int height);
     int touchCount() const;
     bool touchAvailable() const;
-    std::array<Touch, MaxTouches> touches{};
+    // Released contacts keep a slot until their edge is read.
+    std::array<Touch, 2 * MaxTouches> touches{};
     bool touchMouse = false;
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;
     ScaleMode scaleMode = ScaleMode::Fit;
+    // The canvas for the current window. Only Expand changes the base size.
+    SDL_Point canvasFor(int baseW, int baseH) const;
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };

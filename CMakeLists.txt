@@ -12,7 +12,12 @@ find_package(Freetype REQUIRED)
 find_package(nlohmann_json 3.9 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
+set(CASTREL_AUDIO_DECODER "sndfile" CACHE STRING "Library that decodes audio files")
+set_property(CACHE CASTREL_AUDIO_DECODER PROPERTY STRINGS sndfile vorbisfile)
+if(NOT CASTREL_AUDIO_DECODER MATCHES "^(sndfile|vorbisfile)$")
+    message(FATAL_ERROR "CASTREL_AUDIO_DECODER must be sndfile or vorbisfile")
+endif()
+pkg_check_modules(CASTREL_AUDIO REQUIRED IMPORTED_TARGET ${CASTREL_AUDIO_DECODER})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +30,7 @@ if(CASTREL_SANITIZE)
 endif()
 
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
+    src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
@@ -34,8 +40,13 @@ endif()
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_link_libraries(castrel_platform PRIVATE SDL3::SDL3 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
-    PkgConfig::SNDFILE nlohmann_json::nlohmann_json)
+    PkgConfig::CASTREL_AUDIO nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
+set(audio_libraries -lsndfile)
+if(CASTREL_AUDIO_DECODER STREQUAL "vorbisfile")
+    target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
+    set(audio_libraries -lvorbisfile -lvorbis -logg)
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 endif()
@@ -44,13 +55,14 @@ endif()
 set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
+set(ROOK_PLATFORM_TOOLS "${PROJECT_BINARY_DIR}/platforms")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
 if(WIN32)
-    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 -lsndfile -ljpeg -lfreetype
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 ${audio_libraries} -ljpeg -lfreetype
         -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
         -ldinput8 -lgdi32 -luser32)
 else()
-    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL -lsndfile -ljpeg -lfreetype)
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL ${audio_libraries} -ljpeg -lfreetype)
 endif()
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)
@@ -74,6 +86,25 @@ install(DIRECTORY lib/ DESTINATION "${CMAKE_INSTALL_DATADIR}/rook" FILES_MATCHIN
 install(FILES templates/game.rook DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-templates")
 install(FILES extensions/frame/native/castrel/frame.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
 install(DIRECTORY extensions/frame DESTINATION extensions)
+
+# `rook --target android` starts this tool, which sits beside the CLI in the SDK.
+add_executable(castrel_android tools/android/main.cpp)
+target_compile_features(castrel_android PRIVATE cxx_std_20)
+include(GNUInstallDirs)
+file(RELATIVE_PATH castrel_android_data "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_FULL_DATADIR}/castrel/android")
+target_compile_options(castrel_android PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(castrel_android PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
+    CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36
+    CASTREL_ANDROID_DATA="${castrel_android_data}")
+target_link_libraries(castrel_android PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
+set_target_properties(castrel_android PROPERTIES OUTPUT_NAME rook-platform-android
+    RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
+install(TARGETS castrel_android RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+set(CASTREL_ANDROID_RUNTIME "" CACHE PATH "Output of tools/android-runtime.sh to include in the SDK")
+if(CASTREL_ANDROID_RUNTIME)
+    install(DIRECTORY "${CASTREL_ANDROID_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/castrel/android")
+endif()
 
 foreach(name moonkeep relay)
     add_executable(${name}_art EXCLUDE_FROM_ALL tools/${name}_art.cpp)

@@ -63,7 +63,8 @@ class VirtualControl extends input.Source {
         let items = contacts()
         if before {
             for item in items {
-                if item.held && this.follows(item) {
+                // A quick second click can release and press the mouse in one tick.
+                if item.held && this.follows(item) && !(item.id < 0 && item.pressed) {
                     this.isHeld = true
                     this.contactX = item.x
                     this.contactY = item.y
@@ -74,7 +75,7 @@ class VirtualControl extends input.Source {
         }
         for item in items {
             if !item.pressed || !this.contains(item.startX, item.startY) ||
-               before && this.follows(item) { continue }
+               before && item.id >= 0 && this.follows(item) { continue }
             this.id = item.id
             this.startX = item.startX
             this.startY = item.startY

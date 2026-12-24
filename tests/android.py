@@ -1,0 +1,211 @@
+"""Test the Android platform tool with stand-ins for the Android SDK, the JDK and adb."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+tool = Path(sys.argv[1])
+PNG = b"\x89PNG\r\n\x1a\nicon"
+
+AAPT2 = '''
+import pathlib, shutil, sys, zipfile
+args = sys.argv[1:]
+out = args[args.index("-o") + 1]
+if args[0] == "compile":
+    root = pathlib.Path(args[args.index("--dir") + 1])
+    with zipfile.ZipFile(out, "w") as z:
+        for p in sorted(root.rglob("*")):
+            if p.is_file(): z.write(p, p.relative_to(root.parent))
+else:
+    shutil.copy(args[-1], out)
+    with zipfile.ZipFile(out, "a") as z:
+        z.write(args[args.index("--manifest") + 1], "AndroidManifest.xml")
+        z.writestr("link.txt", "\\n".join(args))
+'''
+JAR = '''
+import pathlib, sys, zipfile
+args = sys.argv[1:]
+if args == ["--version"]: sys.exit(print("jar 21"))
+root = pathlib.Path(args[args.index("-C") + 1])
+kind = zipfile.ZIP_STORED if "--no-compress" in args else zipfile.ZIP_DEFLATED
+with zipfile.ZipFile(args[args.index("--file") + 1], "a", kind) as z:
+    for p in sorted((root / args[-1]).rglob("*")):
+        if p.is_file(): z.write(p, p.relative_to(root))
+'''
+JAVA = '''
+import os, shutil, sys
+args = sys.argv[1:]
+if args == ["-version"]: sys.exit(print('openjdk version "%s"' % os.environ.get("FAKE_JAVA", "21.0.1"), file=sys.stderr))
+shutil.copy(args[-1], args[args.index("--out") + 1])
+open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
+'''
+ZIPALIGN = '''
+import shutil, sys
+shutil.copy(sys.argv[-2], sys.argv[-1])
+'''
+KEYTOOL = '''
+import pathlib, sys
+pathlib.Path(sys.argv[sys.argv.index("-keystore") + 1]).write_text("key")
+'''
+ADB = '''
+import os, sys, time, zipfile
+args = sys.argv[1:]
+if args == ["version"]: sys.exit(print("adb 1"))
+if args == ["devices"]:
+    print("List of devices attached")
+    for item in filter(None, os.environ.get("FAKE_DEVICES", "").split(";")): print(item.replace("=", "\\t"))
+    sys.exit()
+open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
+args = args[2:]
+if args[0] == "install" and os.environ.get("FAKE_INSTALL"):
+    sys.exit(os.environ["FAKE_INSTALL"])
+if args[0] == "install":
+    with zipfile.ZipFile(args[-1]) as apk:
+        abis = sorted({n.split("/")[1] for n in apk.namelist() if n.startswith("lib/")})
+    open(os.environ["FAKE_LOG"], "a").write(f"lib {abis}\\n")
+if args[:2] == ["shell", "getprop"]: print("x86_64,arm64-v8a")
+if args[:2] == ["shell", "pidof"]:
+    path = os.environ["FAKE_LOG"] + ".pid"
+    count = int(open(path).read()) if os.path.exists(path) else 0
+    open(path, "w").write(str(count + 1))
+    print("" if count == 0 or count > 2 else "42")
+if args[0] == "logcat":
+    print("I Castrel: hello from the game", flush=True)
+    time.sleep(30)
+'''
+
+
+def script(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\n{body}")
+    path.chmod(0o755)
+
+
+def main(root):
+    sdk, jdk, runtime, home = (root / name for name in ("sdk", "jdk", "runtime", "home"))
+    for name, body in (("aapt2", AAPT2), ("zipalign", ZIPALIGN), ("lib/apksigner.jar", "")):
+        script(sdk / "build-tools/36.0.0" / name, body)
+    script(sdk / "build-tools/37.0.0-rc1/aapt2", "")
+    script(sdk / "platforms/android-36/android.jar", "")
+    script(sdk / "platform-tools/adb", ADB)
+    for name, body in (("java", JAVA), ("jar", JAR), ("keytool", KEYTOOL)):
+        script(jdk / "bin" / name, body)
+    for abi in ("arm64-v8a", "x86_64"):
+        for name in ("libSDL3.so", "libmain.so"):
+            script(runtime / "lib" / abi / name, "")
+    for name in ("classes.dex", "licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png",
+                 "res/values/styles.xml"):
+        script(runtime / name, "")
+    repo = Path(__file__).resolve().parents[1]
+    (runtime / "AndroidManifest.xml").write_text(
+        (repo / "android/project/app/src/main/AndroidManifest.xml").read_text())
+    version = next(line.split()[2] for line in (repo / "CMakeLists.txt").read_text().splitlines()
+                   if line.startswith("project(CastrelEngine"))
+    description = json.dumps({"castrel": version, "abis": ["arm64-v8a", "x86_64"]})
+    script(runtime / "lib/armeabi-v7a/libmain.so", "")  # left by an older SDK
+    (runtime / "runtime.json").write_text(description)
+    game = root / "game folder"
+    (game / "assets/art").mkdir(parents=True)
+    (game / "assets/art/hero.png").write_text("hero")
+    (game / "assets/link").symlink_to(root)
+    (game / "icon.png").write_bytes(PNG)
+    log = root / "log"
+    base = {key: value for key, value in os.environ.items()
+            if not key.startswith(("ANDROID_", "CASTREL_ANDROID", "FAKE_"))}
+    base |= {"ANDROID_HOME": str(sdk), "JAVA_HOME": str(jdk), "HOME": str(home),
+             "CASTREL_ANDROID_RUNTIME": str(runtime), "FAKE_LOG": str(log)}
+
+    def run(command, config=None, code=0, args=(), env=None, **project):
+        log.unlink(missing_ok=True)
+        log.with_suffix(".pid").unlink(missing_ok=True)
+        stage = Path(tempfile.mkdtemp(dir=root))
+        (stage / "game.rbc").write_text("bytecode")
+        (stage / "project.json").write_text(json.dumps({
+            "format": 1, "rook": "2.1.0", "name": "demo", "version": "", "root": str(game),
+            "assets": str(game / "assets"), "output": "", "release": False, "plugins": [],
+            "config": config or {}} | project))
+        call = [tool, command] + ([] if command == "doctor" else [stage, *args])
+        result = subprocess.run(call, capture_output=True, text=True, env=base | (env or {}),
+                                timeout=60)
+        assert result.returncode == code, (result.returncode, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    assert "Ready to build" in run("doctor")
+    text = run("doctor", code=1, env={"ANDROID_HOME": "", "FAKE_JAVA": "1.8.0"})
+    assert "MISSING  Android SDK" in text and "platforms;android-36" in text
+    assert "Java 1," in run("doctor", code=1, env={"FAKE_JAVA": "1.8.0"})
+    (runtime / "runtime.json").write_text('{"castrel": "0.1.0"}')
+    assert "it is for Castrel 0.1.0" in run("build", code=1)
+    (runtime / "runtime.json").write_text(description)
+
+    # Defaults.
+    assert run("build").strip() == str(game / "out/demo.apk")
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        names = set(apk.namelist())
+        assert {"classes.dex", "assets/castrel/game.rbc", "assets/castrel/assets/art/hero.png",
+                "lib/arm64-v8a/libmain.so", "lib/x86_64/libSDL3.so",
+                "assets/licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png"} <= names
+        assert apk.read("assets/castrel/assets.txt") == b"art/hero.png\n"
+        assert apk.getinfo("lib/arm64-v8a/libmain.so").compress_type == zipfile.ZIP_STORED
+        assert b'package="org.castrel.demo"' in apk.read("AndroidManifest.xml")
+        assert b"--debug-mode" in apk.read("link.txt")
+    assert (home / ".android/debug.keystore").exists()
+
+    # Every setting.
+    config = {"id": "com.example.demo", "label": "Tom & Jerry's", "versionName": "2.0",
+              "versionCode": 7, "orientation": "portrait", "icon": "icon.png",
+              "permissions": ["INTERNET", "com.example.CUSTOM"], "abis": ["arm64-v8a"]}
+    release = {"CASTREL_ANDROID_KEYSTORE": str(root / "my.keystore"),
+               "CASTREL_ANDROID_KEYSTORE_PASSWORD": "s3cret", "CASTREL_ANDROID_KEY_ALIAS": "me"}
+    assert "keystore not found" in run("build", config, code=1, env=release, release=True)
+    (root / "my.keystore").write_text("key")
+    output = root / "new/out.apk"
+    run("build", config, env=release, release=True, output=str(output))
+    signing = log.read_text()
+    assert "s3cret" not in signing and "env:CASTREL_ANDROID_KEYSTORE_PASSWORD" in signing
+    with zipfile.ZipFile(output) as apk:
+        manifest = apk.read("AndroidManifest.xml").decode()
+        assert 'package="com.example.demo"' in manifest and "sensorPortrait" in manifest
+        assert "android.permission.INTERNET" in manifest and "com.example.CUSTOM" in manifest
+        assert "Tom &amp; Jerry\\'s" in apk.read("res/values/strings.xml").decode()
+        assert apk.read("res/mipmap-xxxhdpi/ic_launcher.png") == PNG
+        assert "res/mipmap-hdpi/ic_launcher.png" not in apk.namelist()
+        assert not any(name.startswith("lib/x86_64") for name in apk.namelist())
+        assert b"--debug-mode" not in apk.read("link.txt")
+        assert apk.read("assets/castrel/orientation.txt") == b"portrait"
+
+    for config, message in (
+            ({"id": "demo"}, "com.example.game"), ({"name": "x"}, "unknown field"),
+            ({"versionCode": 0}, "versionCode"), ({"versionCode": "1"}, "integer"),
+            ({"orientation": "up"}, "orientation"), ({"icon": "../log"}, "PNG file inside"),
+            ({"icon": "assets/art/hero.png"}, "PNG file inside"),
+            ({"permissions": ['X"/>']}, "invalid permission"), ({"abis": ["mips"]}, "not in this SDK")):
+        assert message in run("build", config, code=1), message
+    assert "its own 'id'" in run("build", code=1, release=True)
+    assert "your own key" in run("build", {"id": "com.example.demo"}, code=1, release=True)
+    assert "android/build.sh" in run("build", code=1, plugins=["frame"])
+    assert "must end in .apk" in run("build", code=1, output=str(root / "demo.zip"))
+    assert "unexpected Android option" in run("build", code=1, args=["--device", "a"])
+
+    # Devices.
+    assert "USB debugging" in run("run", code=1)
+    assert "phone: unauthorized" in run("run", code=1, env={"FAKE_DEVICES": "phone=unauthorized"})
+    two = {"FAKE_DEVICES": "one=device;two=device"}
+    assert "choose a device" in run("run", code=1, env=two)
+    built = (game / "out/demo.apk").read_bytes()
+    text = run("run", env=two, args=["--device", "two"])
+    assert "hello from the game" in text and "The game was closed" in text
+    calls = log.read_text()
+    assert "-s two shell am start -n org.castrel.demo/org.libsdl.app.SDLActivity" in calls
+    assert (game / "out/demo.apk").read_bytes() == built
+    assert "lib ['x86_64']" in calls
+    assert "adb -s one uninstall org.castrel.demo" in run(
+        "run", code=1, env={"FAKE_DEVICES": "one=device",
+                            "FAKE_INSTALL": "INSTALL_FAILED_UPDATE_INCOMPATIBLE"})
+
+
+with tempfile.TemporaryDirectory(prefix="castrel-android-") as folder:
+    main(Path(folder).resolve())
