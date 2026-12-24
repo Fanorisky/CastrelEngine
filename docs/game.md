@@ -97,6 +97,10 @@ A replay records held inputs by tick. Optional tokens describe pointer, mouse wh
 
 `TextInput` supports UTF-8-safe left and right caret movement, Home and End, Shift selection, Ctrl+A, deletion, submit signals, mouse placement, and drag selection. `select(start, end)` and `selection()` use Unicode scalar offsets. `maxBytes` limits the encoded input length while preserving UTF-8 character boundaries.
 
+On desktop, text input is active from the moment the window opens, so a game can poll `typedText()` directly. Where text entry would open an on-screen keyboard, it starts on request. A `ui.Root` requests it while a `TextInput` has focus and stops it when focus leaves. Call `root.dispose()` when a scene stops updating its root. Without `game.ui`, call `startTextInput()` and `stopTextInput()`, and pass the edited area to `textInputArea(x, y, width, height, cursor)` to keep it visible above the keyboard. `textInputActive()` reports the current state. Replays deliver recorded text in either state.
+
+On Android, Back leaves the game by default. After `trapBack(true)` it arrives as the `"back"` key, for example to open a pause menu. `trapBack(false)` restores the system behavior.
+
 ## Compose 2D interfaces
 
 A `ui.Root` lays out children and manages pointer hit tests, modal focus, keyboard navigation, and controller navigation. Containers reflow when their controls or available geometry change. Each control can override fill, text color, radius, or padding through its style.

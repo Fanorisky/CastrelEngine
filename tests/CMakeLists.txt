@@ -82,7 +82,7 @@ foreach(suite template game relay graphics input_api audio)
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endforeach()
 
-foreach(name events tasks operators lifecycle save motion api_expansion)
+foreach(name events tasks operators lifecycle save motion api_expansion typing)
     add_test(NAME syntax_${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cases.py
         $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${name})
     set_tests_properties(syntax_${name} PROPERTIES TIMEOUT 180)

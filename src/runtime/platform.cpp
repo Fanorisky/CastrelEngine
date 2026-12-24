@@ -463,6 +463,7 @@ struct Game final : Platform {
         if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
         drawing.open(gpu.get(), render.get(), width, height);
+        if (!opts.headless) input.attach(win.get());
         live = true;
         lastPresent = deadline = Clock::now();
         poll();
