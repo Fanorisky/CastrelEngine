@@ -15,6 +15,7 @@ extern "C" int rook_game_main(int argc, char** argv);
 #include <filesystem>
 #include <sstream>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <vector>
 
