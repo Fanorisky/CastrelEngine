@@ -64,6 +64,13 @@ target_link_libraries(input_tests PRIVATE CastrelEngine::castrel_platform SDL3::
 add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
 
+add_executable(viewport_tests viewport.cpp)
+target_include_directories(viewport_tests PRIVATE ../src/graphics ../src/runtime)
+target_link_libraries(viewport_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3 OpenGL::GL)
+add_test(NAME viewport COMMAND ${display_command} $<TARGET_FILE:viewport_tests>)
+set_tests_properties(viewport PROPERTIES TIMEOUT 60 RESOURCE_LOCK castrel_gl
+    ENVIRONMENT "SDL_VIDEO_DRIVER=${video};LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+
 add_executable(asset_tests assets.cpp)
 target_include_directories(asset_tests PRIVATE ../src/runtime)
 target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3

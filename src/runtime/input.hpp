@@ -1,4 +1,5 @@
 #pragma once
+#include "viewport.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <atomic>
@@ -101,6 +102,7 @@ class Input {
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;
+    ScaleMode scaleMode = ScaleMode::Fit;
     bool paused = false, resumed = false, surfaceReset = false;
     std::string text;
 };
