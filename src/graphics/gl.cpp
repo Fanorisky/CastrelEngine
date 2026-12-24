@@ -153,6 +153,7 @@ GLint Program::uniform(const char* name) const {
 void State::forget() {
     program = layout = unit = unknown;
     textures.fill(unknown);
+    cubes.fill(unknown);
     samplers.fill(unknown);
     toggles.fill(-1);
     blending = depthWrites = -1;
@@ -177,6 +178,12 @@ void State::texture(GLuint index, GLuint name) {
     select(index);
     glBindTexture(GL_TEXTURE_2D, name);
     textures[index] = name;
+}
+void State::cube(GLuint index, GLuint name) {
+    if (cubes[index] == name) return;
+    select(index);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, name);
+    cubes[index] = name;
 }
 void State::edit(GLuint name) {
     select(0);
@@ -279,6 +286,26 @@ Device::Device(SDL_Window* window, int w, int h)
     initialize();
 }
 
+void Device::describe() {
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, u)));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, color)));
+    for (GLuint i = 0; i < 3; ++i)
+        glEnableVertexAttribArray(i);
+}
+Device::Own::Own(GLuint stream) {
+    glBindVertexArray(layout);
+    glBindBuffer(GL_ARRAY_BUFFER, stream);
+    describe();
+    for (GLuint i = 0; i < 4; ++i) {
+        glBindBuffer(GL_ARRAY_BUFFER, buffers[i]);
+        glVertexAttribPointer(3 + i, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
+        glEnableVertexAttribArray(3 + i);
+    }
+}
+
 void Device::initialize() {
     glDisable(GL_DITHER);
 #ifdef GL_MULTISAMPLE
@@ -301,13 +328,11 @@ void Device::initialize() {
     glDepthFunc(GL_LESS);
     glBindVertexArray(layout);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                          reinterpret_cast<void*>(offsetof(Vertex, u)));
-    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex),
-                          reinterpret_cast<void*>(offsetof(Vertex, color)));
-    for (GLuint i = 0; i < 3; ++i)
-        glEnableVertexAttribArray(i);
+    describe();
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    // OpenGL ES always filters across the edges of a cube.
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+#endif
     batch.reserve(1024);
     state.forget();
     clear(0);
@@ -330,6 +355,7 @@ void Device::recover() {
         stream = Buffer();
         blank = Texture();
         tileProgram.reset();
+        own.reset();
         corners.reset();
         tileWindows.clear();
         for (auto& texture : textures)
@@ -401,15 +427,24 @@ void Device::flush() {
     state.sampler(0, 0);
     state.toggle(GL_CULL_FACE, false);
     state.depthMask(true);
-    state.bind(layout);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(batch.size() * sizeof(Vertex)), batch.data(),
                  GL_STREAM_DRAW);
+    for (size_t i = 0; own && i < own->values.size(); ++i) {
+        auto& values = own->values[i];
+        if (values.empty()) continue;
+        values.resize(batch.size());
+        glBindBuffer(GL_ARRAY_BUFFER, own->buffers[i]);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(values.size() * sizeof(values[0])), values.data(),
+                     GL_STREAM_DRAW);
+        values.clear();
+    }
     for (size_t i = 0; i < commands.size(); ++i) {
         const auto& command = commands[i];
         const size_t end = i + 1 < commands.size() ? commands[i + 1].first : batch.size();
+        state.bind(command.own ? own->layout : layout);
         if (command.shader) {
-            glUniform2f(shading->bind(command.shader).area, 2.f / width, 2.f / height);
+            glUniform2f(shading->bind(command.shader).main.area, 2.f / width, 2.f / height);
         } else {
             state.use(basic);
         }
@@ -438,7 +473,8 @@ bool Device::pending(GLuint id) const {
     return std::ranges::any_of(commands, [&](const Command& c) { return c.image == id; });
 }
 
-void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, int64_t shader) {
+void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, int64_t shader,
+                     bool ownValues) {
     if (batch.size() >= capacity) flush();
     if (!commands.empty()) {
         auto& last = commands.back();
@@ -450,13 +486,16 @@ void Device::prepare(bool perspective, GLuint image, int mode, SDL_Rect bounds, 
             return;
         }
     }
-    commands.push_back({batch.size(), image, mode, bounds, perspective, shader});
+    commands.push_back({batch.size(), image, mode, bounds, perspective, shader, ownValues});
 }
 
 void Device::clear(uint32_t rgb) {
     // A full clear supersedes unsubmitted work and resets the 3D depth test.
     batch.clear();
     commands.clear();
+    if (own)
+        for (auto& values : own->values)
+            values.clear();
     auto c = rgba(rgb);
     glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f);
     state.depthMask(true);
@@ -506,7 +545,19 @@ void Device::line(int x, int y, int x2, int y2, uint32_t rgb) {
 
 void Device::geometry(std::span<const SDL_Vertex> vertices, int64_t handle, int mode,
                       SDL_Rect bounds, int64_t shader) {
-    prepare(false, handle ? texture(handle) : 0, mode, bounds, shader);
+    const auto extra = shader ? shading->own(shader) : Shading::Own{};
+    prepare(false, handle ? texture(handle) : 0, mode, bounds, shader, extra.vectors != 0);
+    if (extra.vectors && !own) {
+        own.emplace(stream);
+        state.forget();
+    }
+    for (int i = 0; i < extra.vectors; ++i) {
+        auto& values = own->values[size_t(i)];
+        values.resize(batch.size());
+        std::array<float, 4> value;
+        std::copy_n(extra.values.begin() + i * 4, 4, value.begin());
+        values.insert(values.end(), vertices.size(), value);
+    }
     // The vertices of a shape nearly always share one color.
     SDL_FColor previous{};
     std::array<uint8_t, 4> color{};
@@ -678,6 +729,18 @@ std::vector<uint8_t> Device::pixels() {
     for (int y = 0; y < height / 2; ++y)
         std::swap_ranges(data.begin() + y * stride, data.begin() + (y + 1) * stride,
                          data.begin() + (height - 1 - y) * stride);
+    return data;
+}
+std::vector<uint8_t> Device::pixels(int64_t image, int w, int h) {
+    std::vector<uint8_t> data(size_t(w) * size_t(h) * 4);
+    const Framebuffer source;
+    glBindFramebuffer(GL_FRAMEBUFFER, source);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture(image), 0);
+    checkTarget("reading an image");
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+    bindCanvas();
+    checkGL("reading an image");
+    ++stats.readbacks;
     return data;
 }
 } // namespace castrel

@@ -267,11 +267,13 @@ struct Game final : Platform {
             if (value.tag != CV_FLOAT) throw std::runtime_error("invalid uniform value");
             numbers.push_back(value.f);
         }
-        auto type = Type(dim(a[2].i, 0, int(Type::Mat4)));
+        const auto kind = dim(a[2].i, 0, int(Type::Mat4) + 1);
+        if (kind > int(Type::Mat4)) return shading.setArray(a[0].i, name, std::move(numbers));
+        auto type = Type(kind);
         if (type == Type::Void) {
             // A color fits both vector types.
             type = Type::Vec4;
-            const auto* uniform = shading.program(a[0].i).info.find(name);
+            const auto* uniform = shading.uniform(a[0].i, name);
             if (uniform && uniform->type == Type::Vec3 && numbers.size() == 4) {
                 type = Type::Vec3;
                 numbers.pop_back();
@@ -284,6 +286,31 @@ struct Game final : Platform {
     void setShaderImage(const CvValue* a) {
         if (a[2].i) drawing.image(a[2].i);
         shading.set(a[0].i, cv_chars(a[1]), a[2].i, a[3].i);
+    }
+    void setShaderCube(const CvValue* a) {
+        std::vector<int64_t> images;
+        int size = 0;
+        for (const auto& value : static_cast<HeapObject*>(a[2].obj)->values) {
+            const auto& image = drawing.image(value.i);
+            if (images.empty()) size = image.width;
+            if (image.width != size || image.height != size)
+                throw std::runtime_error("the images of a cube are squares of one size");
+            images.push_back(value.i);
+        }
+        if (gpu) gpu->activate();
+        shading.setCube(a[0].i, cv_chars(a[1]), images, size, a[3].i);
+    }
+    void setShaderOwn(const CvValue* a) {
+        std::vector<double> numbers;
+        for (const auto& value : static_cast<HeapObject*>(a[2].obj)->values)
+            numbers.push_back(value.f);
+        shading.setOwn(a[0].i, cv_chars(a[1]), std::move(numbers));
+    }
+    int64_t stackShaders(const CvValue* a) {
+        std::vector<int64_t> ids;
+        for (const auto& value : static_cast<HeapObject*>(a[0].obj)->values)
+            ids.push_back(value.i);
+        return shading.stack(ids);
     }
     static int64_t copyTiles(const CvValue* a) {
         auto& cells = static_cast<HeapObject*>(a[0].obj)->values;
@@ -569,7 +596,7 @@ struct Game final : Platform {
 #ifdef __ANDROID__
     unsigned missedPresents = 0;
 #endif
-    double elapsedMillis = 0;
+    double elapsedMillis = 0, shaderTime = 0;
     Raster raster;
     Input input;
     int width = 0, height = 0, scale = 1;
@@ -990,6 +1017,8 @@ struct Game final : Platform {
         const auto now = this->now();
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
+        const double step = opts.headless || !opts.input.empty() ? 1.0 / fixedHz : elapsedMillis / 1000;
+        shading.clock(shaderTime += step, step);
         audio.advance(1.0 / fixedHz);
         ++frame;
         poll();

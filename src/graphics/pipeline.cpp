@@ -20,7 +20,7 @@ void vector(GLint location, const Vec3& v) {
 }
 } // namespace
 
-GpuMesh::GpuMesh(const Geometry& g, GLuint instances) : count(GLsizei(g.indices.size())) {
+GpuMesh::GpuMesh(const Geometry& g, GLuint instances, GLuint own) : count(GLsizei(g.indices.size())) {
     static_assert(sizeof(Vec3) == 3 * sizeof(float));
     static_assert(offsetof(Instance, emission) == offsetof(Instance, albedo) + sizeof(Vec3));
     glBindVertexArray(layout);
@@ -41,6 +41,9 @@ GpuMesh::GpuMesh(const Geometry& g, GLuint instances) : count(GLsizei(g.indices.
     attribute(8, 3, sizeof(Instance), offsetof(Instance, roughness), true);
     attribute(9, 4, sizeof(Instance), offsetof(Instance, emissive), true);
     attribute(10, 3, sizeof(Instance), offsetof(Instance, cutoff), true);
+    glBindBuffer(GL_ARRAY_BUFFER, own);
+    for (int i = 0; i < 4; ++i)
+        attribute(11 + i, 4, 16 * sizeof(float), i * 4 * sizeof(float), true);
     checkGL("uploading a mesh");
 }
 
@@ -110,7 +113,7 @@ Pipeline::Pipeline(Device& d)
 }
 
 std::unique_ptr<GpuMesh> Pipeline::upload(const Geometry& data) {
-    auto mesh = std::make_unique<GpuMesh>(data, instances);
+    auto mesh = std::make_unique<GpuMesh>(data, instances, own);
     device.state.forget();
     ++device.stats.uploads;
     device.stats.uploadBytes +=
@@ -168,9 +171,12 @@ void Pipeline::batches(const View& frame, bool casting) {
     while (i < frame.draws.size()) {
         const auto& first = frame.draws[i];
         staging.clear();
+        ownStaging.clear();
         do {
             const auto& draw = frame.draws[i++];
-            if (casting ? draw.shadow : draw.visible) staging.push_back(draw.instance);
+            if (!(casting ? draw.shadow : draw.visible)) continue;
+            staging.push_back(draw.instance);
+            if (draw.own >= 0) ownStaging.push_back(frame.own[size_t(draw.own)]);
         } while (i < frame.draws.size() && frame.draws[i].mesh == first.mesh &&
                  frame.draws[i].maps == first.maps);
         if (staging.empty()) continue;
@@ -183,6 +189,12 @@ void Pipeline::batches(const View& frame, bool casting) {
             switches.fill(-1);
         }
         state.bind(mesh.layout);
+        if (!ownStaging.empty()) {
+            glBindBuffer(GL_ARRAY_BUFFER, own);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(ownStaging.size() * sizeof(ownStaging[0])),
+                         ownStaging.data(), GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, instances);
+        }
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(staging.size() * sizeof(Instance)), staging.data(),
                      GL_STREAM_DRAW);
         set(0, pass->textured, first.maps.base != 0);
@@ -272,7 +284,7 @@ const Pipeline::Lit& Pipeline::select(int64_t id, const View& frame, bool castin
     auto& custom = customs[program.generation];
     custom.used = frames;
     auto& inputs = casting ? custom.shadow : custom.color;
-    if (!inputs) inputs.emplace(casting ? *program.depth : *program.main, false);
+    if (!inputs) inputs.emplace(casting ? *program.depth.gl : *program.main.gl, false);
     auto& current = casting ? custom.shadowFrame : custom.colorFrame;
     if (std::exchange(current, frames) != frames)
         illuminate(*inputs, frame, casting ? frame.sun : frame.projection * frame.view);

@@ -1,0 +1,9 @@
+shader Blur {
+    uniform texture: Sampler2D
+    option taps: Int = 3 in 1..9
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        var sum = Vec4(0)
+        for i in 0..taps { sum += sample(texture, input.uv + Vec2(float(i) / engine.canvas.x, 0)) }
+        return sum / float(taps)
+    }
+}

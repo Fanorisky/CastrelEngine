@@ -38,6 +38,9 @@ void main() {
     // A scaled parent and a rotated child can introduce shear.
     direction = normalize(transpose(inverse(mat3(model))) * normal);
     texcoord = uv * surface.z;
+#ifdef CASTREL_INSTANCE
+    CASTREL_INSTANCE
+#endif
 #ifdef CASTREL_VERTEX_STAGE
     CASTREL_VARYINGS
     point.xyz = fn_main(SurfaceVertex(point.xyz, direction, texcoord, position));

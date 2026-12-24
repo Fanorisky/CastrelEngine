@@ -1,11 +1,17 @@
 namespace three.scene
 import game
+import game.shader as shaders
 import three
 import three.math as math
 
 private class Level {
     var distance: Float
     var model: Mesh3DModel
+}
+
+private class InstanceValue {
+    var name: String
+    var values: [Float]
 }
 
 class Node3D {
@@ -20,6 +26,7 @@ class Node3D {
     var wireframe: Bool = false
     var maxDistance: Float = 0
     private var levels: [Level] = []
+    private var instanceValues: [InstanceValue] = []
     private var parent: [Node3D] = []
     private var children: [Node3D] = []
 
@@ -84,6 +91,22 @@ class Node3D {
         this.material = material
         this.imported = false
     }
+    // Set an instance value of the material's shader for this node only.
+    fn setInstance(name: String, values: [Float]) {
+        for item in this.instanceValues {
+            if item.name == name { item.values = values; return }
+        }
+        this.instanceValues.push(InstanceValue(name, values))
+    }
+    private fn submit(model: Mesh3DModel) {
+        let shader = this.material.shader
+        let own = shader != 0 && this.instanceValues.length > 0
+        if own {
+            for item in this.instanceValues { castrelShaderOwn(shader, item.name, item.values) }
+        }
+        this.material.submit(model.handle, this.wireframe)
+        if own { castrelShaderOwn(shader, "", []) }
+    }
     fn update(dt: Float) {}
     fn draw() {}
     fn updateTree(dt: Float) {
@@ -103,7 +126,7 @@ class Node3D {
             let model = this.modelAt(distance)
             if model.handle != 0 {
                 if this.imported { castrelImported(model.handle, this.wireframe) }
-                else { this.material.submit(model.handle, this.wireframe) }
+                else { this.submit(model) }
             }
             this.draw()
             for child in this.children {

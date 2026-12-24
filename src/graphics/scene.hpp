@@ -50,7 +50,7 @@ struct GpuMesh {
     Layout layout;
     Buffer vertices, indices;
     GLsizei count;
-    GpuMesh(const Geometry&, GLuint instances);
+    GpuMesh(const Geometry&, GLuint instances, GLuint own);
 };
 struct Mesh {
     Sphere bounds;
@@ -80,6 +80,8 @@ struct Draw {
     bool visible, shadow;
     float distance;
     Instance instance;
+    // The values of a shader for this object in the list of the view.
+    int own = -1;
 };
 struct View {
     Camera camera;
@@ -88,6 +90,7 @@ struct View {
     std::array<Light, 16> lights{};
     int count = 0;
     std::vector<Draw> draws;
+    std::vector<std::array<float, 16>> own;
 };
 
 class Pipeline;

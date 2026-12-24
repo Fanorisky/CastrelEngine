@@ -29,7 +29,8 @@ if(CASTREL_SANITIZE)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-set(CASTREL_RKSL_SOURCES src/rksl/parse.cpp src/rksl/check.cpp src/rksl/emit.cpp src/rksl/artifact.cpp)
+set(CASTREL_RKSL_SOURCES src/rksl/parse.cpp src/rksl/check.cpp src/rksl/evaluate.cpp
+    src/rksl/optimize.cpp src/rksl/emit.cpp src/rksl/library.cpp src/rksl/artifact.cpp)
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp

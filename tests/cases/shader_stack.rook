@@ -1,0 +1,123 @@
+import env
+import game
+import game.graphics as gfx
+import game.shader as shader
+import three
+import three.mesh as mesh
+import three.material as material
+
+fn fill(image: Int) { castrelSprite(image, 0, 0, 2, 1, 0, 0, 160, 100, 0, 0, 0, false, false, 0xffffff, 1) }
+
+fn main() {
+    window(160, 100, "stacks", 1)
+    let mode = env.args()[0]
+    let pair = texture("pair.png")
+    let faces: [Int] = []
+    for name in ["red", "green", "blue", "white", "gray", "black"] { faces.push(texture(name + ".png")) }
+
+    let features = shader.load("features.rksl")
+    features.setArray("palette", [1.0, 1.0, 1.0, 1.0, 0.25, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0])
+    features.setArray("turns", [1.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 2.0])
+    features.setTexture("pair", pair)
+    features.setCube("sky", faces, false)
+    let variant = features.copy()
+    variant.setBool("extra", true)
+    variant.setInt("steps", 3)
+    variant.prepare()
+
+    let wave = shader.load("wave.rksl")
+    let flash = shader.load("flash.rksl")
+    let second = flash.copy()
+    wave.setTexture("mask", pair)
+    second.setVec4("color", 0, 0, 1, 1)
+    second.setFloat("amount", 0.9)
+    let stack = shader.stack([wave, shader.stack([flash, second])])
+    // The stack reads the values of its shaders, also after its creation.
+    second.setFloat("amount", 0.25)
+    let fused = shader.load("fused.rksl")
+    fused.setTexture("mask", pair)
+
+    let invert = shader.load("invert.rksl")
+    let half = invert.copy()
+    half.setFloat("amount", 0.8)
+    let blur = shader.load("blur.rksl")
+    blur.setInt("taps", 5)
+    let screens = [invert, half, blur, half]
+    let screen = shader.stack(screens)
+
+    let rim = shader.load("rim.rksl")
+    let holes = shader.load("holes.rksl")
+    holes.setVec3("glow", 0, 0.5, 0)
+    let rimholes = shader.load("rimholes.rksl")
+    let solid = shader.stack([rim, holes])
+    let world = GpuScene3D()
+    world.camera.eye = Vec3(1.5, 2, -4)
+    world.sky.background = false
+    world.sky.shadowSize = 512
+    world.sky.shadowRadius = 5
+    let look = material.pbr(0x60a0e0, 0.4, 0.2)
+    let floor = mesh.plane().mesh
+    let box = mesh.cube()
+    box.rotation = Vec3(0, 0.5, 0)
+
+    while running() {
+        clear(0x203040)
+        if mode == "features" {
+            gfx.push()
+            features.use()
+            gfx.rectangle(0, 0, 40, 40, gfx.Color())
+            features.setInstanceFloat("phase", 1)
+            features.setInstanceVec3("tint", 1, 0, 0)
+            gfx.rectangle(40, 0, 40, 40, gfx.Color())
+            features.resetInstance()
+            gfx.rectangle(80, 0, 40, 40, gfx.Color())
+            variant.use()
+            gfx.rectangle(120, 0, 40, 40, gfx.Color())
+            gfx.pop()
+        }
+        if mode == "sprites" || mode == "fused" {
+            fill(pair)
+            gfx.push()
+            for i in 0..12 {
+                let shift = float(i) * 1.5
+                if mode == "sprites" { stack.use(); wave.setInstanceFloat("shift", shift) }
+                else { fused.use(); fused.setFloat("shift", shift) }
+                gfx.push()
+                castrelSprite(pair, 0, 0, 2, 1, 5 + float(i) * 11, 10, 20, 40, 0.2, 0, 0, false, false, 0xffc080, 0.7)
+                gfx.pop()
+            }
+            gfx.pop()
+        }
+        if mode == "screens" || mode == "separate" {
+            fill(pair)
+            gfx.roundedRect(30, 20, 60, 60, 30, gfx.Color(0x40c080))
+            if mode == "screens" { screen.apply() }
+            else { for item in screens { item.apply() } }
+        }
+        if mode == "surfaces" || mode == "solid" {
+            if mode == "surfaces" { look.shade(solid) } else { look.shade(rimholes) }
+            box.setMaterial(look)
+            world.begin()
+            world.draw(floor, Vec3(0, -1, 0), Vec3(), Vec3(6, 1, 6), material.pbr(0xc0c0c0, 0.9, 0))
+            rim.setInstanceFloat("heat", 0.4)
+            world.draw(box.mesh, box.position, box.rotation, box.scale, look)
+            rim.resetInstance()
+            world.end()
+        }
+        if mode == "nodes" {
+            world.sky.shadowSize = 0
+            look.shade(rim)
+            box.setMaterial(look)
+            world.begin()
+            for i in 0..400 {
+                box.position = Vec3(float(i % 20) * 0.3 - 3, float(i / 20) * 0.3 - 3, 10)
+                box.scale = Vec3(0.1, 0.1, 0.1)
+                box.setInstance("paint", [float(i % 2), 0.0, 1.0])
+                box.drawTree()
+            }
+            world.end()
+        }
+        present()
+    }
+    print("ok")
+}

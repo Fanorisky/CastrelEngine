@@ -1,0 +1,77 @@
+// Draws green when structs, arrays, modules, options, and samplers give the documented result.
+import "lib/shape.rksl"
+import "lib/shape.rksl" as other
+
+shader Features {
+    const COUNT = 3
+    struct Light { place: Vec2, power: Float, weights: Float[COUNT] }
+    const LAMP = Light(Vec2(1, 2), 3, [1, 2, 3])
+    const TABLE = [1.5, 2, 3]
+    option extra: Bool = false
+    option steps: Int = 2 in 1..9
+    uniform palette: Vec4[4] = [Vec4(1), Vec4(0.5), Vec4(0), Vec4(1, 0, 0, 1)]
+    uniform levels: Int[3] = [4, 5, 6]
+    uniform turns: Mat2[2]
+    uniform pair: Sampler2D
+    uniform sky: SamplerCube
+    instance phase: Float = 0.5
+    instance tint: Vec3
+
+    fn total(light: Light) -> Float {
+        var sum = light.power
+        for i in 0..light.weights.length { sum += light.weights[i] }
+        return sum
+    }
+    fn make(power: Float) -> Light {
+        var light: Light
+        light.power = power
+        light.weights[1] = power * 2
+        light.place.x = 4
+        return light
+    }
+    fn stepped() -> Int {
+        var sum = 0
+        for i in 0..steps { sum += levels[i] }
+        if extra { sum += 100 }
+        return sum
+    }
+    fn near2(a: Vec4, b: Vec4) -> Bool { return length(a - b) < 0.004 }
+    fn passes() -> Bool {
+        if total(LAMP) != 9 || total(make(2)) != 6 || make(1).place.x != 4 { return false }
+        if TABLE[levels[0] - 3] != 2 || TABLE[levels[2]] != 3 || palette.length != 4 { return false }
+        if palette[3] != Vec4(1, 0, 0, 1) || palette[1].x != 0.25 || turns[1] * Vec2(1, 2) != Vec2(2, 4) { return false }
+        if shape.disc(Vec2(3, 4)).size != 5 || other.LIMIT != 0.9 { return false }
+        if !near2(shape.shade(pair, Vec2(0.25, 0.5)), Vec4(0.9, 0, 0, 0.9)) { return false }
+        // The faces are red, green, blue, white, gray, and black.
+        if !near2(sample(sky, Vec3(1, 0, 0)), Vec4(1, 0, 0, 1)) { return false }
+        if !near2(sample(sky, Vec3(-2, 0.1, 0)), Vec4(0, 1, 0, 1)) { return false }
+        if !near2(sample(sky, Vec3(0, 1, 0)), Vec4(0, 0, 1, 1)) { return false }
+        if !near2(sample(sky, Vec3(0, 0, -1)), Vec4(0, 0, 0, 1)) { return false }
+        if engine.canvas != Vec2(160, 100) || engine.time < 0 || abs(engine.delta - 1 / 60.0) > 0.001 { return false }
+        return stepped() == select(extra, 115, 9)
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        if !passes() { return Vec4(1, 0, 0, 1) }
+        return Vec4(tint.x, 1, phase, 1)
+    }
+
+    test "structs and arrays" {
+        assert(total(LAMP) == 9 && total(make(2)) == 6)
+        palette[1].x = 9
+        assert(palette[1] == Vec4(9, 0.5, 0.5, 0.5))
+    }
+    test "options and images" {
+        assert(stepped() == 9)
+        extra = true
+        steps = 3
+        assert(stepped() == 115)
+        pair = image(2, 1, [Vec4(1, 0, 0, 1), Vec4(0, 0, 1, 1)])
+        assert(near(shape.shade(pair, Vec2(0.75, 0)), Vec4(0, 0, 0.9, 0.9)))
+        engine.time = 2
+        assert(engine.time == 2)
+    }
+    test "stages" {
+        let red = fragment(SpriteInput(Vec2(0), Vec4(1), Vec2(0), Vec4(1)))
+        assert(red == Vec4(1, 0, 0, 1) && !discarded())
+    }
+}

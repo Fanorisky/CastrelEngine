@@ -205,6 +205,7 @@ void Scene::begin(const Camera& camera, const Sky& sky) {
     transforms.clear();
     transforms.push_back(Matrix::identity());
     frame.draws.clear();
+    frame.own.clear();
     frame.view = Matrix::view(camera.eye, camera.target - camera.eye);
     frame.projection = camera.orthoHeight > 0
                            ? Matrix::orthographic(camera.orthoHeight, float(width) / height,
@@ -292,6 +293,12 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
     Maps maps{material.shader, material.texture,      material.surfaceMap, material.normalMap, material.emissiveMap,
               material.occlusionMap, material.alphaMode,  material.wireframe, material.unlit};
+    int own = -1;
+    if (material.shader && device)
+        if (const auto extra = device->shading->own(material.shader); extra.vectors) {
+            own = int(frame.own.size());
+            frame.own.push_back(extra.values);
+        }
     frame.draws.push_back({&mesh,
                            handle,
                            partIndex,
@@ -301,7 +308,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                            (center - frame.camera.eye).length(),
                            {transform, material.albedo, material.emission, material.roughness,
                             material.metallic, material.repeat, material.emissive, material.opacity,
-                            material.cutoff, material.normalScale, material.occlusionStrength}});
+                            material.cutoff, material.normalScale, material.occlusionStrength},
+                           own});
 }
 void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMaterial,
                  bool wireframe) {

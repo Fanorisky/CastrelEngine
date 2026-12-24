@@ -1,0 +1,16 @@
+// Rim followed by Holes, written by hand.
+shader RimHoles {
+    uniform heat: Float = 0.4
+    varying side: Vec3
+    vertex fn main(input: SurfaceVertex) -> Vec3 {
+        side = input.normal
+        return input.position + input.normal * heat * 0.2
+    }
+    fragment fn main(input: SurfaceInput) -> Surface {
+        var s = input.surface
+        s.emission += abs(normalize(side)) * heat
+        if input.uv.x < 0.5 { discard }
+        s.emission += Vec3(0, 0.5, 0)
+        return s
+    }
+}

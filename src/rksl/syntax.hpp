@@ -1,89 +1,81 @@
 #pragma once
-#include "rksl.hpp"
+#include "ir.hpp"
 #include <memory>
 #include <optional>
 
+// The untyped tree that the parser hands to the checker.
 namespace castrel::rksl {
-struct Loc {
-    int line = 1, column = 1;
-};
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;
 struct Expr {
-    enum Kind { Int, Float, Bool, Name, Field, Index, Call, Unary, Binary };
-    // What a name or call means, filled in by the checker.
-    enum Ref { None, Local, Uniform, EngineTexture, Constant, Varying, Function, Builtin, Construct };
+    enum Kind { Int, Float, Bool, Name, Field, Index, Call, Unary, Binary, List };
     Kind kind;
     Loc loc;
     std::string text; // A name, field, or operator.
     double number = 0;
     std::vector<ExprPtr> args{};
-    Type type = Type::Void;
-    Ref ref = None;
-    int id = -1; // The local or function that a name refers to.
+    std::string space{}; // The module of a call such as noise.fbm().
+};
+// Vec3, noise.Cell, or either with a length in brackets.
+struct TypeRef {
+    std::string text, space;
+    Loc loc;
+    ExprPtr count{};
 };
 struct Stmt;
 using Block = std::vector<Stmt>;
 struct Stmt {
-    enum Kind { Declare, Assign, Evaluate, If, While, For, Return, Break, Continue, Discard, Scope };
-    Kind kind;
+    ir::Step::Kind kind;
     Loc loc;
     std::string text; // A name or an assignment operator.
     bool mutates = false;
-    std::optional<Type> declared{};
+    std::optional<TypeRef> declared{};
     ExprPtr target{}, value{}, end{};
     Block body{}, other{};
-    int id = -1;
 };
 struct Param {
     std::string name;
-    Type type;
+    TypeRef type;
     Loc loc;
 };
 struct Function {
-    enum Stage { Helper, Vertex, Fragment };
+    enum Stage { Helper, Vertex, Fragment, Test };
     Stage stage = Helper;
     std::string name;
     Loc loc;
-    std::vector<Param> params;
-    Type result = Type::Void;
-    Block body;
-    std::vector<int> calls{};
-    // The first use of an operation that only fragment shaders support.
-    std::optional<Loc> fragmentOnly{};
-    std::string fragmentReason{};
-    std::vector<int> uniforms{};
-    bool texture = false;
+    std::vector<Param> params{};
+    std::optional<TypeRef> result{};
+    Block body{};
 };
 struct Global {
-    enum Kind { Uniform, Constant, Varying };
+    enum Kind { Uniform, Constant, Varying, Option, Instance };
     Kind kind;
     std::string name;
     Loc loc;
-    std::optional<Type> declared{};
-    ExprPtr value{};
-    Type type = Type::Void;
+    std::optional<TypeRef> declared{};
+    ExprPtr value{}, low{}, high{};
 };
-// The checker turns the syntax tree into typed IR in place.
-struct Module {
-    std::string file, name;
+struct Struct {
+    std::string name;
     Loc loc;
-    std::vector<Global> globals;
-    std::vector<Function> functions;
-    int vertex = -1, fragment = -1;
-    Shader info;
+    std::vector<Param> fields{};
+};
+struct Import {
+    std::string path; // Empty for modules of the library.
+    std::string name; // The name of a library module.
+    std::string alias;
+    Loc loc;
+};
+struct Module {
+    std::string name;
+    Loc loc;
+    bool library = false; // module rather than shader.
+    std::vector<Import> imports{};
+    std::vector<Struct> structs{};
+    std::vector<Global> globals{};
+    std::vector<Function> functions{};
 };
 
-[[noreturn]] inline void fail(const std::string& file, Loc at, const std::string& message) {
-    throw Error(file, at.line, at.column, message);
-}
-std::optional<Type> typeNamed(std::string_view name);
-Module parse(std::string_view source, const std::string& file);
-void check(Module&);
-void emit(Module&);
-struct FieldInfo {
-    const char* name;
-    Type type;
-};
-std::vector<FieldInfo> fields(Type);
+Module parse(std::string_view source, const std::string& file, int index = 0);
+ir::Program check(std::string_view source, const std::string& file, const Reader&, bool module = false);
 } // namespace castrel::rksl

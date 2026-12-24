@@ -1,0 +1,7 @@
+shader Flash {
+    uniform color: Vec4 = Vec4(1, 0.5, 0, 1)
+    uniform amount: Float = 0.5
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(mix(input.pixel.rgb, color.rgb, amount), input.pixel.a)
+    }
+}

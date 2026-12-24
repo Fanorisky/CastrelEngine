@@ -94,7 +94,7 @@ class State {
     static constexpr GLuint unknown = ~GLuint(0);
     static constexpr size_t units = 14;
     GLuint program, layout, unit;
-    std::array<GLuint, units> textures, samplers;
+    std::array<GLuint, units> textures, cubes, samplers;
     std::array<int, 4> toggles;
     int blending, depthWrites;
 
@@ -105,6 +105,7 @@ class State {
     void bind(const Layout& next);
     void select(GLuint index);
     void texture(GLuint index, GLuint name);
+    void cube(GLuint index, GLuint name);
     // Selects a texture for the following uploads.
     void edit(GLuint name);
     void sampler(GLuint index, GLuint name);
@@ -172,6 +173,8 @@ class Device {
         SDL_Rect clip;
         bool spatial;
         int64_t shader = 0;
+        // Whether the shader reads values that every shape has for itself.
+        bool own = false;
     };
 
     struct TileProgram {
@@ -197,6 +200,14 @@ class Device {
     Texture blank;
     GLint modeUniform, scaleUniform;
     std::vector<Vertex> batch;
+    // One vector per vertex for the instance values of shaders. Allocated at the first use.
+    struct Own {
+        Layout layout;
+        std::array<Buffer, 4> buffers;
+        std::array<std::vector<std::array<float, 4>>, 4> values;
+        Own(GLuint stream);
+    };
+    std::optional<Own> own;
     std::vector<Command> commands;
     int spatial = -1;
     std::optional<TileProgram> tileProgram;
@@ -207,7 +218,8 @@ class Device {
 
     bool pending(GLuint texture) const;
     void prepare(bool perspective, GLuint texture, int mode = 1,
-                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0);
+                 SDL_Rect bounds = {-1, -1, -1, -1}, int64_t shader = 0, bool own = false);
+    static void describe();
     void initialize();
     void allocate();
     void scissor(const SDL_Rect& clip);
@@ -257,6 +269,7 @@ class Device {
     void triangle(const std::array<float, 9>& positions, float focal, uint32_t rgb);
     void present(bool visible, rook::ScaleMode mode);
     std::vector<uint8_t> pixels();
+    std::vector<uint8_t> pixels(int64_t image, int w, int h);
 };
 
 } // namespace castrel

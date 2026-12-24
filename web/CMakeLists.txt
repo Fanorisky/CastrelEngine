@@ -62,6 +62,9 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/graphics/shading.cpp"
     "${CASTREL_ROOT}/src/rksl/parse.cpp"
     "${CASTREL_ROOT}/src/rksl/check.cpp"
+    "${CASTREL_ROOT}/src/rksl/evaluate.cpp"
+    "${CASTREL_ROOT}/src/rksl/library.cpp"
+    "${CASTREL_ROOT}/src/rksl/optimize.cpp"
     "${CASTREL_ROOT}/src/rksl/emit.cpp"
     "${CASTREL_ROOT}/src/rksl/artifact.cpp"
 )

@@ -6,7 +6,7 @@
 namespace castrel {
 class Pipeline {
     Device& device;
-    Buffer instances;
+    Buffer instances, own;
     Name<glGenSamplers, glDeleteSamplers> tile;
     Layout fullscreen;
     Framebuffer target;
@@ -42,6 +42,7 @@ class Pipeline {
     std::unordered_map<uint64_t, Custom> customs;
     uint64_t frames = 0, surfacesFrame = 0;
     std::vector<Instance> staging;
+    std::vector<std::array<float, 16>> ownStaging;
 
     void setupShadow(int size);
     void illuminate(const Lit&, const View&, const Matrix&) const;

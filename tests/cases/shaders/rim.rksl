@@ -1,0 +1,15 @@
+shader Rim {
+    instance heat: Float
+    instance paint: Vec3 = Vec3(1)
+    varying side: Vec3
+    vertex fn main(input: SurfaceVertex) -> Vec3 {
+        side = input.normal
+        return input.position + input.normal * heat * 0.2
+    }
+    fragment fn main(input: SurfaceInput) -> Surface {
+        var s = input.surface
+        s.color *= paint
+        s.emission += abs(normalize(side)) * heat
+        return s
+    }
+}

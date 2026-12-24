@@ -1,0 +1,6 @@
+shader Invert {
+    uniform amount: Float = 1
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        return Vec4(mix(input.pixel.rgb, Vec3(1) - input.pixel.rgb, amount), 1)
+    }
+}

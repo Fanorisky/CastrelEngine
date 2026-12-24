@@ -1,0 +1,21 @@
+// Wave followed by two times Flash, written by hand.
+shader Fused {
+    uniform texture: Sampler2D
+    uniform mask: Sampler2D
+    uniform wave: Float = 3
+    uniform color: Vec4 = Vec4(1, 0.5, 0, 1)
+    uniform amount: Float = 0.5
+    uniform second: Vec4 = Vec4(0, 0, 1, 1)
+    uniform shift: Float
+    varying lift: Float
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        lift = input.uv.x
+        return input.position + Vec2(shift, input.uv.y * wave)
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        var c = sample(texture, input.uv + Vec2(0, lift * 0.25)) * input.color * (0.5 + sample(mask, input.uv).r * 0.5)
+        c.rgb = mix(c.rgb, color.rgb, amount)
+        c.rgb = mix(c.rgb, second.rgb, 0.25)
+        return c
+    }
+}
