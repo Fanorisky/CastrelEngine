@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#0c0e1c" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Castrel Engine</title>
-  <!-- castrel:head -->
   <style>
     html, body {
       margin: 0;
@@ -95,7 +94,6 @@
       canvas,
       print(text) { console.log('[castrel]', text); },
       printErr(text) { console.warn('[castrel]', text); },
-      locateFile(file) { return file === 'index.compat.data' ? 'index.data' : file; },
       setStatus(text) {
         const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '');
         if (part) bar.firstElementChild.style.transform = 'scaleX(' + Math.min(1, part[1] / part[2]) + ')';

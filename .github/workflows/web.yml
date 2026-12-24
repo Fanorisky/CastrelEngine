@@ -1,0 +1,49 @@
+name: Web
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev \
+            libgl-dev libegl-dev pkg-config libsndfile1-dev nlohmann-json3-dev
+      - name: Build the web runtime
+        run: |
+          source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
+          tools/web-runtime.sh "$RUNNER_TEMP/web-runtime"
+      - name: Build Rook
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
+          cmake --build build
+          cmake --install build --prefix "$RUNNER_TEMP/sdk"
+      - name: Build Moonkeep with the installed SDK
+        run: |
+          "$RUNNER_TEMP/sdk/bin/rook" doctor web
+          "$RUNNER_TEMP/sdk/bin/rook" build examples/moonkeep --target web -o moonkeep
+      - name: Play Moonkeep in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" playwright
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
+            node web/verify.mjs --dist moonkeep --screenshot check/moonkeep.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web
+          path: |
+            moonkeep
+            check

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Build browser games with `rook build --target web` and play them with
+  `rook run --target web`. The release SDK includes a prebuilt runtime, so games
+  need no Emscripten. Set the page title and icon under `platforms.web` in
+  `rook.json`. `web/build.sh` now writes `game.data` instead of `index.data`.
 - Build Android games with `rook build --target android` and run them on a phone
   with `rook run --target android`. The SDK can include a prebuilt runtime, so
   bytecode games need no NDK, Gradle or vcpkg. `rook doctor android` checks the
