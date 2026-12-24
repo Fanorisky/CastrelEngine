@@ -98,7 +98,7 @@ void checkFrame(ScaleMode mode, auto pixel, const char* path) {
         }
 }
 
-void testSurface() {
+void testPresenter(bool accelerated, bool available) {
     Window window(SDL_CreateWindow("surface", windowW, windowH, 0), SDL_DestroyWindow);
     check(window != nullptr, "window");
     Surface canvas(SDL_CreateSurface(canvasSize.x, canvasSize.y, SDL_PIXELFORMAT_RGBA32),
@@ -110,9 +110,17 @@ void testSurface() {
             SDL_WriteSurfacePixel(canvas.get(), x, y, Uint8(c >> 16), Uint8(c >> 8), Uint8(c), 255);
         }
     // Switching from stretch must erase what is now under the bars.
+    rook::Presenter presenter(accelerated);
     for (auto mode : {ScaleMode::Stretch, ScaleMode::Fit, ScaleMode::Integer}) {
-        check(rook::presentSurface(window.get(), canvas.get(), mode), "present");
-        auto* screen = SDL_GetWindowSurface(window.get());
+        check(presenter.reset(window.get()), "reset");
+        check(presenter.present(window.get(), canvas.get(), mode), "present after a reset");
+        check(presenter.present(window.get(), canvas.get(), mode), "present");
+        auto* renderer = SDL_GetRenderer(window.get());
+        check(available == (renderer && !SDL_WindowHasSurface(window.get())), "backend");
+        Surface shot(available ? SDL_RenderReadPixels(renderer, nullptr) : nullptr,
+                     SDL_DestroySurface);
+        auto* screen = available ? shot.get() : SDL_GetWindowSurface(window.get());
+        check(screen && screen->w == windowW && screen->h == windowH, "window pixels");
         checkFrame(
             mode,
             [&](int x, int y) {
@@ -176,7 +184,12 @@ int main() {
     testMath();
     testPointer();
     check(SDL_Init(SDL_INIT_VIDEO), "SDL init");
-    testSurface();
+    testPresenter(false, false);
+    testPresenter(true, true);
+    // Without a usable renderer the window surface takes over.
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER);
+    testPresenter(true, false);
+    SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
     testOpenGL();
     testMouse();
     SDL_Quit();

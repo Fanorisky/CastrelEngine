@@ -20,6 +20,7 @@ This directory contains the Android APK integration for running real Castrel Roo
   - `SDL_EVENT_WILL_ENTER_BACKGROUND` / `SDL_EVENT_DID_ENTER_BACKGROUND` pause Castrel input/simulation (`Input::paused`), release held inputs, and clear active touch state.
   - SDL delivers these notifications directly to event watchers. The game thread applies them when it polls input. It waits for `SDL_EVENT_DID_ENTER_FOREGROUND` before resuming, discards time spent in the background and refreshes the window surface.
   - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
+  - The software canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
 
 ## Building an APK
