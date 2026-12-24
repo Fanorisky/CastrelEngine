@@ -123,7 +123,7 @@ fn main() {
 }
 ```
 
-Do not use a texture, sound or font after its manager was cleared. Meshes are an exception, because each mesh holds its own reference.
+Do not use anything a manager loaded, including music and JSON, after it was cleared. Meshes are an exception, because each mesh holds its own reference.
 
 | Method | Effect |
 | --- | --- |

@@ -33,7 +33,7 @@ fn main() {
 | `"fit"` | The default. As large as possible, with black bars |
 | `"integer"` | Whole multiples only, so all pixels have the same size. Works like `"fit"` when the window is smaller than the canvas |
 | `"stretch"` | Fills the window and distorts the picture |
-| `"expand"` | Fills the window by making the canvas wider or taller |
+| `"expand"` | Fills the window by making the canvas wider or taller, up to 4096 pixels per side |
 
 `"expand"` suits phones, which come in many shapes. The size you asked for is then the minimum. Read `canvasWidth()` and `canvasHeight()` every frame and place the interface relative to the edges, as above.
 

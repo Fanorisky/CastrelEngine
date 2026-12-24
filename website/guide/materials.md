@@ -69,7 +69,7 @@ fn main() { run(Shelf(), 640, 360, "Shelf", 2) }
 | `transparent(alpha)` | See-through, from 0 to 1 |
 | `mask(cutoff)` | Cut out pixels whose alpha is below the cutoff, for leaves and fences |
 
-Prefer `mask` to `transparent` where you can. Cut-out objects cast shadows and sort correctly in every case.
+Prefer `mask` to `transparent` where you can. Cut-out objects always sort correctly, and they cast shadows with [OpenGL](/guide/performance#renderers).
 
 ## Image maps
 
@@ -78,8 +78,8 @@ Set these fields to images loaded with `texture`. They need [OpenGL](/guide/perf
 | Field | Contents |
 | --- | --- |
 | `normalMap` | Small bumps. `normalScale` sets their strength |
-| `surfaceMap` | Roughness in green and metallic in blue, as in glTF |
-| `emissiveMap` | Glowing areas |
+| `surfaceMap` | Roughness in green and metallic in blue, as in glTF. Multiplied with the material's values, so set both to 1 to use the image as it is |
+| `emissiveMap` | Glowing areas. Multiplied with the glow color, so also call `glow(0xffffff, 1)` |
 | `occlusionMap` | Soft shading in corners, in red |
 
 `repeat` tiles all images, for example `repeat = 8` for a large floor. `castsShadow = false` leaves an object out of the shadows.

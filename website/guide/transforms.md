@@ -66,7 +66,7 @@ A nested `opacity` replaces the outer value and is not multiplied with it.
 
 <LiveSample id="clipping" />
 
-The rectangle is in canvas pixels and ignores the camera and transforms. A clip inside another clip keeps only the part they share.
+The rectangle is in canvas pixels and ignores the camera and transforms. A clip inside another clip keeps only the part they share. `clear` ignores the clip, so fill a region with `rect` instead.
 
 ## Blend modes
 
