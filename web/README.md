@@ -107,4 +107,4 @@ python3 -m http.server 8080 --directory /tmp/castrel-web-build/dist
 node ./web/verify.mjs --dist /tmp/castrel-web-build/dist --screenshot /tmp/castrel-web-build/moonkeep.png
 ```
 
-`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot.
+`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot. `--compat` tests the build for older browsers and `--phone` an emulated phone screen.
