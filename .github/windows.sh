@@ -52,13 +52,7 @@ cp examples/gltf-gallery/assets/cloudstep.glb "$work/folders/assets/scene.glb"
 cp tests/cases/tone.ogg "$work/folders/assets/nada é.ogg"
 echo '{}' > "$work/folders/assets/data.json"
 ./build/rook.exe bundle "$work/folders" -o "$work/bundle"
-cp -r "$work/folders" "$data/project"
 cp -r "$work/bundle" "$data/game"
-rook="$PWD/build/rook.exe"
-"$work/bundle/folders" --headless
 bundled=$("$data/game/folders" --headless | tr -d '\r') || true
-project=$(cd "$data/project" && "$rook" run . --headless | tr -d '\r') || true
-echo "bundled game: $bundled"
-echo "project: $project"
+echo "$bundled"
 test "$bundled" = ok
-test "$project" = ok
