@@ -80,7 +80,7 @@ The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and e
 
 ## Saves
 
-Saves are kept in the browser's IndexedDB, with a separate store for each page address. Clearing the site's data removes them. In a private window they last until it closes.
+Saves are kept in the browser's IndexedDB, with a separate store for each page address. Clearing the site's data removes them. In a private window they last until it closes. `rook run` keeps them as long as it gets the same port.
 
 ## Run Locally
 
