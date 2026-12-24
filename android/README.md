@@ -63,6 +63,10 @@ Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
 an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies),
 including the relinking requirements for statically linked libsndfile.
 
+The script uses NDK `30.0.16248370` when it is installed. Otherwise it prints a
+warning and uses the newest one. Set `CASTREL_NDK_VERSION` to choose a version.
+Set `CASTREL_GRADLE_TASK=bundleRelease` to build an unsigned `.aab` for app stores.
+
 ## Verifying on the Android Emulator
 
 Use an unlocked API 36 emulator, Python 3.9 or newer, Pillow and Android

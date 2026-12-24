@@ -51,8 +51,21 @@ fi
 export ANDROID_SDK_ROOT
 export ANDROID_HOME="$ANDROID_SDK_ROOT"
 
+PINNED_NDK_VERSION=30.0.16248370
 if [[ -z "${CASTREL_NDK_VERSION:-}" ]]; then
-    CASTREL_NDK_VERSION="$(ls -1 "$ANDROID_SDK_ROOT/ndk" | sort -V | tail -n 1)"
+    CASTREL_NDK_VERSION="$PINNED_NDK_VERSION"
+    if [[ ! -d "$ANDROID_SDK_ROOT/ndk/$CASTREL_NDK_VERSION" ]]; then
+        CASTREL_NDK_VERSION="$(ls -1 "$ANDROID_SDK_ROOT/ndk" | sort -V | tail -n 1)"
+        if [[ -z "$CASTREL_NDK_VERSION" ]]; then
+            echo "error: no NDK in $ANDROID_SDK_ROOT/ndk (install ndk;$PINNED_NDK_VERSION)" >&2
+            exit 1
+        fi
+        echo "warning: NDK $PINNED_NDK_VERSION is not installed, using $CASTREL_NDK_VERSION" >&2
+        echo "hint: install ndk;$PINNED_NDK_VERSION or set CASTREL_NDK_VERSION" >&2
+    fi
+elif [[ ! -d "$ANDROID_SDK_ROOT/ndk/$CASTREL_NDK_VERSION" ]]; then
+    echo "error: NDK $CASTREL_NDK_VERSION not found in $ANDROID_SDK_ROOT/ndk" >&2
+    exit 1
 fi
 export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/$CASTREL_NDK_VERSION"
 
@@ -211,12 +224,17 @@ APP_ID="${CASTREL_APPLICATION_ID:-org.castrel.${GAME_NAME//-/_}}"
         -PCASTREL_NDK_VERSION="$CASTREL_NDK_VERSION"
 )
 
-APK_SRC="$STAGE_PROJECT/app/build/outputs/apk/debug/app-debug.apk"
-if [[ "$GRADLE_TASK" == *Release* ]]; then
-    APK_SRC="$STAGE_PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
-fi
-APK_OUT="$BUILD_DIR/castrel-${GAME_NAME}-${ABI}.apk"
-if [[ "$MODE" == native ]]; then APK_OUT="${APK_OUT%.apk}-native.apk"; fi
-cp -f "$APK_SRC" "$APK_OUT"
+OUTPUTS="$STAGE_PROJECT/app/build/outputs"
+case "$GRADLE_TASK" in
+    *bundleRelease) PACKAGE_SRC="$OUTPUTS/bundle/release/app-release.aab" ;;
+    *bundle*) PACKAGE_SRC="$OUTPUTS/bundle/debug/app-debug.aab" ;;
+    *Release*) PACKAGE_SRC="$OUTPUTS/apk/release/app-release-unsigned.apk" ;;
+    *) PACKAGE_SRC="$OUTPUTS/apk/debug/app-debug.apk" ;;
+esac
+EXTENSION="${PACKAGE_SRC##*.}"
+PACKAGE_OUT="$BUILD_DIR/castrel-${GAME_NAME}-${ABI}"
+if [[ "$MODE" == native ]]; then PACKAGE_OUT+="-native"; fi
+PACKAGE_OUT+=".$EXTENSION"
+cp -f "$PACKAGE_SRC" "$PACKAGE_OUT"
 
-echo "Built Castrel Android APK: $APK_OUT ($(du -h "$APK_OUT" | cut -f1))"
+echo "Built Castrel Android ${EXTENSION^^}: $PACKAGE_OUT ($(du -h "$PACKAGE_OUT" | cut -f1))"

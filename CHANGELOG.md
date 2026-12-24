@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support `CASTREL_GRADLE_TASK=bundleRelease` in `android/build.sh` and prefer the
+  pinned NDK over the newest installed one.
 - Build the desktop SDK on Windows with MinGW-w64. `rook host-target` reports
   `x86_64-windows-gnu`.
 - Count text-input carets and `select` ranges in Unicode scalar values. `maxBytes`
