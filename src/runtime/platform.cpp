@@ -318,10 +318,21 @@ struct Game final : Platform {
             values.push_back(cv_float(number));
         return cv_array(ctx, int(values.size()), values.data());
     }
+    void dispatch(const CvValue* a) {
+        std::array<int, 3> size;
+        for (int i = 0; i < 3; ++i)
+            size[size_t(i)] = int(std::clamp<int64_t>(a[i + 1].i, 0, INT32_MAX));
+        shading.dispatch(a[0].i, size);
+    }
+    void setShaderTarget(const CvValue* a) {
+        if (a[2].i) drawing.image(a[2].i);
+        shading.setTarget(a[0].i, cv_chars(a[1]), a[2].i);
+    }
     void drawMany(const CvValue* a) {
         shading.require(a[0].i, castrel::rksl::Kind::Sprite);
         shading.requireMany(a[0].i);
-        drawing.many(a[0].i, a[1].i, dim(a[2].i, 0, 1 << 24), a[3].f, a[4].f, uint32_t(a[5].i), a[6].f);
+        drawing.many(a[0].i, a[1].i, dim(a[2].i, 0, 1 << 24), a[3].f, a[4].f, uint32_t(a[5].i),
+                     a[6].f);
     }
     void setShaderOwn(const CvValue* a) {
         std::vector<double> numbers;
@@ -889,12 +900,45 @@ struct Game final : Platform {
             nextRefresh = Clock::now() + std::chrono::milliseconds(250);
         }
     }
+    bool wantsCompute = false;
+    void enableCompute() {
+        if (width) throw std::runtime_error("call shader.enableCompute() before window()");
+        wantsCompute = true;
+    }
+    bool supports(const std::string& feature) const {
+        if (feature == "kernels") return true;
+        if (feature == "compute") return shading.computes();
+        throw std::runtime_error("unknown shader feature '" + feature +
+                                 "'. There are kernels and compute");
+    }
+    int64_t createImage(int64_t w, int64_t h) {
+        castrel::Bitmap bitmap;
+        bitmap.width = dim(w, 1, 8192);
+        bitmap.height = dim(h, 1, 8192);
+        bitmap.pixels.resize(size_t(w) * size_t(h) * 4);
+        return drawing.upload(std::move(bitmap));
+    }
     void openGL(const char* title) {
+#ifndef __EMSCRIPTEN__
+        if (wantsCompute) {
+            try {
+                return openGL(title, true);
+            } catch (const std::runtime_error& error) {
+                gpu.reset();
+                win.reset();
+                if (opts.renderStats)
+                    std::cerr << "Castrel without compute shaders: " << error.what() << "\n";
+            }
+        }
+#endif
+        openGL(title, false);
+    }
+    void openGL(const char* title, bool compute) {
         OffscreenDevice device;
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES));
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3));
-        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0));
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, compute ? 1 : 0));
 #ifdef __EMSCRIPTEN__
         // Yield explicitly via requestAnimationFrame in present() instead of SDL's setTimeout(0).
         SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
@@ -903,7 +947,7 @@ struct Game final : Platform {
 #endif
 #else
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE));
-        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3));
+        sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, compute ? 4 : 3));
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3));
 #endif
         sdlCheck(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
@@ -917,7 +961,7 @@ struct Game final : Platform {
         sdlCheck(win != nullptr);
         if (!opts.headless)
             SDL_SetWindowPosition(win.get(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-        gpu = std::make_unique<castrel::Device>(win.get(), width, height);
+        gpu = std::make_unique<castrel::Device>(win.get(), width, height, compute);
 #ifdef __ANDROID__
         SDL_Log("CastrelAndroid: OpenGL renderer: %s", gpu->driver().c_str());
 #endif
@@ -976,10 +1020,20 @@ struct Game final : Platform {
         // Keep the system bars off the game canvas in landscape.
         if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
-        shading.open(gpu.get(), [this](int64_t id) {
-            const auto& image = drawing.image(id);
-            return castrel::rksl::Picture{image.width, image.height, image.pixels.data()};
-        });
+        shading.open(
+            gpu.get(),
+            [this](int64_t id) {
+                const auto& image = drawing.image(id);
+                return castrel::rksl::Picture{image.width, image.height, image.pixels.data()};
+            },
+            [this](int64_t id, const std::vector<uint8_t>& rgba) {
+                const auto& image = drawing.image(id);
+                castrel::Bitmap bitmap;
+                bitmap.width = image.width;
+                bitmap.height = image.height;
+                bitmap.pixels = rgba;
+                drawing.update(id, bitmap, {0, 0, image.width, image.height});
+            });
         if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
         if (!opts.headless) input.attach(win.get());
@@ -1147,6 +1201,7 @@ struct Game final : Platform {
             open(a);
             return cv_void();
         }
+        if (op == CV_Delta) return cv_float(1.0 / fixedHz);
         if (!width) throw std::runtime_error("call window() before using the game API");
         if (gpu) gpu->activate();
         auto x = [&](int i) { return pixel(a[i].f - camX); };
@@ -1162,8 +1217,6 @@ struct Game final : Platform {
             break;
         case CV_Frame:
             return cv_int(frame);
-        case CV_Delta:
-            return cv_float(1.0 / fixedHz);
         case CV_Down:
             return cv_bool(input.keys.contains(keyName(cv_chars(a[0]))));
         case CV_Pressed:
@@ -1334,7 +1387,9 @@ struct Game final : Platform {
 Game& checkedGame(CvContext* c, const CvValue* args, int count, std::string_view signature,
                   std::string_view name) {
     auto* game = dynamic_cast<Game*>(c->platform.get());
-    if (!game || !game->width) throw std::runtime_error("call window() before using the game API");
+    // Only this one changes how the window opens.
+    if (!game || (!game->width && std::string_view(name) != "castrelShaderCompute"))
+        throw std::runtime_error("call window() before using the game API");
     bool valid = size_t(count) == signature.size();
     for (int i = 0; valid && i < count; ++i) {
         auto tag = args[i].tag;

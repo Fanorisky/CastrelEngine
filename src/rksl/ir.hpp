@@ -19,9 +19,10 @@ enum class Op {
     Option,
     Instance,
     Shared,
-    Fetch, // An element of a buffer.
-    Count, // The length of a buffer.
+    Fetch,  // An element of a buffer.
+    Count,  // The length of a buffer.
     Buffer, // All of it, only in tests.
+    Group,  // A variable that the invocations of a workgroup share.
     Engine,
     Field, // A member, or components of a vector.
     Index,
@@ -33,13 +34,70 @@ enum class Op {
     Binary,
 };
 enum class Fn {
-    Sample, TextureSize, Transpose, Inverse, Determinant, Select,
-    Sin, Cos, Tan, Asin, Acos, Atan, Exp, Exp2, Log, Log2, Sqrt, InverseSqrt,
-    Floor, Ceil, Round, Trunc, Fract, Saturate, Abs, Sign, Ddx, Ddy, Fwidth,
-    Length, Normalize, Dot, Distance, Reflect, Cross, Refract,
-    Min, Max, Clamp, Mod, Pow, Atan2, Step, Mix, Smoothstep,
+    Sample,
+    TextureSize,
+    Transpose,
+    Inverse,
+    Determinant,
+    Select,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Exp,
+    Exp2,
+    Log,
+    Log2,
+    Sqrt,
+    InverseSqrt,
+    Floor,
+    Ceil,
+    Round,
+    Trunc,
+    Fract,
+    Saturate,
+    Abs,
+    Sign,
+    Ddx,
+    Ddy,
+    Fwidth,
+    Length,
+    Normalize,
+    Dot,
+    Distance,
+    Reflect,
+    Cross,
+    Refract,
+    Min,
+    Max,
+    Clamp,
+    Mod,
+    Pow,
+    Atan2,
+    Step,
+    Mix,
+    Smoothstep,
+    AtomicAdd,
+    AtomicMin,
+    AtomicMax,
+    AtomicAnd,
+    AtomicOr,
+    AtomicXor,
+    AtomicExchange,
+    Store,
+    Barrier,
     // Only for tests.
-    Assert, Near, Image, Vertex, Fragment, Discarded, Run,
+    Assert,
+    Near,
+    Image,
+    Vertex,
+    Fragment,
+    Discarded,
+    Run,
+    Dispatch,
+    Pixel,
 };
 enum EngineValue { Time, Delta, Canvas, Object };
 
@@ -129,6 +187,10 @@ struct Program {
     std::vector<rksl::Buffer> buffers{};
     // What a kernel changes.
     Type element = Type::Void;
+    std::array<int, 3> group{};
+    bool barriers = false;
+    std::vector<Param> groups{};
+    std::vector<bool> usedGroups{};
     bool many = false;
     std::vector<Function> functions{};
     std::vector<LayerInfo> layers{};
@@ -163,6 +225,11 @@ void analyze(Program&);
 void emit(const Program&, Shader&);
 std::vector<TestResult> runTests(const Program&);
 void runKernel(const Program&, const Workload&, std::span<int32_t> elements);
+void runKernel(const Program&, const Workload&, std::array<int, 3> size);
+// Where a member starts, counted in scalars.
+size_t memberAt(const Program&, Type owner, int id);
+// The variable that a place such as list[i].x belongs to.
+const Node& rootOf(const Node& target);
 } // namespace ir
 
 [[noreturn]] inline void fail(const std::string& file, Loc at, const std::string& message) {

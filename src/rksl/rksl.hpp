@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -34,6 +35,7 @@ enum class Type {
     Channel,
     Channel2,
     Channel3,
+    Target, // An image that a kernel writes.
     // Stage interfaces.
     SpriteVertex,
     SpriteInput,
@@ -41,6 +43,7 @@ enum class Type {
     SurfaceInput,
     ScreenInput,
     Surface,
+    ComputeInput,
 };
 const char* name(Type);
 const char* name(Kind);
@@ -109,12 +112,16 @@ struct Buffer {
     int line = 0;
     bool vertex = false, fragment = false;
     std::string symbol{};
+    // Whether a kernel changes it with assignments.
+    bool mutates = false;
 };
 struct Source {
     // Kernels only have a vertex stage, whose outputs are captured.
     std::string vertex, fragment;
     // The fragment stage of the shadow pass. Only surface shaders have one.
     std::string depth;
+    // The only stage of a kernel with workgroups. It needs GLSL 4.30 or ES 3.10.
+    std::string compute{};
 };
 namespace ir {
 struct Program;
@@ -131,6 +138,10 @@ struct Shader {
     std::vector<Buffer> buffers;
     // The numbers of the elements that a kernel changes.
     std::string element;
+    // The size of a workgroup. Zero for kernels that work without compute shaders.
+    std::array<int, 3> group{};
+    // Whether the invocations of a group wait for each other.
+    bool barriers = false;
     // Whether a stage asks which one of many copies it draws.
     bool many = false;
     // Whether a stage reads the image that the engine binds.
@@ -153,6 +164,8 @@ struct Shader {
 constexpr int maxSamplers = 8, maxVaryings = 8, maxUniforms = 64, maxInstanceVectors = 4;
 constexpr int maxArrayVectors = 128, maxLayers = 8;
 constexpr int maxBuffers = 2, maxElementVectors = 8;
+// What every ES 3.1 driver offers to a compute shader.
+constexpr int maxGroupBuffers = 4, maxTargets = 4, maxGroupSize = 128, maxGroupNumbers = 4096;
 // Buffers reach the stages as images of this width.
 constexpr int bufferWidth = 2048;
 // Returns the text of an imported file. The path is relative to where the shader's path starts.
@@ -204,11 +217,21 @@ struct Picture {
 struct Workload {
     std::map<std::string, std::vector<double>, std::less<>> uniforms{};
     std::map<std::string, Picture, std::less<>> images{};
-    std::map<std::string, std::span<const int32_t>, std::less<>> buffers{};
+    // Only kernels with workgroups change these buffers, and the four numbers of each pixel.
+    std::map<std::string, std::span<int32_t>, std::less<>> buffers{};
+    struct Target {
+        int width, height;
+        uint8_t* rgba;
+    };
+    std::map<std::string, Target, std::less<>> targets{};
     double time = 0, delta = 0, width = 0, height = 0;
 };
 // Changes every element on the CPU. Throws where a GPU would leave the result undefined.
 void run(const Layer& kernel, const Workload&, std::span<int32_t> elements);
+// What is wrong with the size of a grid, or nothing.
+std::string misfit(std::array<int, 3> group, std::array<int, 3> size, bool barriers);
+// Runs a kernel with workgroups for every cell of a grid.
+void dispatch(const Layer& kernel, const Workload&, std::array<int, 3> size);
 
 struct Cost {
     int samples = 0, operations = 0;

@@ -23,7 +23,7 @@ Checks a Rook shader or module. Without other options it only reports errors.
                     A file that is already current stays untouched.
   --reflect         Print the interface.
   --emit PROFILE STAGE
-                    Print GLSL. PROFILE is glsl330 or gles300, STAGE is vertex, fragment or depth.
+                    Print GLSL. PROFILE is glsl330 or gles300, STAGE is vertex, fragment, depth or compute.
   --library NAME    Print a module that comes with RKSL: noise, color, sdf or easing.
   --version         Print the version.
 
@@ -83,6 +83,8 @@ void reflect(const rksl::Shader& shader) {
         values(i.value);
         std::cout << '\n';
     }
+    for (const auto& b : shader.buffers)
+        std::cout << "  buffer " << (b.mutates ? "mut " : "") << b.name << ": " << b.layout << '\n';
     for (const auto& v : shader.varyings)
         std::cout << "  varying " << v.name << ": " << rksl::name(v.type) << '\n';
 }
@@ -220,6 +222,9 @@ void bindClass(const rksl::Shader& shader, const std::string& path, std::string&
             method(setter, "image: Int, channels: String, smooth: Bool = false",
                    "this.shader.setChannel" + quoted + "image, channels, smooth)");
             break;
+        case Type::Target:
+            method(setter, "image: Int", "this.shader.setImage" + quoted + "image)");
+            break;
         case Type::SamplerCube:
             method(setter, "images: [Int], smooth: Bool = true",
                    "this.shader.setCube" + quoted + "images, smooth)");
@@ -232,6 +237,9 @@ void bindClass(const rksl::Shader& shader, const std::string& path, std::string&
         default: numbers(u.name, u.type, "set");
         }
     }
+    for (const auto& b : shader.buffers)
+        method("set" + camel(b.name, true), "buffer: shaders.Buffer",
+               "this.shader.setBuffer(\"" + b.name + "\", buffer)");
     for (const auto& o : shader.options) {
         const bool flag = o.type == Type::Bool;
         method("set" + camel(o.name, true), flag ? "value: Bool" : "value: Int",
@@ -243,6 +251,19 @@ void bindClass(const rksl::Shader& shader, const std::string& path, std::string&
     if (shader.kind == rksl::Kind::Sprite) method("use", "", "this.shader.use()");
     if (shader.kind == rksl::Kind::Screen)
         out += "    fn apply() -> Bool { return this.shader.apply() }\n";
+    if (!shader.element.empty()) {
+        out += "    fn createBuffer(count: Int) -> shaders.Buffer { return "
+               "this.shader.createBuffer(count) }\n";
+        method("run", "buffer: shaders.Buffer", "this.shader.run(buffer)");
+    }
+    if (shader.group[0])
+        method("dispatch", "width: Int, height: Int = 1, depth: Int = 1",
+               "this.shader.dispatch(width, height, depth)");
+    if (shader.kind == rksl::Kind::Sprite && shader.many)
+        method("drawMany",
+               "image: Int, count: Int, width: Float, height: Float, rgb: Int = 0xffffff, alpha: "
+               "Float = 1",
+               "this.shader.drawMany(image, count, width, height, rgb, alpha)");
     out += "    fn copy() -> " + type + " { return " + type + "(this.shader.copy()) }\n";
     out += "    fn dispose() { this.shader.dispose() }\n}\n";
     out += "fn load" + type + "() -> " + type + " { return " + type + "(shaders.load(\"" + path + "\")) }\n";
@@ -251,10 +272,13 @@ const std::string& code(const rksl::Shader& shader, const std::string& profile, 
     if (profile != "glsl330" && profile != "gles300")
         throw std::runtime_error("unknown profile '" + profile + "'");
     const auto& all = profile == "glsl330" ? shader.glsl330 : shader.gles300;
-    if (stage != "vertex" && stage != "fragment" && stage != "depth")
+    if (stage != "vertex" && stage != "fragment" && stage != "depth" && stage != "compute")
         throw std::runtime_error("unknown stage '" + stage + "'");
-    const auto& text = stage == "vertex" ? all.vertex : stage == "fragment" ? all.fragment : all.depth;
-    if (text.empty()) throw std::runtime_error("only surface shaders have a depth stage");
+    const auto& text = stage == "vertex"     ? all.vertex
+                       : stage == "fragment" ? all.fragment
+                       : stage == "depth"    ? all.depth
+                                             : all.compute;
+    if (text.empty()) throw std::runtime_error("this shader has no " + stage + " stage");
     return text;
 }
 int stack(const std::vector<std::string>& args) {

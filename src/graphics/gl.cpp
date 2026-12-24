@@ -130,7 +130,8 @@ Program::Program(const char* vertex, const char* fragment, int captured) {
     glAttachShader(id, vs.id);
     glAttachShader(id, fs.id);
     if (captured) {
-        static constexpr const char* names[] = {"out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7"};
+        static constexpr const char* names[] = {"out0", "out1", "out2", "out3",
+                                                "out4", "out5", "out6", "out7"};
         glTransformFeedbackVaryings(id, captured, names, GL_INTERLEAVED_ATTRIBS);
     }
     glLinkProgram(id);
@@ -235,7 +236,7 @@ Device::TileProgram::TileProgram()
 }
 
 Context::Context(SDL_Window* w) : handle(SDL_GL_CreateContext(w)), window(w) {
-    if (!handle) throw std::runtime_error(std::string("OpenGL 3.3 context: ") + SDL_GetError());
+    if (!handle) throw std::runtime_error(std::string("OpenGL context: ") + SDL_GetError());
 #if defined(_WIN32) && !defined(__CYGWIN__)
     castrelLoadGL();
 #endif
@@ -279,7 +280,76 @@ bool Context::replaced() const {
 }
 
 // Phones can discard the context of a game in the background.
-Device::Device(SDL_Window* window, int w, int h)
+Program::Program(const char* source) {
+    Shader stage(0x91B9 /* GL_COMPUTE_SHADER */, source);
+    id = glCreateProgram();
+    if (!id) throw std::runtime_error("OpenGL could not create a program");
+    glAttachShader(id, stage.id);
+    glLinkProgram(id);
+    glDetachShader(id, stage.id);
+    GLint ok = 0;
+    glGetProgramiv(id, GL_LINK_STATUS, &ok);
+    if (ok) return;
+    char log[4096]{};
+    glGetProgramInfoLog(id, sizeof(log), nullptr, log);
+    glDeleteProgram(id);
+    stage.check();
+    throw std::runtime_error(std::string("GLSL link failed: ") + log);
+}
+
+Device::Compute::Compute() {
+    const auto load = [](auto& to, const char* name) {
+        to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(SDL_GL_GetProcAddress(name));
+        if (!to) throw std::runtime_error(std::string("the OpenGL driver has no ") + name);
+    };
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    const bool enough = major * 10 + minor >= 31;
+#else
+    const bool enough = major * 10 + minor >= 43;
+#endif
+    if (!enough) throw std::runtime_error("the OpenGL driver has no compute shaders");
+    load(dispatch, "glDispatchCompute");
+    load(barrier, "glMemoryBarrier");
+    load(image, "glBindImageTexture");
+    load(storage, "glTexStorage2D");
+}
+void Device::bindTarget(GLuint unit, int64_t handle, int w, int h) {
+    const auto old = texture(handle);
+    if (!writable.contains(handle)) {
+        // ES only writes textures whose storage is fixed.
+        Texture next;
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, next);
+        compute->storage(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+        sampling(GL_NEAREST);
+        GLint before = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &before);
+        {
+            Framebuffer from;
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, old,
+                                   0);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(before));
+        }
+        textures[size_t(handle - 1)] = std::move(next);
+        writable.insert(handle);
+        state.forget();
+        checkGL("making an image that shaders write");
+    }
+    compute->image(unit, texture(handle), 0, GL_FALSE, 0, 0x88B9 /* GL_WRITE_ONLY */, GL_RGBA8);
+}
+void Device::dispatch(std::array<int, 3> groups) {
+    compute->dispatch(GLuint(groups[0]), GLuint(groups[1]), GLuint(groups[2]));
+    // Everything may read the results next, from vertices to a copy for the game.
+    compute->barrier(0xFFFFFFFF);
+    checkFrame("running a kernel");
+}
+
+Device::Device(SDL_Window* window, int w, int h, bool wanted)
     : context(window), basic(vertexSource, fragmentSource), width(w), height(h),
 #ifdef __ANDROID__
       recoverable(true)
@@ -287,6 +357,7 @@ Device::Device(SDL_Window* window, int w, int h)
       recoverable(SDL_GetHint("CASTREL_LOSE_CONTEXT") != nullptr)
 #endif
 {
+    if (wanted) compute.emplace();
     initialize();
 }
 
@@ -362,6 +433,7 @@ void Device::recover() {
         own.reset();
         corners.reset();
         tileWindows.clear();
+        writable.clear();
         for (auto& texture : textures)
             if (texture) texture.emplace();
     }
@@ -598,7 +670,7 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
     Texture t;
     fill(t, w, h, pixels);
     if (replace)
-        textures[replace - 1] = std::move(t);
+        textures[replace - 1] = std::move(t), writable.erase(replace);
     else
         textures.emplace_back(std::move(t));
     ++stats.uploads;
@@ -670,14 +742,14 @@ void Device::tiles(const TileGrid& grid, const Placement& at, float opacity, int
     stats.triangles += 2;
 }
 
-void Device::many(int64_t shader, int64_t handle, int count, float w, float h, std::array<uint8_t, 4> color,
-                  const Placement& at, int mode, SDL_Rect clip) {
+void Device::many(int64_t shader, int64_t handle, int count, float w, float h,
+                  std::array<uint8_t, 4> color, const Placement& at, int mode, SDL_Rect clip) {
     const auto image = handle ? texture(handle) : GLuint(blank);
     flush();
     const float x = w / 2, y = h / 2;
     const Vertex a{-x, -y, 0, 0, 0, color}, b{x, -y, 0, 1, 0, color}, c{-x, y, 0, 0, 1, color},
         d{x, y, 0, 1, 1, color};
-    const std::array corners{a, b, d, a, d, c};
+    const std::array corners{a, b, c, d};
     glBindBuffer(GL_ARRAY_BUFFER, stream);
     glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STREAM_DRAW);
     const auto extra = shading->own(shader);
@@ -687,7 +759,7 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h, s
             state.forget();
         }
         for (int i = 0; i < extra.vectors; ++i) {
-            std::array<std::array<float, 4>, 6> values;
+            std::array<std::array<float, 4>, 4> values;
             std::array<float, 4> value;
             std::copy_n(extra.values.begin() + i * 4, 4, value.begin());
             values.fill(value);
@@ -709,7 +781,7 @@ void Device::many(int64_t shader, int64_t handle, int count, float w, float h, s
     state.depthMask(true);
     state.blend(mode);
     scissor(clip);
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count);
     glUniform1i(program.many, 0);
     state.toggle(GL_SCISSOR_TEST, false);
     checkFrame("drawing many copies");

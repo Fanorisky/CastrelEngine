@@ -319,7 +319,8 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                            {transform, material.albedo, material.emission, material.roughness,
                             material.metallic, material.repeat, material.emissive, material.opacity,
                             material.cutoff, material.normalScale, material.occlusionStrength},
-                           own, copies});
+                           own,
+                           copies});
 }
 void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMaterial,
                  bool wireframe) {

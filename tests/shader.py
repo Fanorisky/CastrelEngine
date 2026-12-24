@@ -28,7 +28,31 @@ SPRITE = "fragment fn main(input: SpriteInput) -> Vec4 { %s }"
 WHITE = SPRITE % "return Vec4(1)"
 KERNEL = "compute fn main(value: Float, index: Int) -> Float { %s }"
 KEEP = KERNEL % "return value"
+GROUP = "compute(4) fn main(input: ComputeInput) { %s }"
+IDLE = GROUP % ""
 REJECTED = [
+    ("kernel A { compute(4) fn main(value: Float, index: Int) -> Float { return value } }",
+     "takes one ComputeInput and returns nothing"),
+    ("kernel A { compute(0) fn main(input: ComputeInput) { } }", "a workgroup has 1 to 128 invocations"),
+    ("kernel A { compute(16, 16) fn main(input: ComputeInput) { } }", "a workgroup has 1 to 128 invocations"),
+    ("kernel A { compute(1, 1, 1, 1) fn main(input: ComputeInput) { } }", "up to three sizes"),
+    ("kernel A { buffer mut a: [Int]\n%s }" % KEEP, "1:23: buffer mut needs a kernel with workgroups"),
+    ("shader A { image mut a\n%s }" % WHITE, "image mut needs a kernel with workgroups"),
+    ("kernel A { workgroup a: Int\n%s }" % KEEP, "workgroup needs a kernel with workgroups"),
+    ("kernel A { workgroup a: Int = 1\n%s }" % IDLE, "workgroup variables start at zero"),
+    ("kernel A { workgroup a: Vec4[1025]\n%s }" % IDLE, "an array has 1 to 1024 elements"),
+    ("kernel A { workgroup a: Vec4[1000]\nworkgroup b: Vec4[100]\n%s }" % IDLE, "2:11: workgroup variables hold up to"),
+    ("kernel A { image a\n%s }" % IDLE, "expected 'mut'"),
+    ("kernel A { buffer a: [Int]\n%s }" % (GROUP % "a[0] = 1"), "'a' cannot change. Declare it with buffer mut"),
+    ("kernel A { buffer mut a: [Vec2]\n%s }" % (GROUP % "atomicAdd(a[0].x, 1)"), "needs an Int of a buffer"),
+    ("kernel A { %s }" % (GROUP % "var a = 1\natomicAdd(a, 1)"), "needs an Int of a buffer"),
+    ("kernel A { fn f() { barrier() }\n%s }" % (GROUP % "f()"), "only the compute stage function can wait"),
+    ("kernel A { %s }" % (KERNEL % "barrier()\nreturn value"), "barrier() needs a kernel with workgroups"),
+    ("kernel A { image mut a\n%s }" % (GROUP % "store(a, 0, 0, Vec3(1))"), "store() needs Vec4, not Vec3"),
+    ("kernel A { image mut a\n%s }" % (GROUP % "let c = sample(a, Vec2(0))"), "sample() does not accept image mut"),
+    ("kernel A { %s\ntest \"a\" { run([1]) } }" % IDLE, "a kernel with workgroups needs dispatch()"),
+    ("kernel A { %s\ntest \"a\" { dispatch(1) } }" % KEEP, "dispatch() needs a kernel with workgroups"),
+    ("shader A { fn f(a: ComputeInput) {}\n%s }" % WHITE, "ComputeInput does not belong to a sprite shader"),
     ("kernel A { }", "1:1: the kernel needs a compute fn main"),
     ("kernel A { %s }" % WHITE, "a kernel only has a compute stage"),
     ("shader A { %s\n%s }" % (KEEP, WHITE), "a compute stage belongs in a kernel"),
@@ -290,6 +314,24 @@ def compiler():
                     stage).stdout)
                 run(validator, f"stage.{suffix}")
 
+    # Tests run every invocation, and find the ones that would depend on their order.
+    lone, ways, pixel = "two invocations use one number of", "takes the same way around a barrier()", "the same pixel"
+    for body, message in [
+        ("a[0] = 1", lone), ("a[input.x] = 1", ""), ("w += 1", lone), ("atomicAdd(w, 1); a[input.x] = w", lone),
+        ("atomicAdd(w, 1); barrier(); a[input.x] = w", ""), ("a[input.x] = a[0]", lone),
+        ("if input.local == 0 { a[input.group] = 1 }; barrier(); let y = a[input.group]", ""),
+        ("if input.local == 0 { a[0] = 1 }; barrier(); let y = a[0]", lone),
+        ("if input.local == 0 { barrier() }", ways), ("if input.local == 0 { return }; barrier()", ways),
+        ("for i in 0..4 { if input.local == i { w += 1 }; barrier() }", ""),
+        ("atomicAdd(a[0], 1); atomicMax(a[0], 4)", ""), ("a[a.length] = 1; a[-1] = 1", ""),
+        ("store(p, 0, 0, Vec4(1))", pixel), ("store(p, input.x, 0, Vec4(1))", ""),
+    ]:
+        Path("race.rksl").write_text(
+            "kernel R { buffer mut a: [Int]\nworkgroup w: Int\nimage mut p\ncompute(4) fn main(input: ComputeInput) { %s }\n"
+            "test \"t\" { a = [0, 0, 0, 0, 0, 0, 0, 0]\np = image(1, 1, [Vec4(0)])\ndispatch(8) } }" % body)
+        out = run(rkslc, "test", "race.rksl", status=1 if message else 0).stdout
+        assert message in out, (body, out)
+
     # The guide holds shaders that no game there loads.
     guide = Path("guide")
     for name, code in re.findall(r"^```rksl\n// (\S+)\n(.*?)^```$",
@@ -303,6 +345,9 @@ def compiler():
     if validator := shutil.which("glslangValidator"):
         for path in shaders.glob("*.rksl"):
             stages = [("vertex", "vert"), ("fragment", "frag")]
+            if '"workgroup": [' in (run(rkslc, path, "-o", "all.json"), Path("all.json").read_text())[1] and \
+                    json.loads(Path("all.json").read_text())["workgroup"][0]:
+                stages = [("compute", "comp")]
             if '"depth"' in (run(rkslc, path, "-o", "all.json"), Path("all.json").read_text())[1]:
                 stages.append(("depth", "frag"))
             for profile in ("glsl330", "gles300"):
@@ -455,6 +500,35 @@ def kernels(assets):
         draw(many, "software")
 
 
+def compute(assets):
+    source = repo / "tests/cases/shader_compute.rook"
+
+    def results(renderer, mode="on", frames=3, **env):
+        Path("frame.png").unlink(missing_ok=True)
+        lines = run(rook, "run", source, "--headless", "--renderer", renderer, "--frames", frames, "--assets", assets,
+                    "--screenshot", "frame.png", "--", mode, **env).stdout.split()
+        return lines[0], list(map(float, lines[1:])), Image.open("frame.png").convert("RGB")
+
+    _, wanted, picture = results("software")
+    assert len(wanted) == 8 + 8 + 4096 * 4 and sum(wanted[:8]) == 5 + 61 * 47 + 3 and sum(wanted[8:16]) == 29 * 13
+    assert len(picture.getcolors(9999)) > 20
+    # A driver without OpenGL 4.3 gives the game the usual context.
+    old = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 1, "--assets", assets, "--", "on",
+              MESA_GL_VERSION_OVERRIDE="3.3", MESA_GLSL_VERSION_OVERRIDE="330")
+    assert old.stdout == "false\n", old.stdout
+    failed = run(rook, "run", source, "--headless", "--renderer", "gl", "--assets", assets, "--", "off", status=1)
+    assert failed.stdout == "false\n" and "histogram.rksl needs compute shaders" in failed.stderr, failed.stderr
+    probe = run(rook, "run", source, "--headless", "--renderer", "gl", "--frames", 1, "--assets", assets, "--", "on")
+    if probe.stdout == "false\n":
+        print("no compute shaders here")
+        return
+    for env in ({}, {"CASTREL_SHADER_PROFILE": "gles300"}, {"CASTREL_LOSE_CONTEXT": "1"}):
+        _, values, image = results("gl", **env)
+        wrong = [i for i, (a, b) in enumerate(zip(wanted, values, strict=True)) if a != b]
+        assert not wrong, (env, len(wrong), wrong[:5], [(wanted[i], values[i]) for i in wrong[:5]])
+        assert close(image, picture, 2), (env, ImageChops.difference(image, picture).getextrema())
+
+
 def folding(assets):
     """Compare constants that the compiler calculates with the same arithmetic on the GPU."""
     random = __import__("random").Random(7)
@@ -545,7 +619,14 @@ def misuse(assets):
         ('let f = shader.load("flock.rksl"); f.setBuffer("weights", f.createBuffer(2))',
          "the elements of 'weights' are (Float), not (Float, Float"),
         ('let f = shader.load("flock.rksl"); f.setBuffer("other", f.createBuffer(2))', "no buffer 'other'"),
-        ('shader.load("flockdots.rksl").createBuffer(4)', "name a buffer"),
+        ('shader.load("prefix.rksl").createBuffer(4)', "name a buffer"),
+        ('shader.enableCompute()', "call shader.enableCompute() before window()"),
+        ('shader.supports("magic")', "unknown shader feature 'magic'"),
+        ('shader.load("flock.rksl").dispatch(1)', "Use run() instead of dispatch()"),
+        ('let k = shader.load("histogram.rksl"); k.run(k.createBuffer(1))', "Use dispatch() instead of run()"),
+        ('shader.load("prefix.rksl").dispatch(3, 4)', "the width is a multiple of 4"),
+        ('shader.load("histogram.rksl").dispatch(0)', "the width has to be above zero"),
+        ('shader.load("histogram.rksl").setImage("source", 0)', "uniform 'source' is Sampler2D, not image mut"),
         ('shader.load("flock.rksl").createBuffer(0)', "holds 1 to 2097152"),
         ('shader.load("flock.rksl").createBuffer(9000000)', "holds 1 to 2097152"),
         ('shader.load("flock.rksl").createBuffer(2).write([1.0])', "each element of this buffer has 8 numbers"),
@@ -658,6 +739,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-shader-") as directory:
     surfaces(assets)
     stacks(assets)
     kernels(assets)
+    compute(assets)
     folding(assets)
     misuse(assets)
     reload(assets)

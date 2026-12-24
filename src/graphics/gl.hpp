@@ -13,11 +13,16 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#ifndef APIENTRY
+#define APIENTRY
+#endif
 
 namespace castrel {
 
@@ -64,6 +69,8 @@ class Program {
   public:
     // The outputs of the vertex stage to capture are flat integers named out0, out1 and so on.
     Program(const char* vertex, const char* fragment, int captured = 0);
+    // For devices with compute shaders.
+    explicit Program(const char* compute);
     Program(const Program&) = delete;
     Program(Program&& other) noexcept : id(std::exchange(other.id, 0)) {}
     Program& operator=(const Program&) = delete;
@@ -198,6 +205,8 @@ class Device {
     Layout layout;
     Buffer stream;
     std::vector<std::optional<Texture>> textures;
+    // The textures that compute shaders can write.
+    std::set<int64_t> writable;
     Texture blank;
     GLint modeUniform, scaleUniform;
     std::vector<Vertex> batch;
@@ -232,10 +241,19 @@ class Device {
     int width, height;
     // Whether owners keep CPU copies of what they upload, to survive a lost context.
     const bool recoverable;
+    // The functions that OpenGL 4.3 and ES 3.1 add, for games that ask for them.
+    struct Compute {
+        void(APIENTRY* dispatch)(GLuint, GLuint, GLuint);
+        void(APIENTRY* barrier)(GLbitfield);
+        void(APIENTRY* image)(GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum);
+        void(APIENTRY* storage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+        Compute();
+    };
+    std::optional<Compute> compute;
     Shading* shading = nullptr;
     RenderStats stats;
     State state;
-    Device(SDL_Window*, int w, int h);
+    Device(SDL_Window*, int w, int h, bool compute = false);
     ~Device();
     void activate() const { context.activate(); }
     bool lost() const { return context.replaced(); }
@@ -264,9 +282,12 @@ class Device {
     void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
     // Draws a quad many times with a shader that places the copies. The corners start at the
     // origin of the placement.
-    void many(int64_t shader, int64_t handle, int count, float w, float h, std::array<uint8_t, 4> color,
-              const Placement& at, int mode, SDL_Rect clip);
+    void many(int64_t shader, int64_t handle, int count, float w, float h,
+              std::array<uint8_t, 4> color, const Placement& at, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
+    // Lets the program in use write an image as rgba8. Its pixels stay.
+    void bindTarget(GLuint unit, int64_t handle, int w, int h);
+    void dispatch(std::array<int, 3> groups);
     GLuint white() const { return blank; }
     // Whether unsubmitted work uses a shader.
     bool draws(int64_t shader) const;

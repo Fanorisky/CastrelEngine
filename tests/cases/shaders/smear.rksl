@@ -1,0 +1,19 @@
+// Averages neighbors of an image into another one.
+kernel Smear {
+    uniform source: Sampler2D
+    uniform tint: Vec4 = Vec4(1)
+    image mut result
+    compute(8, 4) fn main(input: ComputeInput) {
+        var sum = Vec4(0)
+        for i in -1..2 { sum += sample(source, input.uv + Vec2(float(i) / float(input.width), 0)) }
+        store(result, input.width - 1 - input.x, input.y, sum / 3 * tint)
+        store(result, -1, 0, Vec4(1))
+        store(result, int(textureSize(result).x), 0, Vec4(1))
+    }
+    test "averages" {
+        source = image(3, 1, [Vec4(1), Vec4(0), Vec4(0)])
+        result = image(3, 1, [Vec4(0), Vec4(0), Vec4(0)])
+        dispatch(3)
+        assert(near(pixel(result, 0, 0), Vec4(1.0 / 3), 0.002))
+    }
+}

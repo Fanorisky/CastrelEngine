@@ -1,0 +1,15 @@
+// Counts how often each brightness of an image occurs.
+kernel Histogram {
+    uniform source: Sampler2D
+    buffer mut bins: [Int]
+    compute(8, 8) fn main(input: ComputeInput) {
+        let light = sample(source, input.uv).r
+        atomicAdd(bins[int(light * 7.99)], 1)
+    }
+    test "counts" {
+        source = image(2, 2, [Vec4(0), Vec4(1), Vec4(1), Vec4(0.5)])
+        bins = [10, 0, 0, 0, 0, 0, 0]
+        dispatch(20, 10)
+        assert(bins[0] == 60 && bins[3] == 50 && bins[1] == 0)
+    }
+}

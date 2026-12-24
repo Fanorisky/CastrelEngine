@@ -1,0 +1,51 @@
+// Replaces each number of a group by the sum of all up to it, in a logarithmic number of steps.
+kernel Prefix {
+    struct Item { value: Int, half: Vec2, last: Bool }
+    buffer mut items: [Item]
+    buffer start: [Int]
+    workgroup sums: Int[16]
+    workgroup total: Int
+    option extra: Int = 0 in 0..5
+
+    fn finish(at: Int, value: Int) {
+        items[at].value = value
+        items[at].half.y = float(value) / 2
+        items[at].half.x += 1
+        items[at].half.yx *= 2
+        items[at].last = at % 16 == 15
+        items[at + 1000000].value = 5
+        items[-1] = Item(9, Vec2(9), true)
+    }
+    compute(4, 4) fn main(input: ComputeInput) {
+        let at = input.local
+        sums[at] = start[input.group * 16 + at] + extra
+        atomicAdd(total, 1)
+        var step = 1
+        barrier()
+        while step < 16 {
+            // Reads what the previous step wrote, and only then changes it.
+            let block = at / step
+            var before = 0
+            if block % 2 == 1 { before = sums[block * step - 1] }
+            barrier()
+            sums[at] += before
+            step *= 2
+            barrier()
+        }
+        for i in 0..2 {
+            if i == 1 { barrier() }
+        }
+        let value = sums[at] + atomicMax(total, 3) - 16
+        finish(input.group * 16 + at, value)
+    }
+    test "adds up" {
+        start = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        items = [Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false),
+                 Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false),
+                 Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false),
+                 Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false), Item(0, Vec2(0), false)]
+        dispatch(4, 4)
+        assert(items[0].value == 1 && items[2].value == 6 && items[15].value == 136)
+        assert(items[15].half == Vec2(2, 136) && items[15].last && !items[14].last)
+    }
+}

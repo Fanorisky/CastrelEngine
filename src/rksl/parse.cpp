@@ -461,9 +461,12 @@ class Parser {
             module.imports.push_back(import());
         module.loc = now().loc;
         if (eat("module")) module.library = true;
-        else if (word("kernel")) module.kernel = true;
+        else if (word("kernel"))
+            module.kernel = true;
         else expect("shader");
-        module.name = identifier(module.library ? "a module name" : module.kernel ? "a kernel name" : "a shader name");
+        module.name = identifier(module.library  ? "a module name"
+                                 : module.kernel ? "a kernel name"
+                                                 : "a shader name");
         expect("{");
         while (!eat("}")) {
             if (eat(";")) continue;
@@ -476,7 +479,17 @@ class Parser {
             }
             if (at("compute") && !tokens[next + 1].newline) {
                 ++next;
+                std::vector<ExprPtr> group;
+                if (eat("(")) {
+                    do
+                        group.push_back(expression());
+                    while (eat(","));
+                    expect(")");
+                    if (group.size() > 3)
+                        fail(file, token.loc, "a workgroup has up to three sizes");
+                }
                 module.functions.push_back(function(Function::Compute));
+                module.functions.back().group = std::move(group);
                 continue;
             }
             if (at("fn")) {
@@ -497,15 +510,25 @@ class Parser {
             else if (word("shared")) {
                 global.shared = true;
                 global.kind = eat("varying") ? Global::Varying : Global::Shared;
-            } else if (word("buffer")) global.kind = Global::Buffer;
+            } else if (word("buffer")) {
+                global.kind = Global::Buffer;
+                global.mutates = at("mut") && tokens[next + 1].kind == Token::Name;
+                if (global.mutates) ++next;
+            } else if (word("image")) {
+                expect("mut");
+                global.kind = Global::Image;
+            } else if (word("workgroup"))
+                global.kind = Global::Group;
             else if (word("option")) global.kind = Global::Option;
             else if (word("instance")) global.kind = Global::Instance;
             else if (!eat("uniform"))
-                error("expected uniform, varying, shared, buffer, const, option, instance, struct, fn, "
-                      "vertex fn, fragment fn, compute fn, or test");
+                error("expected uniform, varying, shared, buffer, image, workgroup, const, option, "
+                      "instance, "
+                      "struct, fn, vertex fn, fragment fn, compute fn, or test");
             global.loc = now().loc;
             global.name = identifier("a name");
-            if (global.kind != Global::Constant || at(":")) {
+            if (global.kind == Global::Image) {
+            } else if (global.kind != Global::Constant || at(":")) {
                 expect(":");
                 const bool list = global.kind == Global::Buffer;
                 if (list) expect("[");
@@ -525,8 +548,10 @@ class Parser {
             endStatement();
             module.globals.push_back(std::move(global));
         }
-        if (now().kind != Token::End) error(module.library ? "a file holds one module"
-                                                      : module.kernel ? "a file holds one kernel" : "a file holds one shader");
+        if (now().kind != Token::End)
+            error(module.library  ? "a file holds one module"
+                  : module.kernel ? "a file holds one kernel"
+                                  : "a file holds one shader");
         return module;
     }
 };

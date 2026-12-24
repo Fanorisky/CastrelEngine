@@ -55,7 +55,8 @@ GLint location(const Program& p, const char* name, bool complete) {
 } // namespace
 Pipeline::Pass::Pass(const Program& p, bool complete)
     : matrix(location(p, "viewProjection", complete)), textured(location(p, "textured", complete)),
-      alphaMode(location(p, "alphaMode", complete)), many(glGetUniformLocation(p.name(), "castrelMany")) {
+      alphaMode(location(p, "alphaMode", complete)),
+      many(glGetUniformLocation(p.name(), "castrelMany")) {
     p.use();
     glUniform1i(location(p, "baseMap", complete), 0);
 }
@@ -178,8 +179,7 @@ void Pipeline::batches(const View& frame, bool casting) {
             staging.push_back(draw.instance);
             if (draw.own >= 0) ownStaging.push_back(frame.own[size_t(draw.own)]);
         } while (!first.many && i < frame.draws.size() && !frame.draws[i].many &&
-                 frame.draws[i].mesh == first.mesh &&
-                 frame.draws[i].maps == first.maps);
+                 frame.draws[i].mesh == first.mesh && frame.draws[i].maps == first.maps);
         if (staging.empty()) continue;
         const auto& mesh = *first.mesh->gpu;
         if (first.maps.shader != shader) {
@@ -229,7 +229,8 @@ void Pipeline::batches(const View& frame, bool casting) {
             step(GLuint(first.many));
             glUniform1i(pass->many, first.many);
         }
-        glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, GLsizei(copies));
+        glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr,
+                                GLsizei(copies));
         if (first.many) {
             step(1);
             glUniform1i(pass->many, 0);

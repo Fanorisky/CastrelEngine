@@ -29,7 +29,7 @@ int Program::size(Type type) const {
     return total;
 }
 int Program::extent(Type type) const {
-    if (isSampler(type)) return 1;
+    if (isSampler(type) || type == Type::Target) return 1;
     if (int(type) >= firstCompound || type < Type::Sampler2D) return size(type);
     int total = 0;
     for (const auto& f : fields(type))
@@ -53,12 +53,23 @@ std::vector<Param> Program::fields(Type type) const {
                 {"surface", Type::Surface}};
     case Type::ScreenInput:
         return {{"uv", Type::Vec2}, {"position", Type::Vec2}, {"pixel", Type::Vec4}};
+    case Type::ComputeInput:
+        return {{"index", Type::Int}, {"x", Type::Int},     {"y", Type::Int},
+                {"z", Type::Int},     {"width", Type::Int}, {"height", Type::Int},
+                {"depth", Type::Int}, {"local", Type::Int}, {"group", Type::Int},
+                {"uv", Type::Vec2}};
     case Type::Surface:
         return {{"color", Type::Vec3},      {"alpha", Type::Float},    {"normal", Type::Vec3},
                 {"roughness", Type::Float}, {"metallic", Type::Float}, {"emission", Type::Vec3}};
     default:
         return {};
     }
+}
+const Node& rootOf(const Node& target) {
+    const Node* node = &target;
+    while (node->op == Op::Field || node->op == Op::Index)
+        node = node->args[0].get();
+    return *node;
 }
 std::string Program::layout(Type type) const {
     if (type == Type::Int) return "i";
@@ -90,7 +101,7 @@ const Values* known(const Program& program, const NodePtr& node) {
 bool pure(const Node& node) {
     if (node.op == Op::Builtin) {
         const auto fn = Fn(node.id);
-        return fn != Fn::Sample && fn != Fn::TextureSize && fn < Fn::Assert &&
+        return fn != Fn::Sample && fn != Fn::TextureSize && fn < Fn::AtomicAdd &&
                (fn < Fn::Ddx || fn > Fn::Fwidth);
     }
     return node.op == Op::Field || node.op == Op::Index || node.op == Op::Construct ||
@@ -147,12 +158,6 @@ void each(const Steps& steps, const std::function<void(const Step&)>& visit) {
         each(s.other, visit);
     }
 }
-const Node& rootOf(const Node& target) {
-    const Node* node = &target;
-    while (node->op == Op::Field || node->op == Op::Index)
-        node = node->args[0].get();
-    return *node;
-}
 
 class Specializer {
     const Program& program;
@@ -162,7 +167,8 @@ class Specializer {
 
     NodePtr sampled(const NodePtr& n) const {
         const auto fn = Fn(n->id);
-        if (!channels || n->op != Op::Builtin || (fn != Fn::Sample && fn != Fn::TextureSize)) return {};
+        if (!channels || n->op != Op::Builtin || (fn != Fn::Sample && fn != Fn::TextureSize))
+            return {};
         const auto& from = *n->args[0];
         if (from.op != Op::Uniform || !isChannel(from.type)) return {};
         const auto it = channels->find(program.uniforms[size_t(from.id)].name);
@@ -171,7 +177,8 @@ class Specializer {
         if (fn == Fn::TextureSize) return n;
         auto whole = std::make_shared<Node>(*n);
         whole->type = Type::Vec4;
-        auto part = std::make_shared<Node>(Node{Op::Field, n->type, n->loc, -1, it->second.components});
+        auto part =
+            std::make_shared<Node>(Node{Op::Field, n->type, n->loc, -1, it->second.components});
         part->args = {std::move(whole)};
         return part;
     }
@@ -238,7 +245,11 @@ class Specializer {
     }
 };
 
-// Whether calling a function can end the fragment stage.
+// Whether a node changes what other invocations see.
+bool acts(const Node& n) {
+    return n.op == Op::Builtin && Fn(n.id) >= Fn::AtomicAdd && Fn(n.id) <= Fn::Barrier;
+}
+// Whether calling a function can end the fragment stage, or changes what others see.
 std::vector<bool> discarding(const Program& program) {
     std::vector<bool> result(program.functions.size());
     for (bool changed = true; changed;) {
@@ -246,9 +257,13 @@ std::vector<bool> discarding(const Program& program) {
         for (size_t i = 0; i < result.size(); ++i) {
             if (result[i]) continue;
             bool found = false;
-            auto look = [&](const Node& n) { found |= n.op == Op::Call && result[size_t(n.id)]; };
+            auto look = [&](const Node& n) {
+                found |= acts(n) || (n.op == Op::Call && result[size_t(n.id)]);
+            };
             each(program.functions[i].body, [&](const Step& s) {
                 found |= s.kind == Step::Discard;
+                if (s.target)
+                    found |= rootOf(*s.target).op == Op::Fetch || rootOf(*s.target).op == Op::Group;
                 each(s.value, look);
                 each(s.end, look);
                 each(s.target, look);
@@ -276,7 +291,9 @@ void clean(Function& f, const std::vector<bool>& discards) {
         });
         auto silent = [&](const NodePtr& node) {
             bool result = true;
-            each(node, [&](const Node& n) { result &= n.op != Op::Call || !discards[size_t(n.id)]; });
+            each(node, [&](const Node& n) {
+                result &= !acts(n) && (n.op != Op::Call || !discards[size_t(n.id)]);
+            });
             return result;
         };
         std::function<void(Steps&)> prune = [&](Steps& steps) {
@@ -323,7 +340,8 @@ void analyze(Program& program) {
     program.usedVaryings.assign(program.varyings.size(), false);
     program.usedInstances.assign(program.instances.size(), false);
     program.cutout = false;
-    program.many = false;
+    program.many = program.barriers = false;
+    program.usedGroups.assign(program.groups.size(), false);
     for (auto& u : program.uniforms)
         u.vertex = u.fragment = false;
     for (auto& b : program.buffers)
@@ -340,6 +358,10 @@ void analyze(Program& program) {
                     } else if (n.op == Op::Fetch || n.op == Op::Count) {
                         auto& b = program.buffers[size_t(n.id)];
                         (vertex ? b.vertex : b.fragment) = true;
+                    } else if (n.op == Op::Group) {
+                        program.usedGroups[size_t(n.id)] = true;
+                    } else if (n.op == Op::Builtin) {
+                        program.barriers |= Fn(n.id) == Fn::Barrier;
                     } else if (n.op == Op::Engine) {
                         program.many |= n.id == Object;
                     } else if (n.op == Op::Texture) {
@@ -392,8 +414,9 @@ void analyze(Program& program) {
 
 namespace {
 bool equal(const NodePtr& a, const NodePtr& b) {
-    return a == b || (a->op == b->op && a->type == b->type && a->id == b->id && a->text == b->text &&
-                      a->value == b->value && std::ranges::equal(a->args, b->args, equal));
+    return a == b ||
+           (a->op == b->op && a->type == b->type && a->id == b->id && a->text == b->text &&
+            a->value == b->value && std::ranges::equal(a->args, b->args, equal));
 }
 // Reads a place of an image once where a function asks for it again.
 void shareSamples(Function& f) {
@@ -407,7 +430,8 @@ void shareSamples(Function& f) {
     auto fixed = [&](const NodePtr& node) {
         bool result = true;
         each(node, [&](const Node& n) {
-            result &= n.op != Op::Call && n.op != Op::Shared && n.op != Op::Fetch && !(n.op == Op::Local && changing.contains(n.id));
+            result &= n.op != Op::Call && n.op != Op::Shared && n.op != Op::Fetch &&
+                      n.op != Op::Group && !(n.op == Op::Local && changing.contains(n.id));
             result &= n.op != Op::Builtin || pure(n);
         });
         return result;
@@ -417,10 +441,12 @@ void shareSamples(Function& f) {
         std::vector<NodePtr> found;
         std::function<void(const NodePtr&)> collect = [&](const NodePtr& node) {
             if (!node) return;
-            const bool lazy = (node->op == Op::Binary && (node->text == "&&" || node->text == "||")) ||
-                              (node->op == Op::Builtin && Fn(node->id) == Fn::Select);
+            const bool lazy =
+                (node->op == Op::Binary && (node->text == "&&" || node->text == "||")) ||
+                (node->op == Op::Builtin && Fn(node->id) == Fn::Select);
             if (lazy) return collect(node->args[0]);
-            if (node->op == Op::Builtin && Fn(node->id) == Fn::Sample && fixed(node->args[1])) found.push_back(node);
+            if (node->op == Op::Builtin && Fn(node->id) == Fn::Sample && fixed(node->args[1]))
+                found.push_back(node);
             for (const auto& arg : node->args)
                 collect(arg);
         };
@@ -429,7 +455,8 @@ void shareSamples(Function& f) {
             int count = 0;
             auto look = [&](const NodePtr& root) {
                 each(root, [&](const Node& n) {
-                    count += n.op == Op::Builtin && Fn(n.id) == Fn::Sample && n.type == sample->type &&
+                    count += n.op == Op::Builtin && Fn(n.id) == Fn::Sample &&
+                             n.type == sample->type &&
                              std::ranges::equal(n.args, sample->args, equal);
                 });
             };
@@ -440,10 +467,13 @@ void shareSamples(Function& f) {
                 look(s.target);
             });
             if (count < 2) continue;
-            auto local = std::make_shared<Node>(Node{Op::Local, sample->type, sample->loc, next, "sampled"});
+            auto local =
+                std::make_shared<Node>(Node{Op::Local, sample->type, sample->loc, next, "sampled"});
             auto replace = [&](NodePtr& root) {
                 if (root)
-                    root = rewrite(root, [&](const NodePtr& n) -> NodePtr { return equal(n, sample) ? local : n; });
+                    root = rewrite(root, [&](const NodePtr& n) -> NodePtr {
+                        return equal(n, sample) ? local : n;
+                    });
             };
             std::function<void(Step&)> change = [&](Step& s) {
                 replace(s.value);
@@ -560,8 +590,9 @@ class Handover {
             fail(at, "reads '" + s.name + "' of '" + it->second +
                          "', but a new pass starts in between and only hands on the pixels");
         if (s.value.empty())
-            fail(at, "reads '" + s.name + "' before a shader of the stack has set it on every path. "
-                                          "Give it a default, or put that shader first");
+            fail(at, "reads '" + s.name +
+                         "' before a shader of the stack has set it on every path. "
+                         "Give it a default, or put that shader first");
     }
     void look(const NodePtr& node, const Set& set) const {
         each(node, [&](const Node& n) {
@@ -585,15 +616,19 @@ class Handover {
             look(s.end, set);
             switch (s.kind) {
             case Step::Assign:
-                if (s.target->op != Op::Shared || s.text != "=") look(s.target, set);
-                else set.insert(s.target->id);
+                if (s.target->op != Op::Shared || s.text != "=")
+                    look(s.target, set);
+                else
+                    set.insert(s.target->id);
                 break;
             case Step::If: {
                 Set first = set, second = set;
                 const bool a = walk(s.body, first), b = walk(s.other, second);
                 if (!a && !b) return false;
-                if (!a) first = second;
-                else if (b) std::erase_if(first, [&](int id) { return !second.contains(id); });
+                if (!a)
+                    first = second;
+                else if (b)
+                    std::erase_if(first, [&](int id) { return !second.contains(id); });
                 set = std::move(first);
                 break;
             }
@@ -608,13 +643,17 @@ class Handover {
                 if (!walk(s.body, set)) return false;
                 break;
             case Step::Return:
-                if (!leaving) leaving = set;
-                else std::erase_if(*leaving, [&](int id) { return !set.contains(id); });
+                if (!leaving)
+                    leaving = set;
+                else
+                    std::erase_if(*leaving, [&](int id) { return !set.contains(id); });
                 return false;
             case Step::Discard:
             case Step::Break:
-            case Step::Continue: return false;
-            default: break;
+            case Step::Continue:
+                return false;
+            default:
+                break;
             }
         }
         return true;
@@ -647,13 +686,14 @@ class Handover {
 // Adds a shader behind the ones that the program already has.
 void append(Program& to, const Program& from, int layer) {
     const int types = int(to.types.size()), constants = int(to.constants.size()),
-              uniforms = int(to.uniforms.size()),
-              instances = int(to.instances.size()), buffers = int(to.buffers.size()), functions = int(to.functions.size()),
+              uniforms = int(to.uniforms.size()), instances = int(to.instances.size()),
+              buffers = int(to.buffers.size()), functions = int(to.functions.size()),
               files = int(to.files.size());
     // Shared values with one name are one value.
     const auto differs = [&](const std::string& name, const std::string& what) {
-        throw std::runtime_error("the shaders of this stack do not agree about " + what + " of the shared value '" +
-                                 name + "', which '" + from.name + "' declares too");
+        throw std::runtime_error("the shaders of this stack do not agree about " + what +
+                                 " of the shared value '" + name + "', which '" + from.name +
+                                 "' declares too");
     };
     std::vector<int> sharedIds, varyingIds;
     for (auto s : from.shared) {
@@ -669,8 +709,9 @@ void append(Program& to, const Program& from, int layer) {
         v.layer = layer;
         auto it = to.varyings.end();
         if (v.shared)
-            it = std::ranges::find_if(to.varyings,
-                                      [&](const auto& other) { return other.shared && other.name == v.name; });
+            it = std::ranges::find_if(to.varyings, [&](const auto& other) {
+                return other.shared && other.name == v.name;
+            });
         if (it == to.varyings.end()) it = to.varyings.insert(it, v);
         if (it->type != v.type) differs(v.name, "the type");
         if (it->value.empty()) it->value = v.value;
@@ -733,6 +774,8 @@ void append(Program& to, const Program& from, int layer) {
         to.buffers.push_back(std::move(b));
     }
     to.element = type(from.element);
+    to.group = from.group;
+    to.groups = params(from.groups);
     for (auto i : from.instances) {
         i.layer = layer;
         to.instances.push_back(std::move(i));
@@ -761,7 +804,8 @@ void requireVaryings(const Program& program) {
     for (size_t i = 0; i < program.varyings.size(); ++i) {
         const auto& v = program.varyings[i];
         if (v.shared && program.usedVaryings[i] && v.value.empty() && !set.contains(int(i)))
-            throw std::runtime_error("no vertex stage of this stack sets the shared varying '" + v.name + "'");
+            throw std::runtime_error("no vertex stage of this stack sets the shared varying '" +
+                                     v.name + "'");
     }
 }
 void limits(const Program& program) {
@@ -774,8 +818,8 @@ void limits(const Program& program) {
     int buffers = 0;
     for (const auto& b : program.buffers) {
         if (!b.vertex && !b.fragment) continue;
-        check(++buffers, maxBuffers, b.layer, "buffers");
-        ++samplers;
+        check(++buffers, program.group[0] ? maxGroupBuffers : maxBuffers, b.layer, "buffers");
+        samplers += !program.group[0];
     }
     for (const auto& u : program.uniforms) {
         if (!u.vertex && !u.fragment) continue;
@@ -799,6 +843,8 @@ Shader finish(const Program& program) {
     shader.buffers = program.buffers;
     shader.element = program.kind == Kind::Kernel ? program.layout(program.element) : std::string();
     shader.many = program.many;
+    shader.group = program.group;
+    shader.barriers = program.barriers;
     shader.cutout = program.cutout;
     for (const auto& layer : program.layers) {
         shader.texture |= layer.texture;
@@ -842,7 +888,8 @@ class Meter {
             return total + call(node->id, std::move(passed));
         }
         const bool builtin = node->op == Op::Builtin;
-        if ((builtin && Fn(node->id) == Fn::Sample) || node->op == Op::Fetch) ++total.samples;
+        if ((builtin && Fn(node->id) == Fn::Sample) || node->op == Op::Fetch)
+            ++total.samples;
         else if (builtin || node->op == Op::Binary || node->op == Op::Negate || node->op == Op::Not)
             total.operations += std::max(1, components(node->type));
         return total;
@@ -892,14 +939,16 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
     std::map<std::string, std::string> writers;
     for (size_t i = 0; i < layers.size(); ++i) {
         const auto& shader = *layers[i].shader;
-        const auto program = ir::specialize(*shader.program, layers[i].options, &layers[i].channels);
+        const auto program =
+            ir::specialize(*shader.program, layers[i].options, &layers[i].channels);
         const auto& layer = program.layers[0];
         const auto& fragment = program.functions[size_t(layer.fragment)];
         if (shader.kind != kind)
             throw std::runtime_error("a stack cannot mix the " + std::string(name(kind)) + " shader '" +
                                      layers[0].shader->name + "' and the " + name(shader.kind) +
                                      " shader '" + shader.name + "'");
-        if (kind == Kind::Kernel && layers.size() > 1) throw std::runtime_error("a stack cannot hold kernels");
+        if (kind == Kind::Kernel && layers.size() > 1)
+            throw std::runtime_error("a stack cannot hold kernels");
         const bool last = i + 1 == layers.size();
         if (kind == Kind::Surface && !last && fragment.result == Type::Vec4)
             throw std::runtime_error(program.where(fragment.loc) + ": '" + shader.name +
@@ -933,7 +982,8 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
             identity += " " + std::to_string(it == layers[i].options.end() ? option.value : it->second);
         }
         for (const auto& [channel, selection] : layers[i].channels)
-            identity += " " + channel + "=" + selection.components + std::to_string(selection.image);
+            identity +=
+                " " + channel + "=" + selection.components + std::to_string(selection.image);
         identity += '\n';
     }
     std::vector<Shader> result;
@@ -966,7 +1016,12 @@ Shader compile(std::string_view source, const std::string& file, const Reader& r
     return shader;
 }
 void run(const Layer& kernel, const Workload& work, std::span<int32_t> elements) {
-    ir::runKernel(ir::specialize(*kernel.shader->program, kernel.options, &kernel.channels), work, elements);
+    ir::runKernel(ir::specialize(*kernel.shader->program, kernel.options, &kernel.channels), work,
+                  elements);
+}
+void dispatch(const Layer& kernel, const Workload& work, std::array<int, 3> size) {
+    ir::runKernel(ir::specialize(*kernel.shader->program, kernel.options, &kernel.channels), work,
+                  size);
 }
 std::vector<std::string> imports(const Shader& shader) {
     std::vector<std::string> result;

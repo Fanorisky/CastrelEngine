@@ -3,6 +3,10 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <utility>
 
 namespace castrel::rksl {
 namespace ir {
@@ -245,7 +249,12 @@ Values construct(const Program& program, const Node& node, const std::vector<Val
         result.push_back(isVector(type) || i % size_t(width(type) + 1) == 0 ? all[0] : 0);
     return result;
 }
-// The first scalar of a member inside its owner.
+Type root(const Program& program, Type type) {
+    const auto* own = program.compound(type);
+    return own && own->count ? own->element : type;
+}
+} // namespace
+
 size_t memberAt(const Program& program, Type owner, int id) {
     size_t at = 0;
     const auto members = program.fields(owner);
@@ -253,12 +262,6 @@ size_t memberAt(const Program& program, Type owner, int id) {
         at += size_t(program.extent(members[size_t(i)].type));
     return at;
 }
-Type root(const Program& program, Type type) {
-    const auto* own = program.compound(type);
-    return own && own->count ? own->element : type;
-}
-} // namespace
-
 Values apply(const Program& program, const Node& node, const std::vector<Values>& args,
              std::string& problem) {
     Values result;
@@ -321,6 +324,7 @@ class Machine {
         int width = 1, height = 1;
         Values pixels{1, 1, 1, 1};
         rksl::Picture outside{};
+        std::vector<int> writers{};
     };
     const Program& program;
     std::vector<Values> uniforms, varyings, instances, shared;
@@ -335,6 +339,32 @@ class Machine {
     int64_t allowance = budget;
     int depth = 0;
     bool discarded = false;
+
+    // Who used a number of a buffer or a workgroup variable last.
+    struct Use {
+        int who = -1, group = -1, phase = -1;
+        bool atomic = false;
+    };
+    struct Track {
+        Use write, read;
+    };
+    static constexpr int several = -2;
+    std::vector<Values> groups;
+    std::vector<std::vector<Track>> bufferTracks, groupTracks;
+    // The invocation that runs, its workgroup, and what lies between two barriers.
+    Use self;
+    bool dispatching = false, checking = false;
+    std::map<const Step*, bool> waits;
+    Values scratch;
+    // The scalars that an operation reads or changes, inside a variable.
+    struct Place {
+        Values* whole;
+        std::vector<size_t> at;
+        std::vector<Track>* tracks = nullptr;
+        // An index outside a buffer reads the nearest element, and writes nothing.
+        bool inside = true;
+        std::string name{};
+    };
     enum Flow { Next, Break, Continue, Return };
 
     [[noreturn]] static void fail(Loc at, const std::string& message) { throw Failure{at, message}; }
@@ -348,7 +378,10 @@ class Machine {
         case Op::Uniform: return uniforms[id];
         case Op::Varying: return varyings[id];
         case Op::Instance: return instances[id];
-        case Op::Shared: return shared[id];
+        case Op::Shared:
+            return shared[id];
+        case Op::Group:
+            return groups[id];
         case Op::Engine: return engine[id];
         default: return texture;
         }
@@ -367,11 +400,13 @@ class Machine {
                 return (whole % size + size) % size;
             };
             const auto* pixel = p.rgba + (size_t(wrapInto(py, p.height)) * size_t(p.width) +
-                                          size_t(wrapInto(px, p.width))) * 4;
+                                          size_t(wrapInto(px, p.width))) *
+                                             4;
             for (size_t i = 0; i < result.size(); ++i)
                 result[i] += pixel[i] / 255.0 * weight;
         };
-        if (!p.smooth) add(x, y, 1);
+        if (!p.smooth)
+            add(x, y, 1);
         else {
             const double left = std::floor(x - 0.5), top = std::floor(y - 0.5);
             const double fx = x - 0.5 - left, fy = y - 0.5 - top;
@@ -389,7 +424,8 @@ class Machine {
         const auto each = std::ptrdiff_t(program.extent(node.type));
         if (all.empty()) return Values(size_t(each));
         const auto last = std::ptrdiff_t(all.size()) / each - 1;
-        const auto at = all.begin() + std::clamp(std::ptrdiff_t(index), std::ptrdiff_t(0), last) * each;
+        const auto at =
+            all.begin() + std::clamp(std::ptrdiff_t(index), std::ptrdiff_t(0), last) * each;
         return {at, at + each};
     }
     Values sample(const Node& node, const Values& image, const Values& uv) {
@@ -441,10 +477,31 @@ class Machine {
             const auto w = int(args[0][0]), h = int(args[1][0]);
             if (w < 1 || h < 1 || size_t(w) * size_t(h) * 4 != args[2].size())
                 fail(node.loc, "the image needs width * height pixels");
-            pictures.push_back({w, h, args[2], {}});
+            pictures.push_back({w, h, args[2], {}, {}});
             return {double(pictures.size() - 1)};
         }
         case Fn::Vertex: return call(node, layer.vertex, args);
+        case Fn::Dispatch: {
+            std::array<int, 3> size{1, 1, 1};
+            for (size_t i = 0; i < args.size(); ++i) {
+                size[i] = int(args[i][0]);
+                if (size[i] < 1) fail(node.loc, "dispatch() needs sizes above zero");
+            }
+            const auto problem = misfit(program.group, size, program.barriers);
+            if (!problem.empty()) fail(node.loc, problem);
+            checking = true;
+            dispatch(size);
+            checking = false;
+            return {};
+        }
+        case Fn::Pixel: {
+            const auto& picture = pictures[size_t(args[0][0])];
+            const int x = int(args[1][0]), y = int(args[2][0]);
+            if (x < 0 || y < 0 || x >= picture.width || y >= picture.height)
+                fail(node.loc, "the pixel is outside the image");
+            const auto from = picture.pixels.begin() + (std::ptrdiff_t(y) * picture.width + x) * 4;
+            return {from, from + 4};
+        }
         case Fn::Run: {
             const auto each = std::ptrdiff_t(program.extent(program.element));
             Values result;
@@ -459,6 +516,235 @@ class Machine {
             return fragment(node, layer.fragment, args);
         default: return {double(discarded)};
         }
+    }
+    void touch(const Place& place, bool writes, bool atomic, Loc loc) {
+        if (!checking || !place.tracks || !place.inside) return;
+        const auto apart = [&](const Use& other) {
+            return other.who != -1 && other.who != self.who && !(atomic && other.atomic) &&
+                   (other.group != self.group || other.phase == self.phase);
+        };
+        for (const auto at : place.at) {
+            auto& track = (*place.tracks)[at];
+            if (apart(track.write) || (writes && apart(track.read)))
+                fail(loc, "two invocations use one number of '" + place.name +
+                              "', and at least one changes it. Use an atomic function, or "
+                              "barrier() inside a group");
+            auto now = self;
+            now.atomic = atomic;
+            if (writes) track.write = now;
+            if (!writes || atomic) {
+                const auto& before = track.read;
+                const bool others = before.who != -1 && before.who != self.who &&
+                                    (before.group != self.group || before.phase == self.phase);
+                if (others) {
+                    now.who = several;
+                    if (before.group != self.group) now.group = several;
+                    now.atomic = atomic && before.atomic;
+                }
+                track.read = now;
+            }
+        }
+    }
+    Values atomic(const Node& node) {
+        const auto given = int32_t(value(*node.args[1])[0]);
+        const auto at = place(*node.args[0]);
+        if (!at.inside) return {0};
+        touch(at, true, true, node.loc);
+        auto& number = (*at.whole)[at.at[0]];
+        const auto before = int32_t(number);
+        switch (Fn(node.id)) {
+        case Fn::AtomicAdd:
+            number = int32_t(uint32_t(before) + uint32_t(given));
+            break;
+        case Fn::AtomicMin:
+            number = std::min(before, given);
+            break;
+        case Fn::AtomicMax:
+            number = std::max(before, given);
+            break;
+        case Fn::AtomicAnd:
+            number = before & given;
+            break;
+        case Fn::AtomicOr:
+            number = before | given;
+            break;
+        case Fn::AtomicXor:
+            number = before ^ given;
+            break;
+        default:
+            number = given;
+        }
+        return {double(before)};
+    }
+    void store(const Node& node, const std::vector<Values>& args) {
+        auto& picture = pictures[size_t(args[0][0])];
+        const int x = int(args[1][0]), y = int(args[2][0]);
+        if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) return;
+        const auto pixel = size_t(y) * size_t(picture.width) + size_t(x);
+        if (checking) {
+            picture.writers.resize(picture.pixels.size() / 4, -1);
+            auto& writer = picture.writers[pixel];
+            if (writer != -1 && writer != self.who)
+                fail(node.loc, "two invocations store the same pixel");
+            writer = self.who;
+        }
+        for (size_t i = 0; i < 4; ++i)
+            picture.pixels[pixel * 4 + i] =
+                round32(std::floor(std::clamp(args[3][i], 0.0, 1.0) * 255 + 0.5) / 255);
+    }
+    // Whether a statement holds a barrier.
+    bool waiting(const Step& s) {
+        const auto [it, fresh] = waits.emplace(&s, false);
+        if (fresh) {
+            bool found = s.kind == Step::Evaluate && s.value->op == Op::Builtin &&
+                         Fn(s.value->id) == Fn::Barrier;
+            for (const auto* list : {&s.body, &s.other})
+                for (const auto& inner : *list)
+                    found |= waiting(inner);
+            waits[&s] = found;
+            return found;
+        }
+        return it->second;
+    }
+    // Runs statements for a whole group. Every invocation gets to a barrier before the next goes
+    // on.
+    using Frames = std::vector<std::vector<Values>>;
+    template <class F> auto together(Frames& frames, Loc loc, F&& each) {
+        std::optional<decltype(each())> result;
+        const int first = self.who;
+        for (auto& frame : frames) {
+            std::swap(locals, frame);
+            const auto next = each();
+            std::swap(locals, frame);
+            ++self.who;
+            if (result && *result != next)
+                fail(loc, "every invocation of a group takes the same way around a barrier()");
+            result = next;
+        }
+        self.who = first;
+        return *result;
+    }
+    Flow lockstep(const Steps& steps, Frames& frames) {
+        size_t last = 0;
+        for (size_t i = 0; i < steps.size(); ++i)
+            if (waiting(steps[i])) last = i + 1;
+        for (size_t i = 0; i < last; ++i)
+            if (const auto flow = lockstep(steps[i], frames); flow != Next) return flow;
+        if (last == steps.size()) return Next;
+        // Nothing waits any more, so the ways may part unless a loop around this has a barrier.
+        const Steps rest(steps.begin() + std::ptrdiff_t(last), steps.end());
+        if (nested) return together(frames, steps[last].loc, [&] { return run(rest); });
+        const int first = self.who;
+        for (auto& frame : frames) {
+            std::swap(locals, frame);
+            run(rest);
+            std::swap(locals, frame);
+            ++self.who;
+        }
+        self.who = first;
+        return Next;
+    }
+    int nested = 0;
+    Flow lockstep(const Step& s, Frames& frames) {
+        if (!waiting(s)) return together(frames, s.loc, [&] { return run(s); });
+        const auto body = [&](const Steps& steps) {
+            ++nested;
+            const auto flow = lockstep(steps, frames);
+            --nested;
+            return flow;
+        };
+        const auto test = [&](const NodePtr& node) {
+            return together(frames, node->loc, [&] { return value(*node)[0]; });
+        };
+        switch (s.kind) {
+        case Step::Evaluate:
+            ++self.phase;
+            return Next;
+        case Step::If:
+            return body(test(s.value) != 0 ? s.body : s.other);
+        case Step::While:
+            while (test(s.value) != 0) {
+                const auto flow = body(s.body);
+                if (flow == Break) break;
+                if (flow == Return) return flow;
+            }
+            return Next;
+        case Step::For: {
+            const double end = test(s.end);
+            for (double i = test(s.value); i < end; ++i) {
+                for (auto& frame : frames) {
+                    std::swap(locals, frame);
+                    declare(s.id, {i});
+                    std::swap(locals, frame);
+                }
+                const auto flow = body(s.body);
+                if (flow == Break) break;
+                if (flow == Return) return flow;
+            }
+            return Next;
+        }
+        default:
+            return body(s.body);
+        }
+    }
+    void dispatch(const std::array<int, 3>& size) {
+        const auto& local = program.group;
+        std::array<int, 3> count;
+        for (size_t i = 0; i < 3; ++i)
+            count[i] = (size[i] + local[i] - 1) / local[i];
+        bufferTracks.assign(buffers.size(), {});
+        if (checking)
+            for (size_t i = 0; i < buffers.size(); ++i)
+                if (program.buffers[i].mutates) bufferTracks[i].resize(buffers[i].size());
+        for (auto& picture : pictures)
+            picture.writers.clear();
+        dispatching = true;
+        const int per = local[0] * local[1] * local[2];
+        const auto& stage = program.functions[size_t(program.layers[0].fragment)];
+        const auto outer = locals;
+        self = {0, 0, 0};
+        for (int gz = 0; gz < count[2]; ++gz)
+            for (int gy = 0; gy < count[1]; ++gy)
+                for (int gx = 0; gx < count[0]; ++gx, ++self.group, ++self.phase) {
+                    groups.clear();
+                    groupTracks.clear();
+                    for (const auto& item : program.groups) {
+                        groups.emplace_back(size_t(program.size(item.type)));
+                        groupTracks.emplace_back(checking ? groups.back().size() : 0);
+                    }
+                    if (!checking) budget = allowance;
+                    Frames frames;
+                    self.who = self.group * per;
+                    const int first = self.who;
+                    for (int i = 0; i < per; ++i) {
+                        const int x = gx * local[0] + i % local[0],
+                                  y = gy * local[1] + i / local[0] % local[1],
+                                  z = gz * local[2] + i / local[0] / local[1];
+                        if (x >= size[0] || y >= size[1] || z >= size[2]) continue;
+                        Values input{double(x + size[0] * (y + size[1] * z)),
+                                     double(x),
+                                     double(y),
+                                     double(z),
+                                     double(size[0]),
+                                     double(size[1]),
+                                     double(size[2]),
+                                     double(i),
+                                     double(self.group),
+                                     round32((x + 0.5) / size[0]),
+                                     round32((y + 0.5) / size[1])};
+                        if (program.barriers) {
+                            frames.push_back({std::move(input)});
+                            continue;
+                        }
+                        self.who = first + i;
+                        locals.assign(1, std::move(input));
+                        run(stage.body);
+                    }
+                    self.who = first;
+                    if (program.barriers) lockstep(stage.body, frames);
+                }
+        locals = outer;
+        dispatching = false;
     }
     static std::string show(const Values& values) {
         std::string result;
@@ -480,7 +766,7 @@ class Machine {
   public:
     explicit Machine(const Program& p) : program(p) {
         for (const auto& u : p.uniforms)
-            uniforms.push_back(isSampler(u.type) ? Values{0} : u.value);
+            uniforms.push_back(isSampler(u.type) || u.type == Type::Target ? Values{0} : u.value);
         for (const auto& v : p.varyings)
             varyings.push_back(v.value.empty() ? Values(size_t(components(v.type))) : v.value);
         for (const auto& s : p.shared)
@@ -492,7 +778,9 @@ class Machine {
         buffers.resize(p.buffers.size());
     }
     static double decode(char kind, int32_t bits) {
-        return kind == 'f' ? double(std::bit_cast<float>(bits)) : kind == 'b' ? double(bits != 0) : double(bits);
+        return kind == 'f'   ? double(std::bit_cast<float>(bits))
+               : kind == 'b' ? double(bits != 0)
+                             : double(bits);
     }
     static size_t stride(const std::string& layout) { return (layout.size() + 3) / 4 * 4; }
     static Values decode(const std::string& layout, std::span<const int32_t> data) {
@@ -502,7 +790,41 @@ class Machine {
                 result.push_back(decode(layout[i], data[at + i]));
         return result;
     }
-    void kernel(const Workload& work, std::span<int32_t> elements) {
+    void kernel(const Workload& work, std::array<int, 3> size) {
+        prepare(work);
+        for (size_t i = 0; i < program.uniforms.size(); ++i) {
+            const auto& u = program.uniforms[i];
+            if (u.type != Type::Target) continue;
+            const auto it = work.targets.find(u.name);
+            if (it == work.targets.end()) continue;
+            const auto& [w, h, rgba] = it->second;
+            Image image{w, h, Values(size_t(w) * size_t(h) * 4)};
+            for (size_t k = 0; k < image.pixels.size(); ++k)
+                image.pixels[k] = rgba[k] / 255.0;
+            uniforms[i] = {double(pictures.size())};
+            pictures.push_back(std::move(image));
+        }
+        dispatch(size);
+        for (size_t i = 0; i < program.uniforms.size(); ++i)
+            if (const auto it = work.targets.find(program.uniforms[i].name);
+                it != work.targets.end()) {
+                const auto& pixels = pictures[size_t(uniforms[i][0])].pixels;
+                for (size_t k = 0; k < pixels.size(); ++k)
+                    it->second.rgba[k] = uint8_t(pixels[k] * 255 + 0.5);
+            }
+        for (size_t i = 0; i < program.buffers.size(); ++i) {
+            const auto& b = program.buffers[i];
+            const auto it = work.buffers.find(b.name);
+            if (!b.mutates || it == work.buffers.end()) continue;
+            for (size_t k = 0; k < buffers[i].size(); ++k)
+                it->second[k / b.layout.size() * stride(b.layout) + k % b.layout.size()] =
+                    encode(b.layout[k % b.layout.size()], buffers[i][k]);
+        }
+    }
+    static int32_t encode(char kind, double number) {
+        return kind == 'f' ? std::bit_cast<int32_t>(float(number)) : int32_t(number);
+    }
+    void prepare(const Workload& work) {
         engine = {{round32(work.time)}, {round32(work.delta)}, {work.width, work.height}, {0}};
         for (size_t i = 0; i < program.uniforms.size(); ++i) {
             const auto& u = program.uniforms[i];
@@ -510,7 +832,7 @@ class Machine {
                 const auto it = work.images.find(u.name);
                 if (it == work.images.end() || !it->second.rgba) continue;
                 uniforms[i] = {double(pictures.size())};
-                pictures.push_back({it->second.width, it->second.height, {}, it->second});
+                pictures.push_back({it->second.width, it->second.height, {}, it->second, {}});
             } else if (const auto it = work.uniforms.find(u.name);
                        it != work.uniforms.end() && it->second.size() == u.value.size()) {
                 uniforms[i] = it->second;
@@ -519,17 +841,22 @@ class Machine {
             }
         }
         for (size_t i = 0; i < program.buffers.size(); ++i)
-            if (const auto it = work.buffers.find(program.buffers[i].name); it != work.buffers.end())
+            if (const auto it = work.buffers.find(program.buffers[i].name);
+                it != work.buffers.end())
                 buffers[i] = decode(program.buffers[i].layout, it->second);
+    }
+    void kernel(const Workload& work, std::span<int32_t> elements) {
+        prepare(work);
         const auto layout = program.layout(program.element);
         const auto step = stride(layout);
         Node at{Op::Call, program.element};
         for (size_t i = 0; i * step < elements.size(); ++i) {
             const auto own = elements.subspan(i * step, step);
             budget = allowance;
-            const auto next = call(at, program.layers[0].fragment, {decode(layout, own), {double(i)}});
+            const auto next =
+                call(at, program.layers[0].fragment, {decode(layout, own), {double(i)}});
             for (size_t k = 0; k < layout.size(); ++k)
-                own[k] = layout[k] == 'f' ? std::bit_cast<int32_t>(float(next[k])) : int32_t(next[k]);
+                own[k] = encode(layout[k], next[k]);
         }
     }
     void test(const Function& f) {
@@ -542,6 +869,18 @@ class Machine {
     }
     Values value(const Node& node) {
         spend(node.loc);
+        if (dispatching && (node.op == Op::Fetch || node.op == Op::Group || node.op == Op::Field ||
+                            node.op == Op::Index)) {
+            const auto from = rootOf(node).op;
+            if (from == Op::Fetch || from == Op::Group) {
+                const auto at = place(node);
+                touch(at, false, false, node.loc);
+                Values result;
+                for (const auto i : at.at)
+                    result.push_back((*at.whole)[i]);
+                return result;
+            }
+        }
         switch (node.op) {
         case Op::Literal: return node.value;
         case Op::Constant: return value(*program.constants[size_t(node.id)].value);
@@ -552,11 +891,13 @@ class Machine {
         case Op::Varying:
         case Op::Instance:
         case Op::Shared:
+        case Op::Group:
         case Op::Engine: return storage(node);
         case Op::Count:
             return {double(buffers[size_t(node.id)].size()) /
                     program.extent(program.buffers[size_t(node.id)].element)};
-        case Op::Fetch: return fetch(node, value(*node.args[0])[0]);
+        case Op::Fetch:
+            return fetch(node, value(*node.args[0])[0]);
         case Op::Binary:
             if (node.text == "&&" || node.text == "||") {
                 const bool left = value(*node.args[0])[0] != 0;
@@ -566,6 +907,7 @@ class Machine {
         case Op::Builtin:
             if (Fn(node.id) == Fn::Select)
                 return value(*node.args[value(*node.args[0])[0] != 0 ? 1 : 2]);
+            if (Fn(node.id) >= Fn::AtomicAdd && Fn(node.id) < Fn::Store) return atomic(node);
             break;
         default: break;
         }
@@ -574,6 +916,10 @@ class Machine {
             args.push_back(value(*arg));
         if (node.op == Op::Call) return call(node, node.id, std::move(args));
         if (node.op == Op::Builtin) {
+            if (Fn(node.id) == Fn::Store) {
+                store(node, args);
+                return {};
+            }
             if (Fn(node.id) >= Fn::Assert) return special(node, args);
             if (Fn(node.id) == Fn::Sample) return sample(node, args[0], args[1]);
             if (Fn(node.id) == Fn::TextureSize) {
@@ -588,21 +934,44 @@ class Machine {
     }
 
   private:
-    // The scalars that an assignment changes, as places inside a variable.
-    std::pair<Values*, std::vector<size_t>> place(const Node& node) {
+    // The scalars that an operation reads or changes.
+    Place place(const Node& node) {
+        if (node.op == Op::Fetch) {
+            const auto id = size_t(node.id);
+            const auto index = value(*node.args[0])[0];
+            const auto each = size_t(program.extent(node.type));
+            const auto count = buffers[id].size() / each;
+            Place result{&buffers[id], std::vector<size_t>(each)};
+            result.inside = index >= 0 && index < double(count);
+            result.name = program.buffers[id].name;
+            if (id < bufferTracks.size() && !bufferTracks[id].empty())
+                result.tracks = &bufferTracks[id];
+            size_t start = 0;
+            if (count)
+                start = size_t(std::clamp(index, 0.0, double(count) - 1)) * each;
+            else {
+                scratch.assign(each, 0);
+                result.whole = &scratch;
+            }
+            std::iota(result.at.begin(), result.at.end(), start);
+            return result;
+        }
         if (node.op != Op::Field && node.op != Op::Index) {
             auto& whole = storage(node);
-            std::vector<size_t> all(whole.size());
-            for (size_t i = 0; i < all.size(); ++i)
-                all[i] = i;
-            return {&whole, all};
+            Place result{&whole, std::vector<size_t>(whole.size())};
+            std::iota(result.at.begin(), result.at.end(), 0);
+            if (node.op == Op::Group) {
+                result.tracks = &groupTracks[size_t(node.id)];
+                result.name = program.groups[size_t(node.id)].name;
+            }
+            return result;
         }
-        auto [whole, from] = place(*node.args[0]);
-        std::vector<size_t> result;
+        auto result = place(*node.args[0]);
+        const auto from = std::exchange(result.at, {});
         if (!node.text.empty()) {
             for (char c : node.text)
-                result.push_back(from[size_t(swizzle(c))]);
-            return {whole, result};
+                result.at.push_back(from[size_t(swizzle(c))]);
+            return result;
         }
         const auto each = size_t(program.extent(node.type));
         size_t start = 0;
@@ -612,7 +981,8 @@ class Machine {
             start = size_t(std::clamp(value(*node.args[1])[0], 0.0, last)) * each;
         }
         const auto first = from.begin() + std::ptrdiff_t(start);
-        return {whole, {first, first + std::ptrdiff_t(each)}};
+        result.at.assign(first, first + std::ptrdiff_t(each));
+        return result;
     }
     void assign(const Step& s) {
         auto next = value(*s.value);
@@ -634,9 +1004,11 @@ class Machine {
             options[size_t(s.target->id)] = next[0];
             return;
         }
-        auto [whole, places] = place(*s.target);
-        for (size_t i = 0; i < places.size(); ++i)
-            (*whole)[places[i]] = next[i];
+        const auto to = place(*s.target);
+        if (!to.inside) return;
+        touch(to, true, false, s.loc);
+        for (size_t i = 0; i < to.at.size(); ++i)
+            (*to.whole)[to.at[i]] = next[i];
     }
     void declare(int id, Values value) {
         if (locals.size() <= size_t(id)) locals.resize(size_t(id) + 1);
@@ -691,7 +1063,16 @@ void runKernel(const Program& program, const Workload& work, std::span<int32_t> 
         throw std::runtime_error(program.where(failure.loc) + ": " + failure.message);
     }
 }
-std::vector<TestResult> runTests(const Program& program) {
+void runKernel(const Program& program, const Workload& work, std::array<int, 3> size) {
+    try {
+        Machine(program).kernel(work, size);
+    } catch (const Failure& failure) {
+        throw std::runtime_error(program.where(failure.loc) + ": " + failure.message);
+    }
+}
+std::vector<TestResult> runTests(const Program& checked) {
+    auto program = checked;
+    if (program.group[0]) analyze(program);
     std::vector<TestResult> results;
     for (const auto& f : program.tests) {
         TestResult result{f.name, program.files[size_t(f.loc.file)], f.loc.line, f.loc.column, {}};
