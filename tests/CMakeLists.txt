@@ -65,7 +65,7 @@ add_test(NAME controller COMMAND input_tests)
 set_tests_properties(controller PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
 
 add_executable(asset_tests assets.cpp)
-target_include_directories(asset_tests PRIVATE ../src/runtime)
+target_include_directories(asset_tests PRIVATE ../src/runtime "${vm_root}/include")
 target_link_libraries(asset_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3
     nlohmann_json::nlohmann_json)
 add_test(NAME asset_reload COMMAND asset_tests)
@@ -75,7 +75,7 @@ target_include_directories(mixer_tests PRIVATE ../src/runtime)
 target_link_libraries(mixer_tests PRIVATE CastrelEngine::castrel_platform)
 add_test(NAME mixer COMMAND mixer_tests ${CMAKE_CURRENT_SOURCE_DIR}/../examples/moonkeep/assets/chime.wav)
 
-foreach(suite template game relay graphics input_api audio)
+foreach(suite template game relay graphics input_api audio asset_watch)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300

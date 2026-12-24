@@ -58,7 +58,7 @@ The 2D renderer accepts nested transforms, rectangular clipping, opacity and alp
 
 ### Assets, audio, and saves
 
-`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to check file timestamps. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
+`AssetManager.preload(kind, path)` returns a ticket that can be checked with `ready()` or `error()`. PNG, JPEG, WAV, OGG, TTF/OTF, JSON, and supported model data decode on workers. GPU upload happens on the main thread. A failed reload keeps the previously published asset. Call `reloadChanged()` during development to reload files whose timestamp or size changed. It tries each failed version once. Release each ticket when its owner is finished. `count()` reports live tickets; `trackedCount()` also includes released ticket wrappers awaiting compaction. `clear()` releases all live tickets and drops the manager's wrappers.
 
 `Texture2D` and sprite regions are borrowed views. Keep a live ticket or manager reference for as long as they are used, and treat their integer handles as runtime-local values that expire when the resource is released.
 
@@ -183,13 +183,15 @@ For a custom loop, call `window(w, h, title, scale)` once, check `running()` eve
 
 With `rook run demo --watch`, the VM checks loaded source files at frame boundaries about every 150 ms. Try changing the circle's radius while the game runs. Compatible edits preserve the window, live objects, and score. A changed field initializer affects new objects.
 
-A change to the module list, signatures, class layouts, declaration order, active functions, or suspended coroutine code can require a restart. If compilation fails, the VM prints a diagnostic and keeps running the last working program. Hot reload applies to source execution. Cached PNG and WAV assets stay loaded for the session.
+A change to the module list, signatures, class layouts, declaration order, active functions, or suspended coroutine code can require a restart. If compilation fails, the VM prints a diagnostic and keeps running the last working program.
+
+With `--watch`, the engine also checks loaded asset files about every 250 ms and replaces changed ones at a frame boundary. This covers `texture()` and `sound()` as well as `AssetManager` tickets, and handles stay valid. Meshes loaded with `Mesh3DModel.load()` are not tracked. A sound that is already playing finishes with the old clip, and image regions keep their coordinates, so drawing a region outside a smaller replacement image is an error. If a file cannot be loaded, the engine prints one `[castrel] keeping asset` line for that version and keeps the last good asset. Set `ROOK_WATCH=1` to enable the same checks for `castlevm` or a native build.
 
 ## Time and input
 
 | API | Behavior |
 | --- | --- |
-| `delta()` | Returns 1/60 second per simulation step |
+| `delta()` | Returns the length of one simulation step in seconds, 1/60 by default or `1 / fixedHz` from `GameConfig` |
 | `frame()` | Counts completed frames, starting at zero |
 | `down("left")` | True while a key is held |
 | `pressed("space")` | True on the first frame of a key press |
@@ -269,7 +271,7 @@ Animation frames occupy horizontal strips in a zero-indexed atlas. Call `animate
 
 ## Assets and audio
 
-Asset paths resolve relative to the project's `assets/` directory. For a standalone source file, put that directory beside the file. Bytecode and native executables look beside the program first, then one level up for programs in `out/`. Select another root with `--assets DIR`. PNG and WAV assets are cached by path until the runtime exits.
+Asset paths resolve relative to the project's `assets/` directory. For a standalone source file, put that directory beside the file. Bytecode and native executables look beside the program first, then one level up for programs in `out/`. Select another root with `--assets DIR`. PNG and WAV assets are cached by path until the runtime exits. [Watch mode](#hot-reload) reloads them when their files change.
 
 - `tone(frequencyHz, seconds)` plays a sine wave at 10–20,000 Hz for up to 10 seconds. The duration must be positive.
 - `sound("chime.wav")` loads a WAV clip. Pass the handle to `play(handle, volume)` with a volume from 0 to 1.
