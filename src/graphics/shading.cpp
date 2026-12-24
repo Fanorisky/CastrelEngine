@@ -33,8 +33,9 @@ Shading::~Shading() {
         SDL_Log("Castrel could not reactivate the OpenGL context during shutdown");
     }
 }
-void Shading::open(Device* gpu) {
+void Shading::open(Device* gpu, Pixels source) {
     device = gpu;
+    pixels = std::move(source);
 }
 void Shading::clock(double now, double step) {
     time = float(now);
@@ -56,11 +57,14 @@ void Shading::link(Program& p) const {
                                                               : "source";
     auto prepare = [&](Linked& to, const std::string& fragment) {
         to = {};
-        to.gl.emplace(source.vertex.c_str(), fragment.c_str());
+        to.gl.emplace(source.vertex.c_str(), fragment.c_str(), int(p.info.element.size() + 3) / 4);
         to.gl->use();
         // A driver may drop what a stage does not need.
         auto find = [&](const char* name) { return glGetUniformLocation(to.gl->name(), name); };
         glUniform1i(find(engine), 0);
+        to.many = find("castrelMany");
+        to.origin = find("castrelOrigin");
+        to.axes = find("castrelAxes");
         to.area = find(p.info.kind == rksl::Kind::Sprite ? "scale" : "canvasSize");
         to.time = find("castrelTime");
         to.delta = find("castrelDelta");
@@ -70,6 +74,12 @@ void Shading::link(Program& p) const {
             const bool used = uniform.vertex || uniform.fragment;
             to.locations.push_back(used ? find(uniform.symbol.c_str()) : -1);
             if (used && rksl::isSampler(uniform.type)) glUniform1i(to.locations.back(), unit++);
+        }
+        for (const auto& buffer : p.info.buffers) {
+            const bool used = buffer.vertex || buffer.fragment;
+            to.buffers.emplace_back(used ? find(buffer.symbol.c_str()) : -1,
+                                    used ? find((buffer.symbol + "Count").c_str()) : -1);
+            if (used) glUniform1i(to.buffers.back().first, unit++);
         }
     };
     try {
@@ -160,6 +170,14 @@ void Shading::restore() {
         std::erase_if(cache, [](const auto& entry) { return entry.second.passes.use_count() == 1; });
         samplers.reset();
         whiteCube.reset();
+        noElements.reset();
+        for (auto& [id, storage] : storages)
+            storage->lose();
+        for (auto& [id, instance] : instances)
+            each(*instance, [](Instance& layer) {
+                for (auto& [name, storage] : layer.buffers)
+                    storage->lose();
+            });
         for (auto& [key, entry] : cache)
             for (auto& pass : *entry.passes) {
                 pass.main.gl.reset();
@@ -171,10 +189,26 @@ void Shading::restore() {
                     if (value.cube) value.cube->texture.reset();
             });
     }
+    std::set<Storage*> kept;
+    for (auto& [id, storage] : storages)
+        kept.insert(storage.get());
+    for (auto& [id, instance] : instances)
+        each(*instance, [&](Instance& layer) {
+            for (auto& [name, storage] : layer.buffers)
+                kept.insert(storage.get());
+        });
+    for (auto* storage : kept)
+        storage->restore();
     for (auto& [key, entry] : cache)
         for (auto& pass : *entry.passes)
             link(pass);
 }
+
+namespace {
+std::string described(rksl::Kind kind) {
+    return std::string(rksl::name(kind)) + (kind == rksl::Kind::Kernel ? "" : " shader");
+}
+} // namespace
 
 int64_t Shading::store(rksl::Shader info, std::string file, int64_t replace) {
     Asset next{std::move(info), std::move(file)};
@@ -190,6 +224,8 @@ int64_t Shading::store(rksl::Shader info, std::string file, int64_t replace) {
     if (current->info.kind != next.info.kind)
         throw std::runtime_error(next.file + ": the shader changed from " + rksl::name(current->info.kind) +
                                  " to " + rksl::name(next.info.kind));
+    if (current->info.element != next.info.element)
+        throw std::runtime_error(next.file + ": the elements of the kernel changed. Restart the game to use them");
     if (device) device->flush();
     // The old programs stay until every user has a new one that links.
     std::swap(*current, next);
@@ -256,6 +292,7 @@ int64_t Shading::stack(std::span<const int64_t> ids) {
     auto result = std::make_shared<Instance>();
     for (const auto id : ids) {
         const auto& part = get(id);
+        if (asset(part).info.kind == rksl::Kind::Kernel) throw std::runtime_error("a stack cannot hold kernels");
         if (part.asset) result->layers.push_back(instances.at(id));
         else result->layers.insert(result->layers.end(), part.layers.begin(), part.layers.end());
     }
@@ -281,8 +318,7 @@ const rksl::Uniform* Shading::uniform(int64_t id, std::string_view name) const {
 void Shading::require(int64_t id, rksl::Kind kind) const {
     const auto& p = asset(get(id));
     if (p.info.kind != kind)
-        throw std::runtime_error(p.file + " is a " + rksl::name(p.info.kind) + " shader, not a " +
-                                 rksl::name(kind) + " shader");
+        throw std::runtime_error(p.file + " is a " + described(p.info.kind) + ", not a " + described(kind));
 }
 
 void Shading::flush(const Instance& instance) const {
@@ -450,6 +486,113 @@ Shading::Own Shading::own(int64_t id) {
     return result;
 }
 
+int64_t Shading::createBuffer(int64_t id, std::string_view name, int64_t count) {
+    const auto& p = *single(id).asset;
+    const auto* buffer = p.info.buffer(name);
+    if (!buffer && !name.empty())
+        throw std::runtime_error(p.file + ": no buffer '" + std::string(name) + "'");
+    if (name.empty() && p.info.element.empty())
+        throw std::runtime_error(p.file + ": name a buffer, because only kernels have elements of their own");
+    if (device) device->activate();
+    storages.emplace(nextStorage,
+                     std::make_shared<Storage>(device, buffer ? buffer->layout : p.info.element, count));
+    return nextStorage++;
+}
+Storage& Shading::buffer(int64_t id) const {
+    const auto it = storages.find(id);
+    if (it == storages.end()) throw std::runtime_error("invalid buffer handle");
+    return *it->second;
+}
+void Shading::freeBuffer(int64_t id) {
+    buffer(id);
+    if (device) {
+        device->activate();
+        device->flush();
+    }
+    // Shaders that read it keep the elements.
+    storages.erase(id);
+}
+namespace {
+std::string described(const std::string& kinds) {
+    std::string result;
+    for (char kind : kinds)
+        result += (result.empty() ? "" : ", ") + std::string(kind == 'f' ? "Float" : kind == 'i' ? "Int" : "Bool");
+    return result;
+}
+} // namespace
+void Shading::setBuffer(int64_t id, std::string_view name, int64_t source) {
+    auto& instance = single(id);
+    const auto& p = *instance.asset;
+    const auto* wanted = p.info.buffer(name);
+    const auto known = instance.buffers.find(name);
+    if (!wanted) {
+        // An edited shader may be ahead of the running game.
+        if (known != instance.buffers.end()) return;
+        throw std::runtime_error(p.file + ": no buffer '" + std::string(name) + "'");
+    }
+    if (source) {
+        const auto& kinds = buffer(source).kinds;
+        if (kinds != wanted->layout)
+            throw std::runtime_error(p.file + ": the elements of '" + wanted->name + "' are (" +
+                                     described(wanted->layout) + "), not (" + described(kinds) + ")");
+        if (known != instance.buffers.end() && known->second == storages.at(source)) return;
+    }
+    flush(instance);
+    if (source) instance.buffers[wanted->name] = storages.at(source);
+    else instance.buffers.erase(wanted->name);
+}
+void Shading::run(int64_t id, int64_t target) {
+    require(id, rksl::Kind::Kernel);
+    auto& instance = single(id);
+    const auto& p = *instance.asset;
+    auto& storage = buffer(target);
+    if (storage.kinds != p.info.element)
+        throw std::runtime_error(p.file + " changes elements of (" + described(p.info.element) + "), not (" +
+                                 described(storage.kinds) + ")");
+    if (device) {
+        device->activate();
+        // Earlier shapes show the earlier elements.
+        device->flush();
+        bind(id);
+        storage.run();
+        return;
+    }
+    rksl::Layer layer{&p.info, {}, {}};
+    rksl::Workload work;
+    std::vector<std::vector<int32_t>> copies;
+    for (const auto& [name, value] : instance.values) {
+        if (value.type == rksl::Type::Sampler2D || rksl::isChannel(value.type)) {
+            if (!value.image) continue;
+            work.images[name] = pixels(value.image);
+            work.images[name].smooth = value.smooth;
+            if (rksl::isChannel(value.type)) layer.channels[name] = {value.channels, 1};
+        } else
+            work.uniforms[name] = value.numbers;
+    }
+    for (const auto& option : p.info.options)
+        if (const auto it = instance.options.find(option.name);
+            it != instance.options.end() && it->second >= option.low && it->second <= option.high)
+            layer.options[option.name] = it->second;
+    copies.reserve(instance.buffers.size());
+    for (const auto& [name, source] : instance.buffers) {
+        const auto* wanted = p.info.buffer(name);
+        if (!wanted || wanted->layout != source->kinds) continue;
+        const auto values = source->values();
+        work.buffers[name] = copies.emplace_back(values.begin(), values.end());
+    }
+    work.time = time;
+    work.delta = delta;
+    work.width = width;
+    work.height = height;
+    rksl::run(layer, work, storage.values());
+}
+void Shading::requireMany(int64_t id) {
+    require(id, asset(get(id)).info.kind == rksl::Kind::Surface ? rksl::Kind::Surface : rksl::Kind::Sprite);
+    if (!resolve(get(id))[0].info.many)
+        throw std::runtime_error(asset(get(id)).file +
+                                 ": every copy would land in one place. Move them with engine.instance");
+}
+
 Shading::Program& Shading::bind(int64_t id, bool depth, size_t pass) {
     using rksl::Type;
     auto& instance = get(id);
@@ -475,6 +618,26 @@ Shading::Program& Shading::bind(int64_t id, bool depth, size_t pass) {
         if (applied.size() <= count) applied.push_back(0);
         stale |= std::exchange(applied[count++], layer.revision) != layer.revision;
     });
+    // Making an image of a buffer uses the units.
+    std::vector<std::pair<GLuint, int>> views;
+    for (const auto& wanted : p.info.buffers) {
+        if (!wanted.vertex && !wanted.fragment) continue;
+        const auto& buffers = (instance.asset ? instance : *instance.layers[size_t(wanted.layer)]).buffers;
+        const auto it = buffers.find(wanted.name);
+        if (it != buffers.end() && it->second->kinds == wanted.layout) {
+            views.emplace_back(it->second->view(), it->second->count);
+            continue;
+        }
+        if (!noElements) {
+            noElements.emplace();
+            const std::array<GLint, 4> zero{};
+            state.edit(*noElements);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32I, 1, 1, 0, GL_RGBA_INTEGER, GL_INT, zero.data());
+            for (auto name : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER})
+                glTexParameteri(GL_TEXTURE_2D, name, GL_NEAREST);
+        }
+        views.emplace_back(*noElements, 0);
+    }
     GLuint unit = firstUnit;
     std::vector<GLfloat> data;
     for (size_t i = 0; i < p.info.uniforms.size(); ++i) {
@@ -529,6 +692,14 @@ Shading::Program& Shading::bind(int64_t id, bool depth, size_t pass) {
         case Type::Mat4: glUniformMatrix4fv(at, size, GL_FALSE, data.data()); break;
         default: break;
         }
+    }
+    size_t view = 0;
+    for (size_t i = 0; i < p.info.buffers.size(); ++i) {
+        const auto& wanted = p.info.buffers[i];
+        if (!wanted.vertex && !wanted.fragment) continue;
+        state.sampler(unit, samplers->sharp);
+        state.texture(unit++, views[view].first);
+        glUniform1i(to.buffers[i].second, views[view++].second);
     }
     return p;
 }

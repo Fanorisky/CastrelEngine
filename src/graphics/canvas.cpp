@@ -233,6 +233,18 @@ void Canvas::tiles(const TileGrid& grid, double x, double y) {
                state.blend, state.clip);
 }
 
+void Canvas::many(int64_t shader, int64_t handle, int count, double w, double h, uint32_t rgb, double alpha) {
+    if (handle) image(handle);
+    if (!gpu || !count || w <= 0 || h <= 0 || !state.clip.w || !state.clip.h) return;
+    const auto origin = vertex({}, {}).position;
+    const auto& t = state.transform;
+    const auto color = tint(rgb, alpha);
+    auto byte = [](float c) { return uint8_t(std::lround(c * 255)); };
+    gpu->activate();
+    gpu->many(shader, handle, count, float(w), float(h), {byte(color.r), byte(color.g), byte(color.b), byte(color.a)},
+              {origin.x, origin.y, float(t.a), float(t.b), float(t.c), float(t.d)}, state.blend, state.clip);
+}
+
 void Canvas::polygon(std::span<const Point2> points, uint32_t rgb, double alpha) {
     if (points.size() < 3 || points.size() > 1024)
         throw std::runtime_error("expected 3..1024 polygon points");

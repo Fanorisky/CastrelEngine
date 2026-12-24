@@ -21,7 +21,7 @@ const char* name(Type type) {
     return types[size_t(type)].name;
 }
 const char* name(Kind kind) {
-    return kind == Kind::Sprite ? "sprite" : kind == Kind::Surface ? "surface" : "screen";
+    return kind == Kind::Sprite ? "sprite" : kind == Kind::Surface ? "surface" : kind == Kind::Screen ? "screen" : "kernel";
 }
 int components(Type type) {
     return type <= Type::Surface ? types[size_t(type)].size : 0;
@@ -60,6 +60,11 @@ const Instance* Shader::instance(std::string_view instance) const {
     return it == instances.end() ? nullptr : &*it;
 }
 
+const Buffer* Shader::buffer(std::string_view buffer) const {
+    const auto it = std::ranges::find(buffers, buffer, &Buffer::name);
+    return it == buffers.end() ? nullptr : &*it;
+}
+
 std::string key(std::string_view source) {
     // Two FNV-1a passes with different seeds.
     std::string result;
@@ -84,7 +89,7 @@ Json write(const Source& source) {
 
 std::string artifact(const Shader& shader) {
     Json uniforms = Json::array(), varyings = Json::array(), options = Json::array(),
-         instances = Json::array(), sources = Json::object();
+         instances = Json::array(), buffers = Json::array(), sources = Json::object();
     for (const auto& u : shader.uniforms) {
         Json stages = Json::array();
         if (u.vertex) stages.push_back("vertex");
@@ -101,6 +106,8 @@ std::string artifact(const Shader& shader) {
                            {"low", o.low}, {"high", o.high}});
     for (const auto& i : shader.instances)
         instances.push_back({{"name", i.name}, {"type", name(i.type)}, {"default", i.value}});
+    for (const auto& b : shader.buffers)
+        buffers.push_back({{"name", b.name}, {"layout", b.layout}});
     // Options and stacks are compiled where the game runs, so the sources travel along.
     const auto& program = *shader.program;
     for (const auto& [path, text] : program.sources)
@@ -116,6 +123,8 @@ std::string artifact(const Shader& shader) {
                 {"varyings", varyings},
                 {"options", options},
                 {"instances", instances},
+                {"buffers", buffers},
+                {"element", shader.element},
                 {"file", program.files[0]},
                 {"source", program.sources.at(program.files[0])},
                 {"modules", sources},

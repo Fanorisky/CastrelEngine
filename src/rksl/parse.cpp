@@ -461,8 +461,9 @@ class Parser {
             module.imports.push_back(import());
         module.loc = now().loc;
         if (eat("module")) module.library = true;
+        else if (word("kernel")) module.kernel = true;
         else expect("shader");
-        module.name = identifier(module.library ? "a module name" : "a shader name");
+        module.name = identifier(module.library ? "a module name" : module.kernel ? "a kernel name" : "a shader name");
         expect("{");
         while (!eat("}")) {
             if (eat(";")) continue;
@@ -471,6 +472,11 @@ class Parser {
                 ++next;
                 module.functions.push_back(
                     function(token.text == "vertex" ? Function::Vertex : Function::Fragment));
+                continue;
+            }
+            if (at("compute") && !tokens[next + 1].newline) {
+                ++next;
+                module.functions.push_back(function(Function::Compute));
                 continue;
             }
             if (at("fn")) {
@@ -491,16 +497,20 @@ class Parser {
             else if (word("shared")) {
                 global.shared = true;
                 global.kind = eat("varying") ? Global::Varying : Global::Shared;
-            } else if (word("option")) global.kind = Global::Option;
+            } else if (word("buffer")) global.kind = Global::Buffer;
+            else if (word("option")) global.kind = Global::Option;
             else if (word("instance")) global.kind = Global::Instance;
             else if (!eat("uniform"))
-                error("expected uniform, varying, shared, const, option, instance, struct, fn, vertex fn, "
-                      "fragment fn, or test");
+                error("expected uniform, varying, shared, buffer, const, option, instance, struct, fn, "
+                      "vertex fn, fragment fn, compute fn, or test");
             global.loc = now().loc;
             global.name = identifier("a name");
             if (global.kind != Global::Constant || at(":")) {
                 expect(":");
+                const bool list = global.kind == Global::Buffer;
+                if (list) expect("[");
                 global.declared = type();
+                if (list) expect("]");
             }
             if (global.kind == Global::Constant || global.kind == Global::Option) expect("=");
             else if (at("=") && global.kind == Global::Varying && !global.shared)
@@ -515,7 +525,8 @@ class Parser {
             endStatement();
             module.globals.push_back(std::move(global));
         }
-        if (now().kind != Token::End) error(module.library ? "a file holds one module" : "a file holds one shader");
+        if (now().kind != Token::End) error(module.library ? "a file holds one module"
+                                                      : module.kernel ? "a file holds one kernel" : "a file holds one shader");
         return module;
     }
 };

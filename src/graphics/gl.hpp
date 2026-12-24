@@ -62,7 +62,8 @@ class Program {
     GLuint id;
 
   public:
-    Program(const char* vertex, const char* fragment);
+    // The outputs of the vertex stage to capture are flat integers named out0, out1 and so on.
+    Program(const char* vertex, const char* fragment, int captured = 0);
     Program(const Program&) = delete;
     Program(Program&& other) noexcept : id(std::exchange(other.id, 0)) {}
     Program& operator=(const Program&) = delete;
@@ -261,6 +262,10 @@ class Device {
                   int64_t shader = 0);
     // Draws a whole grid as one quad. The fragment shader looks up the tiles.
     void tiles(const TileGrid& grid, const Placement& at, float opacity, int mode, SDL_Rect clip);
+    // Draws a quad many times with a shader that places the copies. The corners start at the
+    // origin of the placement.
+    void many(int64_t shader, int64_t handle, int count, float w, float h, std::array<uint8_t, 4> color,
+              const Placement& at, int mode, SDL_Rect clip);
     GLuint texture(int64_t handle) const;
     GLuint white() const { return blank; }
     // Whether unsubmitted work uses a shader.

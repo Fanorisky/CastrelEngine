@@ -1,0 +1,11 @@
+// What FlockCubes draws, for one object.
+shader FlockCube {
+    uniform place: Vec3
+    uniform light: Float
+    vertex fn main(input: SurfaceVertex) -> Vec3 { return input.position + place }
+    fragment fn main(input: SurfaceInput) -> Surface {
+        var surface = input.surface
+        surface.color *= light
+        return surface
+    }
+}

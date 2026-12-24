@@ -26,7 +26,35 @@ def run(*args, status=0, **env):
 
 SPRITE = "fragment fn main(input: SpriteInput) -> Vec4 { %s }"
 WHITE = SPRITE % "return Vec4(1)"
+KERNEL = "compute fn main(value: Float, index: Int) -> Float { %s }"
+KEEP = KERNEL % "return value"
 REJECTED = [
+    ("kernel A { }", "1:1: the kernel needs a compute fn main"),
+    ("kernel A { %s }" % WHITE, "a kernel only has a compute stage"),
+    ("shader A { %s\n%s }" % (KEEP, WHITE), "a compute stage belongs in a kernel"),
+    ("kernel A { %s } kernel B {}" % KEEP, "a file holds one kernel"),
+    ("kernel A { compute fn main(value: Float) -> Float { return value } }", "an element and its index as Int"),
+    ("kernel A { compute fn main(value: Float, index: Int) -> Int { return index } }", "returns the next Float"),
+    ("kernel A { compute fn main(value: Float[33], index: Int) -> Float[33] { return value } }",
+     "an element holds up to 32 numbers"),
+    ("kernel A { varying a: Vec2\n%s }" % KEEP, "1:20: a kernel has uniforms, buffers"),
+    ("kernel A { shared a: Vec2\n%s }" % KEEP, "a kernel has uniforms, buffers"),
+    ("kernel A { instance a: Vec2\n%s }" % KEEP, "a kernel has uniforms, buffers"),
+    ("kernel A { uniform texture: Sampler2D\n%s }" % KEEP, "binds no 'texture' for a kernel"),
+    ("kernel A { %s }" % (KERNEL % "return ddx(value)"), "ddx() only works in the fragment stage"),
+    ("kernel A { %s }" % (KERNEL % "discard"), "discard only works in the fragment stage"),
+    ("kernel A { %s }" % (KERNEL % "return float(engine.instance)"), "belongs to sprite and surface shaders"),
+    ("kernel A { buffer b: [Float]\n%s }" % (KERNEL % "b[index] = 1.0\nreturn value"),
+     "a kernel returns the next value of its own element"),
+    ("kernel A { buffer b: [Float]\n%s }" % (KERNEL % "return b"), "read an element of 'b' with [], or its length"),
+    ("kernel A { buffer b: [Float]\n%s }" % (KERNEL % "return b[0.5]"), "an index needs Int"),
+    ("kernel A { buffer b: [Float]\n%s }" % (KERNEL % "return b.size"), "a buffer has a length and elements"),
+    ("kernel A { buffer b: [Float]\nconst C = b[0]\n%s }" % KEEP, "a constant cannot read a buffer"),
+    ("kernel A { buffer b: Float\n%s }" % KEEP, "expected '['"),
+    ("kernel A { buffer b: [Sampler2D]\n%s }" % KEEP, "'b' cannot have type Sampler2D"),
+    ("kernel A { buffer a: [Int]\nbuffer b: [Int]\nbuffer c: [Int]\n%s }" % KEEP, "3:8: a shader has up to 2 buffers"),
+    ("shader A { %s\ntest \"a\" { run([1.0]) } }" % WHITE, "run() needs a kernel"),
+    ("kernel A { %s\ntest \"a\" { run([Vec2(1)]) } }" % KEEP, "run() needs Float[1], not Vec2[1]"),
     ("", "expected 'shader'"),
     ("shader A { fn f() {} }", "1:1: the shader needs a fragment fn main"),
     ("shader A { %s" % WHITE, "expected uniform, varying"),
@@ -87,7 +115,7 @@ REJECTED = [
      "a shared value that is not a varying only works in the fragment stage"),
     ("shader A { shared varying a: Float\nfragment fn main(input: ScreenInput) -> Vec4 { return Vec4(a) } }",
      "1:27: a screen shader has no varyings"),
-    ("shader A { %s }" % (SPRITE % "return Vec4(engine.speed)"), "engine has time, delta and canvas"),
+    ("shader A { %s }" % (SPRITE % "return Vec4(engine.speed)"), "engine has time, delta, canvas and instance"),
     ("shader A { %s }" % (SPRITE % "assert(true)\nreturn Vec4(1)"), "assert() only works in a test"),
     ("shader A { %s\ntest \"a\" { discard } }" % WHITE, "a test cannot discard"),
     ("shader A { %s\ntest \"a\" { let x = ddx(1.0) } }" % WHITE, "ddx() does not work in a test"),
@@ -402,6 +430,31 @@ def stacks(assets):
     assert any(r > 60 for r, g, b in colors if g < 30) and any(r < 30 < b for r, g, b in colors)
 
 
+def kernels(assets):
+    source = repo / "tests/cases/shader_kernel.rook"
+
+    def values(renderer, **env):
+        lines = run(rook, "run", source, "--headless", "--renderer", renderer, "--assets", assets, "--",
+                    "values", **env).stdout.split()
+        return list(map(float, lines))
+
+    gpu, cpu = values("gl"), values("software")
+    assert len(gpu) == len(cpu) == 3000 * 8 and len(set(gpu)) > 5000
+    assert gpu == values("gl", CASTREL_SHADER_PROFILE="gles300")
+    for i, (a, b) in enumerate(zip(gpu, cpu)):
+        assert a == b if i % 8 in (4, 5) else abs(a - b) <= 1e-5 * max(1, abs(b)), (i, a, b)
+
+    def draw(mode, renderer="gl", **env):
+        return frame((rook, "run", source), renderer, assets, "--", mode, frames=4, **env)
+
+    for many, single in (("dots", "dot"), ("both", "one"), ("cubes", "cube")):
+        image = draw(many)
+        assert len(image.getcolors(99999)) >= 8 and close(image, draw(single), 1), many
+        assert close(image, draw(many, CASTREL_SHADER_PROFILE="gles300"), 1), many
+        assert close(image, draw(many, CASTREL_LOSE_CONTEXT="2"), 0), many
+        draw(many, "software")
+
+
 def folding(assets):
     """Compare constants that the compiler calculates with the same arithmetic on the GPU."""
     random = __import__("random").Random(7)
@@ -483,6 +536,25 @@ def misuse(assets):
         ('shader.stack([shader.load("flash.rksl"), shader.load("plain.rksl")])', "'Plain' would hide the result"),
         ('shader.load("blur.rksl").setInt("taps", 9)', "blur.rksl: the option 'taps' goes from 1 to 8"),
         ('shader.load("blur.rksl").setFloat("taps", 1)', "option 'taps' is Int, not Float"),
+        ('shader.load("flock.rksl").use()', "flock.rksl is a kernel, not a sprite shader"),
+        ('let s = shader.load("shift.rksl"); s.run(shader.load("flock.rksl").createBuffer(1))',
+         "shift.rksl is a sprite shader, not a kernel"),
+        ('shader.stack([shader.load("flock.rksl")])', "a stack cannot hold kernels"),
+        ('let f = shader.load("flock.rksl"); f.run(f.createBuffer(2, "weights"))',
+         "changes elements of (Float, Float, Float, Float, Int, Bool, Float, Float), not (Float)"),
+        ('let f = shader.load("flock.rksl"); f.setBuffer("weights", f.createBuffer(2))',
+         "the elements of 'weights' are (Float), not (Float, Float"),
+        ('let f = shader.load("flock.rksl"); f.setBuffer("other", f.createBuffer(2))', "no buffer 'other'"),
+        ('shader.load("flockdots.rksl").createBuffer(4)', "name a buffer"),
+        ('shader.load("flock.rksl").createBuffer(0)', "holds 1 to 2097152"),
+        ('shader.load("flock.rksl").createBuffer(9000000)', "holds 1 to 2097152"),
+        ('shader.load("flock.rksl").createBuffer(2).write([1.0])', "each element of this buffer has 8 numbers"),
+        ('shader.load("flock.rksl").createBuffer(2, "weights").write([1.0], 2)', "past the 2 of the buffer"),
+        ('shader.load("flock.rksl").createBuffer(1).write([1.0, 1.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0])', "is an Int"),
+        ('let b = shader.load("flock.rksl").createBuffer(1); let c = shader.Buffer(b.handle, 1); b.dispose(); c.read()',
+         "invalid buffer handle"),
+        ('shader.load("shift.rksl").drawMany(0, 5, 1, 1)', "every copy would land in one place"),
+        ('shader.load("flockcubes.rksl").drawMany(0, 5, 1, 1)', "is a surface shader, not a sprite shader"),
         ('shader.load("wave.rksl").setInstanceFloat("lift", 1)', "no instance value 'lift'"),
         ('shader.load("wave.rksl").setInstanceVec2("shift", 1, 2)', "instance value 'shift' is Float"),
         ('shader.load("features.rksl").setArray("palette", [1.0])', "wrong number of values"),
@@ -585,6 +657,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-shader-") as directory:
     sprites(assets)
     surfaces(assets)
     stacks(assets)
+    kernels(assets)
     folding(assets)
     misuse(assets)
     reload(assets)

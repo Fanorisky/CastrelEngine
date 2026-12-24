@@ -1,0 +1,17 @@
+// Draws the particles of Flock.
+import "lib/particle.rksl"
+
+shader FlockDots {
+    buffer particles: [Particles.Particle]
+    varying light: Float
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let particle = particles[engine.instance]
+        light = select(particle.bright, 1.0, 0.5)
+        return input.position + particle.position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let stripes = float(engine.instance % 3) / 2
+        return Vec4(input.pixel.rgb * light * Vec3(1, stripes, 1 - stripes), input.pixel.a)
+    }
+}

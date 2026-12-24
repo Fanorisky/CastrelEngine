@@ -55,7 +55,7 @@ GLint location(const Program& p, const char* name, bool complete) {
 } // namespace
 Pipeline::Pass::Pass(const Program& p, bool complete)
     : matrix(location(p, "viewProjection", complete)), textured(location(p, "textured", complete)),
-      alphaMode(location(p, "alphaMode", complete)) {
+      alphaMode(location(p, "alphaMode", complete)), many(glGetUniformLocation(p.name(), "castrelMany")) {
     p.use();
     glUniform1i(location(p, "baseMap", complete), 0);
 }
@@ -177,7 +177,8 @@ void Pipeline::batches(const View& frame, bool casting) {
             if (!(casting ? draw.shadow : draw.visible)) continue;
             staging.push_back(draw.instance);
             if (draw.own >= 0) ownStaging.push_back(frame.own[size_t(draw.own)]);
-        } while (i < frame.draws.size() && frame.draws[i].mesh == first.mesh &&
+        } while (!first.many && i < frame.draws.size() && !frame.draws[i].many &&
+                 frame.draws[i].mesh == first.mesh &&
                  frame.draws[i].maps == first.maps);
         if (staging.empty()) continue;
         const auto& mesh = *first.mesh->gpu;
@@ -218,14 +219,27 @@ void Pipeline::batches(const View& frame, bool casting) {
             glPolygonMode(GL_FRONT_AND_BACK, first.maps.wireframe ? GL_LINE : GL_FILL);
 #endif
         }
-        glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr,
-                                GLsizei(staging.size()));
+        const auto copies = first.many ? size_t(first.many) : staging.size();
+        // Every copy reads the one object in the buffer.
+        const auto step = [&](GLuint copiesPerObject) {
+            for (GLuint at = 3; at <= 14; ++at)
+                glVertexAttribDivisor(at, copiesPerObject);
+        };
+        if (first.many) {
+            step(GLuint(first.many));
+            glUniform1i(pass->many, first.many);
+        }
+        glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, GLsizei(copies));
+        if (first.many) {
+            step(1);
+            glUniform1i(pass->many, 0);
+        }
         ++device.stats.draws;
-        device.stats.triangles += size_t(mesh.count / 3) * staging.size();
+        device.stats.triangles += size_t(mesh.count / 3) * copies;
         if (casting)
             ++device.stats.shadowDraws;
         else
-            device.stats.models += staging.size();
+            device.stats.models += copies;
     }
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);

@@ -48,7 +48,7 @@ try {
     await page.addInitScript(() => {
       // The canvas is mirrored, so x counts from the right.
       const points = { sprite: [100, 20], surface: [60, 32], main: [35, 20], loop: [15, 20],
-        stack: [105, 50] };
+        stack: [105, 50], kernel: [55, 50], copies: [80, 50] };
       globalThis.__onCastrelFrame = (info, canvas) => {
         const gl = canvas.getContext('webgl2');
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
@@ -63,7 +63,8 @@ try {
     });
     await page.goto(server.url + query);
     const green = '0,255,0';
-    const expected = { sprite: green, surface: '255,0,255', main: green, loop: green, stack: green };
+    const expected = { sprite: green, surface: '255,0,255', main: green, loop: green, stack: green,
+      kernel: green, copies: green };
     try {
       await page.waitForFunction((wanted) => {
         const colors = globalThis.__colors;

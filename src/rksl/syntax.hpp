@@ -39,7 +39,7 @@ struct Param {
     Loc loc;
 };
 struct Function {
-    enum Stage { Helper, Vertex, Fragment, Test };
+    enum Stage { Helper, Vertex, Fragment, Compute, Test };
     Stage stage = Helper;
     std::string name;
     Loc loc;
@@ -48,7 +48,7 @@ struct Function {
     Block body{};
 };
 struct Global {
-    enum Kind { Uniform, Constant, Varying, Option, Instance, Shared };
+    enum Kind { Uniform, Constant, Varying, Option, Instance, Shared, Buffer };
     Kind kind;
     std::string name;
     Loc loc;
@@ -71,6 +71,7 @@ struct Module {
     std::string name;
     Loc loc;
     bool library = false; // module rather than shader.
+    bool kernel = false;
     std::vector<Import> imports{};
     std::vector<Struct> structs{};
     std::vector<Global> globals{};

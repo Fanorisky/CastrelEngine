@@ -125,6 +125,24 @@ using Fn_glVertexAttribDivisor = void(APIENTRY*)(GLuint index, GLuint divisor);
 Fn_glVertexAttribDivisor pfn_glVertexAttribDivisor = nullptr;
 using Fn_glVertexAttribPointer = void(APIENTRY*)(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer);
 Fn_glVertexAttribPointer pfn_glVertexAttribPointer = nullptr;
+using Fn_glBeginTransformFeedback = void(APIENTRY*)(GLenum mode);
+Fn_glBeginTransformFeedback pfn_glBeginTransformFeedback = nullptr;
+using Fn_glEndTransformFeedback = void(APIENTRY*)(void);
+Fn_glEndTransformFeedback pfn_glEndTransformFeedback = nullptr;
+using Fn_glTransformFeedbackVaryings = void(APIENTRY*)(GLuint program, GLsizei count, const GLchar* const* varyings, GLenum mode);
+Fn_glTransformFeedbackVaryings pfn_glTransformFeedbackVaryings = nullptr;
+using Fn_glBindBufferBase = void(APIENTRY*)(GLenum target, GLuint index, GLuint buffer);
+Fn_glBindBufferBase pfn_glBindBufferBase = nullptr;
+using Fn_glBufferSubData = void(APIENTRY*)(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
+Fn_glBufferSubData pfn_glBufferSubData = nullptr;
+using Fn_glDrawArraysInstanced = void(APIENTRY*)(GLenum mode, GLint first, GLsizei count, GLsizei instancecount);
+Fn_glDrawArraysInstanced pfn_glDrawArraysInstanced = nullptr;
+using Fn_glMapBufferRange = void*(APIENTRY*)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+Fn_glMapBufferRange pfn_glMapBufferRange = nullptr;
+using Fn_glUnmapBuffer = GLboolean(APIENTRY*)(GLenum target);
+Fn_glUnmapBuffer pfn_glUnmapBuffer = nullptr;
+using Fn_glVertexAttribIPointer = void(APIENTRY*)(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
+Fn_glVertexAttribIPointer pfn_glVertexAttribIPointer = nullptr;
 
 void* requireProc(const char* name) {
     void* proc = reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
@@ -190,6 +208,15 @@ void castrelLoadGL() {
     pfn_glUseProgram = reinterpret_cast<Fn_glUseProgram>(requireProc("glUseProgram"));
     pfn_glVertexAttribDivisor = reinterpret_cast<Fn_glVertexAttribDivisor>(requireProc("glVertexAttribDivisor"));
     pfn_glVertexAttribPointer = reinterpret_cast<Fn_glVertexAttribPointer>(requireProc("glVertexAttribPointer"));
+    pfn_glBeginTransformFeedback = reinterpret_cast<Fn_glBeginTransformFeedback>(requireProc("glBeginTransformFeedback"));
+    pfn_glEndTransformFeedback = reinterpret_cast<Fn_glEndTransformFeedback>(requireProc("glEndTransformFeedback"));
+    pfn_glTransformFeedbackVaryings = reinterpret_cast<Fn_glTransformFeedbackVaryings>(requireProc("glTransformFeedbackVaryings"));
+    pfn_glBindBufferBase = reinterpret_cast<Fn_glBindBufferBase>(requireProc("glBindBufferBase"));
+    pfn_glBufferSubData = reinterpret_cast<Fn_glBufferSubData>(requireProc("glBufferSubData"));
+    pfn_glDrawArraysInstanced = reinterpret_cast<Fn_glDrawArraysInstanced>(requireProc("glDrawArraysInstanced"));
+    pfn_glMapBufferRange = reinterpret_cast<Fn_glMapBufferRange>(requireProc("glMapBufferRange"));
+    pfn_glUnmapBuffer = reinterpret_cast<Fn_glUnmapBuffer>(requireProc("glUnmapBuffer"));
+    pfn_glVertexAttribIPointer = reinterpret_cast<Fn_glVertexAttribIPointer>(requireProc("glVertexAttribIPointer"));
 }
 
 void APIENTRY castrel_glActiveTexture(GLenum texture) { pfn_glActiveTexture(texture); }
@@ -248,4 +275,13 @@ void APIENTRY castrel_glUniformMatrix4fv(GLint location, GLsizei count, GLboolea
 void APIENTRY castrel_glUseProgram(GLuint program) { pfn_glUseProgram(program); }
 void APIENTRY castrel_glVertexAttribDivisor(GLuint index, GLuint divisor) { pfn_glVertexAttribDivisor(index, divisor); }
 void APIENTRY castrel_glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer) { pfn_glVertexAttribPointer(index, size, type, normalized, stride, pointer); }
+void APIENTRY castrel_glBeginTransformFeedback(GLenum mode) { pfn_glBeginTransformFeedback(mode); }
+void APIENTRY castrel_glEndTransformFeedback(void) { pfn_glEndTransformFeedback(); }
+void APIENTRY castrel_glTransformFeedbackVaryings(GLuint program, GLsizei count, const GLchar* const* varyings, GLenum mode) { pfn_glTransformFeedbackVaryings(program, count, varyings, mode); }
+void APIENTRY castrel_glBindBufferBase(GLenum target, GLuint index, GLuint buffer) { pfn_glBindBufferBase(target, index, buffer); }
+void APIENTRY castrel_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) { pfn_glBufferSubData(target, offset, size, data); }
+void APIENTRY castrel_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount) { pfn_glDrawArraysInstanced(mode, first, count, instancecount); }
+void* APIENTRY castrel_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) { return pfn_glMapBufferRange(target, offset, length, access); }
+GLboolean APIENTRY castrel_glUnmapBuffer(GLenum target) { return pfn_glUnmapBuffer(target); }
+void APIENTRY castrel_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer) { pfn_glVertexAttribIPointer(index, size, type, stride, pointer); }
 #endif

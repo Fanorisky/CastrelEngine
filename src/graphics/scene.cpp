@@ -239,6 +239,10 @@ void Scene::pop() {
     if (transforms.size() <= 1) throw std::runtime_error("unbalanced scene transform");
     transforms.pop_back();
 }
+void Scene::many(int count) {
+    requirePass();
+    copies = count;
+}
 void Scene::billboard(Vec3 position, float size, const Material& material) {
     requirePass();
     if (!position.valid() || !(size > 0 && size <= 1.e5f))
@@ -283,11 +287,17 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
     material.validate();
     transform.validate();
     if (material.shader && device) device->shading->require(material.shader, rksl::Kind::Surface);
+    // The software renderer cannot place the copies.
+    if (copies && !device) return;
+    if (copies) {
+        if (!material.shader) throw std::runtime_error("copies need a material with a shader");
+        device->shading->requireMany(material.shader);
+    }
     auto center = transform.point(mesh.bounds.center);
     auto radius = mesh.bounds.radius * transform.radiusScale();
-    bool visible = cameraVolume->visible({center, radius});
+    bool visible = copies || cameraVolume->visible({center, radius});
     bool shadow = material.castsShadow && material.alphaMode != Blend && sunVolume &&
-                  sunVolume->visible({center, radius});
+                  (copies || sunVolume->visible({center, radius}));
     if (!visible) ++(device ? device->stats : previewStats).culled;
     if (!visible && !shadow) return;
     if (frame.draws.size() >= 1000000) throw std::runtime_error("scene instance limit exceeded");
@@ -309,7 +319,7 @@ void Scene::queue(int64_t handle, size_t partIndex, const Mesh& mesh, const Matr
                            {transform, material.albedo, material.emission, material.roughness,
                             material.metallic, material.repeat, material.emissive, material.opacity,
                             material.cutoff, material.normalScale, material.occlusionStrength},
-                           own});
+                           own, copies});
 }
 void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMaterial,
                  bool wireframe) {
@@ -347,6 +357,7 @@ void Scene::end() {
     else
         preview();
     frame.draws.clear();
+    copies = 0;
     active = false;
 }
 void Scene::preview() {

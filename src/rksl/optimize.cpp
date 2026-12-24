@@ -60,6 +60,18 @@ std::vector<Param> Program::fields(Type type) const {
         return {};
     }
 }
+std::string Program::layout(Type type) const {
+    if (type == Type::Int) return "i";
+    if (type == Type::Bool) return "b";
+    const auto* own = compound(type);
+    if (!own) return std::string(size_t(size(type)), 'f');
+    std::string result;
+    for (int i = 0; i < own->count; ++i)
+        result += layout(own->element);
+    for (const auto& field : own->fields)
+        result += layout(field.type);
+    return result;
+}
 std::string Program::where(Loc at) const {
     return files[size_t(at.file)] + ":" + std::to_string(at.line) + ":" + std::to_string(at.column);
 }
@@ -311,8 +323,11 @@ void analyze(Program& program) {
     program.usedVaryings.assign(program.varyings.size(), false);
     program.usedInstances.assign(program.instances.size(), false);
     program.cutout = false;
+    program.many = false;
     for (auto& u : program.uniforms)
         u.vertex = u.fragment = false;
+    for (auto& b : program.buffers)
+        b.vertex = b.fragment = false;
     for (auto& layer : program.layers) {
         layer.texture = layer.pixel = false;
         for (const bool vertex : {true, false})
@@ -322,6 +337,11 @@ void analyze(Program& program) {
                     if (n.op == Op::Uniform) {
                         auto& u = program.uniforms[size_t(n.id)];
                         (vertex ? u.vertex : u.fragment) = true;
+                    } else if (n.op == Op::Fetch || n.op == Op::Count) {
+                        auto& b = program.buffers[size_t(n.id)];
+                        (vertex ? b.vertex : b.fragment) = true;
+                    } else if (n.op == Op::Engine) {
+                        program.many |= n.id == Object;
                     } else if (n.op == Op::Texture) {
                         if (!layer.texture) layer.textureAt = program.where(n.loc);
                         layer.texture = true;
@@ -387,7 +407,7 @@ void shareSamples(Function& f) {
     auto fixed = [&](const NodePtr& node) {
         bool result = true;
         each(node, [&](const Node& n) {
-            result &= n.op != Op::Call && n.op != Op::Shared && !(n.op == Op::Local && changing.contains(n.id));
+            result &= n.op != Op::Call && n.op != Op::Shared && n.op != Op::Fetch && !(n.op == Op::Local && changing.contains(n.id));
             result &= n.op != Op::Builtin || pure(n);
         });
         return result;
@@ -628,7 +648,7 @@ class Handover {
 void append(Program& to, const Program& from, int layer) {
     const int types = int(to.types.size()), constants = int(to.constants.size()),
               uniforms = int(to.uniforms.size()),
-              instances = int(to.instances.size()), functions = int(to.functions.size()),
+              instances = int(to.instances.size()), buffers = int(to.buffers.size()), functions = int(to.functions.size()),
               files = int(to.files.size());
     // Shared values with one name are one value.
     const auto differs = [&](const std::string& name, const std::string& what) {
@@ -672,6 +692,8 @@ void append(Program& to, const Program& from, int layer) {
                                     copy->id += n->op == Op::Constant   ? constants
                                                 : n->op == Op::Uniform  ? uniforms
                                                 : n->op == Op::Instance ? instances
+                                                : n->op == Op::Fetch    ? buffers
+                                                : n->op == Op::Count    ? buffers
                                                 : n->op == Op::Call     ? functions
                                                                         : 0;
                                     if (n->op == Op::Shared) copy->id = sharedIds[size_t(n->id)];
@@ -704,6 +726,13 @@ void append(Program& to, const Program& from, int layer) {
         u.symbol = "u" + (layer ? std::to_string(layer) : std::string()) + "_" + u.name;
         to.uniforms.push_back(std::move(u));
     }
+    for (auto b : from.buffers) {
+        b.layer = layer;
+        b.element = type(b.element);
+        b.symbol = "b" + (layer ? std::to_string(layer) : std::string()) + "_" + b.name;
+        to.buffers.push_back(std::move(b));
+    }
+    to.element = type(from.element);
     for (auto i : from.instances) {
         i.layer = layer;
         to.instances.push_back(std::move(i));
@@ -742,10 +771,16 @@ void limits(const Program& program) {
             throw std::runtime_error("this stack has more than " + std::to_string(limit) + " " + what +
                                      " with the shader '" + program.layers[size_t(layer - program.first)].name + "'");
     };
+    int buffers = 0;
+    for (const auto& b : program.buffers) {
+        if (!b.vertex && !b.fragment) continue;
+        check(++buffers, maxBuffers, b.layer, "buffers");
+        ++samplers;
+    }
     for (const auto& u : program.uniforms) {
         if (!u.vertex && !u.fragment) continue;
         const int layer = u.layer;
-        check(samplers += isSampler(u.type), maxSamplers, layer, "samplers");
+        check(samplers += isSampler(u.type), maxSamplers, layer, "samplers and buffers");
         check(++uniforms, maxUniforms, layer, "uniforms");
         check(vectors += u.count * (isMatrix(u.type) ? width(u.type) : 1), maxArrayVectors, layer,
               "vectors in arrays");
@@ -761,6 +796,9 @@ Shader finish(const Program& program) {
     for (size_t i = 0; i < program.varyings.size(); ++i)
         if (program.usedVaryings[i]) shader.varyings.push_back(program.varyings[i]);
     shader.instances = program.instances;
+    shader.buffers = program.buffers;
+    shader.element = program.kind == Kind::Kernel ? program.layout(program.element) : std::string();
+    shader.many = program.many;
     shader.cutout = program.cutout;
     for (const auto& layer : program.layers) {
         shader.texture |= layer.texture;
@@ -804,7 +842,7 @@ class Meter {
             return total + call(node->id, std::move(passed));
         }
         const bool builtin = node->op == Op::Builtin;
-        if (builtin && Fn(node->id) == Fn::Sample) ++total.samples;
+        if ((builtin && Fn(node->id) == Fn::Sample) || node->op == Op::Fetch) ++total.samples;
         else if (builtin || node->op == Op::Binary || node->op == Op::Negate || node->op == Op::Not)
             total.operations += std::max(1, components(node->type));
         return total;
@@ -861,6 +899,7 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
             throw std::runtime_error("a stack cannot mix the " + std::string(name(kind)) + " shader '" +
                                      layers[0].shader->name + "' and the " + name(shader.kind) +
                                      " shader '" + shader.name + "'");
+        if (kind == Kind::Kernel && layers.size() > 1) throw std::runtime_error("a stack cannot hold kernels");
         const bool last = i + 1 == layers.size();
         if (kind == Kind::Surface && !last && fragment.result == Type::Vec4)
             throw std::runtime_error(program.where(fragment.loc) + ": '" + shader.name +
@@ -925,6 +964,9 @@ Shader compile(std::string_view source, const std::string& file, const Reader& r
     shader.key = key(all);
     shader.program = std::move(program);
     return shader;
+}
+void run(const Layer& kernel, const Workload& work, std::span<int32_t> elements) {
+    ir::runKernel(ir::specialize(*kernel.shader->program, kernel.options, &kernel.channels), work, elements);
 }
 std::vector<std::string> imports(const Shader& shader) {
     std::vector<std::string> result;

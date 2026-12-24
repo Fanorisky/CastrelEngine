@@ -36,7 +36,7 @@ add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.c
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp
-    src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
+    src/graphics/compute.cpp src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
 if(WIN32)
     target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)
 endif()

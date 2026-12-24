@@ -1,5 +1,6 @@
 #pragma once
 #include "../rksl/rksl.hpp"
+#include "compute.hpp"
 #include "gl.hpp"
 #include <map>
 #include <memory>
@@ -16,6 +17,9 @@ class Shading {
         std::vector<GLint> locations{};
         GLint area = -1; // The canvas scale of sprites or the canvas size of screens.
         GLint time = -1, delta = -1, canvas = -1;
+        GLint many = -1, origin = -1, axes = -1;
+        // The image and the length of every buffer.
+        std::vector<std::pair<GLint, GLint>> buffers{};
         // Whose values the GL program holds.
         std::vector<uint64_t> applied{};
         uint64_t tick = 0;
@@ -53,6 +57,7 @@ class Shading {
         std::shared_ptr<Cube> cube{};
         std::string channels{};
     };
+    using Pixels = std::function<rksl::Picture(int64_t image)>;
     using Passes = std::vector<Program>;
     struct Instance;
     using Layers = std::vector<std::shared_ptr<Instance>>;
@@ -60,6 +65,7 @@ class Shading {
         std::shared_ptr<Asset> asset{}; // Empty for stacks.
         std::map<std::string, Value, std::less<>> values{};
         std::map<std::string, std::vector<double>, std::less<>> own{};
+        std::map<std::string, std::shared_ptr<Storage>, std::less<>> buffers{};
         rksl::Options options{};
         uint64_t revision = 0;
         Layers layers{}; // Empty for single shaders.
@@ -75,6 +81,7 @@ class Shading {
     std::map<int64_t, std::shared_ptr<Asset>> assets;
     std::map<int64_t, std::shared_ptr<Instance>> instances;
     std::map<std::string, Cached> cache;
+    Pixels pixels;
     int64_t nextAsset = 1, nextInstance = 1;
     uint64_t revisions = 0, uses = 0, tick = 1;
     float time = 0, delta = 0;
@@ -83,7 +90,9 @@ class Shading {
         Samplers();
     };
     std::optional<Samplers> samplers;
-    std::optional<Texture> whiteCube;
+    std::optional<Texture> whiteCube, noElements;
+    std::map<int64_t, std::shared_ptr<Storage>> storages;
+    int64_t nextStorage = 1;
 
     void link(Program&) const;
     std::shared_ptr<Passes> build(std::span<Instance* const> layers);
@@ -102,9 +111,12 @@ class Shading {
   public:
     static constexpr GLuint firstUnit = 6;
     ~Shading();
-    void open(Device*);
+    // Kernels read images through the callback where there is no device.
+    void open(Device*, Pixels);
     // The time that shaders read as engine.time and engine.delta.
     void clock(double time, double delta);
+    // The canvas for kernels that run without a device.
+    int width = 0, height = 0;
     // Links every program again after the device recovered from a lost context.
     void restore();
     int64_t store(rksl::Shader, std::string file, int64_t replace = 0);
@@ -129,6 +141,14 @@ class Shading {
     // Changes a value of whatever is drawn next, in every layer that has it. Without a name, all return to their defaults.
     void setOwn(int64_t instance, std::string_view name, std::vector<double>);
     Own own(int64_t instance);
+    // Room for elements like those of a buffer of the shader, or like those that a kernel changes.
+    int64_t createBuffer(int64_t instance, std::string_view name, int64_t count);
+    Storage& buffer(int64_t id) const;
+    void freeBuffer(int64_t id);
+    void setBuffer(int64_t instance, std::string_view name, int64_t buffer);
+    // Replaces every element of a buffer by what the kernel returns for it.
+    void run(int64_t kernel, int64_t buffer);
+    void requireMany(int64_t instance);
     size_t passes(int64_t instance) { return resolve(get(instance)).size(); }
     // Selects the GL program with the values and textures of an instance.
     Program& bind(int64_t instance, bool depth = false, size_t pass = 0);

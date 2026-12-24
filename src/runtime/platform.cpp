@@ -304,6 +304,25 @@ struct Game final : Platform {
         if (gpu) gpu->activate();
         shading.setCube(a[0].i, cv_chars(a[1]), images, size, a[3].i);
     }
+    void writeBuffer(const CvValue* a) {
+        std::vector<double> numbers;
+        const auto& values = static_cast<HeapObject*>(a[2].obj)->values;
+        numbers.reserve(values.size());
+        for (const auto& value : values)
+            numbers.push_back(value.f);
+        shading.buffer(a[0].i).write(a[1].i, numbers);
+    }
+    CvValue readBuffer(CvContext* ctx, int64_t id) {
+        std::vector<CvValue> values;
+        for (const double number : shading.buffer(id).read())
+            values.push_back(cv_float(number));
+        return cv_array(ctx, int(values.size()), values.data());
+    }
+    void drawMany(const CvValue* a) {
+        shading.require(a[0].i, castrel::rksl::Kind::Sprite);
+        shading.requireMany(a[0].i);
+        drawing.many(a[0].i, a[1].i, dim(a[2].i, 0, 1 << 24), a[3].f, a[4].f, uint32_t(a[5].i), a[6].f);
+    }
     void setShaderOwn(const CvValue* a) {
         std::vector<double> numbers;
         for (const auto& value : static_cast<HeapObject*>(a[2].obj)->values)
@@ -957,7 +976,10 @@ struct Game final : Platform {
         // Keep the system bars off the game canvas in landscape.
         if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
-        shading.open(gpu.get());
+        shading.open(gpu.get(), [this](int64_t id) {
+            const auto& image = drawing.image(id);
+            return castrel::rksl::Picture{image.width, image.height, image.pixels.data()};
+        });
         if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
         if (!opts.headless) input.attach(win.get());
@@ -1023,6 +1045,8 @@ struct Game final : Platform {
         lastPresent = now;
         const double step = opts.headless || !opts.input.empty() ? 1.0 / fixedHz : elapsedMillis / 1000;
         shading.clock(shaderTime += step, step);
+        shading.width = baseWidth;
+        shading.height = baseHeight;
         audio.advance(1.0 / fixedHz);
         ++frame;
         poll();

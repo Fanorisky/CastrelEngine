@@ -1,0 +1,41 @@
+// Moves particles between walls, each one drawn to the next.
+import "lib/particle.rksl"
+
+kernel Flock {
+    uniform size: Vec2 = Vec2(160, 100)
+    uniform ground: Sampler2D
+    uniform mask: Channel
+    option pull: Bool = true
+    buffer others: [Particles.Particle]
+    buffer weights: [Float]
+
+    fn bounce(at: Float, speed: Float, limit: Float) -> Float {
+        return select(at < 0 || at > limit, -speed, speed)
+    }
+    compute fn main(particle: Particles.Particle, index: Int) -> Particles.Particle {
+        var next = particle
+        if pull && others.length > 0 {
+            let other = others[(index + 1) % others.length]
+            next.velocity += (other.position - particle.position) * 0.01 * weights[index]
+        }
+        next.velocity.x = bounce(particle.position.x, next.velocity.x, size.x)
+        next.velocity.y = bounce(particle.position.y, next.velocity.y, size.y)
+        next.position += next.velocity
+        next.kind = (particle.kind * 7 + index) % 1000003 - 5
+        next.bright = !particle.bright
+        next.turns[index % 2] += sample(ground, particle.position / size).r + sample(mask, Vec2(0.75, 0.5)) * 0.5
+        return next
+    }
+    test "moves" {
+        let start = Particles.Particle(Vec2(1, 2), Vec2(3, 4), 1, false, [0.0, 0.0])
+        others = [start, start]
+        weights = [1.0]
+        let after = run([start, Particles.Particle(Vec2(-1, 2), Vec2(-3, 4), 1, true, [0.0, 0.0])])
+        assert(after[0].position == Vec2(4, 6))
+        assert(near(after[1].velocity, Vec2(2.98, 4)))
+        assert(after[1].kind == 3 && !after[1].bright && after[0].bright)
+        assert(after[1].turns[1] == 1.5)
+        others = [start]
+        assert(others.length == 1 && others[7].position.y == 2)
+    }
+}

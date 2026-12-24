@@ -59,6 +59,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_ROOT}/src/graphics/gltf.cpp"
     "${CASTREL_ROOT}/src/graphics/scene.cpp"
     "${CASTREL_ROOT}/src/graphics/pipeline.cpp"
+    "${CASTREL_ROOT}/src/graphics/compute.cpp"
     "${CASTREL_ROOT}/src/graphics/shading.cpp"
     "${CASTREL_ROOT}/src/rksl/parse.cpp"
     "${CASTREL_ROOT}/src/rksl/check.cpp"
