@@ -111,6 +111,7 @@ jobs:
           sleep 10
           adb exec-out screencap -p > check/moonkeep.png
           adb shell pidof org.castrel.moonkeep
+          tests/device.sh build/rook
       - name: Collect emulator logs
         if: failure()
         run: |

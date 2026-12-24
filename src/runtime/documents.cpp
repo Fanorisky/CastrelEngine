@@ -63,15 +63,19 @@ Documents::Data Documents::decode(const fs::path& file) {
     }));
 }
 
-int64_t Documents::open(const std::string& game, const std::string& slot) {
+std::string Documents::directory(const std::string& game) {
     validateName(game);
-    validateName(slot);
     std::unique_ptr<char, decltype(&SDL_free)> dir(SDL_GetPrefPath("Castrel", game.c_str()),
                                                    SDL_free);
     if (!dir) throw std::runtime_error("user data directory unavailable");
+    return dir.get();
+}
+int64_t Documents::open(const std::string& game, const std::string& slot) {
+    const auto dir = directory(game);
+    validateName(slot);
     auto id = next++;
     entries.emplace(
-        id, Entry{std::make_shared<Json>(Json::object()), fs::path(dir.get()) / (slot + ".json")});
+        id, Entry{std::make_shared<Json>(Json::object()), fs::path(dir) / (slot + ".json")});
     return id;
 }
 int64_t Documents::add(Data data, int64_t replace) {

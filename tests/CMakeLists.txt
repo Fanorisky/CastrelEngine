@@ -102,7 +102,7 @@ else()
     message(STATUS "Audio decoder comparison needs libsndfile and libvorbisfile")
 endif()
 
-foreach(suite template game relay graphics input_api audio asset_watch)
+foreach(suite template game relay graphics display input_api audio asset_watch)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300
