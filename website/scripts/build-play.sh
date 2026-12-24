@@ -10,7 +10,9 @@ work="${BUILD_DIR:-/tmp/castrel-play-build}"
 mkdir -p "$work/packs"
 
 BUILD_DIR="$work/web" "$engine/web/build.sh" examples/moonkeep
-cp "$work/web/dist/index.wasm" "$out/runtime.wasm"
+for file in js wasm compat.js compat.wasm; do
+    install -m 644 "$work/web/dist/index.$file" "$out/runtime.$file"
+done
 
 pack() {
     local id=$1 title=$2 source=$3 assets=${4:-}
@@ -20,6 +22,7 @@ pack() {
     "$ROOK_BIN" build "$source" -o "$dir/game.rbc"
     if [[ -n "$assets" ]]; then cp -R $assets "$dir/assets/"; fi
     printf '%s' "$title" > "$dir/title"
+    node "$engine/web/pack.mjs" "$dir/game.rbc" "$dir/assets" "$out/$id.data"
 }
 games="$engine/examples"
 pack moonkeep "Moonkeep" "$games/moonkeep" "$games/moonkeep/assets/."
