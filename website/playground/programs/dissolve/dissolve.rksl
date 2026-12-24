@@ -1,0 +1,14 @@
+// Burns a sprite away along a noise pattern.
+import noise
+
+shader Dissolve {
+    uniform amount: Float = 0.5
+    uniform edge: Vec3 = Vec3(1, 0.5, 0.15)
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let burn = noise.fbm(input.uv * 9, 4) - amount
+        if burn < 0 { discard }
+        let heat = 1 - smoothstep(0, 0.08, burn)
+        return Vec4(mix(input.pixel.rgb, edge * 1.4, heat), input.pixel.a)
+    }
+}

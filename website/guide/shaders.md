@@ -4,6 +4,8 @@ A shader is a small program for the GPU that decides where a shape is and which 
 
 Shaders need [OpenGL](/guide/performance#renderers). The software renderer checks them but draws with the default look, so games still run. `shader.supported()` tells you which one is active.
 
+The [playground](/playground) runs shaders in your browser and shows every edit at once.
+
 ## A shader for sprites
 
 Save this file as `assets/flash.rksl`. It blends a sprite with a color, for example when an enemy is hit.

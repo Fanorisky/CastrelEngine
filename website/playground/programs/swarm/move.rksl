@@ -1,0 +1,19 @@
+// A kernel changes every spark on the graphics card.
+import "spark.rksl"
+import noise
+
+kernel Move {
+    uniform target: Vec2
+    uniform pull: Float = 220
+    uniform chaos: Float = 90
+
+    compute fn main(it: Spark.Spark, index: Int) -> Spark.Spark {
+        var next = it
+        let own = noise.random(Vec2(float(index), 0)) + 0.5
+        next.velocity += normalize(target - it.position + 0.01) * pull * own * engine.delta
+        next.velocity += (noise.random2(Vec2(float(index), engine.time)) - 0.5) * chaos * engine.delta
+        next.velocity *= 1 - 0.6 * engine.delta
+        next.position += next.velocity * engine.delta
+        return next
+    }
+}

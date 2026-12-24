@@ -10,7 +10,12 @@ for (const id of (await readdir(path.join(work, 'packs'))).sort()) {
   packs[id] = {
     title: await readFile(path.join(work, 'packs', id, 'title'), 'utf8'),
     ...(source && { source: createHash('sha256').update(source).digest('hex') }),
-    size: (await stat(path.join(out, id + '.data'))).size
+    size: (await stat(path.join(out, id + '.data'))).size,
+    // The playground takes the files that a program names from these packs.
+    assets: (await readdir(path.join(work, 'packs', id, 'assets'), { recursive: true, withFileTypes: true }))
+      .filter(file => file.isFile())
+      .map(file => path.relative(path.join(work, 'packs', id, 'assets'), path.join(file.parentPath, file.name)))
+      .sort()
   }
 }
 await writeFile(path.join(out, 'packs.json'), JSON.stringify(packs) + '\n')

@@ -1,0 +1,27 @@
+import game
+import game.shader as shader
+
+const COUNT = 30000
+
+fn main() {
+    window(480, 270, "Swarm", 2)
+    let move = shader.load("move.rksl")
+    let look = shader.load("sparks.rksl")
+    let sparks = move.createBuffer(COUNT)
+    let start: [Float] = []
+    for i in 0..COUNT {
+        for value in [random() * 480, random() * 270, 0.0, 0.0] { start.push(value) }
+    }
+    sparks.write(start)
+    look.setBuffer("sparks", sparks)
+
+    while running() {
+        let time = float(frame()) / 60
+        if down("mouse1") { move.setVec2("target", float(mouseX()), float(mouseY())) }
+        else { move.setVec2("target", 240 + sin(time * 0.7) * 150, 135 + sin(time * 1.1) * 80) }
+        clear(0x0c0a18)
+        move.run(sparks)
+        look.drawMany(0, COUNT, 1, 1)
+        present()
+    }
+}

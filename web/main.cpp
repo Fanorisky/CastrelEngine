@@ -4,6 +4,7 @@
 #include <string>
 extern "C" int rook_game_main(int argc, char** argv);
 #else
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <rook/vm.hpp>
@@ -37,6 +38,10 @@ EM_ASYNC_JS(void, castrelWebMountSaves, (), {
         resolve();
     }));
 });
+
+// A page that runs code in progress sets how many instructions a frame may take. A loop that
+// never ends would block the whole tab. Changed assets are then loaded again as well.
+EM_JS(double, castrelWebFrameLimit, (), { return Module.castrelFrameLimit || 0; });
 } // namespace
 
 #ifdef ROOK_EMBEDDED
@@ -52,6 +57,14 @@ int main() {
     return code;
 }
 #else
+namespace {
+const rook::VM* running = nullptr;
+}
+// The page calls this after every frame when it has set a limit.
+extern "C" EMSCRIPTEN_KEEPALIVE void castrelWebFrameDone() {
+    if (running) const_cast<CvContext&>(running->context()).ticks = 0;
+}
+
 int main() {
     try {
         castrelWebMountSaves();
@@ -67,7 +80,11 @@ int main() {
         rook_register_vm_plugins(options);
 #endif
 
+        options.limit = uint64_t(castrelWebFrameLimit());
+        if (options.limit) setenv("ROOK_WATCH", "1", 1);
+
         rook::VM vm(rook::load(source), options);
+        running = &vm;
         return vm.run();
     } catch (const std::exception& error) {
         std::cerr << "Castrel Web fatal error: " << error.what() << '\n';

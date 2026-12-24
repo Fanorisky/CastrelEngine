@@ -1,0 +1,20 @@
+import game
+import game.shader as shader
+
+fn main() {
+    window(320, 180, "Dissolve", 3)
+    let ship = texture("ship.png")
+    let dissolve = shader.load("dissolve.rksl")
+    var time: Float = 0
+    while running() {
+        time += 1.0 / 60
+        var amount = 0.45 + sin(time) * 0.35
+        if mouseX() > 0 { amount = float(mouseX()) / 320 }
+        dissolve.setFloat("amount", amount)
+        clear(0x171633)
+        dissolve.use()
+        blit(ship, 0, 0, 56, 24, 48, 42, 4, false)
+        shader.reset()
+        present()
+    }
+}

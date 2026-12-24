@@ -26,15 +26,20 @@ canvas.getContext = function (type, attributes) {
 const status = document.getElementById('status')
 const label = document.getElementById('label')
 const bar = document.getElementById('bar')
-const id = new URLSearchParams(location.search).get('game') || 'moonkeep'
+const query = new URLSearchParams(location.search)
+const id = query.get('game') || 'moonkeep'
+// The playground sends the game, and shows what it prints.
+const live = query.has('live') && parent !== window
+const tell = (type, more) => parent.postMessage({ castrel: type, ...more }, location.origin)
 
 function fail(error) {
   status.hidden = false
   bar.hidden = true
   label.textContent = String(error).includes('WebGL')
     ? 'This demo needs WebGL2, which this browser does not provide.'
-    : 'This demo could not start in this browser.'
+    : live ? 'The game stopped. The output says why.' : 'This demo could not start in this browser.'
   console.error(error)
+  if (live) tell('error', { text: String(error?.message || error) })
 }
 
 canvas.addEventListener('pointerdown', () => canvas.focus())
@@ -50,8 +55,8 @@ globalThis.castrelKey = (code, down) => {
 
 var Module = {
   canvas,
-  print: console.log,
-  printErr: console.warn,
+  print: live ? text => tell('print', { text }) : console.log,
+  printErr: live ? text => tell('log', { text }) : console.warn,
   locateFile: file => file.endsWith('.data') ? id + '.data' : file.replace('index', 'runtime'),
   setStatus(text) {
     const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text || '')
@@ -61,7 +66,9 @@ var Module = {
     if (info.frame === 1) {
       status.hidden = true
       canvas.focus()
+      if (live) tell('frame', { width: info.width, height: info.height })
     }
+    if (live) Module._castrelWebFrameDone()
     globalThis.castrelFrame = info.frame
   },
   onCastrelError: fail,
@@ -70,10 +77,23 @@ var Module = {
 
 async function start() {
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('WebGL2 is unavailable')
-  const packs = await (await fetch('packs.json')).json()
-  if (!Object.hasOwn(packs, id)) throw new Error('Unknown demo: ' + id)
-  document.title = packs[id].title
-  label.textContent = 'Loading ' + packs[id].title
+  if (live) {
+    // Stops a loop that never ends after a few seconds.
+    Module.castrelFrameLimit = 4e8
+    Module.castrelData = new Promise(resolve => {
+      addEventListener('message', ({ source, origin, data }) => {
+        if (source !== parent || origin !== location.origin) return
+        if (data.castrel === 'start') resolve(data.game)
+        if (data.castrel === 'write') Module.castrelWrite?.(data.name, data.text)
+      })
+    })
+    tell('ready')
+  } else {
+    const packs = await (await fetch('packs.json')).json()
+    if (!Object.hasOwn(packs, id)) throw new Error('Unknown demo: ' + id)
+    document.title = packs[id].title
+    label.textContent = 'Loading ' + packs[id].title
+  }
   const script = document.createElement('script')
   const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly
   script.src = jspi ? 'runtime.js' : 'runtime.compat.js'

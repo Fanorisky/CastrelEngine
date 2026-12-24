@@ -27,4 +27,5 @@ for (const id of Object.keys(games)) {
   for (const type of ['.webp', '.mp4']) await access(path.join(media, id + type))
 }
 for (const file of ['js', 'wasm', 'compat.js', 'compat.wasm']) await access(path.join(play, 'runtime.' + file))
+for (const file of ['js', 'wasm']) await access(path.join(play, 'compiler.' + file))
 console.log('Demo checks passed: ' + ids.length + ' packs')

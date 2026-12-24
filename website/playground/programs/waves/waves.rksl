@@ -1,0 +1,23 @@
+// Change a number while this runs.
+import noise
+
+shader Waves {
+    uniform speed: Float = 0.6
+    uniform zoom: Float = 3.0
+
+    fn palette(t: Float) -> Vec3 {
+        return 0.5 + 0.5 * cos((Vec3(0.0, 0.12, 0.3) + t) * 6.283)
+    }
+
+    fragment fn main(input: ScreenInput) -> Vec4 {
+        let time = engine.time * speed
+        var p = (input.position * 2 - engine.canvas) / engine.canvas.y * zoom
+        for i in 0..4 {
+            let n = float(i) + 1
+            p += Vec2(sin(p.y * 1.3 + time * n * 0.4), cos(p.x * 1.1 - time * n * 0.3)) * 0.6
+        }
+        let glow = noise.fbm(p + time * 0.2, 4)
+        let color = palette(glow + length(p) * 0.08)
+        return Vec4(color * (0.35 + glow), 1)
+    }
+}

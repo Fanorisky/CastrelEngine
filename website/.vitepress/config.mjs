@@ -116,6 +116,7 @@ export default defineConfig({
     siteTitle: 'Castrel',
     nav: [
       { text: 'Samples', link: '/samples/', activeMatch: '^/samples/' },
+      { text: 'Playground', link: '/playground' },
       { text: 'Showcase', link: '/showcase' },
       { text: 'Docs', link: '/guide/', activeMatch: '^/(guide|reference)/' },
       { text: 'API', link: '/api/', activeMatch: '^/api/' },

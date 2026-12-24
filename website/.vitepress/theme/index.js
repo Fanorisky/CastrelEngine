@@ -8,6 +8,7 @@ import LiveSample from './LiveSample.vue'
 import SampleIndex from './SampleIndex.vue'
 import SamplePage from './SamplePage.vue'
 import Showcase from './Showcase.vue'
+import Playground from './Playground.vue'
 import ApiDirectory from './ApiDirectory.vue'
 import ApiFinder from './ApiFinder.vue'
 import SiteFooter from './SiteFooter.vue'
@@ -32,6 +33,7 @@ export default {
     app.component('SampleIndex', SampleIndex)
     app.component('SamplePage', SamplePage)
     app.component('Showcase', Showcase)
+    app.component('Playground', Playground)
     app.component('ApiDirectory', ApiDirectory)
   }
 }
