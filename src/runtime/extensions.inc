@@ -75,7 +75,7 @@ EXT(castrelAssetError, "i", CV_STRING, cv_string(c,g.assets.error(a[0].i).c_str(
 EXT(castrelAssetReferences, "i", CV_INT, cv_int(g.assets.references(a[0].i)))
 EXT(castrelUnload, "i", CV_VOID, (g.assets.release(a[0].i),cv_void()))
 EXT(castrelReload, "i", CV_BOOL, cv_bool(g.assets.reload(a[0].i)))
-EXT(castrelRefresh, "", CV_INT, cv_int(g.assets.refresh()))
+EXT(castrelRefresh, "", CV_INT, cv_int(g.refreshAssets()))
 EXT(castrelAssets, "", CV_INT, cv_int(g.assets.count()))
 EXT(castrelLoadTime, "i", CV_FLOAT, cv_float(g.assets.loadTime(a[0].i)))
 

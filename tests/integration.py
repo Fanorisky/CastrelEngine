@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from PIL import Image
 
@@ -152,6 +153,52 @@ fn main() {
     v.stop()
 }''')
     run(rook, "run", live, "--assets", ".")
+
+
+def asset_watch():
+    path = source('''import fs
+import game.graphics as gfx
+fn main() {
+    window(8, 8, "watch", 1)
+    let tile = texture("tile.png")
+    fs.writeText("ready", "")
+    while running() && gfx.imageWidth(tile) == 1 { present() }
+}''')
+    Path("assets").mkdir()
+    tile = Path("assets/tile.png")
+
+    def start(value):
+        Image.new("RGBA", (1, 1)).save(tile)
+        Path("ready").unlink(missing_ok=True)
+        game = subprocess.Popen([rook, "run", str(path), "--headless", "--frames", "1000000000"],
+                                stderr=subprocess.PIPE, text=True,
+                                env={**os.environ, "ROOK_WATCH": value})
+        limit = time.monotonic() + 60
+        while not Path("ready").exists():
+            assert game.poll() is None and time.monotonic() < limit, "game did not start"
+            time.sleep(0.02)
+        return game
+
+    Image.new("RGBA", (2, 1)).save("next.png")
+    update = Path("next.png").read_bytes()
+    game = start("1")
+    try:
+        tile.write_bytes(update[:40])
+        time.sleep(1)
+        tile.write_bytes(update)
+        errors = game.communicate(timeout=60)[1].splitlines()
+    finally:
+        game.kill()
+    assert game.returncode == 0 and len(errors) == 2, errors
+    assert errors[0].startswith("[castrel] keeping asset tile.png: "), errors
+    assert errors[1] == "[castrel] reloaded tile.png", errors
+
+    game = start("0")
+    tile.write_bytes(update)
+    time.sleep(1)
+    assert game.poll() is None, "assets reload only while watching"
+    game.kill()
+    assert game.communicate()[1] == ""
 
 
 def game():

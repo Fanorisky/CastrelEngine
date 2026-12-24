@@ -320,6 +320,13 @@ struct Game final : Platform {
     int targetFPS = 60, fixedHz = 60;
     double accumulator = 0;
     bool preserveEdges = false;
+    // Set by `rook run --watch`.
+    const bool watch = [] {
+        const char* value = SDL_getenv("ROOK_WATCH");
+        return value && *value && std::string_view(value) != "0";
+    }();
+    Clock::time_point nextRefresh;
+    int refreshAssets() { return assets.refresh(watch ? &std::cerr : nullptr); }
     void configure(int64_t fps, int64_t hz, bool fullscreen, bool vsync, bool resizable) {
         targetFPS = dim(fps, 0, 1000);
         fixedHz = dim(hz, 1, 1000);
@@ -406,6 +413,10 @@ struct Game final : Platform {
             preserveEdges = false;
         }
         if (opts.frames && frame >= opts.frames) live = false;
+        if (watch && Clock::now() >= nextRefresh) {
+            refreshAssets();
+            nextRefresh = Clock::now() + std::chrono::milliseconds(250);
+        }
     }
     void openGL(const char* title) {
         OffscreenDevice device;
