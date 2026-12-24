@@ -20,6 +20,9 @@
 - Reset held input and frame timing through SDL lifecycle callbacks. Restore the
   Android presentation surface on resume and test Workshop on an emulator.
 
+- Fill the whole dusk sky in Cloudstep Observatory. Three quarters of the
+  panorama used to be black.
+
 ## 1.1.0
 
 Version 1.1 expands Castrel's Rook game API across input, lifecycle, 2D, UI, audio, assets, persistence, 3D scenes, and post-processing. The same game scripts run in the Rook runner, CastleVM, and native bundles.

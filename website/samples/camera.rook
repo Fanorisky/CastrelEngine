@@ -1,0 +1,40 @@
+import game
+import game.camera as camera
+import game.math as math
+
+class Chase extends App {
+    var view: camera.Camera2D = camera.Camera2D(320, 180)
+    var ship: Vec2 = Vec2(0, 0)
+    var angle: Float = 0
+
+    fn heading() -> Vec2 { return Vec2(cos(this.angle), sin(this.angle)) }
+
+    override fn update(dt: Float) {
+        if down("left") { this.angle -= 3 * dt }
+        if down("right") { this.angle += 3 * dt }
+        this.ship = this.ship + this.heading() * (90 * dt)
+
+        if pressed("space") { this.view.shake(6, 0.4) }
+        let zoom = match down("up") { true => 1.8, false => 1.0 }
+        this.view.zoom = math.lerp(this.view.zoom, zoom, 4 * dt)
+        this.view.follow(this.ship, 3, dt)
+        this.view.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x151a35)
+        this.view.begin()
+        let area = this.view.view()
+        for row in int(area.y / 40) - 1..int((area.y + area.h) / 40) + 2 {
+            for col in int(area.x / 40) - 1..int((area.x + area.w) / 40) + 2 {
+                rect(col * 40, row * 40, 3, 3, 0x4c5a96)
+            }
+        }
+        circle(this.ship.x, this.ship.y, 9, 0xffc766)
+        let nose = this.ship + this.heading() * 9
+        circle(nose.x, nose.y, 4, 0xfff6df)
+        this.view.end()
+    }
+}
+
+fn main() { run(Chase(), 320, 180, "Camera", 3) }
