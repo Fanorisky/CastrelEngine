@@ -106,6 +106,27 @@ if(CASTREL_ANDROID_RUNTIME)
     install(DIRECTORY "${CASTREL_ANDROID_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/castrel/android")
 endif()
 
+# `rook --target web` packs games with a prebuilt browser runtime.
+add_executable(castrel_web_tool tools/web/main.cpp)
+target_compile_features(castrel_web_tool PRIVATE cxx_std_20)
+target_compile_options(castrel_web_tool PRIVATE -Wall -Wextra -Wpedantic)
+file(RELATIVE_PATH castrel_web_data "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_FULL_DATADIR}/castrel/web")
+target_compile_definitions(castrel_web_tool PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
+    CASTREL_WEB_DATA="${castrel_web_data}")
+find_package(Threads REQUIRED)
+target_link_libraries(castrel_web_tool PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json Threads::Threads)
+if(WIN32)
+    target_link_libraries(castrel_web_tool PRIVATE ws2_32)
+endif()
+set_target_properties(castrel_web_tool PROPERTIES OUTPUT_NAME rook-platform-web
+    RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
+install(TARGETS castrel_web_tool RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+set(CASTREL_WEB_RUNTIME "" CACHE PATH "Output of tools/web-runtime.sh to include in the SDK")
+if(CASTREL_WEB_RUNTIME)
+    install(DIRECTORY "${CASTREL_WEB_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/castrel/web")
+endif()
+
 foreach(name moonkeep relay)
     add_executable(${name}_art EXCLUDE_FROM_ALL tools/${name}_art.cpp)
     target_link_libraries(${name}_art PRIVATE PNG::PNG)

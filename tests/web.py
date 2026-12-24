@@ -1,0 +1,132 @@
+"""Test the web platform tool with a stand-in for the browser runtime."""
+import http.client
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+
+tool = Path(sys.argv[1])
+PNG = b"\x89PNG\r\n\x1a\nicon"
+
+
+def unpack(path):
+    data = path.read_bytes()
+    assert data[:4] == b"CSTL"
+    offset = 8 + struct.unpack("<I", data[4:8])[0]
+    files = {}
+    for name, size in json.loads(data[8:offset]):
+        files[name] = data[offset:offset + size]
+        offset += size
+    assert offset == len(data)
+    return files
+
+
+def main(root):
+    repo = Path(__file__).resolve().parents[1]
+    version = next(line.split()[2] for line in (repo / "CMakeLists.txt").read_text().splitlines()
+                   if line.startswith("project(CastrelEngine"))
+    runtime = root / "runtime"
+    (runtime / "licenses").mkdir(parents=True)
+    (runtime / "index.html").write_text("<head><title>Castrel</title></head>")
+    (runtime / "index.wasm").write_bytes(b"\0asm")
+    (runtime / "licenses/SDL3.txt").write_text("notice")
+    (runtime / "runtime.json").write_text(json.dumps({"castrel": version}))
+    game = root / "game folder"
+    (game / "assets/art").mkdir(parents=True)
+    (game / "assets/art/hero é.png").write_bytes(bytes(range(256)))
+    (game / "assets/empty").write_bytes(b"")
+    (game / "assets/link").symlink_to(root)
+    (game / "icon.png").write_bytes(PNG)
+    env = os.environ | {"CASTREL_WEB_RUNTIME": str(runtime)}
+
+    def command(name, config=None, args=(), **project):
+        stage = Path(tempfile.mkdtemp(dir=root))
+        (stage / "game.rbc").write_text("bytecode")
+        (stage / "project.json").write_text(json.dumps({
+            "format": 1, "rook": "2.1.0", "name": "demo", "version": "", "root": str(game),
+            "assets": str(game / "assets"), "output": "", "release": False, "plugins": [],
+            "config": config or {}} | project))
+        return [tool, name] + ([] if name == "doctor" else [stage, *args])
+
+    def run(name, config=None, code=0, **options):
+        result = subprocess.run(command(name, config, **options), capture_output=True, text=True,
+                                env=env, timeout=60)
+        assert result.returncode == code, (result.returncode, result.stdout, result.stderr)
+        return result.stdout + result.stderr
+
+    assert "Ready to build" in run("doctor")
+    (runtime / "runtime.json").write_text('{"castrel": "0.1.0"}')
+    assert "it is for Castrel 0.1.0" in run("doctor", code=1)
+    assert "it is for Castrel 0.1.0" in run("build", code=1)
+    (runtime / "runtime.json").unlink()
+    assert "tools/web-runtime.sh" in run("build", code=1)
+    (runtime / "runtime.json").write_text(json.dumps({"castrel": version}))
+
+    out = game / "out/web"
+    assert run("build", {"title": "Tom & <Jerry>", "icon": "icon.png"}).strip() == str(out)
+    assert unpack(out / "game.data") == {
+        "game.rbc": b"bytecode", "assets/art/hero é.png": bytes(range(256)), "assets/empty": b""}
+    page = (out / "index.html").read_text()
+    assert "<title>Tom &amp; &lt;Jerry></title>" in page and 'href="icon.png"' in page
+    assert (out / "icon.png").read_bytes() == PNG
+    assert (out / "licenses/SDL3.txt").read_text() == "notice"
+    assert not (out / "runtime.json").exists()
+
+    # A rebuild replaces its own files and keeps the others.
+    (out / "CNAME").write_text("example.com")
+    (game / "assets/empty").unlink()
+    run("build")
+    assert "assets/empty" not in unpack(out / "game.data")
+    assert "<title>demo</title>" in (out / "index.html").read_text()
+    assert (out / "CNAME").exists() and not (out / "icon.png").exists()
+
+    (root / "other").mkdir()
+    (root / "other/notes.txt").write_text("mine")
+    assert "new directory" in run("build", code=1, output=str(root / "other"))
+    assert "new directory" in run("build", code=1, output=str(root / "other/notes.txt"))
+    for config, message in (({"name": "x"}, "unknown field"), ({"title": 1}, "non-empty string"),
+                            ({"icon": "../runtime/index.html"}, "PNG file inside")):
+        assert message in run("build", config, code=1), message
+    assert "web/build.sh" in run("build", code=1, plugins=["frame"])
+    assert "unexpected web option" in run("build", code=1, args=["--port", "8000"])
+    assert "1 to 65535" in run("run", code=1, args=["--port", "70000"])
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = str(taken.getsockname()[1])
+        assert "is in use" in run("run", code=1, args=["--no-open", "--port", port])
+    server = subprocess.Popen(command("run", args=["--no-open", "--port", port]), env=env,
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        while "Press Ctrl+C" not in (line := server.stdout.readline()):
+            assert line, "the server stopped"
+        silent = socket.create_connection(("127.0.0.1", int(port)))
+
+        def get(path, method="GET"):
+            connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
+            connection.request(method, path)
+            response = connection.getresponse()
+            return response.status, response.getheader("Content-Type"), response.read()
+
+        assert get("/?x=1")[:2] == (200, "text/html; charset=utf-8")
+        assert get("/index.wasm") == (200, "application/wasm", b"\0asm")
+        assert get("/game.data")[2] == (out / "game.data").read_bytes()
+        assert get("/index.wasm", "HEAD") == (200, "application/wasm", b"")
+        assert get("/../../icon.png")[0] == 404
+        assert get("/", "POST")[0] == 405
+        silent.close()
+        server.send_signal(signal.SIGINT)
+        assert server.wait(10) == 0
+    finally:
+        server.kill()
+        server.wait()
+
+
+with tempfile.TemporaryDirectory(prefix="castrel-web-") as folder:
+    main(Path(folder).resolve())

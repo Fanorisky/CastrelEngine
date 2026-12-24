@@ -11,7 +11,7 @@ packages include both trees with a `.revision` file at each dependency root.
 | --- | --- |
 | Desktop | Run the Release and sanitizer test suites. Compare source, RBC and native replays on software and OpenGL. |
 | Linux SDK | Run `sdk_distribution` to relocate the archives, check the registry on a cold cache, build a C++ host and exercise all five demo bundles. |
-| Browser | Run `web/build.sh` and `web/verify.mjs` with Moonkeep. Check WebGL2 output, frame progression, input response and browser errors. |
+| Browser | Build `tools/web-runtime.sh`, then Moonkeep with `rook build --target web`, and run `web/verify.mjs` on the result. Check WebGL2 output, frame progression, input response and browser errors. |
 | Android | Run `android/build.sh` with the matching desktop compiler. Use [`android/verify.py`](https://github.com/Fanorisky/CastrelEngine/tree/main/android#verifying-on-the-android-emulator) to test touch, backgrounding, scene recovery and continued animation. |
 
 ## Before tagging

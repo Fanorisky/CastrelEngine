@@ -60,7 +60,8 @@ Press **Enter** to start. Use **Left** and **Right** to move, then press **Space
 
 The SDK uses a common CastleVM runtime for the desktop CLI, WebGL2 and
 Android. Rook writes RBC 7 and reads earlier bytecode. Rebuild old games
-from source before using new language or runtime features. See
+from source before using new language or runtime features. An SDK with the
+web runtime builds browser games with `rook build --target web`. See
 [Web builds](https://github.com/Fanorisky/CastrelEngine/tree/main/web) and
 [Android builds](https://github.com/Fanorisky/CastrelEngine/tree/main/android).
 
