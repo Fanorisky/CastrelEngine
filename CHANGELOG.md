@@ -11,6 +11,8 @@
   SDK, frame adapter and locked native package inputs in the distribution.
 - Link native plugins into Android and Web builds. Android supports both RBC
   assets and generated C11 with ARM64, ARMv7 NEON and x86_64 toolchains.
+- Keep music and loops playing when all 32 mixer voices are busy. A new sound
+  replaces the oldest one-shot effect first.
 
 - Use Rook 2.0 and CastleVM RBC 7 from recursive Git submodules on desktop,
   Web and Android. Complete source packages include the registry and Git bundle.

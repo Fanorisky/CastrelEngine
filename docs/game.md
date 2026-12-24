@@ -273,7 +273,7 @@ Asset paths resolve relative to the project's `assets/` directory. For a standal
 
 - `tone(frequencyHz, seconds)` plays a sine wave at 10–20,000 Hz for up to 10 seconds. The duration must be positive.
 - `sound("chime.wav")` loads a WAV clip. Pass the handle to `play(handle, volume)` with a volume from 0 to 1.
-- The mixer supports 16 simultaneous voices. A missing audio device leaves the game playable in silence.
+- The mixer supports 32 simultaneous voices. When all are busy, a new sound replaces the oldest one-shot effect before loops or streams, and the music bus last. A missing audio device leaves the game playable in silence.
 
 The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-example-assets) to reproduce them from C++.
 
