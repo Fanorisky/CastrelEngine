@@ -1,0 +1,26 @@
+import game
+import game.display as display
+import game.save as save
+import game.system as system
+
+// CI runs this on an Android emulator with and without the VIBRATE permission.
+fn main() {
+    window(320, 180, "Device", 1)
+    var reported = false
+    while running() {
+        clear(0x102030)
+        rect(10, 10, 20, 12, 0xffaa00)
+        // Android only shares the clipboard once the window has focus.
+        if frame() >= 60 && !reported {
+            reported = true
+            assert(system.setClipboard("São 🎮") && system.clipboard() == "São 🎮", "clipboard")
+            assert(display.screenshot(save.directory("device") + "shot.png"), "screenshot")
+            assert(!display.setWindowSize(200, 100), "the window size is fixed")
+            let synced = display.setVsync(true)
+            assert(display.vsync() == synced, "vsync")
+            let vibrates = system.vibrate(0.2, 0.5)
+            print("device ready: vibrate=${vibrates} vsync=${synced}")
+        }
+        present()
+    }
+}
