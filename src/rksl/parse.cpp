@@ -488,10 +488,13 @@ class Parser {
             Global global{Global::Uniform, {}, {}};
             if (eat("const")) global.kind = Global::Constant;
             else if (eat("varying")) global.kind = Global::Varying;
-            else if (word("option")) global.kind = Global::Option;
+            else if (word("shared")) {
+                global.shared = true;
+                global.kind = eat("varying") ? Global::Varying : Global::Shared;
+            } else if (word("option")) global.kind = Global::Option;
             else if (word("instance")) global.kind = Global::Instance;
             else if (!eat("uniform"))
-                error("expected uniform, varying, const, option, instance, struct, fn, vertex fn, "
+                error("expected uniform, varying, shared, const, option, instance, struct, fn, vertex fn, "
                       "fragment fn, or test");
             global.loc = now().loc;
             global.name = identifier("a name");
@@ -500,7 +503,7 @@ class Parser {
                 global.declared = type();
             }
             if (global.kind == Global::Constant || global.kind == Global::Option) expect("=");
-            else if (at("=") && global.kind == Global::Varying)
+            else if (at("=") && global.kind == Global::Varying && !global.shared)
                 error("a varying gets its value in the vertex stage");
             if (global.kind == Global::Constant || global.kind == Global::Option || eat("="))
                 global.value = expression();

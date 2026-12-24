@@ -1,0 +1,14 @@
+// Passes a heat and a wind to the shaders behind it.
+shader Warm {
+    shared heat: Float
+    shared varying wind: Vec2
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        wind = input.uv * Vec2(0.5, 1)
+        return input.position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        if input.uv.y > 0.5 { heat = input.uv.x } else { heat = 1 - input.uv.x }
+        return input.pixel * 0.9
+    }
+}

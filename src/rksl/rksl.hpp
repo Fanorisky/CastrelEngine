@@ -12,7 +12,7 @@
 // The compiler for the Rook Shading Language. It has no graphics dependencies.
 namespace castrel::rksl {
 // Changes whenever the same source can produce different output.
-constexpr int version = 2;
+constexpr int version = 3;
 
 enum class Kind { Sprite, Surface, Screen };
 enum class Profile { GLSL330, GLSLES300 };
@@ -69,6 +69,9 @@ struct Varying {
     std::string name;
     Type type;
     int layer = 0;
+    // One value for every shader of a stack that declares the name.
+    bool shared = false;
+    std::vector<double> value{};
 };
 // A Bool or Int that is fixed when the GPU program is made.
 struct Option {

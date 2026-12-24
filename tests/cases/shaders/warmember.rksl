@@ -1,0 +1,17 @@
+// Warm, Ember and Ember written by hand.
+shader WarmEmber {
+    varying wind: Vec2
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        wind = input.uv * Vec2(0.5, 1)
+        return input.position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let heat = select(input.uv.y > 0.5, input.uv.x, 1 - input.uv.x)
+        let glow = Vec3(heat, wind) * 0.5
+        var color = input.pixel.rgb * 0.9
+        color = mix(color, glow * 3, 0.4)
+        color = mix(color, glow * 4, 0.4)
+        return Vec4(color, input.pixel.a * 0.9)
+    }
+}

@@ -351,23 +351,17 @@ void analyze(Program& program) {
         }
 }
 
-Program specialize(const Program& source, const Options& options) {
-    Program program = source;
-    program.tests.clear();
-    Specializer specializer(source, options);
-    for (auto& f : program.functions)
-        specializer.run(f);
+namespace {
+// The vertex stage does not set what no fragment stage reads.
+void dropVaryings(Program& program, bool shared) {
     const auto discards = discarding(program);
-    for (auto& f : program.functions)
-        clean(f, discards);
-    analyze(program);
-    // The vertex stage does not set what the fragment stage no longer reads.
     for (auto& f : program.functions) {
         std::function<void(Steps&)> prune = [&](Steps& steps) {
             std::erase_if(steps, [&](const Step& s) {
                 if (s.kind != Step::Assign) return false;
                 const auto& root = rootOf(*s.target);
-                return root.op == Op::Varying && !program.usedVaryings[size_t(root.id)];
+                return root.op == Op::Varying && !program.usedVaryings[size_t(root.id)] &&
+                       (shared || !program.varyings[size_t(root.id)].shared);
             });
             for (auto& s : steps) {
                 prune(s.body);
@@ -378,16 +372,165 @@ Program specialize(const Program& source, const Options& options) {
         clean(f, discards);
     }
     analyze(program);
+}
+} // namespace
+
+Program specialize(const Program& source, const Options& options) {
+    Program program = source;
+    program.tests.clear();
+    Specializer specializer(source, options);
+    for (auto& f : program.functions)
+        specializer.run(f);
+    const auto discards = discarding(program);
+    for (auto& f : program.functions)
+        clean(f, discards);
+    analyze(program);
+    dropVaryings(program, false);
     return program;
 }
 
 namespace {
+// Finds shared values that a layer reads before anything has set them.
+class Handover {
+  public:
+    // Who set a value: in this pass, or in an earlier pass whose values are gone.
+    struct State {
+        std::map<std::string, std::string> now{}, lost{};
+    };
+
+  private:
+    const Program& program;
+    State& state;
+    using Set = std::set<int>;
+    std::optional<Set> leaving;
+
+    [[noreturn]] void fail(Loc at, const std::string& message) const {
+        throw std::runtime_error(program.where(at) + ": '" + program.name + "' " + message);
+    }
+    void read(int id, Loc at, const Set& set) const {
+        const auto& s = program.shared[size_t(id)];
+        if (set.contains(id)) return;
+        if (const auto it = state.lost.find(s.name); it != state.lost.end())
+            fail(at, "reads '" + s.name + "' of '" + it->second +
+                         "', but a new pass starts in between and only hands on the pixels");
+        if (s.value.empty())
+            fail(at, "reads '" + s.name + "' before a shader of the stack has set it on every path. "
+                                          "Give it a default, or put that shader first");
+    }
+    void look(const NodePtr& node, const Set& set) const {
+        each(node, [&](const Node& n) {
+            if (n.op == Op::Shared) read(n.id, n.loc, set);
+            if (n.op != Op::Call) return;
+            for (int id : reachable(program, n.id))
+                each(program.functions[size_t(id)].body, [&](const Step& s) {
+                    auto inner = [&](const Node& m) {
+                        if (m.op == Op::Shared) read(m.id, m.loc, set);
+                    };
+                    each(s.value, inner);
+                    each(s.end, inner);
+                    each(s.target, inner);
+                });
+        });
+    }
+    // Returns whether the end of the steps can be reached.
+    bool walk(const Steps& steps, Set& set) {
+        for (const auto& s : steps) {
+            look(s.value, set);
+            look(s.end, set);
+            switch (s.kind) {
+            case Step::Assign:
+                if (s.target->op != Op::Shared || s.text != "=") look(s.target, set);
+                else set.insert(s.target->id);
+                break;
+            case Step::If: {
+                Set first = set, second = set;
+                const bool a = walk(s.body, first), b = walk(s.other, second);
+                if (!a && !b) return false;
+                if (!a) first = second;
+                else if (b) std::erase_if(first, [&](int id) { return !second.contains(id); });
+                set = std::move(first);
+                break;
+            }
+            case Step::While:
+            case Step::For: {
+                // The body may not run at all.
+                Set inner = set;
+                walk(s.body, inner);
+                break;
+            }
+            case Step::Scope:
+                if (!walk(s.body, set)) return false;
+                break;
+            case Step::Return:
+                if (!leaving) leaving = set;
+                else std::erase_if(*leaving, [&](int id) { return !set.contains(id); });
+                return false;
+            case Step::Discard:
+            case Step::Break:
+            case Step::Continue: return false;
+            default: break;
+            }
+        }
+        return true;
+    }
+
+  public:
+    Handover(const Program& p, State& s) : program(p), state(s) {}
+    void run() {
+        Set set;
+        for (size_t i = 0; i < program.shared.size(); ++i)
+            if (state.now.contains(program.shared[i].name)) set.insert(int(i));
+        walk(program.functions[size_t(program.layers[0].fragment)].body, set);
+        if (leaving)
+            for (int id : *leaving)
+                state.now.try_emplace(program.shared[size_t(id)].name, program.name);
+        // A default of one shader counts for those behind it.
+        for (const auto& shared : program.shared)
+            if (!shared.value.empty() && !state.lost.contains(shared.name))
+                state.now.try_emplace(shared.name, program.name);
+        // Also what is set on some paths would be lost in the next pass.
+        for (const auto& f : program.functions)
+            each(f.body, [&](const Step& s) {
+                if (s.kind == Step::Assign && rootOf(*s.target).op == Op::Shared)
+                    touched.insert(program.shared[size_t(rootOf(*s.target).id)].name);
+            });
+    }
+    std::set<std::string> touched{};
+};
+
 // Adds a shader behind the ones that the program already has.
 void append(Program& to, const Program& from, int layer) {
     const int types = int(to.types.size()), constants = int(to.constants.size()),
-              uniforms = int(to.uniforms.size()), varyings = int(to.varyings.size()),
+              uniforms = int(to.uniforms.size()),
               instances = int(to.instances.size()), functions = int(to.functions.size()),
               files = int(to.files.size());
+    // Shared values with one name are one value.
+    const auto differs = [&](const std::string& name, const std::string& what) {
+        throw std::runtime_error("the shaders of this stack do not agree about " + what + " of the shared value '" +
+                                 name + "', which '" + from.name + "' declares too");
+    };
+    std::vector<int> sharedIds, varyingIds;
+    for (auto s : from.shared) {
+        s.loc.file += files;
+        auto it = std::ranges::find(to.shared, s.name, &Shared::name);
+        if (it == to.shared.end()) it = to.shared.insert(it, s);
+        if (it->type != s.type) differs(s.name, "the type");
+        if (it->value.empty()) it->value = s.value;
+        if (!s.value.empty() && it->value != s.value) differs(s.name, "the default");
+        sharedIds.push_back(int(it - to.shared.begin()));
+    }
+    for (auto v : from.varyings) {
+        v.layer = layer;
+        auto it = to.varyings.end();
+        if (v.shared)
+            it = std::ranges::find_if(to.varyings,
+                                      [&](const auto& other) { return other.shared && other.name == v.name; });
+        if (it == to.varyings.end()) it = to.varyings.insert(it, v);
+        if (it->type != v.type) differs(v.name, "the type");
+        if (it->value.empty()) it->value = v.value;
+        if (!v.value.empty() && it->value != v.value) differs(v.name, "the default");
+        varyingIds.push_back(int(it - to.varyings.begin()));
+    }
     auto type = [&](Type t) { return int(t) >= firstCompound ? Type(int(t) + types) : t; };
     auto params = [&](std::vector<Param> list) {
         for (auto& p : list)
@@ -402,10 +545,11 @@ void append(Program& to, const Program& from, int layer) {
                                     copy->loc.file += files;
                                     copy->id += n->op == Op::Constant   ? constants
                                                 : n->op == Op::Uniform  ? uniforms
-                                                : n->op == Op::Varying  ? varyings
                                                 : n->op == Op::Instance ? instances
                                                 : n->op == Op::Call     ? functions
                                                                         : 0;
+                                    if (n->op == Op::Shared) copy->id = sharedIds[size_t(n->id)];
+                                    if (n->op == Op::Varying) copy->id = varyingIds[size_t(n->id)];
                                     return copy;
                                 })
                       : source;
@@ -434,10 +578,6 @@ void append(Program& to, const Program& from, int layer) {
         u.symbol = "u" + (layer ? std::to_string(layer) : std::string()) + "_" + u.name;
         to.uniforms.push_back(std::move(u));
     }
-    for (auto v : from.varyings) {
-        v.layer = layer;
-        to.varyings.push_back(std::move(v));
-    }
     for (auto i : from.instances) {
         i.layer = layer;
         to.instances.push_back(std::move(i));
@@ -455,6 +595,19 @@ void append(Program& to, const Program& from, int layer) {
         to.layers.push_back(std::move(l));
     }
     to.files.insert(to.files.end(), from.files.begin(), from.files.end());
+}
+void requireVaryings(const Program& program) {
+    std::set<int> set;
+    for (const auto& f : program.functions)
+        each(f.body, [&](const Step& s) {
+            if (s.kind == Step::Assign && rootOf(*s.target).op == Op::Varying)
+                set.insert(rootOf(*s.target).id);
+        });
+    for (size_t i = 0; i < program.varyings.size(); ++i) {
+        const auto& v = program.varyings[i];
+        if (v.shared && program.usedVaryings[i] && v.value.empty() && !set.contains(int(i)))
+            throw std::runtime_error("no vertex stage of this stack sets the shared varying '" + v.name + "'");
+    }
 }
 void limits(const Program& program) {
     int samplers = 0, uniforms = 0, varyings = 0, vectors = 0;
@@ -487,6 +640,8 @@ Shader finish(const Program& program) {
         shader.texture |= layer.texture;
         shader.vertexStage |= layer.vertex >= 0;
     }
+    // A shared varying can have its default without a vertex stage.
+    shader.vertexStage |= !shader.varyings.empty();
     // The pixel of the first layer comes from the image too.
     if (program.kind != Kind::Surface) shader.texture |= program.layers[0].pixel;
     emit(program, shader);
@@ -568,6 +723,9 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
     std::vector<ir::Program> passes;
     const auto kind = layers[0].shader->kind;
     std::string identity, before;
+    ir::Handover::State state;
+    std::set<std::string> touched;
+    std::map<std::string, std::string> writers;
     for (size_t i = 0; i < layers.size(); ++i) {
         const auto& shader = *layers[i].shader;
         const auto program = ir::specialize(*shader.program, layers[i].options);
@@ -588,11 +746,20 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
         // Reading other pixels of the earlier result needs that result as an image.
         if (!i || (kind == Kind::Screen && layer.texture)) {
             passes.emplace_back();
+            for (const auto& name : touched)
+                state.lost[name] = writers[name];
+            state.now.clear();
             passes.back().kind = kind;
             passes.back().first = int(i);
         }
         auto& pass = passes.back();
         pass.name += (pass.name.empty() ? "" : " + ") + shader.name;
+        ir::Handover handover(program, state);
+        handover.run();
+        for (const auto& name : handover.touched) {
+            touched.insert(name);
+            writers[name] = shader.name;
+        }
         ir::append(pass, program, int(i));
         before = shader.name;
         identity += shader.key;
@@ -605,6 +772,8 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
     std::vector<Shader> result;
     for (auto& pass : passes) {
         ir::analyze(pass);
+        ir::dropVaryings(pass, true);
+        ir::requireVaryings(pass);
         ir::limits(pass);
         auto& shader = result.emplace_back(ir::finish(pass));
         shader.key = layers.size() == 1 ? key(identity)
@@ -615,7 +784,9 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
 
 Shader compile(std::string_view source, const std::string& file, const Reader& read) {
     auto program = std::make_shared<const ir::Program>(check(source, file, read, false));
-    auto shader = ir::finish(ir::specialize(*program, {}));
+    auto single = ir::specialize(*program, {});
+    ir::dropVaryings(single, true);
+    auto shader = ir::finish(single);
     shader.options = program->options;
     std::string all;
     for (const auto& [path, text] : program->sources)

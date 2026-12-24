@@ -76,6 +76,14 @@ REJECTED = [
     ("shader A { instance a: Int\n%s }" % WHITE, "an instance value is a Float or a vector"),
     ("shader A { instance a: Float\nfragment fn main(input: ScreenInput) -> Vec4 { return Vec4(a) } }",
      "a screen shader has no instance values"),
+    ("shader A { shared a: Sampler2D\n%s }" % WHITE, "cannot have type Sampler2D"),
+    ("shader A { shared a: Float[2]\n%s }" % WHITE, "a shared value cannot hold Float[2]"),
+    ("shader A { shared a: Float\nfn f() { a = 1 }\n%s }" % WHITE,
+     "2:10: only the fragment stage function can write a shared value"),
+    ("shader A { shared a: Float\nvertex fn main(input: SpriteVertex) -> Vec2 { return Vec2(a) }\n%s }" % WHITE,
+     "a shared value that is not a varying only works in the fragment stage"),
+    ("shader A { shared varying a: Float\nfragment fn main(input: ScreenInput) -> Vec4 { return Vec4(a) } }",
+     "1:27: a screen shader has no varyings"),
     ("shader A { %s }" % (SPRITE % "return Vec4(engine.speed)"), "engine has time, delta and canvas"),
     ("shader A { %s }" % (SPRITE % "assert(true)\nreturn Vec4(1)"), "assert() only works in a test"),
     ("shader A { %s\ntest \"a\" { discard } }" % WHITE, "a test cannot discard"),
@@ -116,7 +124,7 @@ REJECTED = [
 
 
 def compiler():
-    assert "RKSL 2" in run(rkslc, "--version").stdout
+    assert "RKSL 3" in run(rkslc, "--version").stdout
     for source, message in REJECTED:
         Path("bad.rksl").write_text(source, encoding="utf-8")
         error = run(rkslc, "bad.rksl", status=1).stderr
@@ -144,7 +152,7 @@ def compiler():
     Path("b.json").write_bytes(first)
     run(rkslc, "b.json", "-o", "c.json")
     assert Path("c.json").read_bytes() == first
-    Path("b.json").write_bytes(first.replace(b'"rksl": 2', b'"rksl": 99'))
+    Path("b.json").write_bytes(first.replace(b'"rksl": 3', b'"rksl": 99'))
     assert "another compiler version" in run(rkslc, "b.json", status=1).stderr
 
     features, noise = shaders / "features.rksl", Path("noise.rksl")
@@ -159,6 +167,7 @@ def compiler():
 
     # Tests run on the CPU.
     assert run(rkslc, "test", features, shaders / "lib/shape.rksl").stdout == "4 passed, 0 failed\n"
+    assert run(rkslc, "test", shaders / "ember.rksl").stdout == "1 passed, 0 failed\n"
     for name in ("noise", "color", "sdf", "easing"):
         noise.write_text(run(rkslc, "--library", name).stdout)
         assert run(rkslc, "test", noise).stdout == "1 passed, 0 failed\n"
@@ -200,6 +209,49 @@ def compiler():
     ]:
         error = stack(*names, status=1).stderr
         assert message in error, error
+
+    # Shared values need an earlier shader that sets them, unless they have a default.
+    screen = "fragment fn main(input: ScreenInput) -> Vec4 { %s }"
+    parts = {
+        "set": "shared a: Float\n" + screen % "a = 1\nreturn input.pixel",
+        "maybe": "shared a: Float\n" + screen % "if input.uv.x > 0 { a = 1 }\nreturn input.pixel",
+        "early": "shared a: Float\n" + screen % "if input.uv.x > 0 { return input.pixel }\na = 1\nreturn input.pixel",
+        "loop": "shared a: Float\n" + screen % "for i in 0..Int(input.uv.x) { a = 1 }\nreturn input.pixel",
+        "never": "shared a: Float\n" + screen % "if input.uv.x > 0 { discard }\na = 1\nreturn input.pixel",
+        "part": "shared b: Vec2\n" + screen % "b.x = 1\nreturn input.pixel",
+        "get": "shared a: Float\nfn f() -> Float { return a }\n" + screen % "return input.pixel * f()",
+        "either": "shared a: Float = 0\n" + screen % "return input.pixel * a",
+        "other": "shared a: Float = 1\n" + screen % "return input.pixel * a",
+        "whole": "shared a: Int\n" + screen % "return input.pixel * float(a)",
+        "blur": screen % "return sample(texture, input.uv)",
+    }
+    for name, body in parts.items():
+        Path(f"{name}.rksl").write_text("shader %s {\nuniform texture: Sampler2D\n%s\n}" % (name.title(), body))
+    join = lambda names, status=0: run(rkslc, "stack", *(f"{n}.rksl" for n in names.split()), status=status)
+    for names in ("set get", "never get", "either", "set either", "maybe either", "either set get", "set blur set get",
+                  "either get"):
+        join(names)
+    for names, message in [
+        ("get", "get.rksl:4:26: 'Get' reads 'a' before a shader of the stack has set it on every path"),
+        ("get set", "'Get' reads 'a' before"), ("maybe get", "'Get' reads 'a' before"),
+        ("early get", "'Get' reads 'a' before"), ("loop get", "'Get' reads 'a' before"),
+        ("part", "'Part' reads 'b' before"),
+        ("set blur get", "reads 'a' of 'Set', but a new pass starts in between"),
+        ("maybe blur either", "reads 'a' of 'Maybe', but a new pass"),
+        ("either other", "do not agree about the default of the shared value 'a'"),
+        ("set whole", "do not agree about the type of the shared value 'a'"),
+    ]:
+        error = join(names, status=1).stderr
+        assert message in error, (names, error)
+    Path("lonely.rksl").write_text("shader Lonely { shared varying wind: Vec2\n%s }" % (SPRITE % "return Vec4(wind, 1, 1)"))
+    assert "no vertex stage of this stack sets the shared varying 'wind'" in join("lonely", status=1).stderr
+    if validator := shutil.which("glslangValidator"):
+        for profile in ("glsl330", "gles300"):
+            for stage, suffix in (("vertex", "vert"), ("fragment", "frag")):
+                Path(f"stage.{suffix}").write_text(run(
+                    rkslc, "stack", *(shaders / f"{n}.rksl" for n in ("warm", "ember", "ember")), "--emit", profile,
+                    stage).stdout)
+                run(validator, f"stage.{suffix}")
 
     # The guide holds shaders that no game there loads.
     guide = Path("guide")
@@ -314,7 +366,7 @@ def stacks(assets):
     features = draw("features")
     for x, color in [(20, (0, 255, 128)), (60, (255, 255, 255)), (100, (0, 255, 128)), (140, (0, 255, 128))]:
         assert close(features.crop((x, 5, x + 1, 35)), Image.new("RGB", (1, 30), color), 1), x
-    for mode, reference, tolerance in [("sprites", "fused", 1), ("screens", "separate", 3),
+    for mode, reference, tolerance in [("sprites", "fused", 1), ("shared", "warmember", 1), ("screens", "separate", 3),
                                        ("surfaces", "solid", 1)]:
         image = draw(mode)
         assert len(image.getcolors(99999)) >= 8 and close(image, draw(reference), tolerance), mode

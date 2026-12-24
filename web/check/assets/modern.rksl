@@ -1,6 +1,6 @@
 import noise
 
-// Blue when the features of RKSL 2 work. The next layer turns it green.
+// Blue when the features since RKSL 2 work. The next layer turns it green.
 shader Modern {
     struct Pair { a: Float, b: Vec2 }
     option steps: Int = 1 in 1..5

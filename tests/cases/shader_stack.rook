@@ -37,6 +37,10 @@ fn main() {
     let fused = shader.load("fused.rksl")
     fused.setTexture("mask", pair)
 
+    let ember = shader.load("ember.rksl")
+    let warm = shader.stack([shader.load("warm.rksl"), ember, ember])
+    let warmember = shader.load("warmember.rksl")
+
     let invert = shader.load("invert.rksl")
     let half = invert.copy()
     half.setFloat("amount", 0.8)
@@ -86,6 +90,12 @@ fn main() {
                 castrelSprite(pair, 0, 0, 2, 1, 5 + float(i) * 11, 10, 20, 40, 0.2, 0, 0, false, false, 0xffc080, 0.7)
                 gfx.pop()
             }
+            gfx.pop()
+        }
+        if mode == "shared" || mode == "warmember" {
+            gfx.push()
+            if mode == "shared" { warm.use() } else { warmember.use() }
+            castrelSprite(pair, 0, 0, 2, 1, 10, 10, 140, 80, 0, 0, 0, false, false, 0xffc080, 0.7)
             gfx.pop()
         }
         if mode == "screens" || mode == "separate" {

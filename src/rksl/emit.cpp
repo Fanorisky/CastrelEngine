@@ -34,7 +34,7 @@ class Emitter {
         return "l" + std::to_string(id) + "_" + text;
     }
     std::string varying(const rksl::Varying& v) const {
-        return "vary" + std::to_string(v.layer) + "_" + v.name;
+        return (v.shared ? "shared" : "vary" + std::to_string(v.layer)) + "_" + v.name;
     }
     std::string called(int id) const {
         return "f" + std::to_string(id) + "_" + program.functions[size_t(id)].name;
@@ -103,6 +103,7 @@ class Emitter {
         case Op::Uniform: return program.uniforms[size_t(e.id)].symbol;
         case Op::Texture: return image();
         case Op::Varying: return varying(program.varyings[size_t(e.id)]);
+        case Op::Shared: return "common_" + program.shared[size_t(e.id)].name;
         case Op::Option: return "0";
         case Op::Instance: return instance(e);
         case Op::Engine: {
@@ -264,6 +265,13 @@ class Emitter {
                 line((vertex ? "out " : "in ") + glsl(v.type) + " " + varying(v) + ";");
         }
         if (!vertex)
+            for (const auto& s : program.shared) {
+                const auto initial =
+                    s.value.empty() ? Values(size_t(components(s.type))) : s.value;
+                const double* at = initial.data();
+                line(glsl(s.type) + " common_" + s.name + " = " + value(s.type, at) + ";");
+            }
+        if (!vertex)
             for (int i = 0; i < slots(); ++i)
                 line("flat in vec4 own" + std::to_string(i) + ";");
         line("int castrelRemainder(int a, int b) { return a - a / b * b; }");
@@ -301,8 +309,11 @@ class Emitter {
     std::string clearVaryings() const {
         std::string result;
         for (size_t i = 0; i < program.varyings.size(); ++i)
-            if (program.usedVaryings[i])
-                result += varying(program.varyings[i]) + " = " + glsl(program.varyings[i].type) + "(0.0); ";
+            if (const auto& v = program.varyings[i]; program.usedVaryings[i]) {
+                const auto initial = v.value.empty() ? Values(size_t(components(v.type))) : v.value;
+                const double* at = initial.data();
+                result += varying(v) + " = " + value(v.type, at) + "; ";
+            }
         return result;
     }
 };
