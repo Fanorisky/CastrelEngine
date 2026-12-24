@@ -16,6 +16,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Verify release clearance
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tools/check-release-clearance.sh
       - name: Install build dependencies
         run: |
