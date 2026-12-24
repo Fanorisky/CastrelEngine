@@ -41,3 +41,24 @@ ls "$data/Castrel/demo"
 test -s "$data/Castrel/demo/slot_1.json"
 test -s "$data/Castrel/demo/preferences.json"
 test "$(find "$data/Castrel/demo" -type f | wc -l)" = 2
+
+# Run a game with every type of asset from a folder like that.
+mkdir -p "$work/folders/src" "$work/folders/assets"
+echo '{"name": "folders", "version": "1.0.0", "entry": "src/main.rook"}' > "$work/folders/rook.json"
+cp tests/cases/folders.rook "$work/folders/src/main.rook"
+cp examples/moonkeep/assets/{tiles.png,chime.wav} examples/gpu-scene/assets/cube.obj "$work/folders/assets"
+cp examples/workshop/assets/DejaVuSans.ttf "$work/folders/assets/font.ttf"
+cp examples/gltf-gallery/assets/cloudstep.glb "$work/folders/assets/scene.glb"
+cp tests/cases/tone.ogg "$work/folders/assets/nada é.ogg"
+echo '{}' > "$work/folders/assets/data.json"
+./build/rook.exe bundle "$work/folders" -o "$work/bundle"
+cp -r "$work/folders" "$data/project"
+cp -r "$work/bundle" "$data/game"
+rook="$PWD/build/rook.exe"
+"$work/bundle/folders" --headless
+bundled=$("$data/game/folders" --headless | tr -d '\r') || true
+project=$(cd "$data/project" && "$rook" run . --headless | tr -d '\r') || true
+echo "bundled game: $bundled"
+echo "project: $project"
+test "$bundled" = ok
+test "$project" = ok
