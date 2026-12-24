@@ -68,7 +68,7 @@ A file with a skin (armature) or GPU instancing is refused with an error, so app
 
 ## Many copies
 
-`mesh.instance` creates another object that shares the mesh. The renderer draws copies with the same mesh and material together, so hundreds of them are cheap.
+`mesh.instance` creates another object that shares the mesh. The renderer draws copies that share a mesh and image maps together, so hundreds of them are cheap.
 
 <LiveSample id="instances" />
 
@@ -104,7 +104,7 @@ class Field extends App {
 fn main() { run(Field(), 640, 360, "Rocks", 2) }
 ```
 
-Share the material object as well. A new material per copy prevents drawing them together.
+Copies may differ in color, roughness and similar values. A different image map, transparency mode or wireframe setting starts a new group.
 
 ## Less detail far away
 

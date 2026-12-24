@@ -45,10 +45,10 @@ Always try the result on a computer that has never had Castrel installed.
 
 ## Bytecode
 
-`rook build demo` writes `out/demo.rbc`, a small file that runs anywhere with the matching SDK.
+`rook build demo` writes `demo/out/demo.rbc`, a small file that runs anywhere with the matching SDK.
 
 ```sh
-castlevm out/demo.rbc --assets assets
+castlevm demo/out/demo.rbc --assets demo/assets
 ```
 
 ## Licenses

@@ -38,7 +38,7 @@ fn main() {
 | --- | --- |
 | `Countdown` | `start(seconds)`, then `update(dt)` returns `true` on the one step that reaches zero |
 | `Cooldown` | A countdown with `trigger(seconds)`, which returns `true` only when the last one is over |
-| `Stopwatch` | `start()`, `stop()`, `reset()` and `elapsed` |
+| `Stopwatch` | `start()`, `stop()`, `reset()`, `update(dt)` and `elapsed` |
 
 ```rook
 import game

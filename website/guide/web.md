@@ -8,7 +8,7 @@ rook run demo --target web
 rook build demo --target web
 ```
 
-`doctor` checks that your SDK has the web runtime. `run` starts a local server and opens the game. `build` writes the finished page to `out/web`.
+`doctor` checks that your SDK has the web runtime. `run` starts a local server and opens the game. `build` writes the finished page to `demo/out/web`.
 
 ::: tip
 If `doctor` reports that the web runtime is missing, [build it once](https://github.com/Fanorisky/CastrelEngine/tree/main/web#build-the-runtime) and set `CASTREL_WEB_RUNTIME` to its folder.
@@ -38,9 +38,9 @@ Open the printed address on a phone in the same network. Other options after `--
 
 ## Publish
 
-Upload everything inside `out/web`.
+Upload everything inside `demo/out/web`.
 
-- **itch.io:** Pack the contents of `out/web` into a ZIP with `index.html` at the top level. Choose **HTML** as the kind of project and tick **This file will be played in the browser**.
+- **itch.io:** Pack the contents of `demo/out/web` into a ZIP with `index.html` at the top level. Choose **HTML** as the kind of project and tick **This file will be played in the browser**.
 - **GitHub Pages:** Commit the folder to the branch that Pages serves.
 - **Your own server:** Copy the folder. No special settings are needed.
 

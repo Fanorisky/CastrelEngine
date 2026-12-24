@@ -16,6 +16,8 @@ cd marbles
 rook add registry:box2d@1.0.0
 ```
 
+Replace `src/main.rook` with this program.
+
 ```text
 import game
 import box2d as physics

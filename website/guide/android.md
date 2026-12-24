@@ -28,7 +28,7 @@ rook run demo --target android
 
 The game is installed and started, and its output appears in your terminal. With several devices, add `-- --device SERIAL`. To return at once, add `-- --no-logs`.
 
-`rook build demo --target android` only writes `out/demo.apk`.
+`rook build demo --target android` only writes `demo/out/demo.apk`.
 
 ## Settings
 
@@ -74,7 +74,8 @@ The game is installed and started, and its output appears in your terminal. With
 Create a key once and keep it safe. Without it you cannot update your game.
 
 ```sh
-keytool -genkeypair -keystore demo.jks -alias demo \
+mkdir -p ~/keys
+keytool -genkeypair -keystore ~/keys/demo.jks -alias demo \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
@@ -87,7 +88,21 @@ export CASTREL_ANDROID_KEYSTORE_PASSWORD=...
 rook build demo --target android --release
 ```
 
-Google Play expects an `.aab` file. The [build script](https://github.com/Fanorisky/CastrelEngine/tree/main/android#building-from-source) of the source checkout creates it, and it is also needed for [plugins](/guide/plugins).
+## Google Play
+
+Google Play expects an `.aab` file. The [build script](https://github.com/Fanorisky/CastrelEngine/tree/main/android#building-from-source) of the source checkout creates it. It needs the NDK, Gradle and vcpkg, and it is also the way to build games with [plugins](/guide/plugins).
+
+```sh
+export CASTREL_APPLICATION_ID=com.example.demo
+export CASTREL_GRADLE_TASK=bundleRelease
+./android/build.sh path/to/demo
+```
+
+The script does not read the Android settings in `rook.json` or the key variables above. Set the version in `android/project/app/build.gradle`, and sign the finished file before you upload it.
+
+```sh
+jarsigner -keystore ~/keys/demo.jks demo.aab demo
+```
 
 ## Read the log
 

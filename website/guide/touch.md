@@ -46,7 +46,7 @@ class Runner extends App {
 fn main() { run(Runner(), 320, 180, "Runner", 3) }
 ```
 
-Update each control once per step, before you read the actions. `available()` is true when there is a touch screen, so desktop players do not see the controls. You can still try them with the mouse.
+Update each control once per step, before you read the actions. `available()` is true when there is a touch screen, so desktop players do not see the controls. To try them with the mouse, draw them without this check.
 
 | Member | Meaning |
 | --- | --- |

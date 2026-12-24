@@ -46,7 +46,7 @@ fn main() {
 
 ## 3D
 
-- Share meshes and materials between copies with [`mesh.instance`](/guide/models#many-copies).
+- Share meshes and image maps between copies with [`mesh.instance`](/guide/models#many-copies).
 - Use `addLOD` and `maxDistance` for things far away.
 - Lower the shadow size, or shrink the shadow radius, in [`sky.shadows`](/guide/sky#shadows).
 - Bloom and FXAA cost time for every pixel. A smaller canvas helps on weak devices.
