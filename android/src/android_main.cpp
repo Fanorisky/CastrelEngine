@@ -1,5 +1,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+
+#include "log_redirect.hpp"
 #ifdef ROOK_EMBEDDED
 extern "C" int rook_game_main(int argc, char** argv);
 #else
@@ -203,9 +205,58 @@ std::string selectRenderer() {
     return "software";
 }
 
+// SDL's default output also writes to stderr, which would log every message twice.
+void SDLCALL logOutput(void*, int category, SDL_LogPriority priority, const char* message) {
+    int level = ANDROID_LOG_INFO;
+    if (priority <= SDL_LOG_PRIORITY_VERBOSE) level = ANDROID_LOG_VERBOSE;
+    else if (priority == SDL_LOG_PRIORITY_DEBUG) level = ANDROID_LOG_DEBUG;
+    else if (priority == SDL_LOG_PRIORITY_WARN) level = ANDROID_LOG_WARN;
+    else if (priority == SDL_LOG_PRIORITY_ERROR) level = ANDROID_LOG_ERROR;
+    else if (priority == SDL_LOG_PRIORITY_CRITICAL) level = ANDROID_LOG_FATAL;
+    __android_log_write(level, category == SDL_LOG_CATEGORY_APPLICATION ? "SDL/APP" : "SDL",
+                        message);
+}
+
+// SDL's Android dialog cannot scroll, so long text would push its button off screen.
+// JNI strings also abort on malformed or four-byte UTF-8.
+std::string dialogText(const std::string& text) {
+    constexpr int maxRows = 9, rowWidth = 60;
+    std::string result;
+    const char* next = text.c_str();
+    int rows = 1, column = 0;
+    while (const Uint32 codepoint = SDL_StepUTF8(&next, nullptr)) {
+        if (codepoint == '\n' || ++column > rowWidth) {
+            column = codepoint == '\n' ? 0 : 1;
+            if (++rows > maxRows) return result + "\n... (full error in logcat)";
+        }
+        char encoded[4];
+        const char* end = SDL_UCS4ToUTF8(codepoint > 0xffff ? 0xfffd : codepoint, encoded);
+        result.append(encoded, size_t(end - encoded));
+    }
+    return result;
+}
+
+void showFatalError(const std::string& error) {
+    if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "The game stopped with an error",
+                                  dialogText(error).c_str(), nullptr))
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: error dialog failed: %s",
+                     SDL_GetError());
+}
+
+// Native programs report failures on stderr. Skip earlier output when the report is found.
+std::string reportedError(const std::string& output) {
+    const auto start = output.rfind("runtime error: ");
+    auto error = start == std::string::npos ? output : output.substr(start);
+    while (!error.empty() && error.back() == '\n') error.pop_back();
+    return error;
+}
+
 } // namespace
 
 int main(int, char**) {
+    LogRedirect output;
+    SDL_SetLogOutputFunction(logOutput, nullptr);
+
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
@@ -213,20 +264,23 @@ int main(int, char**) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "0");
 
     if (!SDL_Init(SDL_INIT_EVENTS)) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: SDL_Init failed: %s",
-                     SDL_GetError());
+        const std::string error = std::string("SDL_Init failed: ") + SDL_GetError();
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: %s", error.c_str());
+        showFatalError(error);
         return 1;
     }
 
     AndroidRuntimeState state;
     if (!SDL_AddEventWatch(androidEventWatch, &state)) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: event watch failed: %s",
-                     SDL_GetError());
+        const std::string error = std::string("event watch failed: ") + SDL_GetError();
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: %s", error.c_str());
+        showFatalError(error);
         SDL_Quit();
         return 1;
     }
 
     int result = 1;
+    std::string failure;
     try {
         const char* storage = SDL_GetAndroidInternalStoragePath();
         if (!storage || !*storage) {
@@ -262,7 +316,12 @@ int main(int, char**) {
 #endif
     } catch (const std::exception& error) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "CastrelAndroid: fatal error: %s", error.what());
+        failure = error.what();
     }
+
+    const std::string& errors = output.stop();
+    if (failure.empty() && result != 0) failure = reportedError(errors);
+    if (!failure.empty()) showFatalError(failure);
 
     SDL_RemoveEventWatch(androidEventWatch, &state);
     SDL_Quit();

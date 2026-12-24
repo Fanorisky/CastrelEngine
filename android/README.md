@@ -5,6 +5,7 @@ This directory contains the Android APK integration for running real Castrel Roo
 ## Layout
 
 - `CMakeLists.txt` — Native Android CMake root building SDL3, `castrel_platform`, CastleVM (`CastleVM::castle`), and `libmain.so`.
+- `src/log_redirect.hpp` — Redirects `stdout` and `stderr` to logcat.
 - `src/android_main.cpp` — SDL3 Android entry point (`SDL_main`), packaged asset staging, touch input wiring, and Android lifecycle event handling.
 - `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libsndfile`).
 - `project/` — Clean Gradle/Android manifest and resource templates (no build caches, JARs, or vendored SDL Java sources in git).
@@ -21,6 +22,12 @@ This directory contains the Android APK integration for running real Castrel Roo
   - SDL delivers these notifications directly to event watchers. The game thread applies them when it polls input. It waits for `SDL_EVENT_DID_ENTER_FOREGROUND` before resuming, discards time spent in the background and refreshes the window surface.
   - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
+
+## Errors and Logs
+
+- A fatal runtime error opens a dialog with the message and Rook trace before the app closes. The dialog is shortened to fit the screen. The full text is in logcat.
+- `stdout` and `stderr` go to logcat under the `Castrel` tag, with `stderr` at error priority. SDL messages keep the `SDL/APP` tag. Read both with `adb logcat -s Castrel SDL/APP`.
+- Each launch copies the packaged assets to `castrel-app/assets` in internal storage and removes files that are no longer in the package. Saves are stored outside that directory and are kept.
 
 ## Building an APK
 

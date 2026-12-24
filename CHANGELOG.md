@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show fatal runtime errors with their Rook trace in a dialog on Android and send
+  `stdout` and `stderr` to logcat under the `Castrel` tag.
 - Remove staged Android assets that are no longer in the package. Saves are kept.
 - Support `CASTREL_GRADLE_TASK=bundleRelease` in `android/build.sh` and prefer the
   pinned NDK over the newest installed one.
