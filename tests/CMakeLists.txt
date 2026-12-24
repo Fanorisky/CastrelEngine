@@ -86,6 +86,22 @@ target_include_directories(mixer_tests PRIVATE ../src/runtime)
 target_link_libraries(mixer_tests PRIVATE CastrelEngine::castrel_platform)
 add_test(NAME mixer COMMAND mixer_tests ${CMAKE_CURRENT_SOURCE_DIR}/../examples/moonkeep/assets/chime.wav)
 
+# Compare both audio decoders, whichever one the engine uses.
+pkg_check_modules(SNDFILE QUIET IMPORTED_TARGET sndfile)
+pkg_check_modules(VORBISFILE QUIET IMPORTED_TARGET vorbisfile)
+if(SNDFILE_FOUND AND VORBISFILE_FOUND)
+    add_executable(decoder_tests decoder.cpp ../src/runtime/decoder_sndfile.cpp
+        ../src/runtime/decoder_vorbisfile.cpp)
+    target_include_directories(decoder_tests PRIVATE ../src/runtime)
+    target_link_libraries(decoder_tests PRIVATE PkgConfig::SNDFILE PkgConfig::VORBISFILE)
+    add_test(NAME decoder COMMAND decoder_tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/../examples/moonkeep/assets/chime.wav
+        ${CMAKE_CURRENT_SOURCE_DIR}/cases/tone.ogg)
+    set_tests_properties(decoder PROPERTIES TIMEOUT 300)
+else()
+    message(STATUS "Audio decoder comparison needs libsndfile and libvorbisfile")
+endif()
+
 foreach(suite template game relay graphics input_api audio asset_watch)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)

@@ -7,6 +7,6 @@
     "libjpeg-turbo",
     { "name": "freetype", "default-features": false, "features": ["png", "zlib"] },
     "nlohmann-json",
-    { "name": "libsndfile", "default-features": false }
+    "libvorbis"
   ]
 }

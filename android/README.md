@@ -7,7 +7,7 @@ This directory contains the Android APK integration for running real Castrel Roo
 - `CMakeLists.txt` — Native Android CMake root building SDL3, `castrel_platform`, CastleVM (`CastleVM::castle`), and `libmain.so`.
 - `src/log_redirect.hpp` — Redirects `stdout` and `stderr` to logcat.
 - `src/android_main.cpp` — SDL3 Android entry point (`SDL_main`), packaged asset staging, touch input wiring, and Android lifecycle event handling.
-- `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libsndfile`).
+- `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libvorbis`).
 - `project/` — Clean Gradle/Android manifest and resource templates (no build caches, JARs, or vendored SDL Java sources in git).
 - `build.sh` — End-to-end build script that compiles a Rook game project to `.rbc` bytecode, stages its assets and SDL3 Android Java runtime under `/tmp/castrel-android-build`, and builds a debug APK.
 
@@ -25,6 +25,13 @@ This directory contains the Android APK integration for running real Castrel Roo
   - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
   - The software canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
+
+## Audio Files
+
+Android decodes Ogg Vorbis with libvorbisfile and reads WAV files directly. WAV files
+can hold 8, 16, 24 or 32-bit PCM or 32 or 64-bit float samples. Convert ADPCM, A-law and
+u-law files, which only the desktop accepts. Truncated files are rejected. Configure the
+desktop build with `-DCASTREL_AUDIO_DECODER=vorbisfile` to test a game with this decoder.
 
 ## Errors and Logs
 
@@ -70,8 +77,8 @@ To build another project, pass its directory as the first argument.
 The default Workshop APK is staged at
 `/tmp/castrel-android-build/castrel-workshop-arm64-v8a.apk`.
 Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
-an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies),
-including the relinking requirements for statically linked libsndfile.
+an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies)
+and ship the applicable notices.
 
 The script uses NDK `30.0.16248370` when it is installed. Otherwise it prints a
 warning and uses the newest one. Set `CASTREL_NDK_VERSION` to choose a version.

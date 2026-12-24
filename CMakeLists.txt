@@ -12,7 +12,12 @@ find_package(Freetype REQUIRED)
 find_package(nlohmann_json 3.9 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
+set(CASTREL_AUDIO_DECODER "sndfile" CACHE STRING "Library that decodes audio files")
+set_property(CACHE CASTREL_AUDIO_DECODER PROPERTY STRINGS sndfile vorbisfile)
+if(NOT CASTREL_AUDIO_DECODER MATCHES "^(sndfile|vorbisfile)$")
+    message(FATAL_ERROR "CASTREL_AUDIO_DECODER must be sndfile or vorbisfile")
+endif()
+pkg_check_modules(CASTREL_AUDIO REQUIRED IMPORTED_TARGET ${CASTREL_AUDIO_DECODER})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +30,7 @@ if(CASTREL_SANITIZE)
 endif()
 
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
+    src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
     src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp)
@@ -34,8 +40,13 @@ endif()
 add_library(CastrelEngine::castrel_platform ALIAS castrel_platform)
 target_compile_features(castrel_platform PUBLIC cxx_std_20)
 target_link_libraries(castrel_platform PRIVATE SDL3::SDL3 PNG::PNG OpenGL::GL JPEG::JPEG Freetype::Freetype
-    PkgConfig::SNDFILE nlohmann_json::nlohmann_json)
+    PkgConfig::CASTREL_AUDIO nlohmann_json::nlohmann_json)
 set_target_properties(castrel_platform PROPERTIES OUTPUT_NAME castrel)
+set(audio_libraries -lsndfile)
+if(CASTREL_AUDIO_DECODER STREQUAL "vorbisfile")
+    target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
+    set(audio_libraries -lvorbisfile -lvorbis -logg)
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 endif()
@@ -46,11 +57,11 @@ set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
 if(WIN32)
-    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 -lsndfile -ljpeg -lfreetype
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 ${audio_libraries} -ljpeg -lfreetype
         -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
         -ldinput8 -lgdi32 -luser32)
 else()
-    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL -lsndfile -ljpeg -lfreetype)
+    set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng -lGL ${audio_libraries} -ljpeg -lfreetype)
 endif()
 set(CASTREL_ROOK_SOURCE "" CACHE PATH "Use a local RookLang checkout instead of the pinned source")
 include(cmake/SourceDependency.cmake)

@@ -26,7 +26,5 @@ packages include both trees with a `.revision` file at each dependency root.
   offscreen driver with Mesa EGL for OpenGL tests. Check the
   [current workflow results](https://github.com/Fanorisky/CastrelEngine/actions/workflows/ci.yml)
   for the commit being tagged.
-- Android debug APKs are for testing. Before publishing an APK, meet the
-  LGPL-2.1 relinking obligations for statically linked libsndfile or use a
-  different linking or decoding strategy. Include the applicable notices
-  described in [third-party notices](../THIRD_PARTY_NOTICES.md).
+- Android debug APKs are for testing. Before publishing an APK, include
+  the applicable notices described in [third-party notices](../THIRD_PARTY_NOTICES.md).
