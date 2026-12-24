@@ -41,6 +41,23 @@ fn main() {
     let warm = shader.stack([shader.load("warm.rksl"), ember, ember])
     let warmember = shader.load("warmember.rksl")
 
+    let one = texture("one.png")
+    let two = texture("two.png")
+    let unmasked = shader.load("unmasked.rksl")
+    unmasked.setTexture("a", one)
+    unmasked.setTexture("b", two)
+    let masks = shader.load("masks.rksl")
+    for i in 0..9 {
+        if i % 3 == 0 { masks.setChannel("c" + str(i), one, "a") }
+        if i % 3 == 1 { masks.setChannel("c" + str(i), one, "r") }
+        if i % 3 == 2 { masks.setChannel("c" + str(i), two, "g") }
+    }
+    masks.setChannel("flow", two, "ba")
+    masks.setChannel("tone", one, "bgr")
+    let fourth = shader.load("indexed.rksl")
+    let tinted = shader.load("tinted.rksl")
+    let tint = shader.load("tinted.rksl")
+
     let invert = shader.load("invert.rksl")
     let half = invert.copy()
     half.setFloat("amount", 0.8)
@@ -97,6 +114,29 @@ fn main() {
             if mode == "shared" { warm.use() } else { warmember.use() }
             castrelSprite(pair, 0, 0, 2, 1, 10, 10, 140, 80, 0, 0, 0, false, false, 0xffc080, 0.7)
             gfx.pop()
+        }
+        if mode == "channels" || mode == "unmasked" {
+            gfx.push()
+            if mode == "channels" { masks.use() } else { unmasked.use() }
+            castrelSprite(pair, 0, 0, 2, 1, 0, 0, 160, 50, 0, 0, 0, false, false, 0xffc080, 1)
+            // A change of the image or the channel between draws takes effect in a stack too.
+            let joined = shader.stack([tinted, tint])
+            for i in 0..4 {
+                let channel = ["r", "g", "b", "a"][i]
+                if mode == "channels" {
+                    tinted.setChannel("mask", one, channel)
+                    tint.setChannel("mask", two, channel)
+                    joined.use()
+                } else {
+                    fourth.setTexture("a", one)
+                    fourth.setTexture("b", two)
+                    fourth.setInt("at", i)
+                    fourth.use()
+                }
+                castrelSprite(pair, 0, 0, 2, 1, float(i) * 40, 50, 40, 50, 0, 0, 0, false, false, 0xffffff, 1)
+            }
+            gfx.pop()
+            joined.dispose()
         }
         if mode == "screens" || mode == "separate" {
             fill(pair)

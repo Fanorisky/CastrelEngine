@@ -357,7 +357,7 @@ class Machine {
         };
         const auto at = pixel(uv[1], picture.height) * picture.width + pixel(uv[0], picture.width);
         const auto from = picture.pixels.begin() + at * 4;
-        return {from, from + 4};
+        return {from, from + components(node.type)};
     }
     Values call(const Node& at, int id, std::vector<Values> args) {
         const auto& f = program.functions[size_t(id)];

@@ -89,6 +89,8 @@ class Checker {
     // An integer literal takes the Float type where one is needed.
     bool adapt(NodePtr& e, Type wanted) const {
         if (e->type == wanted) return true;
+        // Tests give a channel an image, of which it reads the first components.
+        if (testing_() && isChannel(wanted) && e->type == Type::Sampler2D) return true;
         const auto *from = program.compound(e->type), *to = program.compound(wanted);
         if (from && to && e->op == Op::Construct && from->count && from->count == to->count) {
             auto list = std::make_shared<Node>(*e);
@@ -398,9 +400,11 @@ class Checker {
             auto args = arguments(e);
             if (!isSampler(args[0]->type)) wrong(args[0]);
             if (fn == Fn::TextureSize) return built(e, fn, Type::Vec2, std::move(args));
-            need(args[1], args[0]->type == Type::Sampler2D ? Type::Vec2 : Type::Vec3, "sample()");
+            need(args[1], args[0]->type == Type::SamplerCube ? Type::Vec3 : Type::Vec2, "sample()");
+            const auto from = args[0]->type;
             // Only the fragment stage knows which level of detail fits.
-            return built(e, fn, Type::Vec4, std::move(args));
+            return built(e, fn, isChannel(from) ? vectorOf(1 + int(from) - int(Type::Channel)) : Type::Vec4,
+                         std::move(args));
         }
         auto args = arguments(e);
         if (fn == Fn::Transpose || fn == Fn::Inverse || fn == Fn::Determinant) {
@@ -871,6 +875,8 @@ class Checker {
             for (const auto& param : f.params) {
                 out.params.push_back({param.name, resolve(param.type), param.loc});
                 if (out.params.back().type == Type::Void) error(param.loc, "a parameter cannot be Void");
+                if (isChannel(out.params.back().type))
+                    error(param.loc, "a function cannot take a channel. Pass the value that you sample");
             }
             if (f.result) out.result = resolve(*f.result);
             if (isSampler(out.result)) error(f.loc, "a function cannot return a sampler");
@@ -929,7 +935,8 @@ class Checker {
         int samplers = 0, vectors = 0;
         for (size_t i = 0; i < program.uniforms.size(); ++i) {
             const auto& u = program.uniforms[i];
-            if (isSampler(u.type) && ++samplers > maxSamplers)
+            // Channels often share an image, so they are counted when the game has chosen.
+            if (isSampler(u.type) && !isChannel(u.type) && ++samplers > maxSamplers)
                 error(uniforms[i], "a shader has up to " + std::to_string(maxSamplers) + " samplers");
             vectors += u.count * (isMatrix(u.type) ? width(u.type) : 1);
             if (vectors > maxArrayVectors)

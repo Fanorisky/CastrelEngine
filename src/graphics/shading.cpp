@@ -87,6 +87,7 @@ std::shared_ptr<Shading::Passes> Shading::build(std::span<Instance* const> layer
     std::vector<rksl::Layer> parts;
     std::string key, file;
     bool plain = layers.size() == 1;
+    std::map<std::pair<int64_t, bool>, int> images;
     for (const auto* layer : layers) {
         const auto& info = layer->asset->info;
         auto& part = parts.emplace_back(rksl::Layer{&info, {}});
@@ -100,6 +101,17 @@ std::shared_ptr<Shading::Passes> Shading::build(std::span<Instance* const> layer
             part.options[option.name] = value;
             plain &= value == option.value;
             key += ' ' + std::to_string(value);
+        }
+        for (const auto& uniform : info.uniforms) {
+            if (!rksl::isChannel(uniform.type)) continue;
+            const auto it = layer->values.find(uniform.name);
+            if (it == layer->values.end() || it->second.type != uniform.type || !it->second.image) continue;
+            const auto& value = it->second;
+            const int image =
+                images.try_emplace({value.image, value.smooth}, int(images.size()) + 1).first->second;
+            part.channels[uniform.name] = {value.channels, image};
+            key += ' ' + uniform.name + value.channels + std::to_string(image);
+            plain = false;
         }
         key += '\n';
         file += (file.empty() ? "" : " + ") + layer->asset->file;
@@ -317,10 +329,14 @@ void Shading::change(int64_t id, std::string_view name, Value value) {
     if (const auto it = instance.values.find(name); it != instance.values.end()) {
         const auto& old = it->second;
         if (old.type == value.type && old.numbers == value.numbers && old.image == value.image &&
-            old.smooth == value.smooth && !old.cube && !value.cube)
+            old.smooth == value.smooth && old.channels == value.channels && !old.cube && !value.cube)
             return;
     }
     flush(instance);
+    // Another choice of images or components is another variant.
+    if (rksl::isChannel(value.type))
+        for (const auto user : instance.users)
+            instances.at(user)->passes.reset();
     instance.values[std::string(name)] = std::move(value);
     instance.revision = ++revisions;
 }
@@ -354,6 +370,16 @@ void Shading::setArray(int64_t id, std::string_view name, std::vector<double> nu
 void Shading::set(int64_t id, std::string_view name, int64_t image, bool smooth) {
     if (device && image) device->texture(image);
     change(id, name, {rksl::Type::Sampler2D, {}, image, smooth});
+}
+void Shading::setChannel(int64_t id, std::string_view name, int64_t image, std::string_view components,
+                         bool smooth) {
+    if (components.empty() || components.size() > 3 ||
+        components.find_first_not_of("rgba") != std::string_view::npos)
+        throw std::runtime_error("choose one to three of the channels r, g, b and a, not '" +
+                                 std::string(components) + "'");
+    if (device && image) device->texture(image);
+    const auto type = rksl::Type(int(rksl::Type::Channel) + int(components.size()) - 1);
+    change(id, name, {type, {}, image, smooth, {}, std::string(components)});
 }
 void Shading::upload(GLuint cube, int size, const uint8_t* pixels) const {
     glActiveTexture(GL_TEXTURE0);
@@ -461,7 +487,7 @@ Shading::Program& Shading::bind(int64_t id, bool depth, size_t pass) {
                                      found->second.numbers.size() == uniform.value.size())
                                 ? &found->second
                                 : nullptr;
-        if (uniform.type == Type::Sampler2D) {
+        if (uniform.type == Type::Sampler2D || rksl::isChannel(uniform.type)) {
             state.sampler(unit, value && value->smooth ? samplers->smooth : samplers->sharp);
             state.texture(unit++, value && value->image ? device->texture(value->image) : device->white());
             continue;

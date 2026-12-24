@@ -76,6 +76,9 @@ REJECTED = [
     ("shader A { instance a: Int\n%s }" % WHITE, "an instance value is a Float or a vector"),
     ("shader A { instance a: Float\nfragment fn main(input: ScreenInput) -> Vec4 { return Vec4(a) } }",
      "a screen shader has no instance values"),
+    ("shader A { fn f(x: Channel) -> Float { return 1 }\n%s }" % WHITE, "1:17: a function cannot take a channel"),
+    ("shader A { uniform a: Channel2\n%s }" % (SPRITE % "return sample(a, input.uv)"), "'main' needs Vec4, not Vec2"),
+    ("shader A { uniform a: Channel = 1\n%s }" % WHITE, "a sampler has no default"),
     ("shader A { shared a: Sampler2D\n%s }" % WHITE, "cannot have type Sampler2D"),
     ("shader A { shared a: Float[2]\n%s }" % WHITE, "a shared value cannot hold Float[2]"),
     ("shader A { shared a: Float\nfn f() { a = 1 }\n%s }" % WHITE,
@@ -167,7 +170,7 @@ def compiler():
 
     # Tests run on the CPU.
     assert run(rkslc, "test", features, shaders / "lib/shape.rksl").stdout == "4 passed, 0 failed\n"
-    assert run(rkslc, "test", shaders / "ember.rksl").stdout == "1 passed, 0 failed\n"
+    assert run(rkslc, "test", shaders / "ember.rksl", shaders / "masks.rksl").stdout == "2 passed, 0 failed\n"
     for name in ("noise", "color", "sdf", "easing"):
         noise.write_text(run(rkslc, "--library", name).stdout)
         assert run(rkslc, "test", noise).stdout == "1 passed, 0 failed\n"
@@ -181,6 +184,12 @@ def compiler():
         'broken.rksl:4:36: division by zero in "zero"\n0 passed, 3 failed\n')
 
     assert run(rkslc, "cost", shaders / "blur.rksl").stdout.startswith("fragment: 3 samples")
+    twice = Path("twice.rksl")
+    twice.write_text("shader Twice {\nuniform texture: Sampler2D\n%s }" % (SPRITE % (
+        "let uv = input.uv * 2\nlet a = sample(texture, uv)\nif a.r > 0.5 { return sample(texture, uv) }\n"
+        "var at = uv\nat.x += a.g\nlet b = sample(texture, at)\nat.x += 1\n"
+        "return b + sample(texture, at) + sample(texture, uv).bgra")))
+    assert run(rkslc, "cost", twice).stdout.startswith("fragment: 3 samples"), "one place is read once"
     assert "fragment: 8 samples" in run(rkslc, "cost", shaders / "blur.rksl", "--option", "taps=8").stdout
     run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 3)
     assert "more than 2" in run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 2, status=1).stderr
@@ -297,6 +306,12 @@ def staged():
     for name, color in [("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)),
                         ("white", (255, 255, 255)), ("gray", (128, 128, 128)), ("black", (0, 0, 0))]:
         Image.new("RGB", (2, 2), color).save(assets / f"{name}.png")
+    for name in ("one", "two", "three"):
+        image = Image.new("RGBA", (4, 4))
+        shift = len(name) * 7
+        image.putdata([tuple((x * a + y * b + shift) % 256 for a, b in ((60, 9), (31, 50), (7, 61), (45, 23)))
+                       for y in range(4) for x in range(4)])
+        image.save(assets / f"{name}.png")
     (assets / "note.txt").write_bytes("\ufeffhéllo\n".encode())
     return assets
 
@@ -366,7 +381,8 @@ def stacks(assets):
     features = draw("features")
     for x, color in [(20, (0, 255, 128)), (60, (255, 255, 255)), (100, (0, 255, 128)), (140, (0, 255, 128))]:
         assert close(features.crop((x, 5, x + 1, 35)), Image.new("RGB", (1, 30), color), 1), x
-    for mode, reference, tolerance in [("sprites", "fused", 1), ("shared", "warmember", 1), ("screens", "separate", 3),
+    for mode, reference, tolerance in [("sprites", "fused", 1), ("shared", "warmember", 1), ("channels", "unmasked", 1),
+                                       ("screens", "separate", 3),
                                        ("surfaces", "solid", 1)]:
         image = draw(mode)
         assert len(image.getcolors(99999)) >= 8 and close(image, draw(reference), tolerance), mode

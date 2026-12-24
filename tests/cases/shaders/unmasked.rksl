@@ -1,0 +1,12 @@
+// Masks with whole images.
+shader Unmasked {
+    uniform a: Sampler2D
+    uniform b: Sampler2D
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let first = sample(a, input.uv)
+        let sum = first.a * 3 + first.r * 3 + sample(b, input.uv).g * 3
+        let color = sample(a, input.uv + Vec2(0.5, 0)).bgr
+        return Vec4(mix(input.pixel.rgb, color, 0.5) + Vec3(sample(b, input.uv).ba * 0.25, sum / 36), 1)
+    }
+}

@@ -51,6 +51,7 @@ class Shading {
         int64_t image = 0;
         bool smooth = false;
         std::shared_ptr<Cube> cube{};
+        std::string channels{};
     };
     using Passes = std::vector<Program>;
     struct Instance;
@@ -118,6 +119,9 @@ class Shading {
     void require(int64_t instance, rksl::Kind) const;
     void set(int64_t instance, std::string_view name, rksl::Type, std::vector<double>);
     void set(int64_t instance, std::string_view name, int64_t image, bool smooth);
+    // Reads some components of an image, such as "a" or "rg".
+    void setChannel(int64_t instance, std::string_view name, int64_t image, std::string_view components,
+                    bool smooth);
     void setArray(int64_t instance, std::string_view name, std::vector<double>);
     // Six square images for +X, -X, +Y, -Y, +Z and -Z. None restores the white default.
     void setCube(int64_t instance, std::string_view name, std::span<const int64_t> images, int size,

@@ -144,14 +144,32 @@ const Node& rootOf(const Node& target) {
 
 class Specializer {
     const Program& program;
+    const Selections* channels;
     Values options;
     std::map<int, NodePtr> values; // Locals that never change and are known.
+
+    NodePtr sampled(const NodePtr& n) const {
+        const auto fn = Fn(n->id);
+        if (!channels || n->op != Op::Builtin || (fn != Fn::Sample && fn != Fn::TextureSize)) return {};
+        const auto& from = *n->args[0];
+        if (from.op != Op::Uniform || !isChannel(from.type)) return {};
+        const auto it = channels->find(program.uniforms[size_t(from.id)].name);
+        if (it == channels->end() || !it->second.image)
+            return literal(n->type, Values(size_t(components(n->type)), 1), n->loc);
+        if (fn == Fn::TextureSize) return n;
+        auto whole = std::make_shared<Node>(*n);
+        whole->type = Type::Vec4;
+        auto part = std::make_shared<Node>(Node{Op::Field, n->type, n->loc, -1, it->second.components});
+        part->args = {std::move(whole)};
+        return part;
+    }
 
     NodePtr visit(const NodePtr& node) {
         return rewrite(node, [&](const NodePtr& n) -> NodePtr {
             if (n->op == Op::Option) return literal(n->type, {options[size_t(n->id)]}, n->loc);
             if (n->op == Op::Local)
                 if (const auto it = values.find(n->id); it != values.end()) return it->second;
+            if (auto part = sampled(n)) return part;
             return reduce(program, n);
         });
     }
@@ -195,7 +213,8 @@ class Specializer {
     }
 
   public:
-    Specializer(const Program& p, const Options& chosen) : program(p) {
+    Specializer(const Program& p, const Options& chosen, const Selections* selected)
+        : program(p), channels(selected) {
         for (const auto& option : p.options) {
             const auto it = chosen.find(option.name);
             options.push_back(it == chosen.end() ? option.value : it->second);
@@ -352,6 +371,109 @@ void analyze(Program& program) {
 }
 
 namespace {
+bool equal(const NodePtr& a, const NodePtr& b) {
+    return a == b || (a->op == b->op && a->type == b->type && a->id == b->id && a->text == b->text &&
+                      a->value == b->value && std::ranges::equal(a->args, b->args, equal));
+}
+// Reads a place of an image once where a function asks for it again.
+void shareSamples(Function& f) {
+    int next = int(f.params.size());
+    std::set<int> changing;
+    each(f.body, [&](const Step& s) {
+        if (s.kind != Step::Declare && s.kind != Step::For) return;
+        next = std::max(next, s.id + 1);
+        if (s.mutates || s.kind == Step::For) changing.insert(s.id);
+    });
+    auto fixed = [&](const NodePtr& node) {
+        bool result = true;
+        each(node, [&](const Node& n) {
+            result &= n.op != Op::Call && n.op != Op::Shared && !(n.op == Op::Local && changing.contains(n.id));
+            result &= n.op != Op::Builtin || pure(n);
+        });
+        return result;
+    };
+    for (size_t at = 0; at < f.body.size(); ++at) {
+        // Only what always runs, so that no branch gets more expensive.
+        std::vector<NodePtr> found;
+        std::function<void(const NodePtr&)> collect = [&](const NodePtr& node) {
+            if (!node) return;
+            const bool lazy = (node->op == Op::Binary && (node->text == "&&" || node->text == "||")) ||
+                              (node->op == Op::Builtin && Fn(node->id) == Fn::Select);
+            if (lazy) return collect(node->args[0]);
+            if (node->op == Op::Builtin && Fn(node->id) == Fn::Sample && fixed(node->args[1])) found.push_back(node);
+            for (const auto& arg : node->args)
+                collect(arg);
+        };
+        if (f.body[at].kind != Step::While) collect(f.body[at].value);
+        for (const auto& sample : found) {
+            int count = 0;
+            auto look = [&](const NodePtr& root) {
+                each(root, [&](const Node& n) {
+                    count += n.op == Op::Builtin && Fn(n.id) == Fn::Sample && n.type == sample->type &&
+                             std::ranges::equal(n.args, sample->args, equal);
+                });
+            };
+            const Steps rest(f.body.begin() + std::ptrdiff_t(at), f.body.end());
+            each(rest, [&](const Step& s) {
+                look(s.value);
+                look(s.end);
+                look(s.target);
+            });
+            if (count < 2) continue;
+            auto local = std::make_shared<Node>(Node{Op::Local, sample->type, sample->loc, next, "sampled"});
+            auto replace = [&](NodePtr& root) {
+                if (root)
+                    root = rewrite(root, [&](const NodePtr& n) -> NodePtr { return equal(n, sample) ? local : n; });
+            };
+            std::function<void(Step&)> change = [&](Step& s) {
+                replace(s.value);
+                replace(s.end);
+                replace(s.target);
+                for (auto* list : {&s.body, &s.other})
+                    for (auto& inner : *list)
+                        change(inner);
+            };
+            for (size_t i = at; i < f.body.size(); ++i)
+                change(f.body[i]);
+            Step declare{Step::Declare, sample->loc, next++, "sampled"};
+            declare.type = sample->type;
+            declare.value = sample;
+            f.body.insert(f.body.begin() + std::ptrdiff_t(at++), std::move(declare));
+        }
+    }
+}
+// Channels of one image use one sampler.
+void shareImages(Program& program) {
+    std::map<int, int> first;
+    std::vector<int> ids;
+    for (size_t i = 0; i < program.uniforms.size(); ++i) {
+        const int image = program.uniforms[i].image;
+        ids.push_back(image ? first.try_emplace(image, int(i)).first->second : int(i));
+    }
+    auto change = [&](NodePtr& root) {
+        if (!root) return;
+        root = rewrite(root, [&](const NodePtr& n) -> NodePtr {
+            if (n->op != Op::Uniform || ids[size_t(n->id)] == n->id) return n;
+            auto copy = std::make_shared<Node>(*n);
+            copy->id = ids[size_t(n->id)];
+            copy->type = program.uniforms[size_t(copy->id)].type;
+            return copy;
+        });
+    };
+    std::function<void(Steps&)> visit = [&](Steps& steps) {
+        for (auto& s : steps) {
+            change(s.value);
+            change(s.end);
+            change(s.target);
+            visit(s.body);
+            visit(s.other);
+        }
+    };
+    for (auto& f : program.functions) {
+        visit(f.body);
+        shareSamples(f);
+    }
+}
 // The vertex stage does not set what no fragment stage reads.
 void dropVaryings(Program& program, bool shared) {
     const auto discards = discarding(program);
@@ -375,10 +497,14 @@ void dropVaryings(Program& program, bool shared) {
 }
 } // namespace
 
-Program specialize(const Program& source, const Options& options) {
+Program specialize(const Program& source, const Options& options, const Selections* channels) {
     Program program = source;
     program.tests.clear();
-    Specializer specializer(source, options);
+    if (channels)
+        for (auto& u : program.uniforms)
+            if (const auto it = channels->find(u.name); isChannel(u.type) && it != channels->end())
+                u.image = it->second.image;
+    Specializer specializer(source, options, channels);
     for (auto& f : program.functions)
         specializer.run(f);
     const auto discards = discarding(program);
@@ -728,7 +854,7 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
     std::map<std::string, std::string> writers;
     for (size_t i = 0; i < layers.size(); ++i) {
         const auto& shader = *layers[i].shader;
-        const auto program = ir::specialize(*shader.program, layers[i].options);
+        const auto program = ir::specialize(*shader.program, layers[i].options, &layers[i].channels);
         const auto& layer = program.layers[0];
         const auto& fragment = program.functions[size_t(layer.fragment)];
         if (shader.kind != kind)
@@ -767,10 +893,13 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
             const auto it = layers[i].options.find(option.name);
             identity += " " + std::to_string(it == layers[i].options.end() ? option.value : it->second);
         }
+        for (const auto& [channel, selection] : layers[i].channels)
+            identity += " " + channel + "=" + selection.components + std::to_string(selection.image);
         identity += '\n';
     }
     std::vector<Shader> result;
     for (auto& pass : passes) {
+        ir::shareImages(pass);
         ir::analyze(pass);
         ir::dropVaryings(pass, true);
         ir::requireVaryings(pass);
@@ -784,7 +913,9 @@ std::vector<Shader> stack(std::span<const Layer> layers) {
 
 Shader compile(std::string_view source, const std::string& file, const Reader& read) {
     auto program = std::make_shared<const ir::Program>(check(source, file, read, false));
-    auto single = ir::specialize(*program, {});
+    const Selections none;
+    auto single = ir::specialize(*program, {}, &none);
+    ir::shareImages(single);
     ir::dropVaryings(single, true);
     auto shader = ir::finish(single);
     shader.options = program->options;
@@ -808,7 +939,8 @@ std::vector<TestResult> test(std::string_view source, const std::string& file, c
     return ir::runTests(check(source, file, read, isModule(source)));
 }
 StageCost cost(const Shader& shader, const Options& options) {
-    const auto program = ir::specialize(*shader.program, options);
+    auto program = ir::specialize(*shader.program, options);
+    ir::shareImages(program);
     ir::Meter meter(program);
     const auto& layer = program.layers[0];
     StageCost result{meter.call(layer.vertex), meter.call(layer.fragment)};

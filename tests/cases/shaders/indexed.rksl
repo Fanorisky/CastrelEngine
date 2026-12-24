@@ -1,0 +1,12 @@
+// Two Tinted layers with whole images.
+shader Indexed {
+    uniform a: Sampler2D
+    uniform b: Sampler2D
+    uniform at: Int
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let first = sample(a, input.uv)
+        let second = sample(b, input.uv)
+        return Vec4(input.pixel.rgb * first[at] * second[at], 1)
+    }
+}

@@ -1,0 +1,33 @@
+// Twelve channels, which only fit when those of one image share a sampler.
+shader Masks {
+    uniform c0: Channel
+    uniform c1: Channel
+    uniform c2: Channel
+    uniform c3: Channel
+    uniform c4: Channel
+    uniform c5: Channel
+    uniform c6: Channel
+    uniform c7: Channel
+    uniform c8: Channel
+    uniform flow: Channel2
+    uniform tone: Channel3
+    uniform missing: Channel
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let sum = sample(c0, input.uv) + sample(c1, input.uv) + sample(c2, input.uv) + sample(c3, input.uv) +
+                  sample(c4, input.uv) + sample(c5, input.uv) + sample(c6, input.uv) + sample(c7, input.uv) +
+                  sample(c8, input.uv)
+        let shift = sample(flow, input.uv)
+        let color = sample(tone, input.uv + Vec2(0.5, 0)) * sample(missing, input.uv)
+        if textureSize(c0).x != 4 || textureSize(missing) != Vec2(1) { return Vec4(1, 0, 0, 1) }
+        return Vec4(mix(input.pixel.rgb, color, 0.5) + Vec3(shift * 0.25, sum / 36), 1)
+    }
+    test "components" {
+        c0 = image(1, 1, [Vec4(0.25, 0, 0, 0)])
+        flow = image(1, 1, [Vec4(0.5, 1, 0, 0)])
+        let result = fragment(SpriteInput(Vec2(0), Vec4(1), Vec2(0), Vec4(0)))
+        assert(!near(result, Vec4(0)))
+        assert(near(sample(flow, Vec2(0)), Vec2(0.5, 1)))
+        assert(sample(tone, Vec2(0)) == Vec3(1))
+    }
+}

@@ -1,0 +1,8 @@
+// One channel behind other shaders.
+shader Tinted {
+    uniform mask: Channel
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        return Vec4(input.pixel.rgb * sample(mask, input.uv), 1)
+    }
+}

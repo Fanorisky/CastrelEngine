@@ -27,6 +27,7 @@ class Emitter {
         if (const auto* own = program.compound(type))
             return own->count ? glsl(own->element) + "[" + std::to_string(own->count) + "]"
                               : "S" + std::to_string(int(type) - firstCompound) + "_" + own->name;
+        if (isChannel(type)) return "sampler2D";
         return type <= Type::SamplerCube ? names[size_t(type)] : name(type);
     }
     void line(const std::string& text) { out += std::string(size_t(indent) * 4, ' ') + text + '\n'; }

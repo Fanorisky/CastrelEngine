@@ -214,6 +214,12 @@ void bindClass(const rksl::Shader& shader, const std::string& path, std::string&
             method(setter, "image: Int, smooth: Bool = false",
                    "this.shader.setTexture" + quoted + "image, smooth)");
             break;
+        case Type::Channel:
+        case Type::Channel2:
+        case Type::Channel3:
+            method(setter, "image: Int, channels: String, smooth: Bool = false",
+                   "this.shader.setChannel" + quoted + "image, channels, smooth)");
+            break;
         case Type::SamplerCube:
             method(setter, "images: [Int], smooth: Bool = true",
                    "this.shader.setCube" + quoted + "images, smooth)");
