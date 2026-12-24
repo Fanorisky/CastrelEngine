@@ -1,0 +1,64 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.environment as environment
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Garden extends App {
+    var world: scene.World = scene.World()
+    var sky: environment.Environment = environment.Environment()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var time: Float = 0
+
+    fn put(node: scene.Node3D, at: Vec3, size: Vec3, color: Int) {
+        node.position = at
+        node.scale = size
+        node.setMaterial(material.pbr(color, 0.8, 0))
+        this.world.addChild(node)
+    }
+
+    override fn init() {
+        this.put(mesh.plane(), Vec3(), Vec3(60, 1, 60), 0x8fae72)
+        for i in 0..12 {
+            let angle = i * 6.28318 / 12
+            let x = cos(angle) * 4.2
+            let z = sin(angle) * 4.2
+            this.put(mesh.cylinder(16), Vec3(x, 0.9, z), Vec3(0.45, 1.8, 0.45), 0xe8dcc6)
+            this.put(mesh.cube(), Vec3(x, 1.95, z), Vec3(0.7, 0.3, 0.7), 0xf6ecd8)
+        }
+        this.put(mesh.cylinder(32), Vec3(0, 0.2, 0), Vec3(3, 0.4, 3), 0xd8c8ab)
+        this.put(mesh.cone(24), Vec3(0, 1.4, 0), Vec3(1.4, 2, 1.4), 0x4f8f6a)
+
+        this.sky.shadows(2048, 9, 0.35)
+        this.sky.gradient(0x4f86c6, 0xf3d9b0)
+        this.world.sky = this.sky
+        this.world.camera = this.view
+        this.view.target = Vec3(0, 0.8, 0)
+        this.view.distance = 13
+        this.view.pitch = 0.5
+        this.view.fov = 40
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        this.time += dt * 0.5
+        if down("left") { this.time -= dt * 2 }
+        if down("right") { this.time += dt * 2 }
+        let height = 0.55 + sin(this.time * 0.7) * 0.25
+        lights.Sun(Vec3(cos(this.time), height, sin(this.time)), 0xfff0d6, 2.6).apply(this.sky)
+        this.view.apply()
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Garden(), 640, 360, "Shadows", 2) }

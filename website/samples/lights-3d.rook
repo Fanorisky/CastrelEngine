@@ -1,0 +1,57 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.light as lights
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Shapes extends App {
+    var world: scene.World = scene.World()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var shapes: [scene.Node3D] = []
+
+    override fn init() {
+        let floor = this.world.addChild(mesh.plane())
+        floor.scale = Vec3(40, 1, 40)
+        floor.setMaterial(material.pbr(0x4a4468, 0.8, 0))
+
+        let paint = [material.pbr(0xff7a59, 0.45, 0),
+                     material.pbr(0xffd27a, 0.25, 0.9),
+                     material.pbr(0x53d3c0, 0.2, 0.1)]
+        this.shapes = [mesh.cube(), mesh.torus(48, 20, 0.16),
+                       mesh.sphere(40, 24)]
+        for i in 0..3 {
+            this.shapes[i].position = Vec3((i - 1) * 2.4, 1.2, 0)
+            this.shapes[i].scale = Vec3(1.6, 1.6, 1.6)
+            this.shapes[i].setMaterial(paint[i])
+            this.world.addChild(this.shapes[i])
+        }
+        this.world.addLight(lights.Point(Vec3(-4, 3, -3), 0xff5fa2, 40, 14))
+        this.world.addLight(lights.Point(Vec3(4, 3, -3), 0x5f8bff, 40, 14))
+
+        this.view.target = Vec3(0, 1, 0)
+        this.view.distance = 8
+        this.view.fov = 42
+        this.world.camera = this.view
+        this.post.bloom = 0.3
+        this.post.fxaa = true
+    }
+
+    override fn update(dt: Float) {
+        this.view.yaw += dt * 0.4
+        this.view.apply()
+        for shape in this.shapes { shape.rotation.x += dt }
+        this.world.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x1b1830)
+        this.world.draw()
+        this.post.apply()
+    }
+}
+
+fn main() { run(Shapes(), 640, 360, "Lights", 2) }

@@ -1,0 +1,51 @@
+import game
+import three
+import three.camera as camera
+import three.effects as effects
+import three.environment as environment
+import three.mesh as mesh
+import three.scene as scene
+
+class Viewer extends App {
+    var world: scene.World = scene.World()
+    var sky: environment.Environment = environment.Environment()
+    var view: camera.Orbit = camera.Orbit()
+    var post: effects.PostProcess = effects.PostProcess()
+    var model: scene.Node3D = scene.Node3D()
+    var last: Vec2 = Vec2()
+
+    override fn init() {
+        this.model = this.world.addChild(mesh.load("cloudstep.glb"))
+        this.sky.skybox(texture("dusk.png"))
+        this.sky.fog = 0
+        this.sky.sun = Vec3(-0.5, 0.7, -0.6)
+        this.sky.light = 0xffd9b8
+        this.world.sky = this.sky
+        this.world.camera = this.view
+        let bounds = this.model.mesh.bounds()
+        this.view.target = Vec3(bounds[0], bounds[1], bounds[2])
+        this.view.distance = bounds[3] * 2.1
+        this.view.fov = 45
+        this.post.fxaa = true
+        this.post.bloom = 0.25
+    }
+
+    override fn update(dt: Float) {
+        let pointer = Vec2(mouseX(), mouseY())
+        if down("mouse1") && !pressed("mouse1") {
+            let moved = pointer - this.last
+            this.view.orbit(moved.x * 0.008, moved.y * 0.008)
+        } else { this.view.orbit(dt * 0.25, 0) }
+        this.last = pointer
+        if pressed("w") { this.model.wireframe = !this.model.wireframe }
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+        this.post.apply()
+        text("${this.model.mesh.nodeCount()} NODES", 14, 14, 0xffffff, 2)
+    }
+}
+
+fn main() { run(Viewer(), 640, 360, "Model", 2) }

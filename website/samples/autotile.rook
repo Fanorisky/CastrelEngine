@@ -1,0 +1,50 @@
+import game
+import game.tiles as tiles
+
+class Painter extends App {
+    var map: [tiles.TileLayer] = []
+    // The mask adds 1 for a neighbor above. Odd entries use plain stone.
+    var variants: [Int] = [1, 5, 2, 6, 3, 7, 4, 8, 1, 5, 2, 6, 3, 7, 4, 8]
+
+    override fn init() {
+        let layer = tiles.TileLayer(tiles.TileSet(texture("tiles.png"), 16, 16), 20, 12)
+        for col in 2..18 { layer.set(col, 8, 1) }
+        for col in 5..10 { for row in 5..8 { layer.set(col, row, 1) } }
+        for col in 13..16 { layer.set(col, 3, 1) }
+        this.map = [layer]
+        this.refresh()
+    }
+
+    fn refresh() {
+        let layer = this.map[0]
+        for row in 0..layer.rows {
+            for col in 0..layer.cols { layer.autotile(col, row, this.variants) }
+        }
+    }
+
+    override fn update(dt: Float) {
+        let layer = this.map[0]
+        let col = mouseX() / 16
+        let row = mouseY() / 16
+        if col < 0 || row < 0 || col >= layer.cols || row >= layer.rows { return }
+        if down("mouse1") && !down("space") {
+            if layer.at(col, row) == 0 { layer.set(col, row, 1) }
+            this.refresh()
+        }
+        if down("mouse3") || (down("mouse1") && down("space")) {
+            layer.set(col, row, 0)
+            this.refresh()
+        }
+    }
+
+    override fn draw() {
+        clear(0x4a5a8c)
+        for i in 1..20 { rect(i * 16, 0, 1, 180, 0x54659a) }
+        for i in 1..12 { rect(0, i * 16, 320, 1, 0x54659a) }
+        this.map[0].draw(Box(0, 0, 320, 192))
+        rect(mouseX() / 16 * 16, mouseY() / 16 * 16, 16, 1, 0xffffff)
+        rect(mouseX() / 16 * 16, mouseY() / 16 * 16 + 15, 16, 1, 0xffffff)
+    }
+}
+
+fn main() { run(Painter(), 320, 180, "Autotile", 3) }

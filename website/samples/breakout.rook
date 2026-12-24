@@ -1,0 +1,78 @@
+import game
+import game.camera as camera
+import game.graphics as gfx
+import game.particles as particles
+
+class Breakout extends App {
+    var bricks: [Box] = []
+    var paddle: Box = Box(130, 164, 60, 6)
+    var ball: Vec2 = Vec2(160, 120)
+    var speed: Vec2 = Vec2(70, 130)
+    var dust: particles.Emitter2D = particles.Emitter2D(4)
+    var view: camera.Camera2D = camera.Camera2D(320, 180)
+    var colors: [Int] = [0xff5f7e, 0xff9f5a, 0xffd95a, 0x67d98c, 0x5aa8ff]
+
+    override fn init() {
+        this.dust.lifetime = 0.5
+        this.dust.gravity = 160
+        this.build()
+    }
+
+    fn build() {
+        for row in 0..5 {
+            for col in 0..10 { this.bricks.push(Box(6 + col * 31, 18 + row * 12, 29, 10)) }
+        }
+        this.ball = Vec2(160, 120)
+        this.speed = Vec2(70, 130)
+    }
+
+    fn color(brick: Box) -> Int { return this.colors[int((brick.y - 18) / 12)] }
+
+    override fn update(dt: Float) {
+        if down("left") { this.paddle.x -= 220 * dt }
+        if down("right") { this.paddle.x += 220 * dt }
+        if down("mouse1") { this.paddle.x = mouseX() - 30 }
+        this.paddle.x = clamp(this.paddle.x, 0, 260)
+
+        this.ball = this.ball + this.speed * dt
+        if this.ball.x < 4 { this.speed.x = abs(this.speed.x) }
+        if this.ball.x > 316 { this.speed.x = -abs(this.speed.x) }
+        if this.ball.y < 4 { this.speed.y = abs(this.speed.y) }
+        let hit = Box(this.ball.x - 4, this.ball.y - 4, 8, 8)
+        if this.speed.y > 0 && hit.overlaps(this.paddle) {
+            this.speed = Vec2((this.ball.x - this.paddle.x - 30) * 5, -this.speed.y)
+            tone(300, 0.04)
+        }
+        for i in 0..this.bricks.length {
+            let brick = this.bricks[i]
+            if !hit.overlaps(brick) { continue }
+            this.dust.x = brick.x + 14
+            this.dust.y = brick.y + 5
+            this.dust.color = this.color(brick)
+            this.dust.emit(14)
+            this.view.shake(2, 0.12)
+            this.speed.y = -this.speed.y
+            this.bricks.remove(i)
+            tone(620, 0.04)
+            break
+        }
+        if this.ball.y > 190 || this.bricks.length == 0 {
+            this.bricks.clear()
+            this.build()
+        }
+        this.dust.update(dt)
+        this.view.update(dt)
+    }
+
+    override fn draw() {
+        clear(0x1d1838)
+        this.view.begin()
+        for brick in this.bricks { rect(brick.x, brick.y, brick.w, brick.h, this.color(brick)) }
+        this.dust.draw()
+        gfx.roundedRect(this.paddle.x, this.paddle.y, 60, 6, 3, gfx.Color(0xf4efff))
+        circle(this.ball.x, this.ball.y, 4, 0xffffff)
+        this.view.end()
+    }
+}
+
+fn main() { run(Breakout(), 320, 180, "Breakout", 3) }

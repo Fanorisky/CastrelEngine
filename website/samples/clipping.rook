@@ -1,0 +1,48 @@
+import game
+import game.graphics as gfx
+
+class Scope extends App {
+    var city: Int = 0
+    var time: Float = 0
+    var x: Float = 160
+    var y: Float = 90
+
+    override fn init() { this.city = texture("city.png") }
+
+    override fn update(dt: Float) {
+        this.time += dt
+        this.x = 160 + sin(this.time * 0.7) * 100
+        this.y = 96 + sin(this.time * 1.1) * 40
+        if down("mouse1") {
+            this.x = mouseX()
+            this.y = mouseY()
+        }
+    }
+
+    fn town(scale: Int, x: Float, y: Float) {
+        blit(this.city, 0, 0, 480, 216, x, y, scale, false)
+    }
+
+    override fn draw() {
+        clear(0x151230)
+        gfx.push()
+        gfx.opacity(0.35)
+        this.town(1, -80, -30)
+        gfx.pop()
+
+        // Only pixels inside the rectangle change until pop().
+        gfx.push()
+        gfx.clip(this.x - 56, this.y - 36, 112, 72)
+        rect(0, 0, 320, 180, 0x3a2b6e)
+        circle(this.x + 20, this.y - 10, 22, 0xffe2a8)
+        this.town(2, -80 - (this.x + 80), -30 - (this.y + 30))
+        gfx.pop()
+
+        for i in 0..2 {
+            rect(this.x - 58, this.y - 38 + i * 74, 116, 2, 0xffc766)
+            rect(this.x - 58 + i * 114, this.y - 38, 2, 76, 0xffc766)
+        }
+    }
+}
+
+fn main() { run(Scope(), 320, 180, "Clipping", 3) }

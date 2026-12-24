@@ -1,0 +1,41 @@
+import game
+import game.graphics as gfx
+
+class Planet extends Node2D {
+    var radius: Float
+    var color: Int
+    var spin: Float
+
+    constructor(distance: Float, radius: Float, color: Int, spin: Float) {
+        super()
+        this.position = Vec2(distance, 0)
+        this.radius = radius
+        this.color = color
+        this.spin = spin
+    }
+
+    override fn update(dt: Float) { this.rotation += this.spin * dt }
+
+    override fn draw() { gfx.disk(0, 0, this.radius, gfx.Color(this.color)) }
+}
+
+class Orbits extends App {
+    var sun: Planet = Planet(0, 20, 0xffc766, 0.5)
+
+    override fn init() {
+        this.sun.position = Vec2(160, 90)
+        let earth = this.sun.addChild(Planet(56, 9, 0x5fc9d8, 1.8))
+        earth.addChild(Planet(17, 3, 0xe9e4ff, 0))
+        let giant = this.sun.addChild(Planet(-76, 7, 0xe56b8a, -2.4))
+        giant.addChild(Planet(13, 2, 0xffc766, 0))
+    }
+
+    override fn update(dt: Float) { this.sun.updateTree(dt) }
+
+    override fn draw() {
+        clear(0x14162d)
+        this.sun.drawTree()
+    }
+}
+
+fn main() { run(Orbits(), 320, 180, "Scene graph", 3) }
