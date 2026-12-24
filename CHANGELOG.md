@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
+  lose a row of pixels.
+- Stop `Emitter3D` from failing when a particle shrinks almost to zero.
 - Rebuild Moonkeep as the reference game with a scene stack, `AssetManager`, one
   action map for keyboard, gamepad and touch, looping music, a saved best run and
   a pause menu that opens when the game loses focus.
