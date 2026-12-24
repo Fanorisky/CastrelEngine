@@ -219,6 +219,17 @@ int main(int argc, char** argv) try {
     for (size_t size = 0; size < ogg.size(); size += size < 200 || size + 200 > ogg.size() ? 1 : 97)
         check(!decode(Bytes(ogg.begin(), ogg.begin() + size)).empty(),
               "truncated Ogg accepted at " + std::to_string(size));
+    // A serial number that looks like a page marker.
+    Bytes marked = ogg;
+    for (size_t page = 0; page < marked.size();) {
+        std::copy_n("OggS", 4, &marked[page + 14]);
+        size_t length = 27 + marked[page + 26];
+        for (size_t i = page + 27, end = page + length; i < end; ++i)
+            length += marked[i];
+        page += length;
+    }
+    checksum(marked);
+    check(decode(marked).empty(), "marker inside a page");
     Bytes damaged = ogg;
     for (size_t i = ogg.size() / 2; i < ogg.size() / 2 + 64; ++i)
         damaged[i] ^= 0x55;

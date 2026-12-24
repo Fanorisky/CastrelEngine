@@ -128,7 +128,7 @@ struct Toolchain {
     Toolchain() {
         const char* base = SDL_GetBasePath();
         runtime = env("CASTREL_ANDROID_RUNTIME").empty()
-                      ? file(base ? base : "").parent_path().parent_path() / "share/castrel/android"
+                      ? (file(base ? base : "") / CASTREL_ANDROID_DATA).lexically_normal()
                       : file(env("CASTREL_ANDROID_RUNTIME"));
         std::string built;
         try {

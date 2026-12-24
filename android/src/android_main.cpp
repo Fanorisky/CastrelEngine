@@ -166,6 +166,7 @@ const char* packagedOrientation() {
     const std::string name = bytes ? std::string(static_cast<const char*>(bytes), size) : "";
     SDL_free(bytes);
     if (name == "portrait") return "Portrait PortraitUpsideDown";
+    if (name == "any") SDL_SetHint("CASTREL_ANDROID_ROTATES", "1");
     if (name == "any") return "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown";
     return "LandscapeLeft LandscapeRight";
 }

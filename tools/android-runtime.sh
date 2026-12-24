@@ -34,6 +34,9 @@ mkdir "$stage/licenses"
 cp "$root/LICENSE" "$stage/licenses/Castrel.txt"
 cp "${SDL3_SOURCE_ROOT:-/tmp/castrel-android-spike/SDL3-3.4.22}/LICENSE.txt" "$stage/licenses/SDL3.txt"
 case $1 in arm64-v8a) triplet=arm64-android ;; armeabi-v7a) triplet=arm-neon-android ;; *) triplet=x64-android ;; esac
+cp "$root/deps/cgltf/LICENSE" "$stage/licenses/cgltf.txt"
+sed -n '/Source: https:\/\/github.com\/zserge\/jsmn/,/THE SOFTWARE\.$/s/^ \* \{0,1\}//p' \
+    "$root/deps/cgltf/cgltf.h" > "$stage/licenses/jsmn.txt"
 castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
 cp "$castle/LICENSE" "$stage/licenses/CastleVM.txt"
 for archive in "$castle"/cmake/vendor/*.tar.gz; do

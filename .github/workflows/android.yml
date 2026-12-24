@@ -121,6 +121,10 @@ jobs:
           sleep 10
           adb exec-out screencap -p > check/moonkeep.png
           adb shell pidof org.castrel.moonkeep
+          # A game that failed keeps its process alive behind an error dialog.
+          adb logcat -d > moonkeep.log
+          grep -q "launching Rook bytecode" moonkeep.log
+          if grep "CastrelAndroid: fatal error\|runtime error: " moonkeep.log; then exit 1; fi
       - name: Collect emulator logs
         if: failure()
         run: |

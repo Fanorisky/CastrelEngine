@@ -134,12 +134,13 @@ fn main() {
     run(rook, "build", path, "--native", "-o", "expand-app")
     shots = []
     for cmd in ((rook, "run", path), ("./expand-app",)):
-        for frames in (3, 8):
+        for frames in (2, 3, 8):
             shots.append(f"expand{len(shots)}.png")
             run(*cmd, "--headless", "--frames", frames, "--input", "expand.input",
                 "--assets", game_dir / "assets", "--screenshot", shots[-1])
     assert [Path(p).read_bytes()[16:24] for p in shots] == [
-        struct.pack(">II", w, h) for w, h in ((800, 360), (640, 360))] * 2
+        struct.pack(">II", w, h) for w, h in ((640, 360), (800, 360), (640, 360))] * 2
+    assert Path(shots[0]).read_bytes() == Path(shots[3]).read_bytes()
     assert Path(shots[0]).read_bytes() == Path(shots[2]).read_bytes()
     for mode in ("fit", "integer", "stretch", "expand", "zoom"):
         path = source('import game.graphics as graphics\n'
