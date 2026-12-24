@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Build Android games with `rook build --target android` and run them on a phone
+  with `rook run --target android`. The SDK can include a prebuilt runtime, so
+  bytecode games need no NDK, Gradle or vcpkg. `rook doctor android` checks the
+  tools. Set the app ID, label, icon, orientation, permissions and version under
+  `platforms.android` in `rook.json`. Release builds use your own signing key.
 - Add `game.display` with run-time fullscreen switching and the safe area of
   displays with a notch.
 - Add the `"expand"` scale mode, which grows the canvas to fill a window of any

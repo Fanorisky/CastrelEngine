@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build the runtime that `rook build --target android` packs games into.
+# Usage: tools/android-runtime.sh OUTPUT [ABI...]
+# Needs the Android toolchain described in android/README.md. VCPKG_INSTALLED_DIR may
+# hold every triplet. Tool paths come from the same variables as android/build.sh.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$(realpath -m "${1:?usage: tools/android-runtime.sh OUTPUT [ABI...]}")
+shift
+if [[ $# -eq 0 ]]; then set -- arm64-v8a armeabi-v7a x86_64; fi
+if [[ -e "$out" ]]; then
+    echo "error: $out already exists" >&2
+    exit 1
+fi
+version=$(sed -n 's/^project(CastrelEngine VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+stage="$work/runtime"
+mkdir -p "$stage/lib"
+for abi in "$@"; do
+    # Any game without plugins produces the same bytecode runner.
+    CASTREL_ANDROID_ABI=$abi CASTREL_ANDROID_MODE=bytecode CASTREL_GRADLE_TASK=assembleRelease \
+        CASTREL_ANDROID_BUILD_DIR="$work/build-$abi" "$root/android/build.sh" "$root/examples/moonkeep"
+    mkdir "$work/$abi"
+    (cd "$work/$abi" && jar xf "$work/build-$abi/castrel-moonkeep-$abi.apk")
+    cp -R "$work/$abi/lib/$abi" "$stage/lib/"
+    project="$work/build-$abi/android-project/app/src/main"
+done
+cp "$work/$1"/*.dex "$stage/"
+cp -R "$project/res" "$stage/"
+cp "$root/android/project/app/src/main/AndroidManifest.xml" "$stage/"
+# The statically linked libraries require their notices in every package.
+mkdir "$stage/licenses"
+cp "$root/LICENSE" "$stage/licenses/Castrel.txt"
+cp "${SDL3_SOURCE_ROOT:-/tmp/castrel-android-spike/SDL3-3.4.22}/LICENSE.txt" "$stage/licenses/SDL3.txt"
+case $1 in arm64-v8a) triplet=arm64-android ;; armeabi-v7a) triplet=arm-neon-android ;; *) triplet=x64-android ;; esac
+castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
+cp "$castle/LICENSE" "$stage/licenses/CastleVM.txt"
+for archive in "$castle"/cmake/vendor/*.tar.gz; do
+    library=$(basename "$archive" .tar.gz)
+    entry=$(tar -tzf "$archive" | grep -E '^([^/]+/)?LICENSE$')
+    tar -xzOf "$archive" "$entry" > "$stage/licenses/$library.txt"
+done
+packages="${VCPKG_INSTALLED_DIR:-$HOME/.cache/castrel-toolchains/vcpkg-installed/$triplet}/$triplet/share"
+for notice in "$packages"/*/copyright; do
+    library=$(basename "$(dirname "$notice")")
+    if [[ $library != vcpkg-* ]]; then cp "$notice" "$stage/licenses/$library.txt"; fi
+done
+printf '{"castrel": "%s"}\n' "$version" > "$stage/runtime.json"
+mkdir -p "$(dirname "$out")"
+cp -R "$stage" "$out"
+echo "Created $out"

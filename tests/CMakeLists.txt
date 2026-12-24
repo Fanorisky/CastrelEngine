@@ -115,6 +115,11 @@ foreach(name events tasks operators lifecycle save motion api_expansion typing)
     set_tests_properties(syntax_${name} PROPERTIES TIMEOUT 180)
 endforeach()
 
+if(UNIX)
+    add_test(NAME android_tool COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/android.py $<TARGET_FILE:castrel_android>)
+endif()
+
 add_test(NAME documentation COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/documentation.py $<TARGET_FILE:rook>)
 set_tests_properties(documentation PROPERTIES TIMEOUT 120)

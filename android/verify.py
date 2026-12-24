@@ -22,7 +22,10 @@ PALETTES = (
 
 
 def point(image, x, y):
-    return round(x * image.width / 880), round(y * image.height / 520)
+    # Workshop keeps its aspect ratio between black bars.
+    zoom = min(image.width / 880, image.height / 520)
+    left, top = (image.width - 880 * zoom) / 2, (image.height - 520 * zoom) / 2
+    return round(left + x * zoom), round(top + y * zoom)
 
 
 def visible(image, color):

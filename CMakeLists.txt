@@ -55,6 +55,7 @@ endif()
 set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
+set(ROOK_PLATFORM_TOOLS "${PROJECT_BINARY_DIR}/platforms")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
 if(WIN32)
     set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 ${audio_libraries} -ljpeg -lfreetype
@@ -85,6 +86,21 @@ install(DIRECTORY lib/ DESTINATION "${CMAKE_INSTALL_DATADIR}/rook" FILES_MATCHIN
 install(FILES templates/game.rook DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-templates")
 install(FILES extensions/frame/native/castrel/frame.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
 install(DIRECTORY extensions/frame DESTINATION extensions)
+
+# `rook --target android` starts this tool, which sits beside the CLI in the SDK.
+add_executable(castrel_android tools/android/main.cpp)
+target_compile_features(castrel_android PRIVATE cxx_std_20)
+target_compile_options(castrel_android PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(castrel_android PRIVATE CASTREL_VERSION="${PROJECT_VERSION}"
+    CASTREL_ANDROID_MIN=28 CASTREL_ANDROID_TARGET=36)
+target_link_libraries(castrel_android PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
+set_target_properties(castrel_android PROPERTIES OUTPUT_NAME rook-platform-android
+    RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
+install(TARGETS castrel_android RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+set(CASTREL_ANDROID_RUNTIME "" CACHE PATH "Output of tools/android-runtime.sh to include in the SDK")
+if(CASTREL_ANDROID_RUNTIME)
+    install(DIRECTORY "${CASTREL_ANDROID_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/castrel/android")
+endif()
 
 foreach(name moonkeep relay)
     add_executable(${name}_art EXCLUDE_FROM_ALL tools/${name}_art.cpp)
