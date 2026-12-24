@@ -110,12 +110,15 @@ jobs:
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell settings put global window_animation_scale 0
           adb shell input keyevent 82
+          timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
       - name: Run a game on the emulator
         env:
           ANDROID_SERIAL: emulator-5554
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           build/rook run examples/workshop --target android -- --no-logs
+          # Android relaunches a new app once its package broadcasts arrive, late after a first boot.
+          timeout 300 adb shell am wait-for-broadcast-idle --flush-broadcast-loopers
           python3 android/verify.py --out check --cycles 2 --timeout 120
           build/rook run examples/moonkeep --target android -- --no-logs
           sleep 10
