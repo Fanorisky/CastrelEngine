@@ -5,6 +5,7 @@ This directory contains the Android APK integration for running real Castrel Roo
 ## Layout
 
 - `CMakeLists.txt` — Native Android CMake root building SDL3, `castrel_platform`, CastleVM (`CastleVM::castle`), and `libmain.so`.
+- `src/log_redirect.hpp` — Redirects `stdout` and `stderr` to logcat.
 - `src/android_main.cpp` — SDL3 Android entry point (`SDL_main`), packaged asset staging, touch input wiring, and Android lifecycle event handling.
 - `vcpkg.json` — Native Android dependency manifest (`libpng`, `libjpeg-turbo`, `freetype`, `nlohmann-json`, `libsndfile`).
 - `project/` — Clean Gradle/Android manifest and resource templates (no build caches, JARs, or vendored SDL Java sources in git).
@@ -24,6 +25,12 @@ This directory contains the Android APK integration for running real Castrel Roo
   - Castrel uses full-screen landscape mode. It skips presentation while paused and retries a missing surface on the next frame.
   - The software canvas is uploaded once per frame to an SDL texture that the GPU scales to the display. Castrel recreates the texture and its renderer when the surface resets, and scales on the CPU if no SDL renderer is available. The [scale mode](../docs/game.md#window-scaling) sets the black bars.
   - Defaults to Castrel's SDL software renderer (`CASTREL_ANDROID_RENDERER=software`) so Activity pause/resume surface recreation never invalidates GPU FBOs/textures.
+
+## Errors and Logs
+
+- A fatal runtime error opens a dialog with the message and Rook trace before the app closes. The dialog is shortened to fit the screen. The full text is in logcat.
+- `stdout` and `stderr` go to logcat under the `Castrel` tag, with `stderr` at error priority. SDL messages keep the `SDL/APP` tag. Read both with `adb logcat -s Castrel SDL/APP`.
+- Each launch copies the packaged assets to `castrel-app/assets` in internal storage and removes files that are no longer in the package. Saves are stored outside that directory and are kept.
 
 ## Building an APK
 
@@ -65,6 +72,10 @@ The default Workshop APK is staged at
 Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
 an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies),
 including the relinking requirements for statically linked libsndfile.
+
+The script uses NDK `30.0.16248370` when it is installed. Otherwise it prints a
+warning and uses the newest one. Set `CASTREL_NDK_VERSION` to choose a version.
+Set `CASTREL_GRADLE_TASK=bundleRelease` to build an unsigned `.aab` for app stores.
 
 ## Verifying on the Android Emulator
 
