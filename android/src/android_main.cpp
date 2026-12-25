@@ -374,7 +374,11 @@ int main(int, char**) {
 #endif
 
             const bool watching = watched();
-            if (watching) setenv("ROOK_WATCH", "1", 1);
+            if (watching) {
+                setenv("ROOK_WATCH", "1", 1);
+                // SDL copied the environment earlier.
+                SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "ROOK_WATCH", "1", true);
+            }
             Updates updates(assetRoot.parent_path() / "update.rbc");
             auto program = loadPackagedProgram();
             test.emplace(assetRoot.parent_path());
