@@ -62,6 +62,23 @@ jobs:
         with:
           name: android
           path: moonkeep.apk
+      - name: Check a bundle with Google's tool
+        run: |
+          curl -sSfLo "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
+          cp -r examples/moonkeep "$RUNNER_TEMP/store"
+          jq '.platforms.android = {"id": "com.example.store", "versionCode": 2}' \
+            examples/moonkeep/rook.json > "$RUNNER_TEMP/store/rook.json"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/store.jks" -alias store -storepass temporary \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=Store
+          export CASTREL_ANDROID_KEYSTORE=$RUNNER_TEMP/store.jks CASTREL_ANDROID_KEY_ALIAS=store \
+            CASTREL_ANDROID_KEYSTORE_PASSWORD=temporary
+          "$ROOK" build "$RUNNER_TEMP/store" --target android --release -o "$RUNNER_TEMP/store.aab"
+          jarsigner -verify "$RUNNER_TEMP/store.aab" | grep "jar verified"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle "$RUNNER_TEMP/store.aab" > /dev/null
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle "$RUNNER_TEMP/store.aab" \
+            --output "$RUNNER_TEMP/store.apks" --ks "$RUNNER_TEMP/store.jks" --ks-key-alias store \
+            --ks-pass pass:temporary
       - name: Start an emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -104,6 +121,12 @@ jobs:
           adb logcat -d > moonkeep.log
           grep -q "launching Rook bytecode" moonkeep.log
           if grep "CastrelAndroid: fatal error\|runtime error: " moonkeep.log; then exit 1; fi
+          java -jar "$RUNNER_TEMP/bundletool.jar" install-apks --apks "$RUNNER_TEMP/store.apks"
+          adb logcat -c
+          adb shell am start -n com.example.store/org.libsdl.app.SDLActivity
+          sleep 10
+          adb shell pidof com.example.store
+          adb logcat -d | grep "launching Rook bytecode"
           tests/device.sh "$ROOK"
       - name: Collect emulator logs
         if: failure()
