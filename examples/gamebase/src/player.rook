@@ -1,0 +1,71 @@
+import controller
+import entity
+import game
+import game.graphics as gfx
+import session
+import settings
+
+class SamplePlayer extends Entity {
+    private var ca: Access
+    private var walkSpeed: Float = 0
+
+    constructor(game: Game) {
+        super(game, 5, 5)
+        this.ca = game.access()
+        let starts = game.level.data.entities("PlayerStart")
+        if starts.length > 0 {
+            this.setPosCase(int(starts[0].x / GRID), int(starts[0].y / GRID))
+        }
+        this.vBase.setFricts(0.84, 0.94)
+        game.camera.trackEntity(this, true)
+        game.camera.clampToLevelBounds = true
+    }
+
+    fn onGround() -> Bool {
+        return !this.destroyed && this.vBase.y == 0 && this.yr == 1 &&
+            this.game.level.hasCollision(this.cx, this.cy + 1)
+    }
+
+    override fn onPreStepX() {
+        let level = this.game.level
+        if this.xr > 0.8 && level.hasCollision(this.cx + 1, this.cy) { this.xr = 0.8 }
+        if this.xr < 0.2 && level.hasCollision(this.cx - 1, this.cy) { this.xr = 0.2 }
+    }
+
+    override fn onPreStepY() {
+        let level = this.game.level
+        if this.yr > 1 && level.hasCollision(this.cx, this.cy + 1) {
+            this.setSquashY(0.5)
+            this.vBase.y = 0
+            this.vBump.y = 0
+            this.yr = 1
+            this.ca.rumble(0.2, 0.06)
+            this.onPosManuallyChangedY()
+        }
+        if this.yr < 0.2 && level.hasCollision(this.cx, this.cy - 1) { this.yr = 0.2 }
+    }
+
+    override fn preUpdate() {
+        super.preUpdate()
+        this.walkSpeed = 0
+        if this.onGround() { this.cd.setS("recentlyOnGround", 0.1) }
+        if this.cd.has("recentlyOnGround") && this.ca.pressed("jump") {
+            this.vBase.y -= 0.85
+            this.setSquashX(0.6)
+            this.cd.unset("recentlyOnGround")
+            this.game.fx.dotsExplosionExample(this.centerX(), this.centerY(), 0xffcc00)
+            this.ca.rumble(0.05, 0.06)
+        }
+        if !this.isChargingAction() { this.walkSpeed = this.ca.axis("x") }
+    }
+
+    override fn fixedUpdate() {
+        super.fixedUpdate()
+        if !this.onGround() { this.vBase.y += 0.05 }
+        this.vBase.x += this.walkSpeed * 0.045
+    }
+
+    override fn drawSprite() {
+        gfx.rectangle(-this.wid * 0.5, -this.hei, this.wid, this.hei, gfx.Color(0x00ff00))
+    }
+}

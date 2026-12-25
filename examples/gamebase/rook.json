@@ -1,0 +1,13 @@
+{
+  "name": "gamebase",
+  "entry": "src/main.rook",
+  "dependencies": {
+    "locale": "github:Fanorisky/rook-locale@a58cddee951140fddea58fcc869cf8330ad2d759",
+    "tilemaps": "github:Fanorisky/rook-tilemaps@1d1a5ff81d7f84b6d9c5791c2f786822449fef0b"
+  },
+  "platforms": {
+    "android": {
+      "label": "gameBase"
+    }
+  }
+}

@@ -1,0 +1,321 @@
+import app
+import collections
+import controller
+import cooldown
+import core
+import game
+import game.graphics as gfx
+import math
+import settings
+import strings
+
+enum Align { Start, End, Center, Fill }
+
+class Component {
+    var x: Float = 0
+    var y: Float = 0
+    var width: Int = 0
+    var height: Int = 0
+    var focused: Bool = false
+    var interactive: Bool = false
+    var onUse: fn() = fn() {}
+
+    fn use() { let action = this.onUse; action() }
+    fn update() {}
+    fn draw(app: GameApp) {}
+    fn contains(x: Float, y: Float) -> Bool {
+        return x >= this.x && x < this.x + this.width && y >= this.y && y < this.y + this.height
+    }
+    fn distanceTo(other: Component) -> Float {
+        return distance(this.x + this.width * 0.5, this.y + this.height * 0.5,
+            other.x + other.width * 0.5, other.y + other.height * 0.5)
+    }
+    fn angleTo(other: Component) -> Float {
+        return atan2(other.y + other.height * 0.5 - this.y - this.height * 0.5,
+            other.x + other.width * 0.5 - this.x - this.width * 0.5)
+    }
+}
+
+class Label extends Component {
+    var text: String
+    var color: Int
+    constructor(app: GameApp, text: String, color: Int) {
+        super()
+        this.text = text
+        this.color = color
+        this.width = app.fontMono.width(text)
+        this.height = app.fontMono.textHeight(text) + 8
+    }
+    override fn draw(app: GameApp) { app.fontMono.draw(this.text, this.x, this.y + 4, this.color) }
+}
+
+class Button extends Component {
+    var text: String
+    constructor(app: GameApp, text: String, minWidth: Int) {
+        super()
+        this.text = text
+        this.interactive = true
+        this.width = math.maxInt(minWidth, app.fontMono.width(text) + 4)
+        this.height = app.fontMono.height + 6
+    }
+    override fn draw(app: GameApp) {
+        var ink = 0
+        if this.focused {
+            gfx.rectangle(this.x, this.y, this.width, this.height, gfx.Color(0))
+            ink = 0xffffff
+        }
+        app.fontMono.draw(this.text, this.x + 2, this.y + 2, ink)
+    }
+}
+
+class CheckBox extends Button {
+    private var label: String
+    private var getter: fn() -> Bool
+    constructor(app: GameApp, label: String, minWidth: Int, getter: fn() -> Bool) {
+        super(app, "[ON] " + label, minWidth)
+        this.label = label
+        this.getter = getter
+        this.update()
+    }
+    override fn update() {
+        let get = this.getter
+        this.text = "[  ] " + this.label
+        if get() { this.text = "[ON] " + this.label }
+    }
+}
+
+private const NORTH = 0
+private const EAST = 1
+private const SOUTH = 2
+private const WEST = 3
+
+class Window {
+    var app: GameApp
+    var modal: Bool
+    var destroyed: Bool = false
+    var closable: Bool = true
+    var horizontalAlign: Align = Align.Center
+    var verticalAlign: Align = Align.Center
+    var background: gfx.Color = gfx.Color(0xffffff)
+    var padding: Int = 7
+    var spacingX: Int = 0
+    var spacingY: Int = 2
+    var colWidth: Int = 0
+    var onClose: fn() = fn() {}
+    var focus: core.Option<Component>
+    protected var items: [Component] = []
+    protected var ca: Access
+    protected var cd: Cooldown = Cooldown()
+    private var x: Float = 0
+    private var y: Float = 0
+    private var width: Float = 0
+    private var height: Float = 0
+
+    constructor(app: GameApp, modal: Bool) {
+        this.app = app
+        this.modal = modal
+        this.focus = None
+        this.ca = Access(app.controller, fn() -> Bool { return app.console.active })
+        this.ca.lock(0.1)
+        app.openWindow(this)
+    }
+
+    fn isActive() -> Bool { return !this.destroyed && (!this.modal || this.app.isTopModal(this)) }
+    fn setAlign(horizontal: Align, vertical: Align) {
+        this.horizontalAlign = horizontal
+        this.verticalAlign = vertical
+    }
+    fn close() {
+        if this.destroyed { return }
+        this.destroyed = true
+        this.app.windowClosed()
+        let closed = this.onClose
+        closed()
+    }
+
+    fn add(item: Component) { this.items.push(item) }
+    fn clearContent() { this.items.clear(); this.focus = None }
+    fn addSpacer(pixels: Int = 4) {
+        let spacer = Component()
+        spacer.width = pixels
+        spacer.height = pixels
+        this.add(spacer)
+    }
+    fn addText(text: String, color: Int = 0) { this.add(Label(this.app, text, color)) }
+    fn addTitle(text: String) { this.addText(strings.upper(text), 0x656c85); this.addSpacer() }
+    fn addButton(text: String, action: fn(), autoClose: Bool = true) {
+        let button = Button(this.app, text, this.colWidth)
+        button.onUse = fn() { action(); if autoClose { this.close() } }
+        this.add(button)
+    }
+    fn addCheckBox(text: String, getter: fn() -> Bool, setter: fn(Bool), autoClose: Bool = false) {
+        let box = CheckBox(this.app, text, this.colWidth, getter)
+        box.onUse = fn() { setter(!getter()); if autoClose { this.close() } }
+        this.add(box)
+    }
+
+    fn maxHeight() -> Float { return FOREVER }
+
+    fn layout() {
+        let wide = ceil(canvasWidth() / float(this.app.uiScale()))
+        let high = ceil(canvasHeight() / float(this.app.uiScale()))
+        let limit = this.maxHeight() - this.padding * 2
+        var x = 0.0
+        var y = 0.0
+        var column = float(this.colWidth)
+        var bottom = 0.0
+        for item in this.items {
+            if y > 0 && y + item.height > limit {
+                x += column + this.spacingX
+                y = 0
+                column = this.colWidth
+            }
+            item.x = x
+            item.y = y
+            y += item.height
+            bottom = max(bottom, y)
+            y += this.spacingY
+            column = max(column, item.width)
+        }
+        this.width = x + column + this.padding * 2
+        this.height = bottom + this.padding * 2
+        let depth = this.app.modalIndex(this)
+        match this.horizontalAlign {
+            Start => { this.x = 0 }
+            End => { this.x = wide - this.width }
+            Center => { this.x = floor(wide * 0.5 - this.width * 0.5 + depth * 8) }
+            Fill => { this.x = 0; this.width = wide }
+        }
+        match this.verticalAlign {
+            Start => { this.y = 0 }
+            End => { this.y = high - this.height }
+            Center => { this.y = floor(high * 0.5 - this.height * 0.5 + depth * 4) }
+            Fill => { this.y = 0; this.height = high }
+        }
+        for item in this.items {
+            item.x += this.x + this.padding
+            item.y += this.y + this.padding
+        }
+    }
+
+    private fn setFocus(item: core.Option<Component>) {
+        match this.focus { Some(old) => { old.focused = false }, None => {} }
+        this.focus = item
+        match item { Some(next) => { next.focused = true }, None => {} }
+    }
+    private fn buttons() -> [Component] {
+        return collections.filter(this.items, fn(c: Component) -> Bool { return c.interactive })
+    }
+
+    fn neighbor(from: Component, direction: Int) -> core.Option<Component> {
+        let angle = [-1.5707963, 0.0, 1.5707963, 3.1415927][direction]
+        var best: core.Option<Component> = None
+        var bestScore = FOREVER
+        for other in this.buttons() {
+            if other == from { continue }
+            var gap = abs(from.angleTo(other) - angle)
+            if gap > 3.1415927 { gap = 6.2831853 - gap }
+            if gap >= 1.2566371 { continue }
+            let vertical = direction == NORTH || direction == SOUTH
+            var score = from.distanceTo(other)
+            if vertical && other.x != from.x || !vertical && other.y != from.y { score += 10000 }
+            if score < bestScore { bestScore = score; best = Some(other) }
+        }
+        return best
+    }
+    private fn move(direction: Int) {
+        match this.focus {
+            Some(item) => {
+                let next = this.neighbor(item, direction)
+                match next { Some(_) => this.setFocus(next), None => {} }
+            }
+            None => {}
+        }
+    }
+
+    fn update() {
+        this.cd.update(this.app.tmod)
+        for item in this.items { item.update() }
+        this.layout()
+        if !this.isActive() { return }
+        this.navigate()
+        if this.modal && this.closable && this.ca.pressed("menuCancel") { this.close() }
+    }
+    private fn navigate() {
+        let buttons = this.buttons()
+        let mx = float(mouseX()) / this.app.uiScale()
+        let my = float(mouseY()) / this.app.uiScale()
+        if this.app.mouseMoved || pressed("mouse1") {
+            for item in buttons { if item.contains(mx, my) { this.setFocus(Some(item)) } }
+        }
+        if pressed("mouse1") && !this.ca.locked() {
+            for item in buttons { if item.contains(mx, my) { item.use(); return } }
+            if this.modal && this.closable && (mx < this.x || mx >= this.x + this.width ||
+                my < this.y || my >= this.y + this.height) { this.close() }
+            return
+        }
+        match this.focus {
+            Some(item) => {
+                if this.ca.pressed("menuOk") { item.use(); return }
+                for (action, direction) in [("menuLeft", WEST), ("menuRight", EAST), ("menuUp", NORTH),
+                    ("menuDown", SOUTH)] {
+                    if this.ca.autoFire(action) { this.move(direction) }
+                }
+            }
+            None => { if buttons.length > 0 { this.setFocus(Some(buttons[0])) } }
+        }
+    }
+
+    fn draw() {
+        gfx.transform(0, 0, 0, this.app.uiScale(), this.app.uiScale())
+        if this.modal { gfx.rectangle(0, 0, canvasWidth(), canvasHeight(), gfx.Color(0, 0.8)) }
+        if this.background.alpha > 0 {
+            gfx.rectangle(this.x, this.y, this.width, this.height, this.background)
+        }
+        for item in this.items { item.draw(this.app) }
+        gfx.pop()
+    }
+}
+
+class SimpleMenu extends Window {
+    constructor(app: GameApp) {
+        super(app, true)
+        this.padding = 1
+        this.spacingX = 4
+        this.spacingY = 0
+        this.colWidth = 150
+    }
+    override fn maxHeight() -> Float { return partOfScreen(this) }
+}
+
+class DebugWindow extends Window {
+    var updateCooldownS: Float = 0
+    private var render: fn(DebugWindow)
+    constructor(app: GameApp, render: fn(DebugWindow)) {
+        super(app, false)
+        this.render = render
+        this.background = gfx.Color(0xffffff, 0.5)
+        this.padding = 4
+        this.spacingX = 4
+        this.spacingY = 0
+        this.setAlign(Align.End, Align.Start)
+    }
+    override fn maxHeight() -> Float { return partOfScreen(this) }
+    override fn update() {
+        if this.updateCooldownS <= 0 || !this.cd.hasSetS("updateLock", this.updateCooldownS) {
+            let render = this.render
+            this.clearContent()
+            render(this)
+        }
+        super.update()
+    }
+}
+
+private fn partOfScreen(window: Window) -> Float {
+    let high = canvasHeight() / float(window.app.uiScale())
+    return match window.verticalAlign {
+        Center => floor(high * 0.8)
+        Fill => floor(high)
+        _ => floor(high * 0.4)
+    }
+}

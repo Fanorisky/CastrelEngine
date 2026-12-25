@@ -1,0 +1,163 @@
+import app
+import collections
+import controller
+import cooldown
+import core
+import drone
+import entity
+import fx
+import game
+import game.graphics as gfx
+import hud
+import level
+import math
+import player
+import settings
+import tilemaps as maps
+import tracking
+
+private class SlowMo {
+    var id: String
+    var seconds: Float
+    var factor: Float
+}
+
+class Game {
+    var app: GameApp
+    var ca: Access
+    var level: Level
+    var fx: Fx
+    var hud: Hud
+    var camera: GameCamera = GameCamera()
+    var entities: [Entity] = []
+    var ftime: Float = 0
+    var paused: Bool = false
+    var cd: Cooldown = Cooldown()
+    var ucd: Cooldown = Cooldown()
+    private var speed: Float = 1
+    private var timeMul: Float = 1
+    private var accumulator: Float = 0
+    private var slowMos: [SlowMo] = []
+    private var drones: [DebugDrone] = []
+
+    constructor(app: GameApp) {
+        this.app = app
+        this.level = Level(app.world.project.levels[0])
+        this.fx = Fx(app.tiles)
+        this.hud = Hud(app)
+        this.ca = Access(app.controller, fn() -> Bool { return app.gameLocked() })
+        this.startLevel(this.level.data)
+    }
+
+    fn access() -> Access {
+        let app = this.app
+        return Access(app.controller, fn() -> Bool { return app.gameLocked() })
+    }
+    fn tmod() -> Float { return this.app.tmod * this.timeMul }
+    fn utmod() -> Float { return this.app.tmod }
+    fn fixedRatio() -> Float { return this.accumulator / (FPS / FIXED_FPS) }
+
+    fn startLevel(data: maps.Map) {
+        this.fx.clear()
+        for e in this.entities { e.destroy() }
+        this.collectEntities()
+        this.level = Level(data)
+        this.camera.centerOnTarget()
+        this.hud.onLevelStart()
+        SamplePlayer(this)
+    }
+    fn onDbReload() { this.hud.notify("DB reloaded") }
+    fn onLevelReload() {
+        this.hud.notify("LDtk reloaded")
+        for data in this.app.world.project.levels {
+            if data.name == this.level.name { this.startLevel(data); return }
+        }
+    }
+    fn collectEntities() {
+        let gone = collections.filter(this.entities, fn(e: Entity) -> Bool { return e.destroyed })
+        if gone.length == 0 { return }
+        this.entities = collections.filter(this.entities, fn(e: Entity) -> Bool { return !e.destroyed })
+        this.drones = collections.filter(this.drones, fn(e: DebugDrone) -> Bool { return !e.destroyed })
+        for e in gone { e.dispose() }
+    }
+    fn toggleDrone() {
+        if this.drones.length > 0 { this.drones[0].destroy() }
+        else { this.drones.push(DebugDrone(this)) }
+    }
+
+    fn addSlowMo(id: String, seconds: Float, factor: Float = 0.3) {
+        for s in this.slowMos {
+            if s.id == id { s.factor = factor; s.seconds = max(s.seconds, seconds); return }
+        }
+        this.slowMos.push(SlowMo(id, seconds, factor))
+    }
+    fn stopFrame() { this.ucd.setS("stopFrame", 4.0 / FPS) }
+    private fn updateSlowMos() {
+        var target = 1.0
+        for s in this.slowMos {
+            s.seconds -= this.utmod() / FPS
+            if s.seconds > 0 { target *= s.factor }
+        }
+        this.slowMos = collections.filter(this.slowMos, fn(s: SlowMo) -> Bool { return s.seconds > 0 })
+        var ease = 0.6
+        if target > this.speed { ease = 0.2 }
+        this.speed += (target - this.speed) * ease
+        if abs(this.speed - target) <= 0.001 { this.speed = target }
+        this.timeMul = 0.2 + 0.8 * this.speed
+        if this.ucd.has("stopFrame") { this.timeMul *= 0.1 }
+    }
+
+    fn preUpdate() {
+        let tmod = this.tmod()
+        this.ftime += tmod
+        this.cd.update(tmod)
+        this.ucd.update(this.utmod())
+        for e in this.entities { if !e.destroyed { e.preUpdate() } }
+        this.hud.preUpdate(tmod)
+        this.camera.preUpdate(tmod)
+    }
+    fn update() {
+        for e in this.entities { if !e.destroyed { e.frameUpdate() } }
+        if !this.ca.locked() && !this.app.hasModal() {
+            if this.ca.pressed("cancel") {
+                if this.cd.hasSetS("exitWarn", 3) { quit() }
+                else { this.hud.notify(this.app.texts.text("exit")) }
+            }
+            if DEBUG && this.ca.pressed("drone") { this.toggleDrone() }
+            if this.ca.pressed("restart") { this.app.startGame() }
+        }
+        this.fx.update(this.tmod())
+        this.camera.update(this)
+    }
+    fn fixedUpdate() {
+        this.accumulator += this.tmod()
+        while this.accumulator >= FPS / FIXED_FPS {
+            this.accumulator -= FPS / FIXED_FPS
+            for e in this.entities { if !e.destroyed { e.fixedUpdate() } }
+        }
+    }
+    fn postUpdate() {
+        this.updateSlowMos()
+        for e in this.entities { if !e.destroyed { e.postUpdate() } }
+        for e in this.entities { if !e.destroyed { e.finalUpdate() } }
+        this.collectEntities()
+        this.camera.postUpdate(this)
+    }
+
+    fn draw() {
+        let camera = this.camera
+        gfx.transform(camera.scrollX, camera.scrollY, 0, camera.scale, camera.scale)
+        this.level.draw(camera.view())
+        this.fx.draw(BG_ADD)
+        this.fx.draw(BG_NORMAL)
+        for e in this.entities { e.draw() }
+        this.fx.draw(MAIN_NORMAL)
+        this.fx.draw(MAIN_ADD)
+        for e in this.entities { e.drawDebug() }
+        if this.app.console.hasFlag("Camera") { camera.drawDebug() }
+        gfx.pop()
+        this.fx.drawFlashes()
+        for drone in this.drones { drone.drawHelp() }
+        if !this.app.screenshotMode { this.hud.draw() }
+    }
+}

@@ -1,0 +1,84 @@
+import app
+import collections
+import game
+import game.graphics as gfx
+import game.sprites as sprites
+import settings
+
+private class Notice {
+    var text: String
+    var color: Int
+    var width: Int
+    var height: Int
+    var duration: Float
+    var time: Float = 0
+    var fromY: Float = 4
+    var toY: Float = 4
+    var moved: Float = 1
+
+    fn y() -> Float { return lerp(this.fromY, this.toY, easeOut(this.moved / 0.2)) }
+    fn x() -> Float {
+        let out = clamp((this.time - this.duration) / 0.2, 0, 1)
+        return -this.width * (1 - easeOut(this.time / 0.1) * (1 - easeOut(out)))
+    }
+}
+
+class Hud {
+    private var app: GameApp
+    private var notices: [Notice] = []
+    private var debugText: String = ""
+    private var panel: sprites.NineSlice
+
+    constructor(app: GameApp) {
+        this.app = app
+        this.panel = sprites.NineSlice(app.tiles.get("uiNotification"), 5, 5, 5, 5)
+    }
+
+    fn debug(text: String, clear: Bool = true) {
+        if clear { this.debugText = text } else { this.debugText += "\n" + text }
+    }
+    fn clearDebug() { this.debugText = "" }
+    fn onLevelStart() {}
+
+    fn notify(text: String, color: Int = 0) {
+        let font = this.app.fontPixel
+        let body = font.wrap(text, 0.6 * canvasWidth() / this.app.uiScale())
+        this.notices = collections.concat([Notice(body, color, font.width(body) + 15,
+            font.textHeight(body) + 4, 2 + text.length * 0.04)], this.notices)
+        var y = 4.0
+        for notice in this.notices {
+            notice.fromY = notice.y()
+            notice.toY = y
+            notice.moved = 0
+            y += notice.height + 1
+        }
+        this.notices[0].fromY = 4
+    }
+
+    fn preUpdate(tmod: Float) {
+        var i = 0
+        while i < this.notices.length {
+            let notice = this.notices[i]
+            notice.time += tmod / FPS
+            notice.moved += tmod / FPS
+            if notice.time > notice.duration + 0.2 { this.notices.remove(i) } else { i += 1 }
+        }
+    }
+
+    fn draw() {
+        let scale = this.app.uiScale()
+        let font = this.app.fontPixel
+        gfx.transform(0, 0, 0, scale, scale)
+        for notice in this.notices {
+            this.panel.tint = gfx.Color(notice.color)
+            this.panel.draw(notice.x(), notice.y(), notice.width, notice.height)
+            font.outlined(notice.text, notice.x() + 9, notice.y(), 0xffffff,
+                gfx.Color(notice.color).mix(gfx.Color(0), 0.2).rgb)
+        }
+        if this.debugText != "" {
+            font.outlined(this.debugText,
+                floor(canvasWidth() / float(scale) - 4 - font.width(this.debugText)), 0, 0xffffff)
+        }
+        gfx.pop()
+    }
+}

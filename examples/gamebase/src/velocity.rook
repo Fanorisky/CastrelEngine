@@ -1,0 +1,16 @@
+class Velocity {
+    var x: Float = 0
+    var y: Float = 0
+    var frictX: Float = 1
+    var frictY: Float = 1
+
+    fn setFricts(x: Float, y: Float) { this.frictX = x; this.frictY = y }
+    fn addXY(x: Float, y: Float) { this.x += x; this.y += y }
+    fn clear() { this.x = 0; this.y = 0 }
+    fn fixedUpdate() {
+        this.x *= this.frictX
+        this.y *= this.frictY
+        if abs(this.x) < 0.0005 { this.x = 0 }
+        if abs(this.y) < 0.0005 { this.y = 0 }
+    }
+}

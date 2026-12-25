@@ -1,0 +1,101 @@
+import collections
+import core
+import game
+import game.assets as assets
+import game.graphics as gfx
+import game.sprites as sprites
+import json
+import math
+import strings
+
+private struct FontData {
+    var height: Int
+    var glyphs: collections.Map<String, [Int]>
+}
+
+private class Glyph {
+    var region: Int
+    var x: Int
+    var y: Int
+    var advance: Int
+}
+
+class PixelFont {
+    var height: Int = 0
+    private var glyphs = collections.Map<String, Glyph>()
+    private var batch: sprites.SpriteBatch
+
+    constructor(name: String) {
+        this.batch = sprites.SpriteBatch(texture(name + ".png"))
+        this.batch.pivot = Vec2(0, 0)
+        match json.decode<FontData>(assets.readText(name + ".json")) {
+            Ok(data) => {
+                this.height = data.height
+                for (letter, g) in data.glyphs.items() {
+                    this.glyphs.set(letter, Glyph(this.batch.region(g[0], g[1], math.maxInt(1, g[2]),
+                        math.maxInt(1, g[3])), g[4], g[5], g[6]))
+                }
+            }
+            Err(error) => assert(false, name + error)
+        }
+    }
+
+    fn width(value: String) -> Int {
+        var widest = 0
+        for line in strings.split(value, "\n") {
+            var width = 0
+            for letter in strings.chars(line) {
+                match this.glyphs.get(letter) { Some(glyph) => { width += glyph.advance }, None => {} }
+            }
+            widest = math.maxInt(widest, width)
+        }
+        return widest
+    }
+    fn textHeight(value: String) -> Int { return strings.split(value, "\n").length * this.height }
+
+    fn wrap(value: String, limit: Float) -> String {
+        var line = ""
+        let lines: [String] = []
+        for word in strings.split(value, " ") {
+            let longer = "${line} ${word}"
+            if line == "" { line = word }
+            else if this.width(longer) > limit { lines.push(line); line = word }
+            else { line = longer }
+        }
+        lines.push(line)
+        return strings.join(lines, "\n")
+    }
+
+    private fn place(value: String, x: Float, y: Float, color: gfx.Color) {
+        var top = y
+        for line in strings.split(value, "\n") {
+            var left = x
+            for letter in strings.chars(line) {
+                match this.glyphs.get(letter) {
+                    Some(glyph) => {
+                        if letter != " " {
+                            this.batch.tint(this.batch.add(left + glyph.x, top + glyph.y, glyph.region),
+                                color)
+                        }
+                        left += glyph.advance
+                    }
+                    None => {}
+                }
+            }
+            top += this.height
+        }
+    }
+
+    fn draw(value: String, x: Float, y: Float, rgb: Int, alpha: Float = 1) {
+        this.batch.clear()
+        this.place(value, x, y, gfx.Color(rgb, alpha))
+        this.batch.draw()
+    }
+    fn outlined(value: String, x: Float, y: Float, rgb: Int, outline: Int = 0) {
+        this.batch.clear()
+        let edge = gfx.Color(outline)
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] { this.place(value, x + dx, y + dy, edge) }
+        this.place(value, x, y, gfx.Color(rgb))
+        this.batch.draw()
+    }
+}

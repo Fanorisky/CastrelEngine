@@ -1,0 +1,76 @@
+import collections
+import core
+import game.assets as assets
+import game
+import json
+
+private struct Constant {
+    var valueName: String
+    var value: Float
+    var subValues: core.Option<collections.Map<String, json.Value>>
+}
+private struct Entry {
+    var constId: String
+    var values: [Constant]
+}
+private struct Sheet {
+    var name: String
+    var lines: [Entry]
+}
+private struct Database { var sheets: [Sheet] }
+
+class Constants {
+    private var values = collections.Map<String, Float>()
+    private var source: String = ""
+
+    constructor() { this.reload() }
+
+    fn get(name: String) -> Float {
+        assert(this.values.contains(name), "unknown constant ${name}")
+        return this.values.get(name) ?? 0
+    }
+
+    fn reload() -> Bool {
+        let sheets = assets.readText("data.cdb")
+        let simple = assets.readText("const.json")
+        if sheets + simple == this.source { return false }
+        this.source = sheets + simple
+        match this.parse(sheets, simple) {
+            Ok(values) => { this.values = values; return true }
+            Err(error) => { print("constants not loaded: ${error}"); return false }
+        }
+    }
+
+    private fn parse(sheets: String, simple: String)
+        -> core.Result<collections.Map<String, Float>, String> {
+        let result = json.decode<collections.Map<String, Float>>(simple)?
+        for sheet in json.decode<Database>(sheets)?.sheets {
+            for entry in sheet.lines {
+                for item in entry.values {
+                    let name = "${entry.constId}.${item.valueName}"
+                    result.set(name, item.value)
+                    match item.subValues {
+                        Some(fields) => {
+                            for (key, value) in fields.items() {
+                                match json.asFloat(value) {
+                                    Ok(number) => result.set("${name}.${key}", number)
+                                    Err(_) => {}
+                                }
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+        return Ok(result)
+    }
+}
+
+test "constants come from both files" {
+    window(64, 64, "Data", 1)
+    let db = Constants()
+    assert(db.get("myJsonConstant") == 2 && db.get("player.valueB") == 2.5, "values")
+    assert(db.get("player.withSubValues.x") == 1.1, "sub values")
+    assert(!db.reload(), "unchanged")
+}

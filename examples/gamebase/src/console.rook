@@ -1,0 +1,244 @@
+import app
+import collections
+import core
+import game
+import game.debug as debug
+import game.graphics as gfx
+import game.input as input
+import game.system as system
+import game.text as fonts
+import math
+import settings
+import strings
+import windows
+
+const FLAGS = "Affects,Bounds,Camera,CameraScrolling"
+
+private class Line {
+    var text: String
+    var color: Int
+    var age: Float = 0
+}
+
+private class Command {
+    var name: String
+    var run: fn(GameApp, [String])
+}
+
+class Console {
+    var active: Bool = false
+    var muted: Bool = false
+    private var flags = collections.Map<String, Bool>()
+    private var commands: [Command] = []
+    private var aliases = collections.Map<String, String>()
+    private var lines: [Line] = []
+    private var typed: String = ""
+    private var history: [String] = []
+    private var recall: Int = 0
+    private var stats: [StatsBox] = []
+
+    constructor() {
+        this.add("help", "", fn(app: GameApp, words: [String]) {
+            for command in this.commands { this.log("/" + command.name) }
+        })
+        this.add("cls", "", fn(app: GameApp, words: [String]) { this.lines.clear() })
+        this.add("build", "", fn(app: GameApp, words: [String]) { this.log("Castrel, ${debug.driver()}") })
+        this.add("fps", "stats", fn(app: GameApp, words: [String]) { this.toggleStats() })
+        this.add("process", "p", fn(app: GameApp, words: [String]) {
+            this.log("App")
+            for game in app.games {
+                this.log("  Game (${game.entities.length} entities, ${game.fx.count()} particles)")
+            }
+            for window in app.windows { this.log("  Window") }
+        })
+        this.add("db", "", fn(app: GameApp, words: [String]) {
+            for word in words { this.log("${word} = ${app.db.get(word)}") }
+        })
+        if DEBUG { this.addDebugCommands() }
+    }
+
+    private fn addDebugCommands() {
+        this.add("flags", "f", fn(app: GameApp, words: [String]) { this.openFlags(app) })
+        this.add("list", "", fn(app: GameApp, words: [String]) {
+            for flag in strings.split(FLAGS, ",") {
+                if this.hasFlag(flag) { this.log("+" + flag, 0x80ff00) }
+                else { this.log("-" + flag, 0xff8888) }
+            }
+        })
+        this.add("gc", "", fn(app: GameApp, words: [String]) { collect(); this.log("GC forced", 0x00ff00) })
+        this.add("drone", "", fn(app: GameApp, words: [String]) { app.game().toggleDrone() })
+        for flag in strings.split(FLAGS, ",") {
+            this.add(strings.lower(flag), "", fn(app: GameApp, words: [String]) { this.setFlag(flag, !this.hasFlag(flag)) })
+        }
+        this.toggleStats()
+    }
+
+    fn add(name: String, alias: String, run: fn(GameApp, [String])) {
+        this.commands.push(Command(name, run))
+        if alias != "" { this.aliases.set(alias, name) }
+    }
+    fn log(text: String, color: Int = 0xffffff) {
+        if this.muted { return }
+        for line in strings.split(text, "\n") { this.lines.push(Line(line, color)) }
+        while this.lines.length > 200 { this.lines.remove(0) }
+    }
+    fn error(text: String) { this.log("[ERROR] " + text, 0xff6666) }
+
+    fn run(app: GameApp, text: String) {
+        let words = collections.filter(strings.split(strings.trim(text), " "),
+            fn(word: String) -> Bool { return word != "" })
+        if words.length == 0 { return }
+        var name = strings.lower(strings.replace(words[0], "/", ""))
+        name = this.aliases.get(name) ?? name
+        words.remove(0)
+        for command in this.commands {
+            if command.name == name { let run = command.run; run(app, words); return }
+        }
+        this.error("Unknown command ${name}")
+    }
+
+    fn hasFlag(name: String) -> Bool { return DEBUG && (this.flags.get(name) ?? false) }
+    fn setFlag(name: String, on: Bool) { this.flags.set(name, on) }
+    private fn openFlags(app: GameApp) {
+        this.hide()
+        let menu = SimpleMenu(app)
+        menu.verticalAlign = Align.End
+        menu.addButton("Disable all", fn() {
+            for flag in strings.split(FLAGS, ",") { this.setFlag(flag, false) }
+        }, false)
+        for flag in strings.split(FLAGS, ",") {
+            menu.addCheckBox(flag, fn() -> Bool { return this.hasFlag(flag) },
+                fn(on: Bool) { this.setFlag(flag, on) })
+        }
+    }
+    fn toggleStats() {
+        if this.stats.length > 0 { this.stats = [] } else { this.stats = [StatsBox()] }
+    }
+
+    fn show() {
+        this.active = true
+        this.typed = ""
+        this.recall = this.history.length
+        input.startTextInput()
+    }
+    fn hide() {
+        if this.active { input.stopTextInput() }
+        this.active = false
+    }
+
+    private fn suggestion() -> String {
+        if this.typed == "" { return "" }
+        for command in this.commands {
+            if strings.startsWith(command.name, strings.lower(this.typed)) { return command.name }
+        }
+        return ""
+    }
+
+    fn update(app: GameApp) {
+        for line in this.lines { line.age += 1.0 / FPS }
+        for box in this.stats { box.update() }
+        if !this.active {
+            if pressed("/") { this.show() }
+            return
+        }
+        if pressed("escape") { this.hide(); return }
+        if pressed("enter") {
+            let text = this.typed
+            if text != "" {
+                this.log("> " + text, 0x808080)
+                this.history.push(text)
+            }
+            this.hide()
+            this.run(app, text)
+            return
+        }
+        if pressed("backspace") { this.typed = fonts.backspace(this.typed) }
+        if pressed("tab") && this.suggestion() != "" { this.typed = this.suggestion() }
+        if pressed("up") && this.recall > 0 {
+            this.recall -= 1
+            this.typed = this.history[this.recall]
+        }
+        if pressed("down") && this.recall < this.history.length - 1 {
+            this.recall += 1
+            this.typed = this.history[this.recall]
+        }
+        this.typed += strings.replace(input.typedText(), "/", "")
+    }
+
+    fn draw(app: GameApp) {
+        for box in this.stats { box.draw() }
+        let font = app.fontMono
+        let high = canvasHeight() / 2.0
+        gfx.transform(0, 0, 0, 2, 2)
+        if this.active {
+            gfx.rectangle(0, high - 16, canvasWidth() / 2.0, 16, gfx.Color(0, 0.5))
+            font.draw(this.suggestion(), 5, high - 15, 0xffffff, 0.3)
+            font.draw(this.typed + "_", 5, high - 15, 0xffffff)
+        }
+        var y = high - 18
+        var i = this.lines.length - 1
+        while i >= 0 && y > font.height {
+            let line = this.lines[i]
+            if this.active || line.age < 60 {
+                y -= font.height
+                font.outlined(line.text, 5, y, line.color)
+            }
+            i -= 1
+        }
+        gfx.pop()
+    }
+}
+
+private class Chart {
+    var name: String
+    var color: Int
+    var highest: Float
+    var values: [Float] = []
+    fn push(value: Float) {
+        this.values.push(value)
+        if this.values.length > 75 { this.values.remove(0) }
+    }
+    fn draw(x: Float, y: Float) {
+        var top = this.highest
+        if top == 0 { for value in this.values { top = max(top, value * 1.25) } }
+        for i in 0..this.values.length {
+            let height = 24 * clamp(this.values[i] / max(top, 0.001), 0, 1)
+            gfx.rectangle(x + i * 2, y + 24 - height, 2, height, gfx.Color(this.color, 0.4))
+        }
+        if this.values.length > 0 {
+            text("${this.name} ${strings.fixed(this.values[this.values.length - 1], 0)}", x + 2, y + 2,
+                this.color, 1)
+        }
+    }
+}
+
+class StatsBox {
+    private var charts: [Chart] = [Chart("FPS", 0xffff00, 150), Chart("DRAWS", 0xff6666, 0),
+        Chart("MEM KB", 0x6666ff, 0)]
+    private var frames: Int = 0
+    private var started: Int = 0
+    private var draws: Int = 0
+    private var time: Float = 0
+    private var visible: Bool = true
+
+    fn update() {
+        if pressed("s") && (down("left alt") || down("right alt")) { this.visible = !this.visible }
+    }
+    fn draw() {
+        this.time += debug.frameMillis()
+        this.frames += 1
+        if this.time >= 250 {
+            this.charts[0].push(this.frames * 1000 / this.time)
+            this.charts[1].push(float(debug.stats().draws - this.draws) / this.frames)
+            this.charts[2].push(heapSize() / 1024.0)
+            this.time = 0
+            this.frames = 0
+            this.draws = debug.stats().draws
+        }
+        if !this.visible { return }
+        let x = canvasWidth() - 152
+        let y = canvasHeight() - 80
+        gfx.rectangle(x, y, 152, 80, gfx.Color(0, 0.7))
+        for i in 0..this.charts.length { this.charts[i].draw(x + 1, y + 1 + i * 26) }
+    }
+}

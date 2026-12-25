@@ -1,0 +1,44 @@
+import collections
+import core
+import game
+import game.assets as assets
+import game.sprites as sprites
+import json
+import strings
+
+class TileAtlas {
+    var image: Int = texture("tiles.png")
+    private var regions = collections.Map<String, sprites.Region>()
+    private var variants = collections.Map<String, [String]>()
+
+    constructor() {
+        match json.decode<collections.Map<String, [Int]>>(assets.readText("tiles.json")) {
+            Ok(slices) => {
+                for (name, r) in slices.items() {
+                    this.regions.set(name, sprites.Region(this.image, r[0], r[1], r[2], r[3]))
+                    var end = name.length
+                    while end > 0 && strings.contains("0123456789", substring(name, end - 1, 1)) {
+                        end -= 1
+                    }
+                    for group in [name, substring(name, 0, end)] {
+                        let list = this.variants.get(group) ?? []
+                        if !collections.contains(list, name) { list.push(name) }
+                        this.variants.set(group, list)
+                    }
+                }
+            }
+            Err(error) => assert(false, "tiles.json" + error)
+        }
+    }
+
+    fn names() -> [String] { return this.regions.keys() }
+    fn get(name: String) -> sprites.Region {
+        assert(this.regions.contains(name), "unknown tile ${name}")
+        return this.regions.get(name) ?? sprites.full(this.image)
+    }
+    fn pick(id: String) -> String {
+        let list = this.variants.get(id) ?? []
+        assert(list.length > 0, "unknown tile ${id}")
+        return list[int(random() * list.length) % list.length]
+    }
+}

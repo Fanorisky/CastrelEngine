@@ -1,0 +1,111 @@
+import app
+import core
+import entity
+import game
+import session
+import settings
+import windows
+
+private class Probe extends Entity {
+    var log: String = ""
+    constructor(game: Game) { super(game, 19, 15) }
+    override fn onDamage(damage: Int, from: core.Option<Entity>) { this.log += "hit " }
+    override fn onDie() { super.onDie(); this.log += "die " }
+    override fn onAffectStart(name: String) { this.log += "stun " }
+    override fn onAffectEnd(name: String) { this.log += "free " }
+}
+
+private fn start() -> GameApp {
+    window(WIDTH, HEIGHT, "Test", 1)
+    return GameApp()
+}
+private fn step(app: GameApp, frames: Int) { for i in 0..frames { app.update() } }
+
+test "entities take damage, get stunned and charge actions" {
+    let app = start()
+    let game = app.game()
+    let probe = Probe(game)
+    probe.initLife(3)
+    probe.hit(1, None)
+    probe.setAffectS(STUN, 0.5)
+    assert(!probe.isConscious() && probe.life == 2, "stunned")
+    var progress = 0.0
+    var done = 0
+    probe.chargeAction("jump", 0.25, fn(a: ChargedAction) { done += 1 },
+        fn(a: ChargedAction) { progress = a.elapsedRatio() })
+    step(app, 8)
+    assert(probe.isChargingAction("jump") && progress > 0.4 && progress < 0.7, "charging")
+    step(app, 24)
+    assert(done == 1 && progress == 1 && !probe.isChargingAction() && probe.isConscious(), "done")
+    probe.kill(None)
+    step(app, 1)
+    assert(probe.log == "hit stun free hit die " && game.entities.length == 1, probe.log)
+}
+
+test "walls block the view and bumps fade out" {
+    let app = start()
+    let probe = Probe(app.game())
+    let level = app.game().level
+    var wall = 19
+    while !level.hasCollision(wall, 15) { wall += 1 }
+    assert(probe.sightCheck(wall - 1, 15) && !probe.sightCheck(wall + 1, 15), "sight")
+    probe.bump(0.5, 0)
+    step(app, 200)
+    assert(abs(probe.attachX() - 426.2) < 0.2 && probe.dxTotal() == 0, "moved ${probe.attachX()}")
+}
+
+test "slow motion and frame stops change the game speed only" {
+    let app = start()
+    let game = app.game()
+    game.addSlowMo("hit", 0.5, 0.2)
+    step(app, 15)
+    assert(abs(game.tmod() - 0.36) < 0.01 && game.utmod() == 1, "slow ${game.tmod()}")
+    step(app, 60)
+    assert(game.tmod() == 1, "normal")
+    game.stopFrame()
+    step(app, 1)
+    assert(abs(game.tmod() - 0.1) < 0.001, "stopped")
+}
+
+test "stacked windows pause the game until the last one closes" {
+    let app = start()
+    let game = app.game()
+    var used = 0
+    let first = SimpleMenu(app)
+    for i in 0..30 { first.addButton("Entry ${i}", fn() { used += 1 }, false) }
+    let second = Window(app, true)
+    second.addTitle("Title")
+    second.addText("Text")
+    step(app, 2)
+    app.draw()
+    assert(game.paused && !first.isActive() && second.isActive(), "top window")
+    second.close()
+    assert(game.paused && first.isActive(), "still paused")
+    step(app, 2)
+    match first.focus {
+        Some(item) => {
+            item.use()
+            for (direction, name) in [(1, "right"), (2, "down")] {
+                match first.neighbor(item, direction) {
+                    Some(next) => assert(next != item, name)
+                    None => assert(false, name)
+                }
+            }
+        }
+        None => assert(false, "focus")
+    }
+    assert(used == 1, "used")
+    first.close()
+    assert(!game.paused, "resumed")
+}
+
+test "a debug window redraws its content" {
+    let app = start()
+    var renders = 0
+    let info = DebugWindow(app, fn(w: DebugWindow) { renders += 1; w.addText("${renders}") })
+    info.updateCooldownS = 0.5
+    step(app, 60)
+    app.draw()
+    assert(renders == 2 || renders == 3, "renders ${renders}")
+    assert(!app.game().paused, "not modal")
+}

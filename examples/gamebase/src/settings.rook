@@ -1,0 +1,31 @@
+import math
+
+const FPS = 60
+const FIXED_FPS = 30
+const GRID = 16
+const WIDTH = 1280
+const HEIGHT = 720
+const FOREVER = 268435455.0
+const DEBUG = true
+
+const STUN = "Stun"
+const WALL = 1
+
+enum State { Normal }
+
+fn fitScale(width: Int, height: Int, target: Int) -> Int {
+    return math.maxInt(1, math.minInt(width / target, height / target))
+}
+
+fn lerp(from: Float, to: Float, ratio: Float) -> Float { return from + (to - from) * ratio }
+fn distance(x: Float, y: Float, x2: Float, y2: Float) -> Float { return math.hypot(x2 - x, y2 - y) }
+fn between(low: Float, high: Float) -> Float { return low + random() * (high - low) }
+fn eitherSide(low: Float, high: Float) -> Float {
+    let value = between(low, high)
+    if random() < 0.5 { return -value }
+    return value
+}
+fn easeOut(ratio: Float) -> Float {
+    let t = clamp(ratio, 0, 1)
+    return 1.5 * t * (1 - t) * (1 - t) + 3 * t * t * (1 - t) + t * t * t
+}
