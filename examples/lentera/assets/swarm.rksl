@@ -1,0 +1,22 @@
+import noise
+
+shader Swarm {
+    struct Fly { place: Vec2, speed: Vec2 }
+    buffer flies: [Fly]
+    uniform origin: Vec2
+    uniform zoom: Float = 2
+    varying shine: Float
+    varying corner: Vec2
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let own = float(engine.instance)
+        let beat = sin(engine.time * (1.2 + noise.random(Vec2(own, 1)) * 1.6) + own * 2.4)
+        shine = saturate(beat * 0.7 + 0.45)
+        corner = input.uv * 2 - 1
+        return (flies[engine.instance].place - origin) * zoom + input.position
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let d = length(corner)
+        let light = saturate(1 - d) * 0.35 + smoothstep(0.38, 0.2, d)
+        return Vec4(0.78, 1, 0.42, light * shine)
+    }
+}

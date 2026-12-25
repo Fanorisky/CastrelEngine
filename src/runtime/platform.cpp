@@ -977,6 +977,14 @@ struct Game final : Platform {
         bitmap.pixels.resize(size_t(w) * size_t(h) * 4);
         return drawing.upload(std::move(bitmap));
     }
+    int64_t targetImage(int64_t id) {
+        if (!filters().image(id)) {
+            const auto [w, h] = filters().size(id);
+            const auto image = createImage(w, h);
+            filters().publish(id, image);
+        }
+        return filters().image(id);
+    }
     void openGL(const char* title) {
 #ifndef __EMSCRIPTEN__
         if (wantsCompute) {

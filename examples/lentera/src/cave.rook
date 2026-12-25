@@ -1,0 +1,194 @@
+import collections
+import game
+import game.assets as assets
+import game.math as gmath
+import strings
+
+const TILE = 16
+const AMBER = 0
+const VIOLET = 1
+
+class Crystal {
+    var col: Int
+    var row: Int
+    var kind: Int
+    var phase: Float = 0
+    var solid: Bool = false
+    var hold: Float = 0
+    fn center() -> Vec2 { return Vec2(this.col * TILE + 8, this.row * TILE + 8) }
+}
+
+class Brazier {
+    var place: Vec2
+    var last: Bool
+    var lit: Bool = false
+    var power: Float = 0
+}
+
+class Pool {
+    var left: Float
+    var right: Float
+    var top: Float
+    var bottom: Float
+    var height: [Float] = []
+    private var speed: [Float] = []
+
+    fn calm() { for i in 0..32 { this.height.push(0); this.speed.push(0) } }
+
+    fn disturb(x: Float, power: Float) {
+        let at = (x - this.left) / (this.right - this.left) * 31
+        for i in 0..32 {
+            let far = abs(i - at)
+            if far < 3 { this.speed[i] += power * (1 - far / 3) }
+        }
+    }
+    fn update(dt: Float) {
+        for i in 0..32 {
+            let before = this.height[int(max(i - 1, 0))]
+            let after = this.height[int(min(i + 1, 31))]
+            let force = (before + after - this.height[i] * 2) * 260 - this.height[i] * 22
+            this.speed[i] = (this.speed[i] + force * dt) * (1 - 1.6 * dt)
+        }
+        for i in 0..32 { this.height[i] = clamp(this.height[i] + this.speed[i] * dt, -7.0, 7.0) }
+    }
+}
+
+class Light {
+    var place: Vec2
+    var radius: Float
+}
+
+class Cave {
+    var cols: Int = 0
+    var rows: Int = 0
+    var start: Vec2 = Vec2()
+    var crystals: [Crystal] = []
+    var braziers: [Brazier] = []
+    var pools: [Pool] = []
+    private var rock: [Bool] = []
+    private var found: [Int] = []
+
+    fn load(path: String) {
+        let lines = strings.lines(strings.trim(assets.readText(path)))
+        this.rows = lines.length
+        this.cols = lines[0].length
+        for row in 0..this.rows {
+            let cells = strings.chars(lines[row])
+            for col in 0..this.cols {
+                let cell = cells[col]
+                this.rock.push(cell == "#")
+                this.found.push(-1)
+                let floor = Vec2(col * TILE + 8, row * TILE + 16)
+                if cell == "A" { this.grow(col, row, AMBER) }
+                if cell == "V" { this.grow(col, row, VIOLET) }
+                if cell == "B" { this.braziers.push(Brazier(floor, false)) }
+                if cell == "E" { this.braziers.push(Brazier(floor, true)) }
+                if cell == "S" { this.start = floor }
+                if cell == "w" && (col == 0 || cells[col - 1] != "w") { this.flood(cells, col, row) }
+            }
+        }
+    }
+    private fn grow(col: Int, row: Int, kind: Int) {
+        this.found[row * this.cols + col] = this.crystals.length
+        this.crystals.push(Crystal(col, row, kind))
+    }
+    private fn flood(cells: [String], col: Int, row: Int) {
+        for pool in this.pools {
+            if pool.left == col * TILE { pool.bottom = row * TILE + TILE; return }
+        }
+        var end = col
+        while cells[end] == "w" { end += 1 }
+        let pool = Pool(col * TILE, end * TILE, row * TILE + 3, row * TILE + TILE)
+        pool.calm()
+        this.pools.push(pool)
+    }
+
+    fn isRock(col: Int, row: Int) -> Bool {
+        if col < 0 || row < 0 || col >= this.cols || row >= this.rows { return true }
+        return this.rock[row * this.cols + col]
+    }
+    fn isSolid(col: Int, row: Int) -> Bool {
+        if this.isRock(col, row) { return true }
+        let id = this.found[row * this.cols + col]
+        return id >= 0 && this.crystals[id].solid
+    }
+    fn blocked(x: Float, y: Float, w: Float, h: Float) -> Bool {
+        for row in int(floor(y / TILE))..int(ceil((y + h) / TILE)) {
+            for col in int(floor(x / TILE))..int(ceil((x + w) / TILE)) {
+                if this.isSolid(col, row) { return true }
+            }
+        }
+        return false
+    }
+
+    // Rock blocks light. Crystals let it through.
+    fn sees(from: Vec2, to: Vec2) -> Bool {
+        let dx = to.x - from.x
+        let dy = to.y - from.y
+        let count = int(max(abs(dx), abs(dy)) / 3) + 1
+        for i in 0..count {
+            let x = from.x + dx * i / count
+            let y = from.y + dy * i / count
+            if this.isRock(int(floor(x / TILE)), int(floor(y / TILE))) { return false }
+        }
+        return true
+    }
+
+    // Returns how many crystals became solid and how many vanished.
+    fn shine(lights: [Light], hero: Box, dt: Float) -> (Int, Int) {
+        var grown = 0
+        var gone = 0
+        for crystal in this.crystals {
+            let center = crystal.center()
+            var bright = false
+            for light in lights {
+                let dx = light.place.x - center.x
+                let dy = light.place.y - center.y
+                if dx * dx + dy * dy < light.radius * light.radius &&
+                    (this.sees(light.place, center) || this.sees(light.place, Vec2(center.x, center.y - 11))) {
+                    bright = true
+                    break
+                }
+            }
+            let wanted = bright == (crystal.kind == AMBER)
+            if wanted { crystal.hold = 0.35 } else { crystal.hold -= dt }
+            var goal = 0.0
+            if crystal.hold > 0 { goal = 1 }
+            crystal.phase = gmath.moveTowards(crystal.phase, goal, dt * 7)
+            let solid = crystal.phase > 0.45
+            if solid && !crystal.solid {
+                if !hero.overlaps(Box(crystal.col * TILE, crystal.row * TILE, TILE, TILE)) {
+                    crystal.solid = true
+                    grown += 1
+                }
+            }
+            if !solid && crystal.solid { crystal.solid = false; gone += 1 }
+        }
+        return (grown, gone)
+    }
+
+    // Signed distances to the surface of the rock, four pixels apart.
+    fn distances() -> [Float] {
+        let result: [Float] = []
+        for y in 0..this.rows * 4 {
+            for x in 0..this.cols * 4 {
+                let px = x * 4 + 2.0
+                let py = y * 4 + 2.0
+                let col = x / 4
+                let row = y / 4
+                let inside = this.isRock(col, row)
+                var best = 47.0 * 47.0
+                for r in row - 3..row + 4 {
+                    for c in col - 3..col + 4 {
+                        if this.isRock(c, r) == inside { continue }
+                        let dx = max(max(c * TILE - px, px - c * TILE - TILE), 0.0)
+                        let dy = max(max(r * TILE - py, py - r * TILE - TILE), 0.0)
+                        best = min(best, dx * dx + dy * dy)
+                    }
+                }
+                if inside { result.push(-sqrt(best)) } else { result.push(sqrt(best)) }
+            }
+        }
+        return result
+    }
+}

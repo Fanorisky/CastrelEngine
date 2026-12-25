@@ -17,6 +17,9 @@ class Effects {
         Framebuffer frame;
         Texture color;
         std::optional<Renderbuffer> depth;
+        // The image that receives every finished picture, for shaders and sprites.
+        int64_t image = 0;
+        std::optional<Framebuffer> published;
         Target(int width, int height, bool depth);
     };
     struct Filter;
@@ -28,6 +31,7 @@ class Effects {
     std::unique_ptr<Target> copy, bright, blur;
     std::optional<Layout> corners;
     Target& get(int64_t id);
+    void publish(Target& target);
     void copyCanvas(bool flipped);
 
   public:
@@ -41,6 +45,9 @@ class Effects {
     bool drawing() const { return active != 0; }
     void blit(int64_t id, int x, int y, int width, int height);
     void release(int64_t id);
+    std::pair<int, int> size(int64_t id);
+    int64_t image(int64_t id) { return get(id).image; }
+    void publish(int64_t id, int64_t image);
     void apply(const Grade& settings);
     // Redraws the canvas through a screen shader.
     void apply(int64_t shader);

@@ -1,0 +1,61 @@
+import game
+import game.graphics as gfx
+
+class Spark {
+    var x: Float = 0
+    var y: Float = 0
+    var vx: Float = 0
+    var vy: Float = 0
+    var weight: Float = 0
+    var life: Float = 0
+    var span: Float = 1
+    var size: Float = 1
+    var rgb: Int = 0
+}
+
+const LIMIT = 160
+
+// A fixed number of particles. New ones replace the oldest.
+class Sparks {
+    private var items: [Spark] = []
+    private var next: Int = 0
+
+    fn emit(x: Float, y: Float, vx: Float, vy: Float, rgb: Int, span: Float, weight: Float = 200, size: Float = 1) {
+        if this.items.length < LIMIT { this.items.push(Spark()) }
+        let spark = this.items[this.next]
+        this.next = (this.next + 1) % LIMIT
+        spark.x = x
+        spark.y = y
+        spark.vx = vx
+        spark.vy = vy
+        spark.rgb = rgb
+        spark.span = span
+        spark.life = span
+        spark.weight = weight
+        spark.size = size
+    }
+    fn burst(at: Vec2, count: Int, speed: Float, rgb: Int, weight: Float = 200) {
+        for i in 0..count {
+            let angle = random() * 6.283
+            let power = speed * (0.3 + random() * 0.7)
+            this.emit(at.x, at.y, cos(angle) * power, sin(angle) * power, rgb, 0.3 + random() * 0.6, weight)
+        }
+    }
+    fn update(dt: Float) {
+        for spark in this.items {
+            if spark.life <= 0 { continue }
+            spark.life -= dt
+            spark.vy += spark.weight * dt
+            spark.x += spark.vx * dt
+            spark.y += spark.vy * dt
+        }
+    }
+    fn draw() {
+        for spark in this.items {
+            if spark.life <= 0 { continue }
+            let half = spark.size / 2
+            gfx.rectangle(spark.x - half, spark.y - half, spark.size, spark.size,
+                gfx.Color(spark.rgb, min(spark.life / spark.span * 1.5, 1.0)))
+        }
+    }
+}

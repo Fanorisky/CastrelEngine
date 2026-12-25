@@ -1,0 +1,105 @@
+import cave
+import game
+import game.math as gmath
+
+const WIDTH = 9.0
+const HEIGHT = 16.0
+const RUN = 98.0
+const GRAVITY = 820.0
+const LEAP = 298.0
+
+enum Step { None, Foot, Leap, Land }
+
+class Hero {
+    var x: Float = 0
+    var y: Float = 0
+    var vx: Float = 0
+    var vy: Float = 0
+    var left: Bool = false
+    var grounded: Bool = false
+    var frame: Int = 0
+    var squash: Float = 0
+    private var coyote: Float = 0
+    private var buffered: Float = 0
+    private var stride: Float = 0
+    private var idle: Float = 0
+
+    fn stand(floor: Vec2) {
+        this.x = floor.x - WIDTH / 2
+        this.y = floor.y - HEIGHT
+        this.vx = 0
+        this.vy = 0
+    }
+    fn box() -> Box { return Box(this.x, this.y, WIDTH, HEIGHT) }
+    fn center() -> Vec2 { return Vec2(this.x + WIDTH / 2, this.y + HEIGHT / 2) }
+
+    fn update(cave: Cave, move: Float, jump: Bool, holding: Bool, dt: Float) -> Step {
+        var result = Step.None
+        var grip = 620.0
+        if this.grounded { grip = 900 }
+        this.vx = gmath.moveTowards(this.vx, move * RUN, grip * dt)
+        if move > 0.1 { this.left = false }
+        if move < -0.1 { this.left = true }
+        this.coyote -= dt
+        this.buffered -= dt
+        if this.grounded { this.coyote = 0.09 }
+        if jump { this.buffered = 0.12 }
+        if this.buffered > 0 && this.coyote > 0 {
+            this.vy = -LEAP
+            this.buffered = 0
+            this.coyote = 0
+            this.squash = -0.8
+            result = Step.Leap
+        }
+        var pull = GRAVITY
+        if this.vy < 0 && !holding { pull *= 2.1 }
+        if abs(this.vy) < 40 && holding { pull *= 0.6 }
+        this.vy = min(this.vy + pull * dt, 330.0)
+
+        this.slide(cave, this.vx * dt)
+        let falling = this.vy
+        let before = this.grounded
+        this.grounded = false
+        this.fall(cave, this.vy * dt)
+        if this.grounded && !before && falling > 90 {
+            this.squash = min(falling / 300, 1.0)
+            result = Step.Land
+        }
+        this.squash = gmath.moveTowards(this.squash, 0, dt * 6)
+
+        this.idle += dt
+        if !this.grounded {
+            if this.vy < 0 { this.frame = 8 } else { this.frame = 9 }
+        } else if abs(this.vx) > 12 {
+            let before = int(this.stride)
+            this.stride += abs(this.vx) * dt / 9
+            this.frame = 2 + int(this.stride) % 6
+            if int(this.stride) != before && int(this.stride) % 3 == 0 { result = Step.Foot }
+        } else {
+            this.frame = int(this.idle * 1.6) % 2
+        }
+        return result
+    }
+    private fn slide(cave: Cave, amount: Float) {
+        let next = this.x + amount
+        if !cave.blocked(next, this.y, WIDTH, HEIGHT) { this.x = next; return }
+        if amount > 0 { this.x = floor((next + WIDTH) / TILE) * TILE - WIDTH }
+        if amount < 0 { this.x = floor(next / TILE) * TILE + TILE }
+        this.vx = 0
+    }
+    private fn fall(cave: Cave, amount: Float) {
+        let next = this.y + amount
+        if !cave.blocked(this.x, next, WIDTH, HEIGHT) { this.y = next; return }
+        if amount > 0 {
+            this.y = floor((next + HEIGHT) / TILE) * TILE - HEIGHT
+            this.grounded = true
+        } else {
+            // Slip around a corner that the head barely touches.
+            for shift in [-3.0, 3.0] {
+                if !cave.blocked(this.x + shift, next, WIDTH, HEIGHT) { this.x += shift; this.y = next; return }
+            }
+            this.y = floor(next / TILE) * TILE + TILE
+        }
+        this.vy = 0
+    }
+}

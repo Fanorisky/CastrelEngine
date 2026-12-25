@@ -1,0 +1,33 @@
+import noise
+
+// Fireflies wander, keep away from rock and gather around the lantern.
+kernel Flies {
+    struct Fly { place: Vec2, speed: Vec2 }
+    uniform field: Channel
+    uniform world: Vec2 = Vec2(1)
+    uniform lamp: Vec3
+    uniform joy: Float
+
+    fn away(p: Vec2) -> Float { return sample(field, p / world) }
+
+    compute fn main(fly: Fly, index: Int) -> Fly {
+        var next = fly
+        let own = float(index) * 7.31
+        let time = engine.time * 0.35
+        let turn = noise.value(Vec2(own, time)) * 12.6 + noise.value(fly.place / 24 + Vec2(time)) * 6.3
+        var pull = Vec2(cos(turn), sin(turn)) * (26 + joy * 40)
+        let slope = Vec2(away(fly.place + Vec2(4, 0)) - away(fly.place - Vec2(4, 0)),
+                         away(fly.place + Vec2(0, 4)) - away(fly.place - Vec2(0, 4)))
+        pull += slope * 700 * smoothstep(0.66, 0.5, away(fly.place))
+        let line = lamp.xy - fly.place
+        let far = length(line)
+        if far < lamp.z {
+            let way = line / max(far, 1)
+            pull += way * (far - 30) * 0.7 + Vec2(-way.y, way.x) * 22 * sin(own)
+        }
+        next.speed = (fly.speed + pull * engine.delta) * exp(engine.delta * -1.1)
+        next.place = clamp(fly.place + next.speed * engine.delta, Vec2(2), world - 2)
+        return next
+    }
+
+}

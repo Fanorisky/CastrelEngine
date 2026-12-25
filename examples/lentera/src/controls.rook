@@ -1,0 +1,73 @@
+import game
+import game.display as display
+import game.graphics as gfx
+import game.input as input
+import game.touchpad as touchpad
+
+private class Pad extends touchpad.VirtualControl {
+    var label: String
+    constructor(label: String) {
+        super()
+        this.label = label
+    }
+    override fn draw() {
+        var alpha = 0.13
+        if this.down() { alpha = 0.34 }
+        gfx.disk(this.x, this.y, this.radius, gfx.Color(0xffe2b0, alpha))
+        text(this.label, this.x - this.label.length * 3, this.y - 3, 0xffe2b0, 1)
+    }
+}
+
+class Controls {
+    var map: input.InputMap = input.InputMap()
+    var touched: Bool = false
+    private var stick: touchpad.VirtualStick = touchpad.VirtualStick(0, 0, 1)
+    private var jump: Pad = Pad("JUMP")
+    private var lamp: Pad = Pad("LAMP")
+    private var menu: Pad = Pad("FX")
+
+    fn setup() {
+        let map = this.map
+        for (action, keys) in [
+            ("jump", ["space", "gamepad.a"]), ("lamp", ["x", "e", "gamepad.x"]),
+            ("menu", ["escape", "tab", "gamepad.start"]), ("back", ["back"])
+        ] { for key in keys { map.bind(action, key) } }
+        map.bindAxis("x", "left", "right")
+        map.bindAxis("x", "a", "d")
+        map.bindAxis("y", "up", "down")
+        map.bindAxis("y", "w", "s")
+        map.bindGamepadAxis("x", 0, "leftx", 1)
+        map.bindGamepadAxis("y", 0, "lefty", 1)
+        map.bindAxisSource("x", fn() -> Float { return this.stick.axisX() })
+        map.bindAxisSource("y", fn() -> Float { return this.stick.axisY() })
+        map.bindSource("jump", this.jump)
+        map.bindSource("lamp", this.lamp)
+        map.bindSource("menu", this.menu)
+        input.trapBack(true)
+    }
+    private fn all() -> [touchpad.VirtualControl] {
+        let list: [touchpad.VirtualControl] = [this.stick]
+        for pad in [this.jump, this.lamp, this.menu] { list.push(pad) }
+        return list
+    }
+    fn update() {
+        if !this.touched && touchpad.available() { this.touched = true }
+        let area = display.safeArea()
+        let right = area.x + area.w
+        let bottom = area.y + area.h
+        this.stick.place(area.x + 84, bottom - 78, 58)
+        this.jump.place(right - 62, bottom - 62, 44)
+        this.lamp.place(right - 148, bottom - 46, 34)
+        this.menu.place(right - 32, area.y + 30, 20)
+        for control in this.all() {
+            control.enabled = this.touched
+            control.update()
+        }
+    }
+    fn draw() {
+        if !this.touched { return }
+        this.stick.alpha = 0.22
+        this.stick.color = 0xffe2b0
+        for control in this.all() { control.draw() }
+    }
+}

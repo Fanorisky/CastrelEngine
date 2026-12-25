@@ -1,0 +1,10 @@
+{
+  "name": "lentera",
+  "entry": "src/main.rook",
+  "platforms": {
+    "android": {
+      "label": "Lentera",
+      "permissions": ["VIBRATE"]
+    }
+  }
+}

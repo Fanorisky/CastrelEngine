@@ -5,6 +5,7 @@ extern fn castrelTarget(width: Int, height: Int) -> Int
 extern fn castrelTargetBegin(id: Int)
 extern fn castrelTargetEnd()
 extern fn castrelTargetDraw(id: Int, x: Int, y: Int, width: Int, height: Int)
+extern fn castrelTargetImage(id: Int) -> Int
 extern fn castrelTargetFree(id: Int)
 extern fn castrelPost(bloom: Float, threshold: Float, vignette: Float,
                       exposure: Float, contrast: Float, saturation: Float, fxaa: Bool, tint: Int)
@@ -35,6 +36,8 @@ class RenderTarget {
     fn drawScaled(x: Int, y: Int, width: Int, height: Int) {
         castrelTargetDraw(this.handle, x, y, width, height)
     }
+    // A texture with the picture of the last end(), for shaders and blit().
+    fn image() -> Int { return castrelTargetImage(this.handle) }
     fn dispose() {
         if this.active { this.end() }
         if this.handle != 0 { castrelTargetFree(this.handle); this.handle = 0 }

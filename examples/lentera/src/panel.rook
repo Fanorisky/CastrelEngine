@@ -1,0 +1,96 @@
+import controls
+import game
+import game.debug as debug
+import game.graphics as gfx
+import game.touch as touch
+import strings
+import view
+
+private class Item {
+    var name: String
+    var read: fn() -> Bool
+    var write: fn(Bool)
+}
+
+// Switches every effect on its own, to see what each one costs.
+class Panel {
+    var open: Bool = false
+    private var items: [Item] = []
+    private var chosen: Int = 0
+    private var tilted: Bool = false
+    private var elapsed: Float = 0
+    private var frames: Int = 0
+    private var fps: Float = 0
+    private var before: Int = 0
+
+    fn setup(options: Options) {
+        this.items = [
+            Item("SHADOWS", fn() -> Bool { return options.shadows }, fn(on: Bool) { options.shadows = on }),
+            Item("MIST", fn() -> Bool { return options.mist }, fn(on: Bool) { options.mist = on }),
+            Item("WATER", fn() -> Bool { return options.water }, fn(on: Bool) { options.water = on }),
+            Item("HOT AIR", fn() -> Bool { return options.heat }, fn(on: Bool) { options.heat = on }),
+            Item("FIREFLIES", fn() -> Bool { return options.flies }, fn(on: Bool) { options.flies = on }),
+            Item("BLOOM", fn() -> Bool { return options.bloom }, fn(on: Bool) { options.bloom = on }),
+            Item("STATS", fn() -> Bool { return options.stats }, fn(on: Bool) { options.stats = on }),
+            Item("CLOSE", fn() -> Bool { return false }, fn(on: Bool) { this.open = false })
+        ]
+    }
+    private fn top() -> Float { return canvasHeight() / 2 - this.items.length * 15 }
+
+    fn update(controls: Controls) {
+        let tilt = controls.map.axis("y")
+        if abs(tilt) < 0.4 { this.tilted = false }
+        if abs(tilt) > 0.6 && !this.tilted {
+            this.tilted = true
+            var step = 1
+            if tilt < 0 { step = this.items.length - 1 }
+            this.chosen = (this.chosen + step) % this.items.length
+        }
+        var pick = controls.map.wasPressed("jump") || pressed("enter")
+        var at = Vec2(-1, -1)
+        if pressed("mouse1") { at = Vec2(mouseX(), mouseY()) }
+        for finger in touch.touches() { if finger.pressed { at = Vec2(finger.x, finger.y) } }
+        if at.x >= 0 {
+            pick = false
+            let row = int(floor((at.y - this.top()) / 30))
+            if row >= 0 && row < this.items.length && abs(at.x - canvasWidth() / 2) < 110 {
+                this.chosen = row
+                pick = true
+            }
+        }
+        if pick {
+            let item = this.items[this.chosen]
+            item.write(!item.read())
+        }
+    }
+    fn draw(options: Options) {
+        this.elapsed += debug.frameMillis()
+        this.frames += 1
+        if this.elapsed >= 500 {
+            this.fps = this.frames * 1000 / this.elapsed
+            this.elapsed = 0
+            this.frames = 0
+        }
+        let total = debug.stats().draws
+        let draws = total - this.before
+        this.before = total
+        if options.stats {
+            text("FPS ${strings.fixed(this.fps, 1)}  DRAWS ${draws}  ${canvasWidth()}X${canvasHeight()}",
+                12, 10, 0xffe2b0, 1)
+        }
+        if !this.open { return }
+        let left = canvasWidth() / 2 - 110
+        let top = this.top()
+        gfx.rectangle(0, 0, canvasWidth(), canvasHeight(), gfx.Color(0x05060e, 0.55))
+        gfx.roundedRect(left - 8, top - 8, 236, this.items.length * 30 + 16, 8, gfx.Color(0x14162a, 0.92))
+        for i in 0..this.items.length {
+            let item = this.items[i]
+            let y = top + i * 30
+            if i == this.chosen { gfx.roundedRect(left, y + 1, 220, 28, 5, gfx.Color(0xffc066, 0.18)) }
+            text(item.name, left + 14, y + 8, 0xffe2b0, 2)
+            if i == this.items.length - 1 { continue }
+            if item.read() { text("ON", left + 180, y + 8, 0x9be27a, 2) }
+            else { text("OFF", left + 174, y + 8, 0x7b7396, 2) }
+        }
+    }
+}

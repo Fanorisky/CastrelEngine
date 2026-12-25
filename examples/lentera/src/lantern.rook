@@ -1,0 +1,88 @@
+import cave
+import game
+
+const REACH = 132.0
+const SIZE = 6.0
+
+enum Place { Held, Flying, Resting, Returning }
+enum Sound { Quiet, Clink, Home, Splash }
+
+class Lantern {
+    var x: Float = 0
+    var y: Float = 0
+    var place: Place = Place.Held
+    var oil: Float = 1
+    var spin: Float = 0
+    private var vx: Float = 0
+    private var vy: Float = 0
+    private var pace: Float = 0
+
+    fn center() -> Vec2 { return Vec2(this.x, this.y) }
+    fn held() -> Bool { return this.place == Place.Held }
+    fn radius() -> Float { return REACH * (0.35 + 0.65 * sqrt(this.oil)) }
+
+    fn throwFrom(hand: Vec2, vx: Float, vy: Float) {
+        this.x = hand.x
+        this.y = hand.y
+        this.vx = vx
+        this.vy = vy
+        this.place = Place.Flying
+    }
+    fn recall() {
+        this.place = Place.Returning
+        this.pace = 60
+    }
+
+    fn update(cave: Cave, hand: Vec2, dt: Float) -> Sound {
+        match this.place {
+            Place.Held => {
+                this.x += (hand.x - this.x) * min(dt * 22, 1.0)
+                this.y += (hand.y - this.y) * min(dt * 26, 1.0)
+                this.spin *= 1 - dt * 12
+            }
+            Place.Returning => {
+                let dx = hand.x - this.x
+                let dy = hand.y - this.y
+                let far = sqrt(dx * dx + dy * dy)
+                this.pace += 1500 * dt
+                this.spin += dt * 14
+                if far <= this.pace * dt + 5 { this.place = Place.Held; this.spin = 0; return Sound.Home }
+                this.x += dx / far * this.pace * dt
+                this.y += dy / far * this.pace * dt
+            }
+            _ => { return this.fly(cave, dt) }
+        }
+        return Sound.Quiet
+    }
+    private fn fly(cave: Cave, dt: Float) -> Sound {
+        var result = Sound.Quiet
+        let half = SIZE / 2
+        this.vy += 430 * dt
+        let nextX = this.x + this.vx * dt
+        if cave.blocked(nextX - half, this.y - half, SIZE, SIZE) {
+            if abs(this.vx) > 40 { result = Sound.Clink }
+            this.vx *= -0.35
+        } else { this.x = nextX }
+        let nextY = this.y + this.vy * dt
+        if cave.blocked(this.x - half, nextY - half, SIZE, SIZE) {
+            if this.vy > 60 { result = Sound.Clink }
+            if this.vy > 0 {
+                this.vx *= 0.2
+                if this.vy < 60 { this.vy = 0; this.vx = 0; this.place = Place.Resting }
+            }
+            this.vy *= -0.3
+        } else {
+            this.y = nextY
+            if this.vy > 30 { this.place = Place.Flying }
+        }
+        this.spin += this.vx * dt * 0.05
+        if this.place == Place.Resting { this.spin = 0 }
+        for pool in cave.pools {
+            if this.x > pool.left && this.x < pool.right && this.y > pool.top + 3 && this.y < pool.bottom {
+                pool.disturb(this.x, -60)
+                return Sound.Splash
+            }
+        }
+        return result
+    }
+}

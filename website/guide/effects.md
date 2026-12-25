@@ -107,4 +107,6 @@ fn main() { run(Minimap(), 640, 360, "Minimap", 2) }
 
 A render target stops the game with an error when OpenGL is missing, so check `effects.supported()` first. Targets cannot be nested, and up to 64 can exist at once. `drawScaled(x, y, width, height)` stretches the image.
 
+`image()` returns a texture that always shows the picture of the last `end`. Give it to a [shader](/guide/shaders) with `setTexture`, or draw it with `blit`. Lighting for 2D games works this way: draw colors and surface directions into two targets, and let a screen shader combine them.
+
 Other uses are mirrors, security monitors, split screens and slow-changing backgrounds that you draw once and reuse.

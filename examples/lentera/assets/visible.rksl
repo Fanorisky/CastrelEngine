@@ -1,0 +1,43 @@
+// How much of each lamp every point sees. One color channel for each lamp.
+shader Visible {
+    uniform field: Channel
+    uniform origin: Vec2
+    uniform world: Vec2 = Vec2(1)
+    uniform lamps: Vec4[3]
+    option shadows: Bool = true
+    option steps: Int = 16 in 4..32
+
+    fn away(p: Vec2) -> Float { return (sample(field, p / world) - 0.5) * 96 }
+
+    fn reach(p: Vec2, lamp: Vec4) -> Float {
+        let line = lamp.xy - p
+        let far = length(line)
+        if far > lamp.z { return 0 }
+        let way = line / max(far, 0.01)
+        var seen = 1.0
+        var at = 1.5
+        for i in 0..steps {
+            if at >= far - lamp.w { break }
+            let room = away(p + way * at)
+            seen = min(seen, (room + 1) * far / (lamp.w * at))
+            if seen <= 0 { return 0 }
+            at += clamp(room * 0.9, 1.5, 24)
+        }
+        return smoothstep(0, 1, seen)
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        if !shadows { return Vec4(1) }
+        var p = origin + input.position
+        let depth = away(p)
+        if depth < -26 { return Vec4(0, 0, 0, 1) }
+        var fade = 1.0
+        if depth < 1 {
+            let slope = Vec2(away(p + Vec2(3, 0)) - away(p - Vec2(3, 0)),
+                             away(p + Vec2(0, 3)) - away(p - Vec2(0, 3)))
+            p += slope / max(length(slope), 0.01) * (2 - depth)
+            fade = exp(min(depth, 0) / 9)
+        }
+        return Vec4(Vec3(reach(p, lamps[0]), reach(p, lamps[1]), reach(p, lamps[2])) * fade, 1)
+    }
+}

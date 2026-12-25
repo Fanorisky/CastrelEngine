@@ -1,0 +1,28 @@
+import game
+import game.graphics as gfx
+import game.shader as shader
+import play
+
+class Boot extends App {
+    private var plays: [Play] = []
+    override fn init() {
+        gfx.scaleMode("expand")
+        if !shader.supported() { return }
+        this.plays = [Play()]
+        this.plays[0].start()
+    }
+    override fn resume() { for play in this.plays { play.resume() } }
+    override fn update(dt: Float) { for play in this.plays { play.update(dt) } }
+    override fn draw() {
+        if this.plays.length == 0 { clear(0); text("LENTERA NEEDS OPENGL", 200, 172, 0xffe2b0, 2) }
+        for play in this.plays { play.draw() }
+    }
+}
+
+fn main() {
+    let config = GameConfig(640, 360, "Lentera", 2)
+    config.resizable = true
+    config.vsync = true
+    config.quitOnEscape = false
+    runWithConfig(Boot(), config)
+}
