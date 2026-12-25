@@ -25,9 +25,26 @@
 
 Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, input, UI, audio, assets, and save data. Develop in Rook source or CastleVM bytecode, then make optimized native builds with the same game API. Software and OpenGL rendering support reproducible headless runs.
 
+## Install
+
+On Linux x86_64, run this in a terminal. It installs into `~/.castrel` without root, and includes Rook.
+
+```sh
+sudo apt install curl libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
+curl -fsSL https://fanorisky.github.io/CastrelEngine/install.sh | sh
+```
+
+On Windows, use PowerShell. The download contains every library that games need.
+
+```powershell
+irm https://fanorisky.github.io/CastrelEngine/install.ps1 | iex
+```
+
+Then [create a game](#create-a-game). `rook upgrade` installs the newest release later, `rook upgrade --check` only looks for one, and `rook upgrade --version X.Y.Z` selects one. The Linux archive needs Ubuntu 24.04, Debian 13 or a newer system.
+
 ## Build on Linux
 
-Clone Castrel with its Rook 2.2 and CastleVM submodules.
+Clone Castrel with its Rook 3 and CastleVM submodules.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git

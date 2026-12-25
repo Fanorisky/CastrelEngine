@@ -1,10 +1,10 @@
-# Castrel Engine SDK for Linux
+# Castrel Engine SDK
 
-The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and five native demos with their source and assets. Keep the extracted directory intact.
+The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and demos with their source and assets. The Linux archive also has five of them as native games. Keep the extracted directory intact.
 
 ## Requirements
 
-The SDK runs on x86_64 systems with glibc 2.38 and libstdc++ from GCC 13.2 or newer. Every release is tested on clean installations of Ubuntu 24.04 and Debian 13. SDL3 and libjpeg are built in. Games need OpenGL, libpng, FreeType and libsndfile from the system.
+The Windows SDK runs on 64-bit Windows 10 or newer and contains its libraries. The Linux SDK runs on x86_64 systems with glibc 2.38 and libstdc++ from GCC 13.2 or newer. Every release is tested on clean installations of Ubuntu 24.04 and Debian 13. SDL3 and libjpeg are built in. Games need OpenGL, libpng, FreeType and libsndfile from the system.
 
 ```sh
 sudo apt install libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
@@ -60,6 +60,8 @@ rook bundle demo -o dist/demo
 dist/demo/demo
 ```
 
+On Windows, build native games in the [MSYS2](https://www.msys2.org/) MINGW64 shell with the packages of the [source build](https://github.com/Fanorisky/CastrelEngine#windows). Running, testing and web builds need nothing else.
+
 Play the same game in a browser, or build a directory to upload to a web host. This needs no extra tools.
 
 ```sh
@@ -71,7 +73,7 @@ Read the [engine guide](docs/game.md), [Neon Relay walkthrough](docs/relay.md), 
 
 ## Install packages offline
 
-This SDK includes Rook 2.3, CastleVM with RBC 9 support, the registry in
+This SDK includes Rook 3.0, CastleVM with RBC 9 support, the registry in
 `share/rook/registry`, and a Git bundle for `scoreboard@1.0.0`. With Git
 installed, run these commands from a game project.
 

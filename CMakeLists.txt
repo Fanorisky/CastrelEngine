@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CastrelEngine VERSION 1.3.0 LANGUAGES C CXX)
+project(CastrelEngine VERSION 2.0.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 file(WRITE "${PROJECT_BINARY_DIR}/castrel-version.txt" "${PROJECT_VERSION}\n")
@@ -89,6 +89,10 @@ set(CASTLEVM_PLATFORM_TARGET castrel_platform)
 set(CASTLEVM_PLATFORM_PACKAGE CastrelEngine)
 set(ROOK_EXTRA_MODULES "${PROJECT_SOURCE_DIR}/lib")
 set(ROOK_PLATFORM_TOOLS "${PROJECT_BINARY_DIR}/platforms")
+set(ROOK_PRODUCT_TITLE "Castrel Engine")
+set(ROOK_PRODUCT_VERSION ${PROJECT_VERSION})
+set(ROOK_PRODUCT_SITE "https://fanorisky.github.io/CastrelEngine/guide/installation.html")
+set(ROOK_INSTALLER "${PROJECT_SOURCE_DIR}/tools/install")
 set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
 if(WIN32)
     set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 ${audio_libraries} -ljpeg -lfreetype

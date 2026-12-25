@@ -56,3 +56,6 @@ cp -r "$work/bundle" "$data/game"
 bundled=$("$data/game/folders" --headless | tr -d '\r') || true
 echo "$bundled"
 test "$bundled" = ok
+
+ctest --test-dir build --output-on-failure -R '^installer$'
+tools/package-windows.sh build dist "${1:-}"

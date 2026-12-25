@@ -6,10 +6,10 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 
 | Component | Pinned or bundled version | License and notice status |
 | --- | --- | --- |
-| RookLang | 2.3.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
+| RookLang | 3.0.0 in the `deps/RookLang` submodule, including the registry and offline source bundles | MIT. See `share/licenses/RookLang/LICENSE` in the SDK. |
 | Pinfall plugins | [mathx](https://github.com/Fanorisky/rook-mathx), [sqlite](https://github.com/Fanorisky/rook-sqlite), [box2d](https://github.com/Fanorisky/rook-box2d) 1.0.0 | MIT. The Git bundles include each project's LICENSE and third-party notices. Preserve those notices when packaging a consumer. |
 | Box2D and SQLite | Box2D 3.1.1 and SQLite 3.50.4 from the native packages | [Box2D license](https://github.com/erincatto/box2d/blob/v3.1.1/LICENSE) (MIT) and [SQLite public domain dedication](https://sqlite.org/copyright.html). |
-| CastleVM | 1.3.0 with RBC 9 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
+| CastleVM | 2.0.0 with RBC 9 in `deps/RookLang/deps/CastleVM` | MIT. See `share/licenses/CastleVM/LICENSE`. |
 | Mbed TLS | 3.6.8, included by CastleVM | Apache-2.0. See `share/licenses/CastleVM/MbedTLS.txt`. |
 | llhttp | 9.5.0, included by CastleVM | MIT. See `share/licenses/CastleVM/llhttp.txt`. |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |
@@ -30,6 +30,10 @@ Release archives use `CASTREL_PORTABLE`, which puts these libraries into `libcas
 | --- | --- | --- |
 | SDL3 | 3.4.22, built by `tools/linux-sdl.sh` | zlib License. See `share/licenses/SDL3/LICENSE.txt` in the SDK. |
 | libjpeg-turbo | The Ubuntu 24.04 package | IJG and BSD-3-Clause. See `share/licenses/libjpeg-turbo/LICENSE` in the SDK. |
+
+## Libraries next to the Windows executables
+
+The Windows SDK contains unmodified DLLs from the MSYS2 MINGW64 packages of SDL3, libpng, libjpeg-turbo, FreeType, libsndfile and the libraries those need, along with the GCC runtime. `share/licenses` in that SDK has the license of each package, and [MSYS2](https://packages.msys2.org/) publishes their sources. libsndfile, mpg123 and LAME use the LGPL. You can replace their DLLs.
 
 ## Dynamically linked external system libraries
 
@@ -56,6 +60,6 @@ The release SDK includes the web runtime with its notices in `share/castrel/web/
 ## Release archive verification
 
 The source archive includes the exact Git revisions, source trees and MIT
-licenses for RookLang and CastleVM. The Linux release gate checks both pins,
+licenses for RookLang and CastleVM. The release gate checks both pins,
 the required notices and the GitHub reporting channel. Web and Android
 distributions must also include notices for CastleVM's static dependencies.

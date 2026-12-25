@@ -141,8 +141,14 @@ add_test(NAME extension_contract COMMAND ${Python3_EXECUTABLE}
 add_test(NAME extension_contract_checker COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/extension_contract_test.py)
 
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND NOT CASTREL_SANITIZE)
+    get_target_property(rook_directory rook SOURCE_DIR)
+    add_test(NAME installer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/installer.py
+        "${rook_directory}" "${PROJECT_BINARY_DIR}")
+    set_tests_properties(installer PROPERTIES TIMEOUT 300 RESOURCE_LOCK castrel_install)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CASTREL_SANITIZE)
     add_test(NAME sdk_distribution COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/distribution.sh"
         "${PROJECT_BINARY_DIR}" "${Python3_EXECUTABLE}")
-    set_tests_properties(sdk_distribution PROPERTIES TIMEOUT 600)
+    set_tests_properties(sdk_distribution PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_install)
 endif()

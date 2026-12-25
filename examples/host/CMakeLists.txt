@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(CastrelHost LANGUAGES CXX)
-find_package(CastleVM 1.0 CONFIG REQUIRED)
+find_package(CastleVM 2.0 CONFIG REQUIRED)
 if(NOT TARGET CastrelEngine::castrel_platform)
     message(FATAL_ERROR "Use the CastleVM package installed by the Castrel Engine SDK")
 endif()
