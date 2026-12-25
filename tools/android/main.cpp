@@ -71,7 +71,7 @@ struct Check {
 // Everything an APK needs from the host. Missing parts are reported together.
 struct Toolchain {
     fs::path sdk, buildTools, platform, runtime;
-    std::string java, jar, keytool, jarsigner, adb;
+    std::string java, javac, jar, keytool, jarsigner, adb;
     std::vector<Check> checks;
     std::string packages;
 
@@ -152,6 +152,7 @@ struct Toolchain {
             return home.empty() ? name : text(file(home) / "bin" / (std::string(name) + exe));
         };
         java = jdk("java");
+        javac = jdk("javac");
         jar = jdk("jar");
         keytool = jdk("keytool");
         jarsigner = jdk("jarsigner");
@@ -192,6 +193,11 @@ struct Config {
     std::vector<std::pair<std::string, std::string>> meta;
     std::vector<std::string> permissions;
     std::vector<std::string> abis;
+    std::vector<std::pair<std::string, std::string>> bridges;
+    std::vector<std::string> dependencies;
+    std::string activity() const {
+        return bridges.empty() ? "org.libsdl.app.SDLActivity" : "org.castrel.CastrelActivity";
+    }
 };
 
 std::set<std::string> runtimeAbis(const fs::path& runtime) {
@@ -207,7 +213,7 @@ Config configure(const Json& project, const fs::path& runtime) {
     static const std::set<std::string> known{"id",          "label",       "versionName",
                                              "versionCode", "orientation", "icon",
                                              "permissions", "abis",        "iconBackground",
-                                             "meta"};
+                                             "meta",        "bridges",     "dependencies"};
     for (auto& [key, value] : raw.items())
         if (!known.contains(key)) fail("unknown field '" + key + "'");
     auto string = [&](const char* key, std::string fallback) {
@@ -280,6 +286,22 @@ Config configure(const Json& project, const fs::path& runtime) {
             config.meta.emplace_back(key,
                                      value.is_string() ? value.get<std::string>() : value.dump());
         }
+    }
+    if (raw.contains("bridges")) {
+        static const std::regex name("[A-Za-z][A-Za-z0-9_]*");
+        if (!raw.at("bridges").is_object()) fail("'bridges' must be an object");
+        for (auto& [key, value] : raw.at("bridges").items()) {
+            if (!std::regex_match(key, name)) fail("invalid bridge name '" + key + "'");
+            if (!value.is_string() || !std::regex_match(value.get<std::string>(), id))
+                fail("'bridges." + key + "' must name a class such as com.example.game.Ads");
+            config.bridges.emplace_back(key, value.get<std::string>());
+        }
+    }
+    static const std::regex library("[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+");
+    for (auto& item : list("dependencies")) {
+        if (!std::regex_match(item, library))
+            fail("dependency '" + item + "' must look like group:name:version");
+        config.dependencies.push_back(item);
     }
     const auto available = runtimeAbis(runtime);
     config.abis = list("abis");
@@ -448,8 +470,163 @@ class Pack {
                   << " MiB, and Google Play accepts 200 MB for each device\n";
 }
 
+// Android code of the game, from the android folder of the project.
+struct Sources {
+    fs::path root;
+    std::vector<fs::path> java, jars;
+    bool gradle = false, kotlin = false;
+
+    Sources(const Json& project, const Config& config)
+        : root(file(project.at("root").get<std::string>()) / "android") {
+        gradle = !config.dependencies.empty() || fs::exists(root / "AndroidManifest.xml") ||
+                 fs::exists(root / "res");
+        for (auto* folder : {"java", "kotlin"})
+            for (auto& name : assetNames(root / folder)) {
+                const auto path = root / folder / file(name);
+                if (path.extension() == ".java") java.push_back(path);
+                kotlin |= path.extension() == ".kt";
+            }
+        for (auto& name : assetNames(root / "libs")) {
+            const auto path = root / "libs" / file(name);
+            if (path.extension() == ".jar") jars.push_back(path);
+            gradle |= path.extension() == ".aar";
+        }
+        gradle |= kotlin;
+    }
+    bool empty() const { return java.empty() && jars.empty() && !gradle; }
+};
+
+// Compiles Java into the package without Gradle.
+void compileJava(const Toolchain& tools, const Config& config, const Sources& sources, bool release,
+                 const fs::path& work) {
+    const auto classes = work / "classes", dex = work / "dex", mine = work / "classes.jar";
+    fs::create_directories(classes);
+    fs::create_directories(dex);
+    const auto runtime = text(tools.runtime / "classes.jar");
+    const auto platform = text(tools.platform / "android.jar");
+#if defined(_WIN32)
+    const std::string separator = ";";
+#else
+    const std::string separator = ":";
+#endif
+    std::vector<std::string> inputs;
+    if (!sources.java.empty()) {
+        std::string paths = platform + separator + runtime, names;
+        for (auto& jar : sources.jars)
+            paths += separator + text(jar);
+        for (auto& path : sources.java) {
+            const auto name = path.generic_u8string();
+            names += "\"" + std::string(name.begin(), name.end()) + "\"\n";
+        }
+        write(work / "sources.txt", names);
+        require({tools.javac, "-nowarn", "-Xlint:-options", "-source", "11", "-target", "11",
+                 "-encoding", "UTF-8", "-g", "-classpath", paths, "-d", text(classes),
+                 "@" + text(work / "sources.txt")},
+                "compiling Java");
+        require({tools.jar, "--create", "--file", text(mine), "--no-manifest", "-C", text(classes),
+                 "."},
+                "packing classes");
+        inputs.push_back(text(mine));
+    }
+    if (sources.jars.empty())
+        for (auto& [name, type] : config.bridges) {
+            auto path = type;
+            std::ranges::replace(path, '.', '/');
+            if (!fs::exists(classes / file(path + ".class")))
+                throw std::runtime_error("the bridge '" + name + "' needs the class " + type +
+                                         " in android/java/" + path + ".java");
+        }
+    for (auto& jar : sources.jars)
+        inputs.push_back(text(jar));
+    std::vector<std::string> command{tools.java, "-cp", text(tools.buildTools / "lib/d8.jar"),
+                                     "com.android.tools.r8.D8", release ? "--release" : "--debug",
+                                     "--min-api", std::to_string(CASTREL_ANDROID_MIN), "--lib",
+                                     platform, "--classpath", runtime, "--output", text(dex)};
+    command.insert(command.end(), inputs.begin(), inputs.end());
+    require(command, "converting classes");
+    int next = 1;
+    for (const auto native = work / "native"; auto& item : assetNames(dex)) {
+        while (fs::exists(native / ("classes" + (next == 1 ? "" : std::to_string(next)) + ".dex")))
+            ++next;
+        fs::rename(dex / file(item), native / ("classes" + std::to_string(next) + ".dex"));
+    }
+}
+
+// A project with the finished libraries, so it needs neither the NDK nor CMake.
+void writeGradle(const Toolchain& tools, const Config& config, const Sources& sources,
+                 const fs::path& work, const fs::path& to) {
+    const auto main = to / "app/src/main", from = tools.runtime / "gradle";
+    fs::create_directories(main);
+    fs::create_directories(to / "app/libs");
+    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    fs::rename(to / "app.gradle", to / "app/build.gradle");
+    auto sdk = tools.sdk.generic_u8string();
+    write(to / "local.properties", "sdk.dir=" + std::string(sdk.begin(), sdk.end()) + "\n");
+    const auto platform = text(tools.platform.filename());
+    write(to / "app/game.json",
+          Json{{"id", config.id},
+               {"versionCode", config.versionCode},
+               {"versionName", config.versionName},
+               {"minSdk", CASTREL_ANDROID_MIN},
+               {"targetSdk", CASTREL_ANDROID_TARGET},
+               {"compileSdk", std::atoi(platform.substr(platform.find('-') + 1).c_str())},
+               {"buildTools", text(tools.buildTools.filename())},
+               {"kotlin", sources.kotlin},
+               {"dependencies", config.dependencies}}
+                  .dump(2) +
+              "\n");
+    constexpr auto all = fs::copy_options::recursive;
+    fs::copy(work / "AndroidManifest.xml", main / "AndroidManifest.xml");
+    fs::copy(work / "res", main / "res", all);
+    fs::copy(work / "assets", main / "assets", all);
+    fs::copy(work / "native/lib", main / "jniLibs", all);
+    fs::copy_file(tools.runtime / "classes.jar", to / "app/libs/castrel.jar");
+    for (auto* folder : {"java", "kotlin"})
+        if (fs::is_directory(sources.root / folder))
+            fs::copy(sources.root / folder, main / folder, all);
+    if (fs::is_directory(sources.root / "libs"))
+        fs::copy(sources.root / "libs", to / "app/libs", all);
+    // The game's own files come after the ones above, and win where both have a value.
+    for (auto* kind : {"debug", "release"}) {
+        const auto own = to / "app/src" / kind;
+        fs::create_directories(own);
+        if (fs::exists(sources.root / "AndroidManifest.xml"))
+            fs::copy_file(sources.root / "AndroidManifest.xml", own / "AndroidManifest.xml");
+        if (fs::is_directory(sources.root / "res")) fs::copy(sources.root / "res", own / "res", all);
+    }
+}
+
+void runGradle(const Toolchain& tools, const fs::path& folder, bool store, bool release,
+               const fs::path& output) {
+    const std::string kind = release ? "release" : "debug";
+    std::cerr << "Building with Gradle, because the game uses Kotlin, dependencies, resources or "
+                 "its own manifest.\n";
+    auto task = start({tools.java, "-classpath", text(folder / "gradle/wrapper/gradle-wrapper.jar"),
+                       "org.gradle.wrapper.GradleWrapperMain", "--project-dir", text(folder),
+                       "--no-daemon", "--quiet", "--console=plain", "--warning-mode=none",
+                       store ? "bundleRelease" : release ? "assembleRelease" : "assembleDebug"},
+                      true, true);
+    std::string log;
+    int code = -1;
+    if (task) {
+        size_t size = 0;
+        if (void* data = SDL_ReadProcess(task.get(), &size, &code)) {
+            log.assign(static_cast<char*>(data), size);
+            SDL_free(data);
+        }
+    }
+    if (code != 0) throw std::runtime_error("Gradle failed:\n" + log);
+    const auto built = folder / "app/build/outputs" / (store ? "bundle" : "apk") / kind /
+                       ("app-" + kind + (store ? ".aab" : ".apk"));
+    fs::copy_file(built, output, fs::copy_options::overwrite_existing);
+}
+
 fs::path package(const Toolchain& tools, const Json& project, const Config& config,
-                 const fs::path& stage) {
+                 const fs::path& stage, const fs::path& exported) {
+    const Sources sources(project, config);
+    if (!(sources.empty() && config.bridges.empty() && exported.empty()) &&
+        !fs::exists(tools.runtime / "classes.jar"))
+        throw std::runtime_error("this Android runtime is too old for Java code");
     const bool release = project.at("release").get<bool>();
     const auto name = project.at("name").get<std::string>();
     auto output = file(project.at("output").get<std::string>());
@@ -462,7 +639,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         throw std::runtime_error("an .aab file is for Google Play, so it needs --release");
     if (fs::exists(output) && !fs::is_regular_file(output))
         throw std::runtime_error("invalid output: " + text(output));
-    const auto key = signing(tools, release);
+    const auto key = exported.empty() ? signing(tools, release) : Signing{};
 
     const auto work = stage / "apk", res = work / "res", assets = work / "assets/castrel";
     fs::create_directories(assets);
@@ -490,7 +667,10 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         }
     }
     auto manifest = read(tools.runtime / "AndroidManifest.xml");
-    replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
+    const bool gradle = sources.gradle || !exported.empty();
+    // Gradle takes the name from its own settings.
+    if (!gradle) replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
+    replace(manifest, "org.libsdl.app.SDLActivity", config.activity());
     std::string permissions;
     for (auto& item : config.permissions)
         permissions += "<uses-permission android:name=\"" + item + "\" />\n    ";
@@ -503,6 +683,9 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     for (auto& [name, value] : config.meta)
         meta += "<meta-data android:name=\"" + name + "\" android:value=\"" +
                 escapeResource(value) + "\" />\n    ";
+    for (auto& [name, type] : config.bridges)
+        meta += "<meta-data android:name=\"org.castrel.bridge." + name + "\" android:value=\"" +
+                type + "\" />\n    ";
     replace(manifest, "</application>", meta + "</application>");
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
@@ -517,6 +700,23 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     for (auto& item : fs::directory_iterator(tools.runtime))
         if (item.path().extension() == ".dex")
             fs::copy_file(item.path(), work / "native" / item.path().filename());
+
+    if (!exported.empty()) {
+        writeGradle(tools, config, sources, work, exported);
+        return exported;
+    }
+    fs::create_directories(fs::absolute(output).parent_path());
+    // Replace the previous package only once the new one is complete.
+    auto partial = output;
+    partial += ".partial";
+    if (gradle) {
+        writeGradle(tools, config, sources, work, stage / "gradle");
+        runGradle(tools, stage / "gradle", store, release, partial);
+        fs::rename(partial, output);
+        return output;
+    }
+    if (!sources.empty() || !config.bridges.empty())
+        compileJava(tools, config, sources, release, work);
 
     const auto base = text(work / (store ? "linked" : "base.apk")), aligned = text(work / "aligned.apk");
     require({tools.tool("aapt2"), "compile", "--dir", text(res), "-o", text(work / "res.zip")},
@@ -535,10 +735,6 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     }
     link.push_back(text(work / "res.zip"));
     require(link, "linking resources");
-    fs::create_directories(fs::absolute(output).parent_path());
-    // Replace the previous package only once the new one is complete.
-    auto partial = output;
-    partial += ".partial";
     if (store) {
         bundle(tools, config, key, work, file(base), partial);
         fs::rename(partial, output);
@@ -626,7 +822,7 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
     }
     device.shell({"am", "force-stop", config.id});
     const auto started =
-        device.shell({"am", "start", "-n", config.id + "/org.libsdl.app.SDLActivity"});
+        device.shell({"am", "start", "-n", config.id + "/" + config.activity()});
     if (started.code != 0 || started.output.find("Error") != std::string::npos)
         throw std::runtime_error("cannot start the game: " + trim(started.output));
     std::string process;
@@ -681,9 +877,12 @@ int run(const std::vector<std::string>& args) {
     const bool running = args[0] == "run";
     std::string serial;
     bool logs = true;
+    fs::path exported;
     for (size_t i = 2; i < args.size(); ++i) {
         if (running && args[i] == "--device" && i + 1 < args.size()) serial = args[++i];
         else if (running && args[i] == "--no-logs") logs = false;
+        else if (!running && args[i] == "--project" && i + 1 < args.size())
+            exported = fs::absolute(file(args[++i]));
         else throw std::runtime_error("unexpected Android option: " + args[i]);
     }
     const auto stage = file(args[1]);
@@ -693,6 +892,8 @@ int run(const std::vector<std::string>& args) {
         throw std::runtime_error("this game uses native plugins (" +
                                  project.at("plugins")[0].get<std::string>() +
                                  "), which need the NDK. Build it with android/build.sh.");
+    if (!exported.empty() && fs::exists(exported) && !fs::is_empty(exported))
+        throw std::runtime_error("the folder for --project is not empty: " + text(exported));
     const Toolchain tools;
     tools.need(running);
     auto config = configure(project, tools.runtime);
@@ -708,7 +909,7 @@ int run(const std::vector<std::string>& args) {
         // A package for one device must not replace the one from `rook build`.
         project["output"] = text(stage / "run.apk");
     }
-    const auto apk = package(tools, project, config, stage);
+    const auto apk = package(tools, project, config, stage, exported);
     if (!running) std::cout << text(apk) << std::endl;
     return running ? launch(*device, config, apk, logs) : 0;
 }

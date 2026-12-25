@@ -1,0 +1,22 @@
+namespace game.android
+
+extern fn castrelBridge(bridge: String) -> Bool
+extern fn castrelBridgeCall(bridge: String, name: String, data: String) -> Bool
+extern fn castrelBridgeNext(bridge: String) -> Bool
+extern fn castrelBridgeText() -> String
+
+// Whether this build has the bridge. Only Android games that name it in rook.json do.
+fn available(bridge: String) -> Bool { return castrelBridge(bridge) }
+
+// Runs CastrelBridge.call(name, data) soon, on Android's own thread. Returns false without
+// the bridge.
+fn call(bridge: String, name: String, data: String) -> Bool {
+    return castrelBridgeCall(bridge, name, data)
+}
+
+// What the bridge has sent since the last call, oldest first.
+fn messages(bridge: String) -> [String] {
+    let result: [String] = []
+    while castrelBridgeNext(bridge) { result.push(castrelBridgeText()) }
+    return result
+}

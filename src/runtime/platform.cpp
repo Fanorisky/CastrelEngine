@@ -3,6 +3,7 @@
 #include "../graphics/scene.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
+#include "bridge.hpp"
 #include "castrel/frame.h"
 #include "device.hpp"
 #include "documents.hpp"
@@ -686,6 +687,13 @@ struct Game final : Platform {
     double elapsedMillis = 0, shaderTime = 0;
     Raster raster;
     Input input;
+    Bridges bridges{input.messages, opts.headless || !opts.input.empty()};
+    std::string bridgeText;
+    bool nextMessage(const char* bridge) {
+        auto next = bridges.next(bridge);
+        if (next) bridgeText = std::move(*next);
+        return next.has_value();
+    }
     int width = 0, height = 0, scale = 1;
     // The size passed to window(), before Expand grows it.
     int baseWidth = 0, baseHeight = 0;

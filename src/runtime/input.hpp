@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -29,6 +30,7 @@ class Input {
         std::string text;
         std::map<int, SDL_Point> touches;
         std::optional<std::array<double, 3>> pull;
+        std::vector<std::pair<std::string, std::string>> messages;
     };
     struct Device {
         SDL_JoystickID id;
@@ -102,6 +104,8 @@ class Input {
     void textInput(bool active);
     bool textActive() const;
     void textArea(SDL_FRect area, float cursor, int width, int height);
+    // Messages for game.android. A replay knows the names of its bridges from the start.
+    std::map<std::string, std::deque<std::string>> messages;
     int touchCount() const;
     bool touchAvailable() const;
     // The force that things on the screen feel, in units of gravity. X points right, Y down

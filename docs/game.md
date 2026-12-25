@@ -30,6 +30,7 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
 | `game.touch` | Simultaneous touches with stable identifiers, logical positions, and press and release edges |
+| `game.android` | Java and Kotlin code of an Android game |
 | `game.motion` | How the player tilts and shakes a phone |
 | `game.touchpad` | On-screen buttons and analog sticks for touch screens |
 | `game.ui` | Themed controls, layouts, scrolling, menus, dialogs, tabs, dropdowns, and text editing |

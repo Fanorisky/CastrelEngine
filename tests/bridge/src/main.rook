@@ -1,0 +1,19 @@
+import game
+import game.android as android
+
+fn main() {
+    window(320, 180, "Bridge test", 1)
+    assert(android.available("clock") && !android.available("nothing"), "available")
+    assert(!android.call("nothing", "a", "b"), "call without a bridge")
+    for i in 0..200 { android.call("clock", "greet", "Rook ${i} 🎮") }
+    var count = 0
+    while running() {
+        for message in android.messages("clock") {
+            assert(message == "Halo Rook ${count} 🎮", "message ${message}")
+            count += 1
+            if count == 200 { print("bridge test: all messages") }
+        }
+        clear(0x102030)
+        present()
+    }
+}

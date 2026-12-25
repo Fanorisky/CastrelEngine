@@ -52,21 +52,35 @@ int Input::axisIndex(const std::string& name) {
     return axis;
 }
 
+// Entries hold no spaces, so text spells them %20.
+static std::string unescape(std::string_view text) {
+    std::string result;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '%') {
+            result += text[i];
+            continue;
+        }
+        unsigned byte = 0;
+        auto* hex = text.data() + i + 1;
+        if (text.size() - i < 3 || std::from_chars(hex, hex + 2, byte, 16).ptr != hex + 2 || !byte)
+            throw std::runtime_error("invalid text escape in replay");
+        result += char(byte);
+        i += 2;
+    }
+    return result;
+}
+
 void Input::parse(Snapshot& s, std::string token) {
     if (token.starts_with("text=")) {
-        for (size_t i = 5; i < token.size(); ++i) {
-            if (token[i] != '%') {
-                s.text += token[i];
-                continue;
-            }
-            unsigned byte = 0;
-            auto* hex = token.data() + i + 1;
-            if (token.size() - i < 3 || std::from_chars(hex, hex + 2, byte, 16).ptr != hex + 2 ||
-                !byte)
-                throw std::runtime_error("invalid text escape in replay");
-            s.text += char(byte);
-            i += 2;
-        }
+        s.text += unescape(std::string_view(token).substr(5));
+        return;
+    }
+    if (token.starts_with("message=")) {
+        const auto split = token.find(':');
+        if (split == token.npos || split == 8)
+            throw std::runtime_error("expected message=BRIDGE:TEXT in input replay");
+        s.messages.emplace_back(token.substr(8, split - 8),
+                                unescape(std::string_view(token).substr(split + 1)));
         return;
     }
     auto key = keyName(token);
@@ -132,6 +146,7 @@ Input::Input(const std::filesystem::path& path) : replaying(!path.empty()) {
         if (!added) throw std::runtime_error("duplicate replay frame: " + line);
         while (row >> token)
             parse(it->second, token);
+        for (auto& [bridge, text] : it->second.messages) messages[bridge];
     }
 }
 
@@ -487,6 +502,7 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             t.position = point;
         }
         text = s.text;
+        for (auto& [bridge, message] : s.messages) messages[bridge].push_back(message);
         if (s.pull) {
             lastPull = *s.pull;
             pullSeen = true;

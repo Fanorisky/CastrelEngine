@@ -28,6 +28,20 @@ for abi in "$@"; do
 done
 cp "$work/$1"/*.dex "$stage/"
 cp -R "$project/res" "$stage/"
+# Games compile their Android code against the same classes.
+sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+mkdir "$work/classes"
+javac -nowarn -Xlint:-options -source 11 -target 11 -encoding UTF-8 \
+    -classpath "$sdk/platforms/android-36/android.jar" -d "$work/classes" \
+    $(find "$project/java" -name '*.java')
+jar --create --file "$stage/classes.jar" --no-manifest -C "$work/classes" .
+# Games with libraries from Google or Kotlin use Gradle.
+sdl="${SDL3_SOURCE_ROOT:-/tmp/castrel-android-spike/SDL3-3.4.22}/android-project"
+mkdir -p "$stage/gradle/gradle/wrapper"
+cp "$sdl/gradlew" "$sdl/gradlew.bat" "$stage/gradle/"
+cp "$sdl/gradle/wrapper/gradle-wrapper.jar" "$stage/gradle/gradle/wrapper/"
+cp "$root/android/project/gradle/wrapper/gradle-wrapper.properties" "$stage/gradle/gradle/wrapper/"
+cp "$root/android/template/"* "$stage/gradle/"
 cp "$root/android/project/app/src/main/AndroidManifest.xml" "$stage/"
 # The statically linked libraries require their notices in every package.
 mkdir "$stage/licenses"

@@ -135,7 +135,7 @@ if [[ -n "$CASTLEVM_SOURCE_ROOT" ]]; then
 fi
 
 STAGE_PROJECT="$BUILD_DIR_REAL/android-project"
-mkdir -p "$STAGE_PROJECT/app/src/main/java/org/libsdl/app"
+mkdir -p "$STAGE_PROJECT/app/src/main/java/org/libsdl/app" "$STAGE_PROJECT/app/src/main/java/org/castrel"
 mkdir -p "$STAGE_PROJECT/app/src/main/assets/castrel/assets"
 mkdir -p "$STAGE_PROJECT/gradle/wrapper"
 
@@ -166,6 +166,8 @@ fi
 
 cp -f "$SDL3_SOURCE_ROOT/android-project/app/src/main/java/org/libsdl/app/"*.java \
     "$STAGE_PROJECT/app/src/main/java/org/libsdl/app/"
+cp -f "$SCRIPT_DIR/project/app/src/main/java/org/castrel/"*.java \
+    "$STAGE_PROJECT/app/src/main/java/org/castrel/"
 for density in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
     if [[ -d "$SDL3_SOURCE_ROOT/android-project/app/src/main/res/$density" ]]; then
         mkdir -p "$STAGE_PROJECT/app/src/main/res/$density"

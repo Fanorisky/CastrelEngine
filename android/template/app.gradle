@@ -1,0 +1,60 @@
+// Written by `rook build --target android`. Change rook.json and the game's android folder instead.
+plugins {
+    id 'com.android.application'
+}
+
+def game = new groovy.json.JsonSlurper().parse(file('game.json'))
+if (game.kotlin) apply plugin: 'org.jetbrains.kotlin.android'
+def store = System.getenv('CASTREL_ANDROID_KEYSTORE')
+def storeSecret = System.getenv('CASTREL_ANDROID_KEYSTORE_PASSWORD')
+
+android {
+    namespace = game.id
+    compileSdk = game.compileSdk
+    buildToolsVersion = game.buildTools
+
+    defaultConfig {
+        applicationId = game.id
+        minSdk = game.minSdk
+        targetSdk = game.targetSdk
+        versionCode = game.versionCode
+        versionName = game.versionName
+    }
+    signingConfigs {
+        if (store) {
+            own {
+                storeFile = file(store)
+                storePassword = storeSecret
+                keyAlias = System.getenv('CASTREL_ANDROID_KEY_ALIAS')
+                keyPassword = System.getenv('CASTREL_ANDROID_KEY_PASSWORD') ?: storeSecret
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (store) signingConfig = signingConfigs.own
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    if (game.kotlin) {
+        kotlinOptions {
+            jvmTarget = '11'
+        }
+    }
+    androidResources {
+        // Every asset of the game counts, also names that start with an underscore.
+        ignoreAssetsPattern = '!.svn'
+    }
+    lint {
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
+    game.dependencies.each { implementation it }
+}

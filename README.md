@@ -123,6 +123,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Castrel Workshop](examples/workshop) | `rook run examples/workshop` | Unicode text entry, themed UI, keyboard and gamepad focus, input maps, and particles |
 | [Cloudstep Observatory](examples/gltf-gallery) | `rook run examples/gltf-gallery` | A 153-node GLB scene, PBR materials, lights, a skybox, 3D particles, and OpenGL post-processing |
+| [Bridge](examples/bridge) | `rook run examples/bridge --target android` | Java code of a game that shares text and shows a notification |
 | [Citadel](examples/citadel.rook) | `rook run examples/citadel.rook` | A software-rasterized 3D scene with an orbit camera and depth testing |
 | [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 | [glTF fixtures](tests/gltf.py) | `ctest --test-dir build -R gltf_api` | Static glTF 2.0 and GLB import on both renderers and all language targets |

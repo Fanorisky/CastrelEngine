@@ -58,10 +58,11 @@ jobs:
         run: |
           "$ROOK" doctor android
           "$ROOK" build examples/moonkeep --target android -o moonkeep.apk
+          "$ROOK" build examples/bridge --target android -o bridge.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: moonkeep.apk
+          path: "*.apk"
       - name: Check a bundle with Google's tool
         run: |
           curl -sSfLo "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar
@@ -128,6 +129,7 @@ jobs:
           adb shell pidof com.example.store
           adb logcat -d | grep "launching Rook bytecode"
           tests/device.sh "$ROOK"
+          tests/bridge.sh "$ROOK"
       - name: Collect emulator logs
         if: failure()
         run: |
