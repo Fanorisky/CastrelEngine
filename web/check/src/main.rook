@@ -5,6 +5,7 @@ import game
 import game.assets as assets
 import game.graphics as gfx
 import game.shader as shader
+import http
 import strings
 import three
 import three.material as material
@@ -16,6 +17,39 @@ async fn receive(peer: websocket.Connection) -> websocket.Message {
         Ok(message) => message
         Err(error) => websocket.Message.Text(error)
     }
+}
+
+async fn fetch(base: String) -> String {
+    let fields = http.headers()
+    fields.set("X-Score", "42")
+    let data = [0, 255, 128, 10]
+    match bytes.fromArray(data) {
+        Err(error) => { return error }
+        Ok(body) => {
+            match await http.send(http.Request("POST", base + "/score?a=1", fields, body)) {
+                Err(error) => { return error }
+                Ok(reply) => {
+                    if reply.status != 200 || reply.body.length != 4 || bytes.get(reply.body, 1) != 255 { return "POST body" }
+                    if core.valueOr(reply.headers.get("x-seen"), "") != "42" { return "POST headers" }
+                }
+            }
+        }
+    }
+    match await http.get(base + "/missing") {
+        Ok(reply) => { if reply.status != 404 || reply.body.length != 3 { return "404 is a response" } }
+        Err(error) => { return error }
+    }
+    for url in [base + "/closed", "http://127.0.0.1:1/"] {
+        match await http.get(url) {
+            Ok(_) => { return "read " + url }
+            Err(error) => { if !strings.contains(error, "CORS") { return error } }
+        }
+    }
+    match http.listen("127.0.0.1", 0) {
+        Ok(_) => { return "a server in a page" }
+        Err(error) => { if !strings.contains(error, "cannot run a server") { return error } }
+    }
+    return "ok"
 }
 
 async fn talk(address: String) -> String {
@@ -74,11 +108,13 @@ fn status(result: String) -> Int {
 async fn main() {
     window(120, 64, "Web check", 1)
     let address = strings.trim(assets.readText("server.txt"))
+    let peers = strings.split(address, " ")
     // Waiting in main must let the page run as well.
-    let early = await talk(address)
+    var early = await talk(peers[0])
+    if early == "ok" { early = await fetch("http://" + peers[1]) }
     print("early: ${early}")
     let frames = [0]
-    let task = playing(address, frames)
+    let task = playing(peers[0], frames)
     var late = ""
 
     let test = shader.load("semantics.rksl")
