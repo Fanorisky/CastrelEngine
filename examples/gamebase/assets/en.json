@@ -1,1 +1,2 @@
-{ "exit": "Press ESCAPE again to exit." }
+{ "exit": "Press ESCAPE again to exit.",
+  "exitTouch": "Press BACK again to exit." }

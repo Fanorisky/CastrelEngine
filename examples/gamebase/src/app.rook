@@ -8,7 +8,9 @@ import game
 import game.assets as assets
 import game.debug as debug
 import game.graphics as gfx
+import game.input as input
 import game.shader as shader
+import game.touchpad as touchpad
 import level
 import locale
 import pixelfont
@@ -16,6 +18,7 @@ import session
 import settings
 import tilemaps as maps
 import tileatlas
+import touchui
 import tracking
 import windows
 
@@ -36,6 +39,8 @@ class GameApp {
     var windows: [Window] = []
     var screenshotMode: Bool = false
     var mouseMoved: Bool = false
+    var touch: Bool = false
+    private var controls: TouchControls = TouchControls()
     private var cd: Cooldown = Cooldown()
     private var ca: Access = Access(Controller(), fn() -> Bool { return true })
     private var nextId: Int = 0
@@ -53,11 +58,27 @@ class GameApp {
     }
 
     fn makeUniqueId() -> Int { this.nextId += 1; return this.nextId - 1 }
-    fn uiScale() -> Int { return uiScale() }
+    fn uiScale() -> Int {
+        if this.touch { return uiScale() + 2 }
+        return uiScale()
+    }
+    fn exitText() -> String {
+        if this.touch { return "exitTouch" }
+        return "exit"
+    }
     fn fps() -> Int { return int(1000 / max(1, this.millis) + 0.5) }
 
     fn game() -> Game { return this.games[0] }
     fn startGame() { this.games = [Game(this)] }
+    private fn enableTouch() {
+        this.touch = true
+        this.controls.bind(this)
+        if this.console.hasStats() { this.console.toggleStats() }
+        input.trapBack(true)
+    }
+    fn toggleSlowMo() {
+        if this.speedMul >= 1 { this.speedMul = 0.2 } else { this.speedMul = 1 }
+    }
     fn setPause(paused: Bool) { this.game().paused = paused }
 
     fn inputBusy() -> Bool { return this.console.active || this.cd.has("consoleRecentlyActive") }
@@ -111,12 +132,12 @@ class GameApp {
         this.mouseMoved = this.mouse != (mouseX(), mouseY())
         this.mouse = (mouseX(), mouseY())
         if DEBUG {
-            if this.ca.pressed("slowMo") {
-                if this.speedMul >= 1 { this.speedMul = 0.2 } else { this.speedMul = 1 }
-            }
+            if this.ca.pressed("slowMo") { this.toggleSlowMo() }
             this.tmod *= this.speedMul
             if this.ca.down("turbo") { this.tmod *= 5 }
         }
+        if !this.touch && touchpad.available() { this.enableTouch() }
+        if this.touch { this.controls.update(this) }
         this.cd.update(1)
         this.reloadChanged()
 
@@ -137,6 +158,7 @@ class GameApp {
     fn draw() {
         clear(0x111133)
         this.game().draw()
+        if this.touch && !this.screenshotMode { this.controls.draw(this) }
         for window in this.windows { window.draw() }
         if this.screenshotMode { this.contrast.apply() }
         else { this.console.draw(this) }

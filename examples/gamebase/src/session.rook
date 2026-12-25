@@ -80,6 +80,7 @@ class Game {
         this.drones = collections.filter(this.drones, fn(e: DebugDrone) -> Bool { return !e.destroyed })
         for e in gone { e.dispose() }
     }
+    fn hasDrone() -> Bool { return this.drones.length > 0 }
     fn toggleDrone() {
         if this.drones.length > 0 { this.drones[0].destroy() }
         else { this.drones.push(DebugDrone(this)) }
@@ -121,7 +122,7 @@ class Game {
         if !this.ca.locked() && !this.app.hasModal() {
             if this.ca.pressed("cancel") {
                 if this.cd.hasSetS("exitWarn", 3) { quit() }
-                else { this.hud.notify(this.app.texts.text("exit")) }
+                else { this.hud.notify(this.app.texts.text(this.app.exitText())) }
             }
             if DEBUG && this.ca.pressed("drone") { this.toggleDrone() }
             if this.ca.pressed("restart") { this.app.startGame() }
@@ -157,7 +158,7 @@ class Game {
         if this.app.console.hasFlag("Camera") { camera.drawDebug() }
         gfx.pop()
         this.fx.drawFlashes()
-        for drone in this.drones { drone.drawHelp() }
+        if !this.app.touch { for drone in this.drones { drone.drawHelp() } }
         if !this.app.screenshotMode { this.hud.draw() }
     }
 }
