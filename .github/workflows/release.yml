@@ -8,7 +8,10 @@ on:
 permissions:
   contents: write
 jobs:
+  android-runtime:
+    uses: ./.github/workflows/android-runtime.yml
   linux-sdk:
+    needs: android-runtime
     # The oldest supported system, because binaries need at least its glibc.
     runs-on: ubuntu-24.04
     steps:
@@ -37,11 +40,16 @@ jobs:
         run: |
           source tools/emsdk.sh "$RUNNER_TEMP/emsdk"
           tools/web-runtime.sh "$RUNNER_TEMP/web-runtime"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-runtime
+          path: ${{ runner.temp }}/android-runtime
       - name: Configure Release
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCASTREL_TEST_VIDEO_DRIVER=offscreen -DCASTREL_PORTABLE=ON
           "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/sdl" "-DCASTREL_WEB_RUNTIME=$RUNNER_TEMP/web-runtime"
+          "-DCASTREL_ANDROID_RUNTIME=$RUNNER_TEMP/android-runtime"
       - name: Check tag version
         run: |
           tag="v$(<build/castrel-version.txt)"
@@ -92,6 +100,10 @@ jobs:
         with:
           name: web-runtime
           path: web-runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-runtime
+          path: android-runtime
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -104,28 +116,10 @@ jobs:
             mingw-w64-x86_64-pkgconf mingw-w64-x86_64-python git zip
       - name: Compile, test and package with MinGW-w64
         shell: msys2 {0}
-        run: bash .github/windows.sh web-runtime
+        run: bash .github/windows.sh web-runtime android-runtime
       - name: Use the archive without MinGW
         shell: powershell
-        run: |
-          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
-          $env:SDL_VIDEO_DRIVER = 'dummy'
-          $env:SDL_AUDIO_DRIVER = 'dummy'
-          Expand-Archive (Get-Item dist\castrel-*-windows-x86_64.zip) "$env:RUNNER_TEMP\a folder"
-          $sdk = (Get-Item "$env:RUNNER_TEMP\a folder\*").FullName
-          $rook = "$sdk\bin\rook.exe"
-          Set-Location $env:RUNNER_TEMP
-          foreach ($tool in 'rook', 'castlevm', 'rkslc') {
-            & "$sdk\bin\$tool.exe" --version; if ($LASTEXITCODE) { exit 1 }
-          }
-          & $rook new demo --game; if ($LASTEXITCODE) { exit 1 }
-          & $rook test demo; if ($LASTEXITCODE) { exit 1 }
-          $line = & $rook run "$sdk\examples\relay" --headless --frames 820 --input "$sdk\examples\relay\perfect.input" --screenshot relay.png
-          if ($line -ne 'Neon Relay clear: 12/12 CELLS    BEST COMBO 12') { $line; exit 1 }
-          if (Test-Path "$sdk\share\castrel\web") {
-            & $rook build demo --target web -o web; if ($LASTEXITCODE) { exit 1 }
-            if (-not (Test-Path web\index.html)) { exit 1 }
-          }
+        run: .github/windows-archive.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows

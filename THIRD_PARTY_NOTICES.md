@@ -50,7 +50,7 @@ CastrelEngine does not vendor or link `stb_*` libraries or `miniaudio`.
 
 ## Web/WASM and Android target build dependencies
 
-The release SDK includes the web runtime with its notices in `share/castrel/web/licenses`, and `rook build --target web` copies them next to every game. The Android build is not bundled. Both link additional or statically packaged third-party libraries into web bundles or Android APKs:
+The release SDK includes the web runtime with its notices in `share/castrel/web/licenses`, and `rook build --target web` copies them next to every game. It includes the Android runtime with its notices in `share/castrel/android/licenses`, and `rook build --target android` copies them into every package. Both link additional or statically packaged third-party libraries into web bundles or Android APKs:
 
 | Target | Dependencies packaged into output artifacts | License and notice considerations |
 | --- | --- | --- |

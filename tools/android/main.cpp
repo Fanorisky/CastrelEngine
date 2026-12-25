@@ -72,6 +72,7 @@ struct Toolchain {
     fs::path sdk, buildTools, platform, runtime;
     std::string java, jar, keytool, adb;
     std::vector<Check> checks;
+    std::string packages;
 
     static fs::path newest(const fs::path& parent, const std::string& prefix, int minimum,
                            const std::vector<std::string>& needed) {
@@ -99,6 +100,22 @@ struct Toolchain {
     void add(bool ok, std::string name, std::string detail, std::string hint) {
         checks.push_back({std::move(name), std::move(detail), std::move(hint), ok});
     }
+    void addPackage(bool ok, std::string name, std::string detail, const std::string& package) {
+        const auto quoted = " \"" + package + "\"";
+        if (!ok) packages += quoted;
+        add(ok, std::move(name), std::move(detail), "sdkmanager" + quoted);
+    }
+    // One command for every missing package of the Android SDK.
+    std::string install() const {
+        if (packages.empty()) return {};
+#if defined(_WIN32)
+        const auto manager = sdk / "cmdline-tools/latest/bin/sdkmanager.bat";
+#else
+        const auto manager = sdk / "cmdline-tools/latest/bin/sdkmanager";
+#endif
+        const bool found = !sdk.empty() && fs::exists(manager);
+        return (found ? "\"" + text(manager) + "\"" : std::string("sdkmanager")) + packages;
+    }
 
     Toolchain() {
         runtime = runtimePath("CASTREL_ANDROID_RUNTIME", CASTREL_ANDROID_DATA);
@@ -124,11 +141,10 @@ struct Toolchain {
         buildTools = newest(sdk / "build-tools", "", 35,
                             {std::string("aapt2") + exe, std::string("zipalign") + exe,
                              "lib/apksigner.jar"});
-        add(!buildTools.empty(), "Build tools", text(buildTools),
-            "sdkmanager \"build-tools;36.0.0\"");
+        addPackage(!buildTools.empty(), "Build tools", text(buildTools), "build-tools;36.0.0");
         platform = newest(sdk / "platforms", "android-", CASTREL_ANDROID_TARGET, {"android.jar"});
-        add(!platform.empty(), "Android platform", text(platform),
-            "sdkmanager \"platforms;android-" + std::to_string(CASTREL_ANDROID_TARGET) + "\"");
+        addPackage(!platform.empty(), "Android platform", text(platform),
+                   "platforms;android-" + std::to_string(CASTREL_ANDROID_TARGET));
 
         const auto home = env("JAVA_HOME");
         auto jdk = [&](const char* name) {
@@ -150,7 +166,7 @@ struct Toolchain {
         const auto local = sdk / "platform-tools" / (std::string("adb") + exe);
         adb = fs::exists(local) ? text(local) : "adb";
         const bool works = query({adb, "version"}).code == 0;
-        add(works, "adb (for rook run)", adb, "sdkmanager \"platform-tools\"");
+        addPackage(works, "adb (for rook run)", adb, "platform-tools");
     }
 
     void need(bool device) const {
@@ -529,6 +545,8 @@ int doctor() {
         ok &= check.ok;
     }
     if (ok) std::cout << "Ready to build and run Android games.\n";
+    else if (const auto command = tools.install(); !command.empty())
+        std::cout << "\nInstall the missing packages with:\n  " << command << "\n";
     return ok ? 0 : 1;
 }
 
