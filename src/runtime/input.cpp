@@ -1,4 +1,5 @@
 #include "input.hpp"
+#include <utility>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -83,6 +84,16 @@ void Input::parse(Snapshot& s, std::string token) {
         auto split = key.find('=');
         int slot = number(key.substr(5, split - 5), 0, int(MaxTouches) - 1);
         s.touches[slot] = pair(key.substr(split + 1), -100000);
+    } else if (key.starts_with("tilt=")) {
+        auto rest = std::string_view(key).substr(5);
+        auto& pull = s.pull.emplace();
+        for (size_t i = 0; i < 3; ++i) {
+            const auto comma = rest.find(',');
+            if ((comma == rest.npos) != (i == 2))
+                throw std::runtime_error("expected tilt=x,y,z in input replay");
+            pull[i] = number(rest.substr(0, comma), -16., 16.);
+            if (i < 2) rest.remove_prefix(comma + 1);
+        }
     } else if (key.starts_with("resize="))
         s.resize = pair(key.substr(7), 1);
     else if (key == "focus=lost")
@@ -182,6 +193,44 @@ Input::~Input() {
     for (auto d : devices)
         SDL_CloseGamepad(d.controller);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    if (accelerometer) SDL_CloseSensor(accelerometer);
+    if (sensing) SDL_QuitSubSystem(SDL_INIT_SENSOR);
+}
+void Input::openAccelerometer() {
+    if (sensing || replaying || !textWindow) return;
+    if (!SDL_InitSubSystem(SDL_INIT_SENSOR)) return;
+    sensing = true;
+    int count = 0;
+    auto* ids = SDL_GetSensors(&count);
+    for (int i = 0; ids && i < count && !accelerometer; ++i)
+        if (SDL_GetSensorTypeForID(ids[i]) == SDL_SENSOR_ACCEL) accelerometer = SDL_OpenSensor(ids[i]);
+    SDL_free(ids);
+}
+bool Input::pullAvailable() {
+    openAccelerometer();
+    return pullSeen || accelerometer;
+}
+std::array<double, 3> Input::pull() {
+    openAccelerometer();
+    float v[3]{};
+    if (!accelerometer || !SDL_GetSensorData(accelerometer, v, 3)) return lastPull;
+    // The first reading can arrive a moment after opening.
+    if (v[0] == 0 && v[1] == 0 && v[2] == 0) return lastPull;
+    // Sensors use the natural orientation of the device and point up, away from the pull.
+    double x = -v[0], y = v[1];
+    const auto quarter = [](SDL_DisplayOrientation at) {
+        return at == SDL_ORIENTATION_LANDSCAPE           ? 1
+               : at == SDL_ORIENTATION_PORTRAIT_FLIPPED  ? 2
+               : at == SDL_ORIENTATION_LANDSCAPE_FLIPPED ? 3
+                                                         : 0;
+    };
+    const auto display = SDL_GetDisplayForWindow(textWindow);
+    const int turns = quarter(SDL_GetCurrentDisplayOrientation(display)) -
+                      quarter(SDL_GetNaturalDisplayOrientation(display));
+    for (int i = 0; i < (turns & 3); ++i)
+        x = std::exchange(y, -x);
+    return lastPull = {x / SDL_STANDARD_GRAVITY, y / SDL_STANDARD_GRAVITY,
+                       v[2] / SDL_STANDARD_GRAVITY};
 }
 void Input::addDevice(SDL_JoystickID id) {
     if (!initialized || !SDL_IsGamepad(id) || devices.size() >= 16) return;
@@ -438,6 +487,10 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
             t.position = point;
         }
         text = s.text;
+        if (s.pull) {
+            lastPull = *s.pull;
+            pullSeen = true;
+        }
         wheelX = s.wheelX;
         wheelY = s.wheelY;
         if (s.pause) {

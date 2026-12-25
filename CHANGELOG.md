@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read how a player tilts and shakes a phone with `game.motion`.
 - Read a render target in a shader or draw it like any texture with `RenderTarget.image()`.
 - Tile maps cost less on phone GPUs: each pixel reads one texture instead of dividing integers
   and reading two.

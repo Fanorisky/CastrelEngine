@@ -94,6 +94,7 @@ rook run examples/moonkeep --headless --frames 550 \
 | `right`, `space`, `mouse1` | A held key or mouse button |
 | `mouse=120,80` | Pointer position on the canvas |
 | `touch0=40,140` to `touch9=...` | Fingers. A finger missing from the next line is lifted |
+| `tilt=0.2,1,0` | The [pull on the device](/guide/touch#tilt-and-shake) in x, y and z. It stays until the next entry |
 | `wheelup`, `wheeldown` | One step of the wheel |
 | `pad0_a`, `pad0_leftx=0.8` | Buttons and sticks of a gamepad |
 | `text=Hi%20there` | Typed text, with `%XX` for special characters |

@@ -1,0 +1,62 @@
+import noise
+
+// Shadow, colored light and reflection on the table, and the glow of the liquid. It is soft
+// enough for a small picture: color is added, and alpha tells how much of the room stays dark.
+shader Light {
+    uniform bottle: Sampler2D
+    uniform size: Vec2 = Vec2(1)
+    uniform zoom: Float = 1
+    uniform shift: Vec2
+    uniform shrink: Float = 3
+    uniform corner: Vec2
+    uniform pixel: Float = 1
+    uniform area: Vec2 = Vec2(1)
+    uniform picture: Vec2 = Vec2(1)
+    uniform foot: Float
+    uniform eye: Vec3
+    uniform ahead: Vec3
+    uniform right: Vec3
+    uniform up: Vec3
+    uniform place: Vec3
+    uniform tint: Vec3
+    uniform unrest: Float
+    uniform glow: Vec3
+    uniform middle: Vec2
+
+    fn layer(at: Vec2) -> Vec4 {
+        let p = (at - corner) / pixel
+        if p.x < 0.5 || p.y < 0.5 || p.x > area.x - 0.5 || p.y > area.y - 0.5 { return Vec4(0) }
+        return sample(bottle, p / picture)
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let base = (input.position * shrink - size / 2) / zoom + size / 2 + shift
+        let halo = (base - middle) / size.y
+        var added = glow * exp(dot(halo, halo) * -26) * 0.5
+        let at = (base - size / 2) / size.y
+        let way = ahead + right * at.x - up * at.y
+        if way.y > -0.02 { return Vec4(added, 0) }
+        let spot = eye.xz - way.xz * (eye.y / way.y)
+        if spot.y > 4 { return Vec4(added, 0) }
+        let from = spot - place.xz
+        let lift = max(place.y, 0)
+        let toward = Vec2(-0.42, -0.9)
+        let along = dot(from, toward)
+        let beside = abs(from.x * toward.y - from.y * toward.x)
+        let reach = 0.62 + lift * 0.35
+        let under = exp(dot(from, from) / (reach * reach) * -0.9)
+        let trail = smoothstep(reach * 1.5, reach * 0.35, beside) * smoothstep(-0.3, 0.4, along) * smoothstep(3.2, 0.5, along)
+        var keep = 1 - saturate(under * 0.8 + trail * 0.42) / (1 + lift * 0.8)
+        let ripple = noise.value(Vec2(beside * 5 + sin(engine.time * 1.3 + along * 4) * (0.15 + unrest), along * 3 - engine.time * 0.3))
+        let line = smoothstep(0.4, 0, abs(beside - 0.05 - ripple * 0.16)) * 0.55 + smoothstep(0.1, 0, abs(beside - 0.33 - ripple * 0.12)) * 0.4
+        added += tint * line * smoothstep(0.35, 0.95, along) * smoothstep(2.9, 0.9, along) / (1 + lift * 1.5)
+        added += glow * exp(dot(from, from) * -0.55) * 0.35
+        if base.y > foot {
+            let mirror = layer(Vec2(base.x, foot * 2 - base.y))
+            let much = mirror.a * smoothstep(size.y * 0.2, 0, base.y - foot)
+            keep *= 1 - much * 0.4
+            added = added * (1 - much * 0.4) + mirror.rgb * 0.42 * much
+        }
+        return Vec4(added, 1 - keep)
+    }
+}

@@ -10,6 +10,8 @@ EXT(castrelTrapBack, "b", CV_VOID, ((void)g, SDL_SetHint(SDL_HINT_ANDROID_TRAP_B
 EXT(castrelTouches, "", CV_ARRAY, g.touches(c), "result:[Float]")
 EXT(castrelTouchCount, "", CV_INT, cv_int(g.input.touchCount()))
 EXT(castrelTouchAvailable, "", CV_BOOL, cv_bool(g.input.touchAvailable()))
+EXT(castrelPull, "", CV_ARRAY, g.pull(c), "result:[Float]")
+EXT(castrelPullAvailable, "", CV_BOOL, cv_bool(g.input.pullAvailable()))
 EXT(castrelTouchMouse, "", CV_BOOL, cv_bool(g.input.touchMouse))
 EXT(castrelCursor, "bb", CV_VOID, (g.cursor(a[0].i, a[1].i), cv_void()))
 EXT(castrelGamepadReleased, "is", CV_BOOL, cv_bool(g.input.button(a[0].i, cv_chars(a[1]), Input::Edge::Release)))

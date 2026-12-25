@@ -1,0 +1,30 @@
+import noise
+
+// Puts the room, the light on it and the bottle together.
+shader Show {
+    uniform backdrop: Sampler2D
+    uniform light: Sampler2D
+    uniform bottle: Sampler2D
+    uniform size: Vec2 = Vec2(1)
+    uniform zoom: Float = 1
+    uniform shift: Vec2
+    uniform corner: Vec2
+    uniform pixel: Float = 1       // Canvas pixels for each pixel of the bottle picture.
+    uniform area: Vec2 = Vec2(1)   // The drawn part of the bottle picture.
+    uniform picture: Vec2 = Vec2(1)
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let uv = input.position / size
+        let base = (input.position - size / 2) / zoom + size / 2 + shift
+        let lit = sample(light, uv)
+        var color = sample(backdrop, base / size).rgb * (1 - lit.a) + lit.rgb
+        let p = (base - corner) / pixel
+        if p.x > 0.5 && p.y > 0.5 && p.x < area.x - 0.5 && p.y < area.y - 0.5 {
+            let top = sample(bottle, p / picture)
+            color = color * (1 - top.a) + top.rgb
+        }
+        let edge = uv - 0.5
+        color *= 1 - dot(edge, edge) * 0.75
+        return Vec4(color + (noise.random(input.position) - 0.5) * 0.012, 1)
+    }
+}

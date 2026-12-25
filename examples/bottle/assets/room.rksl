@@ -1,0 +1,51 @@
+import noise
+
+// What stands around the bottle, for the picture behind it and for reflections.
+// X points right, y up and z away from the player. The table is the plane y = 0.
+module room {
+    const WALL = 5.0
+
+    fn lamp(at: Vec2, center: Vec2, size: Float, soft: Float) -> Float {
+        let d = distance(at, center)
+        return smoothstep(size + soft, size - soft, d) * (0.72 + 0.28 * smoothstep(size * 0.6, size, d))
+    }
+
+    // The dim bar behind the table, far out of focus.
+    fn wall(at: Vec2) -> Vec3 {
+        var color = mix(Vec3(0.05, 0.022, 0.014), Vec3(0.13, 0.055, 0.026), smoothstep(-1, 3.4, at.y))
+        color += Vec3(1, 0.5, 0.17) * 0.75 * exp(dot(at - Vec2(0.5, 2.3), at - Vec2(0.5, 2.3)) * -0.16)
+        color += Vec3(1, 0.62, 0.27) * 0.8 * lamp(at, Vec2(-2.05, 4.55), 0.5, 0.1)
+        color += Vec3(1, 0.42, 0.13) * 0.55 * lamp(at, Vec2(2.2, 5.1), 0.62, 0.12)
+        color += Vec3(1, 0.75, 0.42) * 0.65 * lamp(at, Vec2(0.95, 5.6), 0.34, 0.08)
+        color += Vec3(0.9, 0.3, 0.1) * 0.35 * lamp(at, Vec2(-0.7, 5.95), 0.55, 0.14)
+        color += Vec3(0.25, 0.5, 0.6) * 0.4 * lamp(at, Vec2(-2.6, 2.6), 0.42, 0.12)
+        color += Vec3(1, 0.5, 0.2) * 0.45 * lamp(at, Vec2(2.75, 3.1), 0.38, 0.1)
+        let shelf = smoothstep(0.16, 0.05, abs(at.y - 1.05)) + smoothstep(0.16, 0.05, abs(at.y - 3.75))
+        return color * (1 - shelf * 0.35)
+    }
+
+    fn wood(at: Vec2) -> Vec3 {
+        let board = floor(at.x / 1.15 + 0.5)
+        let across = abs(fract(at.x / 1.15 + 0.5) - 0.5) * 1.15
+        let shift = board * 7.3
+        let warp = noise.fbm(Vec2(at.x * 1.6 + shift, at.y * 0.45), 3)
+        let ring = 0.5 + 0.5 * sin((at.x * 7 + warp * 11 + shift) * 2.6)
+        let grain = noise.value(Vec2(at.x * 58 + shift, at.y * 2.4))
+        var color = mix(Vec3(0.17, 0.068, 0.026), Vec3(0.4, 0.18, 0.075), ring * 0.55 + grain * 0.35)
+        color *= 0.8 + 0.3 * noise.random(Vec2(board, 3))
+        return color * smoothstep(0.575, 0.555, across)
+    }
+
+    // A tall window to the left, a warm lamp behind on the right, and the ceiling.
+    fn shine(way: Vec3) -> Vec3 {
+        var color = mix(Vec3(0.05, 0.02, 0.01), Vec3(0.1, 0.05, 0.03), smoothstep(-0.15, 0.5, way.y))
+        let side = atan2(way.x, 0 - way.z)
+        let pane = smoothstep(0.02, 0.05, abs(fract((way.y + 0.05) * 2.1) - 0.5) - 0.02)
+        color += Vec3(0.75, 0.88, 1) * 2.6 * smoothstep(0.27, 0.22, abs(side + 1.12)) *
+            smoothstep(-0.12, -0.06, way.y) * smoothstep(0.86, 0.8, way.y) * (0.25 + 0.75 * pane)
+        color += Vec3(1, 0.62, 0.3) * 2 * smoothstep(0.17, 0.09, abs(side - 1.5)) *
+            smoothstep(-0.05, 0.03, way.y) * smoothstep(0.8, 0.7, way.y)
+        color += Vec3(1, 0.8, 0.55) * 1.3 * smoothstep(0.93, 0.985, way.y)
+        return color
+    }
+}

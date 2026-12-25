@@ -28,6 +28,7 @@ class Input {
         std::optional<bool> pause;
         std::string text;
         std::map<int, SDL_Point> touches;
+        std::optional<std::array<double, 3>> pull;
     };
     struct Device {
         SDL_JoystickID id;
@@ -63,6 +64,10 @@ class Input {
     void release(size_t slot);
     SDL_Window* textWindow = nullptr;
     bool textRequested = true, touchSeen = false;
+    SDL_Sensor* accelerometer = nullptr;
+    bool sensing = false, pullSeen = false;
+    std::array<double, 3> lastPull{0, 1, 0};
+    void openAccelerometer();
 
   public:
     explicit Input(const std::filesystem::path& path);
@@ -99,6 +104,10 @@ class Input {
     void textArea(SDL_FRect area, float cursor, int width, int height);
     int touchCount() const;
     bool touchAvailable() const;
+    // The force that things on the screen feel, in units of gravity. X points right, Y down
+    // and Z into the screen.
+    bool pullAvailable();
+    std::array<double, 3> pull();
     // Released contacts keep a slot until their edge is read.
     std::array<Touch, 2 * MaxTouches> touches{};
     bool touchMouse = false;
