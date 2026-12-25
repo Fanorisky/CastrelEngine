@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tile maps cost less on phone GPUs: each pixel reads one texture instead of dividing integers
+  and reading two.
+
 ## 2.0.0 (2026-12-25)
 
 - Install Castrel on Linux and Windows with one command, and keep it current with

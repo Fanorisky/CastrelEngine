@@ -208,7 +208,7 @@ class Device {
     struct TileProgram {
         Program program;
         GLint scale, origin, axes, first, size, tile, columns, opacity;
-        TileProgram();
+        TileProgram(const char* vertex, const char* fragment);
     };
 
     Context context;
@@ -252,7 +252,7 @@ class Device {
     std::optional<Own> own;
     std::vector<Command> commands;
     int spatial = -1;
-    std::optional<TileProgram> tileProgram;
+    std::optional<TileProgram> tileProgram, cellProgram;
     std::optional<Layout> corners;
     std::unordered_map<const void*, TileWindow> tileWindows;
     uint64_t presents = 0;
