@@ -76,7 +76,6 @@ class Play {
         this.aim(1)
         audio.stream("cave.ogg").playOn(audio.MUSIC, 0.5, true)
     }
-    fn resume() { for view in this.views { view.bake() } }
 
     private fn hand() -> Vec2 {
         var side = 7.0
