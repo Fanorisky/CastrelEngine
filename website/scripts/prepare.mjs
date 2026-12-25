@@ -22,6 +22,7 @@ function rewrite(url, source, image = false) {
 }
 await mkdir(path.join(site, 'reference'), { recursive: true })
 await mkdir(path.join(site, 'public/generated'), { recursive: true })
+for (const name of ['install.sh', 'install.ps1']) await copyFile(path.join(root, 'tools', name), path.join(site, 'public', name))
 for (const [source, name] of Object.entries(pages)) {
   let md = await readFile(path.join(root, source), 'utf8')
   md = md.replace(/(!?)\[([^\]]*)\]\(([^\s)]+)\)/g, (_, bang, label, url) =>

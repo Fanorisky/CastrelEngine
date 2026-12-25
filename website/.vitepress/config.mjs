@@ -84,7 +84,7 @@ const guide = [
     { text: 'Example games', link: '/guide/example-games' },
     { text: 'Neon Relay walkthrough', link: '/reference/relay' },
     { text: 'Engine guide', link: '/reference/engine-guide' },
-    { text: 'Linux SDK', link: '/reference/sdk' },
+    { text: 'SDK contents', link: '/reference/sdk' },
     { text: 'Performance reports', link: '/reference/performance' }
   ] }
 ]

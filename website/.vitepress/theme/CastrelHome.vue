@@ -13,8 +13,8 @@ const taste = ['parallax', 'breakout', 'fog', 'instances', 'model', 'form', 'pia
 const windows = '<svg viewBox="0 0 24 24"><path d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>'
 const repo = 'https://github.com/Fanorisky/CastrelEngine'
 const targets = [
-  { name: 'Linux', icon: linux, text: 'x86_64, native or bytecode', href: withBase('/reference/sdk.html') },
-  { name: 'Windows', icon: windows, text: 'Build with MinGW-w64', href: repo + '#windows' },
+  { name: 'Linux', icon: linux, text: 'x86_64, native or bytecode', href: withBase('/guide/installation.html') },
+  { name: 'Windows', icon: windows, text: 'x86_64, native or bytecode', href: withBase('/guide/installation.html#windows') },
   { name: 'Android', icon: android, text: 'ARM64, ARMv7 and x86_64', href: repo + '/tree/main/android' },
   { name: 'Web', icon: web, text: 'WebAssembly and WebGL2', href: repo + '/tree/main/web' }
 ]
@@ -129,7 +129,7 @@ const toolkits = [
       </div>
     </section>
 
-    <section class="start" :style="{ backgroundImage: `url(${withBase('/castrel-horizon.svg')})` }">
+    <section class="start" :style="{ backgroundImage: `linear-gradient(90deg, #1b1238e0 45%, #1b123880), url(${withBase('/castrel-horizon.svg')})` }">
       <div class="wrap start-row">
         <div>
           <h2>Start your own game</h2>
@@ -139,7 +139,9 @@ const toolkits = [
             <a class="button quiet" :href="repo">View on GitHub</a>
           </div>
         </div>
-        <pre tabindex="0"><code>rook new demo --game
+        <pre tabindex="0"><code>curl -fsSL \
+  https://fanorisky.github.io/CastrelEngine/install.sh | sh
+rook new demo --game
 rook run demo --watch</code></pre>
       </div>
     </section>

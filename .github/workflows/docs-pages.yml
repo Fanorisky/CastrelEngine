@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'tools/install.*'
       - 'lib/**/*.rook'
       - 'docs/**'
       - 'SDK.md'
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'tools/install.*'
       - 'lib/**/*.rook'
       - 'docs/**'
       - 'SDK.md'
