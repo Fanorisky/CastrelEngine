@@ -1,0 +1,10 @@
+{
+  "name": "watch",
+  "version": "1.0.0",
+  "entry": "src/main.rook",
+  "platforms": {
+    "android": {
+      "id": "org.castrel.watch"
+    }
+  }
+}

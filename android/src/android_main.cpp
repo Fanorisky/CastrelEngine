@@ -12,7 +12,11 @@ extern "C" int rook_game_main(int argc, char** argv);
 #endif
 
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <set>
@@ -151,6 +155,35 @@ rook::Program loadPackagedProgram() {
 }
 #endif
 
+#ifndef ROOK_EMBEDDED
+// `rook run --target android --watch` marks the package and puts changes in this folder.
+// Release packages never hold the mark.
+bool watched() {
+    void* bytes = SDL_LoadFile("castrel/watch.txt", nullptr);
+    SDL_free(bytes);
+    return bytes != nullptr;
+}
+class Updates {
+    std::filesystem::path file;
+    std::chrono::steady_clock::time_point next{};
+
+  public:
+    explicit Updates(std::filesystem::path file) : file(std::move(file)) {}
+    std::optional<rook::Program> poll() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next) return std::nullopt;
+        next = now + std::chrono::milliseconds(200);
+        auto taken = file;
+        taken += ".taken";
+        std::error_code error;
+        std::filesystem::rename(file, taken, error);
+        if (error) return std::nullopt;
+        std::ifstream input(taken, std::ios::binary);
+        return rook::load(input);
+    }
+};
+#endif
+
 std::string selectRenderer() {
     const char* hint = SDL_GetHint("CASTREL_ANDROID_RENDERER");
     if (hint && (*hint != '\0')) return std::string(hint);
@@ -275,7 +308,11 @@ int main(int, char**) {
         rook_register_vm_plugins(options);
 #endif
 
+        const bool watching = watched();
+        if (watching) setenv("ROOK_WATCH", "1", 1);
+        Updates updates(assetRoot.parent_path() / "update.rbc");
         rook::VM vm(loadPackagedProgram(), std::move(options));
+        if (watching) vm.watch([&] { return updates.poll(); });
         result = vm.run();
         SDL_Log("CastrelAndroid: Rook VM finished cleanly (code=%d touches=%d pauses=%d resumes=%d)",
                 result, state.touchCount.load(), state.pauseCount.load(), state.resumeCount.load());

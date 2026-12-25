@@ -28,6 +28,14 @@ rook run demo --target android
 
 The game is installed and started, and its output appears in your terminal. With several devices, add `-- --device SERIAL`. To return at once, add `-- --no-logs`.
 
+Add `--watch` to change the game while you play. Saved code, images, sounds and shaders reach the phone within a second or two, and the game keeps its state.
+
+```sh
+rook run demo --target android --watch
+```
+
+As on a computer, some changes need a restart, such as a new class or function. The terminal tells you which. The phone can also be [connected over Wi-Fi](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
+
 `rook build demo --target android` only writes `demo/out/demo.apk`.
 
 ## Settings

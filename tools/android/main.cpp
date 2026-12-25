@@ -689,6 +689,7 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     replace(manifest, "</application>", meta + "</application>");
     write(work / "AndroidManifest.xml", manifest);
     write(assets / "orientation.txt", config.orientation);
+    if (project.value("watch", false)) write(assets / "watch.txt", "");
     fs::copy_file(stage / "game.rbc", assets / "game.rbc");
     stageAssets(file(project.at("assets").get<std::string>()), assets / "assets");
     if (fs::is_directory(tools.runtime / "licenses"))
@@ -806,7 +807,96 @@ Device connect(const Toolchain& tools, const std::string& wanted) {
 std::string pid(const Device& device, const std::string& id) {
     return trim(device.shell({"pidof", id}).output);
 }
-int launch(const Device& device, const Config& config, const fs::path& apk, bool logs) {
+std::string quote(const std::string& value) {
+    std::string out = "'";
+    for (char c : value)
+        out += c == '\'' ? "'\\''" : std::string(1, c);
+    return out + "'";
+}
+
+// Sends changed code and assets to the running game for `rook run --watch`.
+class Changes {
+    using Stamp = std::pair<fs::file_time_type, uintmax_t>;
+    fs::path stage, assets;
+    std::map<std::string, Stamp> stamps;
+    std::map<std::string, std::string> shaders;
+    fs::path sending() const { return stage / "sending"; }
+
+    static std::optional<Stamp> stamp(const fs::path& path) {
+        std::error_code error;
+        const auto time = fs::last_write_time(path, error);
+        if (error) return std::nullopt;
+        const auto size = fs::file_size(path, error);
+        if (error) return std::nullopt;
+        return Stamp{time, size};
+    }
+    void send(const Device& device, const std::string& id, const std::string& name) const {
+        // Only the app may write its files, and the shell may act as a debuggable app.
+        const std::string staged = "/data/local/tmp/" + id + ".update";
+        auto push = device.adb;
+        push.insert(push.end(), {"push", text(sending()), staged});
+        auto result = query(push);
+        const auto target = "files/castrel-app/" + name;
+        // Renaming keeps the game from reading half a file.
+        const std::string install = "mkdir -p \"$(dirname \"$2\")\" && cp \"$1\" \"$2.partial\" && "
+                                    "mv \"$2.partial\" \"$2\"";
+        if (result.code == 0)
+            result = device.shell({"chmod 644 " + quote(staged) + " && run-as " + id + " sh -c " +
+                                   quote(install) + " sh " + quote(staged) + " " + quote(target)});
+        if (result.code != 0)
+            throw std::runtime_error("cannot send " + name + ": " + trim(result.output));
+    }
+
+  public:
+    Changes(const fs::path& stage, const Json& project)
+        : stage(stage), assets(file(project.at("assets").get<std::string>())) {
+        for (auto& name : assetNames(assets))
+            if (const auto current = stamp(assets / file(name))) stamps[name] = *current;
+    }
+    void clear(const Device& device, const std::string& id) const {
+        device.shell({"run-as", id, "rm", "-f", "files/castrel-app/update.rbc"});
+    }
+    void poll(const Device& device, const std::string& id) {
+        std::error_code error;
+        // Rook replaces the file whenever the sources compile.
+        fs::rename(stage / "update.rbc", sending(), error);
+        if (!error) {
+            send(device, id, "update.rbc");
+            std::cout << "Sent the changed code" << std::endl;
+        }
+        std::vector<std::string> changed;
+        bool shading = false;
+        const auto names = assetNames(assets);
+        for (auto& name : names) {
+            const auto current = stamp(assets / file(name));
+            const auto old = stamps.find(name);
+            if (!current || (old != stamps.end() && old->second == *current)) continue;
+            stamps[name] = *current;
+            if (isShader(file(name))) shading = true;
+            else changed.push_back(name);
+        }
+        for (auto& name : changed) {
+            fs::copy_file(assets / file(name), sending(), fs::copy_options::overwrite_existing);
+            send(device, id, "assets/" + name);
+            std::cout << "Sent " << name << std::endl;
+        }
+        // A changed module changes every shader that imports it.
+        if (!shading) return;
+        for (auto& name : names) {
+            if (!isShader(file(name))) continue;
+            auto artifact = shaderArtifact(assets / file(name), "assets/" + name);
+            auto& last = shaders[name];
+            if (last == artifact) continue;
+            write(sending(), artifact);
+            send(device, id, "assets/" + name);
+            last = std::move(artifact);
+            std::cout << "Sent " << name << std::endl;
+        }
+    }
+};
+
+int launch(const Device& device, const Config& config, const fs::path& apk, bool logs,
+           Changes* changes) {
     using namespace std::chrono_literals;
     auto install = device.adb;
     install.insert(install.end(), {"install", "-r", text(apk)});
@@ -821,6 +911,7 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
                                         : ""));
     }
     device.shell({"am", "force-stop", config.id});
+    if (changes) changes->clear(device, config.id);
     const auto started =
         device.shell({"am", "start", "-n", config.id + "/" + config.activity()});
     if (started.code != 0 || started.output.find("Error") != std::string::npos)
@@ -839,18 +930,31 @@ int launch(const Device& device, const Config& config, const fs::path& apk, bool
                 std::cerr << line << "\n";
         throw std::runtime_error("the game stopped right after starting");
     }
-    if (!logs) return 0;
-    std::cout << "Showing the game's log. Press Ctrl+C to stop watching." << std::endl;
+    if (!logs && !changes) return 0;
+    std::cout << (changes ? "Watching for changes." : "Showing the game's log.")
+              << " Press Ctrl+C to stop watching." << std::endl;
     auto command = device.adb;
     command.insert(command.end(), {"logcat", "--pid=" + process, "-v", "tag", "Castrel:V",
                                    "SDL/APP:V", "SDL:W", "AndroidRuntime:E", "libc:F", "*:S"});
-    auto log = start(command, false);
-    if (!log) throw std::runtime_error("cannot read the device log");
-    while (pid(device, config.id) == process)
-        std::this_thread::sleep_for(1s);
+    Process log(nullptr, SDL_DestroyProcess);
+    if (logs && !(log = start(command, false)))
+        throw std::runtime_error("cannot read the device log");
+    while (pid(device, config.id) == process) {
+        const auto end = std::chrono::steady_clock::now() + 1s;
+        while (std::chrono::steady_clock::now() < end) {
+            std::this_thread::sleep_for(200ms);
+            try {
+                if (changes) changes->poll(device, config.id);
+            } catch (const std::exception& e) {
+                std::cerr << "android: " << e.what() << std::endl;
+            }
+        }
+    }
     std::this_thread::sleep_for(500ms);
-    SDL_KillProcess(log.get(), true);
-    SDL_WaitProcess(log.get(), true, nullptr);
+    if (log) {
+        SDL_KillProcess(log.get(), true);
+        SDL_WaitProcess(log.get(), true, nullptr);
+    }
     std::cout << "The game was closed." << std::endl;
     return 0;
 }
@@ -909,9 +1013,15 @@ int run(const std::vector<std::string>& args) {
         // A package for one device must not replace the one from `rook build`.
         project["output"] = text(stage / "run.apk");
     }
+    std::optional<Changes> changes;
+    if (project.value("watch", false)) {
+        if (project.at("release").get<bool>())
+            throw std::runtime_error("--watch needs a debug build, so leave out --release");
+        changes.emplace(stage, project);
+    }
     const auto apk = package(tools, project, config, stage, exported);
     if (!running) std::cout << text(apk) << std::endl;
-    return running ? launch(*device, config, apk, logs) : 0;
+    return running ? launch(*device, config, apk, logs, changes ? &*changes : nullptr) : 0;
 }
 } // namespace
 
