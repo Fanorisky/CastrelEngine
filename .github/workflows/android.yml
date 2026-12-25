@@ -41,7 +41,8 @@ jobs:
           export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
           yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "build-tools;36.0.0" \
-            "platforms;android-36" "system-images;android-35;default;x86_64" > /dev/null
+            "platforms;android-36" "system-images;android-35;default;x86_64" \
+            "ndk;30.0.16248370" > /dev/null
           {
             echo "ANDROID_HOME=$sdk"
             echo "ANDROID_USER_HOME=$HOME/.android"
@@ -131,6 +132,7 @@ jobs:
           tests/device.sh "$ROOK"
           tests/bridge.sh "$ROOK"
           tests/watch.sh "$ROOK"
+          tests/native.sh "$ROOK"
       - name: Collect emulator logs
         if: failure()
         run: |

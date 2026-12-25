@@ -28,6 +28,10 @@ for abi in "$@"; do
 done
 cp "$work/$1"/*.dex "$stage/"
 cp -R "$project/res" "$stage/"
+# Native code of a game compiles against these headers.
+castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
+mkdir -p "$stage/include/rook"
+cp "$castle"/include/rook/{castle.h,compiled.h,plugin.h,builtins.inc} "$stage/include/rook/"
 # Games compile their Android code against the same classes.
 sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 mkdir "$work/classes"
@@ -51,7 +55,6 @@ case $1 in arm64-v8a) triplet=arm64-android ;; armeabi-v7a) triplet=arm-neon-and
 cp "$root/deps/cgltf/LICENSE" "$stage/licenses/cgltf.txt"
 sed -n '/Source: https:\/\/github.com\/zserge\/jsmn/,/THE SOFTWARE\.$/s/^ \* \{0,1\}//p' \
     "$root/deps/cgltf/cgltf.h" > "$stage/licenses/jsmn.txt"
-castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
 cp "$castle/LICENSE" "$stage/licenses/CastleVM.txt"
 for archive in "$castle"/cmake/vendor/*.tar.gz; do
     library=$(basename "$archive" .tar.gz)

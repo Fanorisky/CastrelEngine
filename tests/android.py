@@ -11,6 +11,14 @@ import zipfile
 tool = Path(sys.argv[1])
 PNG = b"\x89PNG\r\n\x1a\nicon"
 
+CLANG = '''
+import os, pathlib, sys
+args = sys.argv[1:]
+source = args[args.index("-c") + 1] if "-c" in args else ""
+if source and "broken" in pathlib.Path(source).read_text(): sys.exit("game.c:1: error: broken")
+pathlib.Path(args[args.index("-o") + 1]).write_text("code")
+open(os.environ["FAKE_LOG"], "a").write(" ".join(args) + "\\n")
+'''
 SHADER = "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }"
 
 AAPT2 = '''
@@ -141,10 +149,13 @@ def main(root):
     for name, body in (("java", JAVA), ("jar", JAR), ("javac", JAVAC), ("keytool", KEYTOOL),
                        ("jarsigner", JARSIGNER)):
         script(jdk / "bin" / name, body)
+    for name in ("clang", "clang++"):
+        script(sdk / "ndk/30.0.1/toolchains/llvm/prebuilt/host/bin" / name, CLANG)
     for abi in ("arm64-v8a", "x86_64"):
         for name in ("libSDL3.so", "libmain.so"):
             script(runtime / "lib" / abi / name, "")
-    for name in ("classes.dex", "classes.jar", "gradle/build.gradle", "gradle/app.gradle",
+    for name in ("classes.dex", "classes.jar", "include/rook/castle.h",
+                 "gradle/build.gradle", "gradle/app.gradle",
                  "gradle/gradle/wrapper/gradle-wrapper.jar", "licenses/SDL3.txt", "res/mipmap-hdpi/ic_launcher.png",
                  "res/values/styles.xml"):
         script(runtime / name, "")
@@ -168,11 +179,14 @@ def main(root):
     base |= {"ANDROID_HOME": str(sdk), "JAVA_HOME": str(jdk), "HOME": str(home),
              "CASTREL_ANDROID_RUNTIME": str(runtime), "FAKE_LOG": str(log)}
 
-    def run(command, config=None, code=0, args=(), env=None, **project):
+    def run(command, config=None, code=0, args=(), env=None, files=None, **project):
         log.unlink(missing_ok=True)
         log.with_suffix(".pid").unlink(missing_ok=True)
         stage = Path(tempfile.mkdtemp(dir=root))
         (stage / "game.rbc").write_text("bytecode")
+        for name, data in (files or {}).items():
+            (stage / name).parent.mkdir(parents=True, exist_ok=True)
+            (stage / name).write_text(data)
         (stage / "project.json").write_text(json.dumps({
             "format": 1, "rook": "2.1.0", "name": "demo", "version": "", "root": str(game),
             "assets": str(game / "assets"), "output": "", "release": False, "plugins": [],
@@ -345,7 +359,33 @@ def main(root):
         assert message in run("build", config, code=1), message
     assert "its own 'id'" in run("build", code=1, release=True)
     assert "your own key" in run("build", {"id": "com.example.demo"}, code=1, release=True)
-    assert "android/build.sh" in run("build", code=1, plugins=["frame"])
+    assert "--trust-plugins" in run("build", code=1, plugins=["frame"], components={})
+
+    # The NDK compiles games and plugins against the finished runtime.
+    parts = {"native": False, "optimize": "-O3", "plugins": ["frame"], "components": {"frame": {
+        "sources": ["one.cpp", "two.c"], "includes": ["include"], "defines": ["FAST=1"],
+        "targets": ["aarch64-android-bionic28", "x86_64-android-bionic28"]}}}
+    files = {"plugins/components/frame/one.cpp": "", "plugins/components/frame/two.c": "",
+             "game.c": "int main;"}
+    assert "Compiling native code for 2" in run("build", files=files, **parts)
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert {"lib/arm64-v8a/libgame.so", "lib/x86_64/libgame.so",
+                "assets/castrel/game.rbc"} <= set(apk.namelist())
+    lines = log.read_text().splitlines()
+    assert sum("one.cpp" in line and "-std=c++20" in line and "-DFAST=1" in line
+               for line in lines) == 2
+    assert any("--target=x86_64-linux-android28" in line and "-lmain" in line for line in lines)
+    run("build", files=files, **parts | {"native": True})
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert "assets/castrel/game.rbc" not in apk.namelist()
+    assert "game.c -o" in log.read_text() and "-O3" in log.read_text()
+    assert "game.c:1: error" in run("build", code=1, files=files | {"game.c": "broken"},
+                                    **parts | {"native": True})
+    parts["components"]["frame"]["targets"].pop()
+    assert "frame does not support x86_64" in run("build", code=1, files=files, **parts)
+    shutil.rmtree(sdk / "ndk")
+    assert "need the NDK" in run("build", code=1, files=files, **parts)
+    assert "optional NDK" in run("doctor")
     assert "must end in .apk or .aab" in run("build", code=1, output=str(root / "demo.zip"))
     assert "unexpected Android option" in run("build", code=1, args=["--device", "a"])
 

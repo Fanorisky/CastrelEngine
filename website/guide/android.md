@@ -199,6 +199,17 @@ To continue in Android Studio, write the whole project to a new folder:
 rook build demo --target android -- --project demo-studio
 ```
 
+## Machine code and plugins
+
+Phones with a 64-bit processor compile the game while it runs, so most games need nothing more. `--native` compiles it on your computer instead. That helps on 32-bit phones, which otherwise interpret the code. It needs the NDK:
+
+```sh
+sdkmanager "ndk;30.0.16248370"
+rook build demo --target android --native --release -o demo.aab
+```
+
+[Native plugins](/guide/plugins) are compiled in the same way. Add `--trust-plugins`, with or without `--native`, because their code runs with the rights of your game.
+
 ## Read the log
 
 Errors appear in a dialog and in the system log.
