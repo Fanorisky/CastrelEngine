@@ -133,10 +133,13 @@ using Renderer = std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)>;
 void sdlCheck(bool ok) {
     if (!ok) throw std::runtime_error(std::string("SDL: ") + SDL_GetError());
 }
+[[noreturn]] void rejectDimension(int lo, int hi) {
+    throw std::runtime_error("expected dimension in " + std::to_string(lo) + ".." +
+                             std::to_string(hi));
+}
 int dim(int64_t n, int lo = 1, int hi = 4096) {
-    if (n < lo || n > hi)
-        throw std::runtime_error("expected dimension in " + std::to_string(lo) + ".." +
-                                 std::to_string(hi));
+    if (n < lo || n > hi) [[unlikely]]
+        rejectDimension(lo, hi);
     return int(n);
 }
 int pixel(double x) {
@@ -262,11 +265,8 @@ struct Game final : Platform {
     void setShader(const CvValue* a) {
         using castrel::rksl::Type;
         const std::string name = cv_chars(a[1]);
-        std::vector<double> numbers;
-        for (const auto& value : static_cast<HeapObject*>(a[3].obj)->values) {
-            if (value.tag != CV_FLOAT) throw std::runtime_error("invalid uniform value");
-            numbers.push_back(value.f);
-        }
+        const auto given = rook::elements<double>(a[3]);
+        std::vector<double> numbers(given.begin(), given.end());
         const auto kind = dim(a[2].i, 0, int(Type::Mat4) + 1);
         if (kind > int(Type::Mat4)) return shading.setArray(a[0].i, name, std::move(numbers));
         auto type = Type(kind);
@@ -294,22 +294,19 @@ struct Game final : Platform {
     void setShaderCube(const CvValue* a) {
         std::vector<int64_t> images;
         int size = 0;
-        for (const auto& value : static_cast<HeapObject*>(a[2].obj)->values) {
-            const auto& image = drawing.image(value.i);
+        for (const int64_t id : rook::elements<int64_t>(a[2])) {
+            const auto& image = drawing.image(id);
             if (images.empty()) size = image.width;
             if (image.width != size || image.height != size)
                 throw std::runtime_error("the images of a cube are squares of one size");
-            images.push_back(value.i);
+            images.push_back(id);
         }
         if (gpu) gpu->activate();
         shading.setCube(a[0].i, cv_chars(a[1]), images, size, a[3].i);
     }
     void writeBuffer(const CvValue* a) {
-        std::vector<double> numbers;
-        const auto& values = static_cast<HeapObject*>(a[2].obj)->values;
-        numbers.reserve(values.size());
-        for (const auto& value : values)
-            numbers.push_back(value.f);
+        const auto given = rook::elements<double>(a[2]);
+        const std::vector<double> numbers(given.begin(), given.end());
         shading.buffer(a[0].i).write(a[1].i, numbers);
     }
     CvValue readBuffer(CvContext* ctx, int64_t id) {
@@ -335,23 +332,19 @@ struct Game final : Platform {
                      a[6].f);
     }
     void setShaderOwn(const CvValue* a) {
-        std::vector<double> numbers;
-        for (const auto& value : static_cast<HeapObject*>(a[2].obj)->values)
-            numbers.push_back(value.f);
+        const auto given = rook::elements<double>(a[2]);
+        std::vector<double> numbers(given.begin(), given.end());
         shading.setOwn(a[0].i, cv_chars(a[1]), std::move(numbers));
     }
     int64_t stackShaders(const CvValue* a) {
-        std::vector<int64_t> ids;
-        for (const auto& value : static_cast<HeapObject*>(a[0].obj)->values)
-            ids.push_back(value.i);
-        return shading.stack(ids);
+        const auto given = rook::elements<int64_t>(a[0]);
+        return shading.stack(given);
     }
     static int64_t copyTiles(const CvValue* a) {
-        auto& cells = static_cast<HeapObject*>(a[0].obj)->values;
-        const auto& source = static_cast<HeapObject*>(a[1].obj)->values;
+        const auto cells = rook::elements<int64_t>(a[0]), source = rook::elements<int64_t>(a[1]);
         if (cells.size() != source.size()) return -1;
         for (size_t i = 0; i < source.size(); ++i)
-            if (source[i].tag != CV_INT || source[i].i < 0 || source[i].i > a[2].i) return int64_t(i) + 1;
+            if (source[i] < 0 || source[i] > a[2].i) return int64_t(i) + 1;
         std::ranges::copy(source, cells.begin());
         return 0;
     }
@@ -395,6 +388,14 @@ struct Game final : Platform {
         material.shader = shader;
         if (shader) shading.require(shader, castrel::rksl::Kind::Surface);
         scene().draw(a[0].i, scene().current(), &material);
+    }
+    void drawSurfaces(const CvValue* a) {
+        const auto items = rook::elements<double>(a[0]);
+        if (items.size() % castrel::Scene::copyStride) throw std::runtime_error("invalid meshes");
+        auto material = surface(a + 2);
+        material.shader = a[22].i;
+        if (material.shader) shading.require(material.shader, castrel::rksl::Kind::Surface);
+        scene().each(a[1].i, items, material);
     }
     void beginScene(const CvValue* a, bool extended) {
         if (!gpu) sdlCheck(SDL_FlushRenderer(render.get()));
@@ -456,9 +457,40 @@ struct Game final : Platform {
                                           flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE));
     }
     std::vector<uint32_t> tileCells;
+    int64_t tileVersion = 0;
+    void fill(castrel::TileWindow& window, std::span<const int64_t> cells, int64_t cols, SDL_Rect area) {
+        const auto width = size_t(area.w), height = size_t(area.h);
+        tileCells.resize(width * height);
+        window.before.resize((width + 1) * (height + 1));
+        std::fill_n(window.before.begin(), width + 1, 0);
+        int64_t largest = 0;
+        auto* to = tileCells.data();
+        auto* sum = window.before.data() + width + 1;
+        for (size_t row = 0; row < height; ++row, to += width, sum += width + 1) {
+            const auto* from = &cells[(size_t(area.y) + row) * size_t(cols) + size_t(area.x)];
+            uint32_t count = 0;
+            sum[0] = 0;
+            for (size_t i = 0; i < width; ++i) {
+                const int64_t id = from[i] & ~(from[i] >> 63);
+                to[i] = uint32_t(id);
+                count += id != 0;
+                sum[i + 1] = sum[ptrdiff_t(i) - ptrdiff_t(width)] + count;
+                largest = largest > id ? largest : id;
+            }
+        }
+        if (window.columns != area.w || window.rows != area.h || window.cells != tileCells) {
+            window.cells.swap(tileCells);
+            window.changed = true;
+        }
+        window.left = area.x;
+        window.top = area.y;
+        window.columns = area.w;
+        window.rows = area.h;
+        window.largest = largest;
+    }
     // Returns how many cells of the view hold a tile.
-    int64_t tiles(const CvValue* a) {
-        const auto& cells = static_cast<HeapObject*>(a[0].obj)->values;
+    int64_t tiles(const CvValue* a, int64_t version) {
+        const auto cells = rook::elements<int64_t>(a[0]);
         const int64_t cols = a[1].i, rows = a[2].i, image = a[3].i;
         const int tileW = dim(a[4].i, 1, 8192), tileH = dim(a[5].i, 1, 8192),
                   imageCols = dim(a[6].i, 1, 8192);
@@ -483,58 +515,72 @@ struct Game final : Platform {
         // Larger windows exceed what every GPU accepts, in texture size or shader precision.
         const bool shader = gpu && !drawing.shader() && (right - left) <= 2048 && (bottom - top) <= 2048 &&
                             (right - left) * tileW <= 65536 && (bottom - top) * tileH <= 65536;
-        tileCells.clear();
-        int64_t count = 0, largest = 0;
-        for (auto row = top; row < bottom; ++row) {
-            for (auto col = left; col < right; ++col) {
-                const auto& value = cells[size_t(row * cols + col)];
-                if (value.tag != CV_INT) throw std::runtime_error("invalid tile");
-                const int64_t id = std::max<int64_t>(value.i, 0);
-                count += id > 0;
-                largest = std::max(largest, id);
-                if (shader)
-                    tileCells.push_back(uint32_t(id));
-                else if (id)
-                    stamp(image, source(id), offsetX + col * tileW, offsetY + row * tileH, 1, false);
-            }
+        if (!shader) {
+            int64_t count = 0;
+            for (auto row = top; row < bottom; ++row)
+                for (auto col = left; col < right; ++col)
+                    if (const int64_t id = cells[size_t(row * cols + col)]; id > 0) {
+                        ++count;
+                        stamp(image, source(id), offsetX + col * tileW, offsetY + row * tileH, 1,
+                              false);
+                    }
+            return count;
         }
-        if (!shader || !count) return count;
-        source(largest);
-        source(std::min<int64_t>(largest, imageCols));
-        const castrel::TileGrid grid{a[0].obj, int(right - left), int(bottom - top), tileCells, image,
+        auto& window = gpu->tileWindow(a[0].obj);
+        if (!version || version != window.version || left < window.left || top < window.top ||
+            right > window.left + window.columns || bottom > window.top + window.rows) {
+            SDL_Rect area{int(left), int(top), int(right - left), int(bottom - top)};
+            // A larger part of a map that tells its changes lasts while the view moves.
+            if (version) {
+                constexpr int64_t step = 16;
+                const auto x0 = left / step * step, y0 = top / step * step;
+                const auto x1 = std::min(cols, (right + step - 1) / step * step),
+                           y1 = std::min(rows, (bottom + step - 1) / step * step);
+                if (x1 - x0 <= 2048 && y1 - y0 <= 2048)
+                    area = {int(x0), int(y0), int(x1 - x0), int(y1 - y0)};
+            }
+            fill(window, cells, cols, area);
+            window.version = version;
+        }
+        const auto before = [&](int64_t col, int64_t row) {
+            return int64_t(window.before[size_t((row - window.top) * (window.columns + 1) + col - window.left)]);
+        };
+        const int64_t count = before(right, bottom) - before(left, bottom) - before(right, top) + before(left, top);
+        if (!count) return 0;
+        source(window.largest);
+        source(std::min<int64_t>(window.largest, imageCols));
+        const castrel::TileGrid grid{int(left), int(top), int(right - left), int(bottom - top), image,
                                      tileW, tileH, imageCols};
         const double startX = offsetX + double(left * tileW), startY = offsetY + double(top * tileH);
         if (drawing.active())
-            drawing.tiles(grid, startX, startY);
+            drawing.tiles(window, grid, startX, startY);
         else
-            gpu->tiles(grid, {float(pixel(startX - camX)), float(pixel(startY - camY)), 1, 0, 0, 1},
+            gpu->tiles(window, grid, {float(pixel(startX - camX)), float(pixel(startY - camY)), 1, 0, 0, 1},
                        1, 1, {-1, -1, -1, -1});
         return count;
     }
     // Particles are stored as position, velocity, lifetime and age in one array.
-    template <int axes> static std::vector<CvValue>& particles(const CvValue& array) {
-        auto& values = static_cast<HeapObject*>(array.obj)->values;
-        if (values.size() % (2 * axes + 2) ||
-            !std::ranges::all_of(values, [](const CvValue& v) { return v.tag == CV_FLOAT; }))
-            throw std::runtime_error("invalid particles");
+    template <int axes> static std::span<double> particles(const CvValue& array) {
+        const auto values = rook::elements<double>(array);
+        if (values.size() % (2 * axes + 2)) throw std::runtime_error("invalid particles");
         return values;
     }
     template <int axes> static void move(const CvValue* a) {
         constexpr size_t stride = 2 * axes + 2;
-        auto& values = particles<axes>(a[0]);
+        const auto values = particles<axes>(a[0]);
         const double dt = a[1].f, gravity = a[2].f;
         size_t keep = 0;
         for (size_t i = 0; i < values.size(); i += stride) {
             auto* p = &values[i];
-            p[stride - 1].f += dt;
-            if (!(p[stride - 1].f < p[stride - 2].f)) continue;
+            p[stride - 1] += dt;
+            if (!(p[stride - 1] < p[stride - 2])) continue;
             for (int axis = 0; axis < axes; ++axis)
-                p[axis].f += p[axes + axis].f * dt + (axis == 1 ? gravity * dt * dt * 0.5 : 0);
-            p[axes + 1].f += gravity * dt;
+                p[axis] += p[axes + axis] * dt + (axis == 1 ? gravity * dt * dt * 0.5 : 0);
+            p[axes + 1] += gravity * dt;
             if (keep != i) std::copy_n(p, stride, &values[keep]);
             keep += stride;
         }
-        values.resize(keep);
+        static_cast<CvArray*>(a[0].obj)->length = int64_t(keep);
     }
     static void moveParticles(const CvValue* a) {
         if (dim(a[3].i, 2, 3) == 2)
@@ -554,6 +600,7 @@ struct Game final : Platform {
             return std::clamp(alpha * (1 - t) + endAlpha * t, 0., 1.);
         }
         uint32_t colorAt(double t) const {
+            if (color == endColor) return color & 0xffffff;
             uint32_t result = 0;
             for (int shift : {16, 8, 0}) {
                 const double from = color >> shift & 255, to = endColor >> shift & 255;
@@ -563,25 +610,26 @@ struct Game final : Platform {
         }
     };
     void particles2D(const CvValue* a) {
-        const auto& values = particles<2>(a[0]);
+        const auto values = particles<2>(a[0]);
         const Fade fade(a + 1);
         for (size_t i = 0; i < values.size(); i += 6) {
             const auto* p = &values[i];
-            const double t = std::clamp(p[5].f / p[4].f, 0., 1.), size = fade.sizeAt(t);
-            drawing.rect(p[0].f - size / 2, p[1].f - size / 2, size, size, 0, fade.colorAt(t),
+            const double t = std::clamp(p[5] / p[4], 0., 1.), size = fade.sizeAt(t);
+            drawing.rect(p[0] - size / 2, p[1] - size / 2, size, size, 0, fade.colorAt(t),
                          fade.alphaAt(t));
         }
     }
     void particles3D(const CvValue* a) {
-        const auto& values = particles<3>(a[0]);
+        const auto values = particles<3>(a[0]);
         const Fade fade(a + 1);
         auto& world = scene();
         for (size_t i = 0; i < values.size(); i += 8) {
             const auto* p = &values[i];
-            const double t = std::clamp(p[7].f / p[6].f, 0., 1.), size = fade.sizeAt(t),
+            const double t = std::clamp(p[7] / p[6], 0., 1.), size = fade.sizeAt(t),
                          alpha = fade.alphaAt(t);
             if (size > 0.0001 && alpha > 0)
-                world.billboard(vector(p), float(size), glow(fade.colorAt(t), alpha, a[7].i));
+                world.billboard({float(p[0]), float(p[1]), float(p[2])}, float(size),
+                                glow(fade.colorAt(t), alpha, a[7].i));
         }
     }
     static castrel::Material glow(uint32_t color, double alpha, int64_t texture) {
@@ -835,16 +883,15 @@ struct Game final : Platform {
                      uint32_t(a[7].i), a[8].f);
     }
     void polygon(CvValue coords, uint32_t rgb, double alpha) {
-        auto& values = static_cast<HeapObject*>(coords.obj)->values;
+        const auto values = rook::elements<double>(coords);
         if (values.size() < 6 || values.size() > 2048 || values.size() % 2)
             throw std::runtime_error("expected 3..1024 pairs of coordinates");
         std::vector<castrel::Point2> points;
         points.reserve(values.size() / 2);
         for (size_t i = 0; i < values.size(); i += 2) {
-            if (values[i].tag != CV_FLOAT || values[i + 1].tag != CV_FLOAT ||
-                !(std::abs(values[i].f) <= 1.e7 && std::abs(values[i + 1].f) <= 1.e7))
+            if (!(std::abs(values[i]) <= 1.e7 && std::abs(values[i + 1]) <= 1.e7))
                 throw std::runtime_error("invalid polygon coordinate");
-            points.push_back({values[i].f, values[i + 1].f});
+            points.push_back({values[i], values[i + 1]});
         }
         drawing.polygon(points, rgb, alpha);
     }
@@ -853,6 +900,13 @@ struct Game final : Platform {
                         dim(a[4].i, 1, 8192)};
         drawing.sprite(a[0].i, source, a[5].f, a[6].f, a[7].f, a[8].f, a[9].f, a[10].f, a[11].f,
                        a[12].i, a[13].i, a[14].i, a[15].f);
+    }
+    void sprites(const CvValue* a) {
+        const auto items = rook::elements<double>(a[1]);
+        const auto regions = rook::elements<int64_t>(a[2]);
+        if (items.size() % castrel::Canvas::spriteStride || regions.size() % 4)
+            throw std::runtime_error("invalid sprites");
+        drawing.sprites(a[0].i, items, regions, a[3].f, a[4].f);
     }
     // Whether a pause ended before the game could see it, or began during present().
     bool interrupted = false, leaving = false;
@@ -1189,10 +1243,8 @@ struct Game final : Platform {
             }
             if (!drawing.active() && y >= canvasHeight()) return;
             if (!drawing.active() && x >= canvasWidth()) continue;
-            auto rows = glyph(*s);
-            for (int j = 0; j < 7; ++j)
-                for (int i = 0; i < 5; ++i)
-                    if (rows[j] & (16 >> i)) box(x + size * i, y + size * j, size, size);
+            for (const auto& b : glyphBoxes(uint8_t(*s)))
+                box(x + size * b.x, y + size * b.y, size * b.w, size * b.h);
             x += 6 * size;
         }
     }
@@ -1384,36 +1436,39 @@ struct Game final : Platform {
 };
 
 // Bytecode can declare its own extern signatures. Validate before reading a union member.
-Game& checkedGame(CvContext* c, const CvValue* args, int count, std::string_view signature,
-                  std::string_view name) {
-    auto* game = dynamic_cast<Game*>(c->platform.get());
-    // Only this one changes how the window opens.
-    if (!game || (!game->width && std::string_view(name) != "castrelShaderCompute"))
-        throw std::runtime_error("call window() before using the game API");
-    bool valid = size_t(count) == signature.size();
-    for (int i = 0; valid && i < count; ++i) {
-        auto tag = args[i].tag;
-        switch (signature[i]) {
-        case 'i':
-            valid = tag == CV_INT;
-            break;
-        case 'b':
-            valid = tag == CV_BOOL;
-            break;
-        case 's':
-            valid = tag == CV_STRING;
-            break;
-        case 'f':
-            valid = tag == CV_FLOAT && std::isfinite(args[i].f) && std::abs(args[i].f) <= 1.e30;
-            break;
-        case 'a':
-            valid = tag == CV_ARRAY;
-            break;
-        default:
-            valid = false;
-        }
+struct Signature {
+    std::array<CvTag, 32> tags{};
+    int count = 0;
+    consteval explicit Signature(std::string_view text) {
+        for (char c : text)
+            tags[size_t(count++)] = c == 'i'   ? CV_INT
+                                    : c == 'b' ? CV_BOOL
+                                    : c == 's' ? CV_STRING
+                                    : c == 'f' ? CV_FLOAT
+                                    : c == 'a' ? CV_ARRAY
+                                               : throw "unknown type";
     }
-    if (!valid) throw std::runtime_error("invalid arguments for " + std::string(name));
+};
+[[noreturn]] void rejectCall(bool open, const char* name) {
+    if (!open) throw std::runtime_error("call window() before using the game API");
+    throw std::runtime_error(std::string("invalid arguments for ") + name);
+}
+template <Signature signature>
+Game& checkedGame(CvContext* c, const CvValue* args, int count, const char* name) {
+    auto* const platform = c->platform.get();
+    auto* game = platform && typeid(*platform) == typeid(Game) ? static_cast<Game*>(platform) : nullptr;
+    // Only this one changes how the window opens.
+    if (!game || (!game->width && std::string_view(name) != "castrelShaderCompute")) [[unlikely]]
+        rejectCall(false, name);
+    // Infinities and values that are not a number are rejected as well.
+    const bool valid = [&]<size_t... i>(std::index_sequence<i...>) {
+        return count == signature.count &&
+               ((args[i].tag == signature.tags[i] &&
+                 (signature.tags[i] != CV_FLOAT || std::abs(args[i].f) <= 1.e30)) &&
+                ...);
+    }(std::make_index_sequence<size_t(signature.count)>());
+    if (!valid) [[unlikely]]
+        rejectCall(true, name);
     return *game;
 }
 } // namespace
@@ -1422,7 +1477,7 @@ Game& checkedGame(CvContext* c, const CvValue* args, int count, std::string_view
 // The contract test reads result and optional array tags; dispatch uses the existing runtime signature.
 #define EXT(name, signature, resultTag, expression, ...)                                           \
     extern "C" CvValue rook_##name(CvContext* c, const CvValue* a, int n, void*) {                 \
-        auto& g = checkedGame(c, a, n, signature, #name);                                          \
+        auto& g = checkedGame<Signature(signature)>(c, a, n, #name);                                          \
         return expression;                                                                         \
     }
 #include "extensions.inc"

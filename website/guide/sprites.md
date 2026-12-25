@@ -132,6 +132,52 @@ The pivot is the point that the sprite turns around and that lies at its positio
 | `tint` | A color with alpha to multiply with |
 | `flipX`, `flipY` | Mirror the image |
 
+## Thousands of sprites
+
+A `SpriteBatch` holds sprites of one image as plain numbers and draws them with one call. It takes much less time than a node for each sprite. A sprite is known by the index that `add` returns.
+
+```rook
+import game
+import game.sprites as sprites
+
+class Swarm extends App {
+    var coins: [sprites.SpriteBatch] = []
+
+    override fn init() {
+        let batch = sprites.SpriteBatch(texture("tiles.png"))
+        batch.region(0, 0, 16, 16)
+        for i in 0..2000 { batch.add(random() * 320, random() * 180) }
+        this.coins = [batch]
+    }
+
+    override fn update(dt: Float) {
+        let batch = this.coins[0]
+        for i in 0..batch.count() {
+            batch.place(i, batch.x(i), batch.y(i) + 40 * dt)
+            if batch.y(i) > 190 { batch.place(i, batch.x(i), -10) }
+            batch.rotate(i, frame() * 0.02)
+        }
+    }
+
+    override fn draw() {
+        clear(0x2b2352)
+        this.coins[0].draw()
+    }
+}
+
+fn main() { run(Swarm(), 320, 180, "Swarm", 3) }
+```
+
+| Call | Effect |
+| --- | --- |
+| `region(x, y, width, height)` | Name a piece of the image by the index it returns. Without one, sprites show the whole image |
+| `add(x, y, region)` | Add a sprite. The region is 0 when left out |
+| `place`, `rotate`, `scale`, `tint`, `show` | Change one sprite. `show` selects its region |
+| `remove(sprite)` | Remove a sprite. The last one takes its index |
+| `clear()` | Remove all sprites |
+
+`pivot` holds for the whole batch and starts at the center.
+
 ## Panels that stretch
 
 `NineSlice` draws a frame at any size without distorting its corners. The numbers are the border widths in the image.

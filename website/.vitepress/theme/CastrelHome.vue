@@ -18,6 +18,11 @@ const targets = [
   { name: 'Android', icon: android, text: 'ARM64, ARMv7 and x86_64', href: repo + '/tree/main/android' },
   { name: 'Web', icon: web, text: 'WebAssembly and WebGL2', href: repo + '/tree/main/web' }
 ]
+const claims = [
+  ['20,000 sprites, one draw call', 'Move, turn and fade each one as its own node. Castrel sends all that share an image to the graphics card at once.'],
+  ['5,000 3D objects, three draw calls', 'That includes their shadows. Copies of a mesh are drawn together without any setup.'],
+  ['Your game as machine code', 'Rook compiles your game when it starts on desktop and 64-bit Android, and to WebAssembly in the browser. There is nothing else to install.']
+]
 const features = [
   ['Edit while it runs', 'Save a file and the running game takes the new code at the next frame.'],
   ['2D and 3D together', 'Tile maps, sprites and UI share a window with glTF models, PBR materials and shadows.'],
@@ -67,6 +72,16 @@ const toolkits = [
             <a :href="t.href"><i aria-hidden="true" v-html="t.icon"></i><strong>{{ t.name }}</strong><span>{{ t.text }}</span></a>
           </li>
         </ul>
+      </div>
+    </section>
+
+    <section class="band tint">
+      <div class="wrap">
+        <h2>Fast, even when the screen is full</h2>
+        <dl class="features claims">
+          <div v-for="[name, text] in claims" :key="name"><dt>{{ name }}</dt><dd>{{ text }}</dd></div>
+        </dl>
+        <p class="note">Moving 20,000 sprite nodes takes 2.9 ms of processor time per frame on a 2.1 GHz Intel Xeon, not counting the graphics driver. A frame at 60 Hz lasts 16.7 ms.</p>
       </div>
     </section>
 

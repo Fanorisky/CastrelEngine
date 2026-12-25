@@ -79,7 +79,7 @@ async function start() {
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('WebGL2 is unavailable')
   if (live) {
     // Stops a loop that never ends after a few seconds.
-    Module.castrelFrameLimit = 4e8
+    Module.castrelFrameLimit = 1e8
     Module.castrelData = new Promise(resolve => {
       addEventListener('message', ({ source, origin, data }) => {
         if (source !== parent || origin !== location.origin) return

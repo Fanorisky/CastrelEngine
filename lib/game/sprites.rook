@@ -69,6 +69,69 @@ class Sprite2D extends Node2D {
     }
 }
 
+extern fn castrelSprites(image: Int, items: [Float], regions: [Int], pivotX: Float, pivotY: Float)
+
+// Each sprite takes x, y, rotation, two scales, the index of its region, its tint and alpha.
+private const STRIDE = 8
+
+// Draws thousands of sprites from one image in a single call. Later sprites cover earlier ones.
+class SpriteBatch {
+    private var image: Int
+    var pivot: Vec2 = Vec2(0.5, 0.5)
+    private var regions: [Int] = []
+    private var items: [Float] = []
+
+    constructor(image: Int) { this.image = image }
+
+    // Returns the index of the region for add() and show().
+    fn region(x: Int, y: Int, width: Int, height: Int) -> Int {
+        for value in [x, y, width, height] { this.regions.push(value) }
+        return this.regions.length / 4 - 1
+    }
+    // Returns the index of the sprite.
+    fn add(x: Float, y: Float, region: Int = 0) -> Int {
+        if this.regions.length == 0 {
+            this.region(0, 0, gfx.imageWidth(this.image), gfx.imageHeight(this.image))
+        }
+        this.items.push(x)
+        this.items.push(y)
+        this.items.push(0)
+        this.items.push(1)
+        this.items.push(1)
+        this.items.push(region)
+        this.items.push(0xffffff)
+        this.items.push(1)
+        return this.count() - 1
+    }
+    fn count() -> Int { return this.items.length / STRIDE }
+    fn x(sprite: Int) -> Float { return this.items[sprite * STRIDE] }
+    fn y(sprite: Int) -> Float { return this.items[sprite * STRIDE + 1] }
+    fn place(sprite: Int, x: Float, y: Float) {
+        this.items[sprite * STRIDE] = x
+        this.items[sprite * STRIDE + 1] = y
+    }
+    fn rotate(sprite: Int, angle: Float) { this.items[sprite * STRIDE + 2] = angle }
+    // A negative scale mirrors the sprite.
+    fn scale(sprite: Int, x: Float, y: Float) {
+        this.items[sprite * STRIDE + 3] = x
+        this.items[sprite * STRIDE + 4] = y
+    }
+    fn show(sprite: Int, region: Int) { this.items[sprite * STRIDE + 5] = region }
+    fn tint(sprite: Int, color: gfx.Color) {
+        this.items[sprite * STRIDE + 6] = color.rgb
+        this.items[sprite * STRIDE + 7] = color.alpha
+    }
+    // The last sprite takes the index of the removed one.
+    fn remove(sprite: Int) {
+        assert(sprite >= 0 && sprite < this.count(), "sprite index out of bounds")
+        let last = this.items.length - STRIDE
+        for i in 0..STRIDE { this.items[sprite * STRIDE + i] = this.items[last + i] }
+        for i in 0..STRIDE { this.items.pop() }
+    }
+    fn clear() { this.items.clear() }
+    fn draw() { castrelSprites(this.image, this.items, this.regions, this.pivot.x, this.pivot.y) }
+}
+
 class NineSlice {
     var region: Region
     var left: Int

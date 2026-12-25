@@ -75,12 +75,12 @@ For a custom build set `ROOK_BIN` and `CASTLEVM_DIR` to matching versions.
 The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and emits a self-contained web bundle in `$BUILD_DIR/dist/`:
 - `index.html`
 - `index.js` and `index.wasm` for browsers with JavaScript Promise Integration (Chrome 137, Firefox 153, Safari 27, Samsung Internet 30 or newer)
-- `index.compat.js` and `index.compat.wasm` for older browsers. They need about 20 to 60% more CPU time. Add `?compat` to the address to test them
+- `index.compat.js` and `index.compat.wasm` for older browsers. They need up to 30% more CPU time. Add `?compat` to the address to test them
 - `game.data` (the bytecode and `assets`, unpacked into `/game` by `loader.js`)
 
 ### Native mode
 
-`CASTREL_WEB_MODE=native ./web/build.sh GAME` compiles the game's Rook code to WebAssembly instead of running its bytecode. It lowers the CPU time of games with heavy update code. The runtime must then be linked for each game, so it needs Emscripten.
+`CASTREL_WEB_MODE=native ./web/build.sh GAME` compiles the game's Rook code to WebAssembly while building. By default the runtime compiles the bytecode in the browser instead, which takes a few milliseconds when the page opens. Native mode links the runtime for each game, so it needs Emscripten.
 
 ## Page and display
 

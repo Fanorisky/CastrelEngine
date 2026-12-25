@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Run games with the JIT compiler of CastleVM on x86-64 (Linux and Windows) and ARM64
+  (Linux and Android). `--debug`, `--profile` and `--limit` use the interpreter.
+- Compile games to WebAssembly when the page opens. `rook build --target web` needs no
+  other tools for it.
+- Draw thousands of sprites with `sprites.SpriteBatch` and copies of a mesh with
+  `three.MeshBatch3D`. One call draws all of them.
+- Spend less processor time on sprites, scene nodes, tile layers and `text`. The
+  [performance reports](docs/performance.md) list the time of common scenes.
+- Read the numeric arrays of a game in C++ with `rook::elements<T>(value)`.
+
 ## 1.3.0 (2026-12-24)
 
 - Add custom shaders in RKSL, the Rook Shading Language. One `.rksl` file draws

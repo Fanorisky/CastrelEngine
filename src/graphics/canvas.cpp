@@ -1,4 +1,5 @@
 #include "canvas.hpp"
+#include "math.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -19,9 +20,6 @@ float coordinate(double value) {
 }
 } // namespace
 
-Point2 Affine::apply(Point2 p) const {
-    return {a * p.x + c * p.y + x, b * p.x + d * p.y + y};
-}
 Affine Affine::compose(Affine l) const {
     auto origin = apply({l.x, l.y});
     return {a * l.a + c * l.b, b * l.a + d * l.b, a * l.c + c * l.d,
@@ -185,16 +183,35 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
     if (state.clip.w >= 0) SDL_SetRenderClipRect(renderer, nullptr);
 }
 
-void Canvas::solidQuad(Point2 a, Point2 b, Point2 c, Point2 d, SDL_FColor ink) {
-    auto v = vertex(a, ink), w = vertex(c, ink);
-    triangles(std::array{v, vertex(b, ink), w, v, w, vertex(d, ink)});
+void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle,
+                  float u0, float v0, float u1, float v1) {
+    const auto ink = tint(rgb, alpha);
+    if (!gpu || state.shader) {
+        auto a = vertex(corners[0], ink, u0, v0), b = vertex(corners[1], ink, u1, v0),
+             c = vertex(corners[2], ink, u1, v1), d = vertex(corners[3], ink, u0, v1);
+        return triangles(std::array{a, b, c, a, c, d}, handle);
+    }
+    const float opaque = ink.a * 255;
+    const int whole = int(opaque);
+    castrel::Quad quad{{},
+                       u0,
+                       v0,
+                       u1,
+                       v1,
+                       {uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb),
+                        uint8_t(whole + (opaque - float(whole) >= 0.5f))}};
+    for (size_t i = 0; i < 4; ++i) {
+        const auto p = state.transform.apply(corners[i]);
+        quad.corners[i] = {coordinate(p.x - cameraX), coordinate(p.y - cameraY)};
+    }
+    if (state.clip.w && state.clip.h) gpu->quad(quad, handle, state.blend, state.clip);
 }
 
 void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb, double alpha) {
     if (w <= 0 || h <= 0) return;
-    auto ink = tint(rgb, alpha);
     r = std::clamp(r, 0., 0.5 * std::min(w, h));
-    if (!r) return solidQuad({x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}, ink);
+    if (!r) return quad({{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}}, rgb, alpha);
+    auto ink = tint(rgb, alpha);
     std::array<Point2, 4> corners{
         {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}}};
     auto center = vertex({x + w / 2, y + h / 2}, ink);
@@ -218,19 +235,19 @@ void Canvas::segment(Point2 a, Point2 b, double thickness, uint32_t rgb, double 
     double dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
     if (!length || thickness <= 0) return;
     double nx = -dy * thickness / (length * 2), ny = dx * thickness / (length * 2);
-    solidQuad({a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny},
-              {a.x - nx, a.y - ny}, tint(rgb, alpha));
+    quad({{{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}}},
+         rgb, alpha);
 }
 
-void Canvas::tiles(const TileGrid& grid, double x, double y) {
+void Canvas::tiles(TileWindow& window, const TileGrid& grid, double x, double y) {
     if (!state.clip.w || !state.clip.h) return;
     const auto origin = vertex({x, y}, {}).position;
     const auto& t = state.transform;
     // Match the eight-bit alpha of other canvas colors.
     const float alpha = std::round(float(state.opacity) * 255) / 255;
     gpu->activate();
-    gpu->tiles(grid, {origin.x, origin.y, float(t.a), float(t.b), float(t.c), float(t.d)}, alpha,
-               state.blend, state.clip);
+    gpu->tiles(window, grid, {origin.x, origin.y, float(t.a), float(t.b), float(t.c), float(t.d)},
+               alpha, state.blend, state.clip);
 }
 
 void Canvas::many(int64_t shader, int64_t handle, int count, double w, double h, uint32_t rgb,
@@ -291,19 +308,106 @@ void Canvas::sprite(int64_t handle, SDL_Rect src, double x, double y, double w, 
         src.y > bitmap.height - src.h)
         throw std::runtime_error("sprite outside texture");
     if (w <= 0 || h <= 0) return;
-    auto ink = tint(rgb, alpha);
     float u0 = float(src.x) / bitmap.width, u1 = float(src.x + src.w) / bitmap.width;
     float v0 = float(src.y) / bitmap.height, v1 = float(src.y + src.h) / bitmap.height;
     if (flipX) std::swap(u0, u1);
     if (flipY) std::swap(v0, v1);
-    const double c = std::cos(rotation), s = std::sin(rotation);
-    auto point = [&](double dx, double dy, float u, float v) {
-        dx -= px * w;
-        dy -= py * h;
-        return vertex({x + c * dx - s * dy, y + s * dx + c * dy}, ink, u, v);
+    double c = 1, s = 0;
+    if (rotation) turn(rotation, s, c);
+    const double left = 0 - px * w, right = w - px * w, top = 0 - py * h, bottom = h - py * h;
+    auto point = [&](double dx, double dy) {
+        return Point2{x + c * dx - s * dy, y + s * dx + c * dy};
     };
-    auto a = point(0, 0, u0, v0), b = point(w, 0, u1, v0), d = point(w, h, u1, v1),
-         e = point(0, h, u0, v1);
-    triangles(std::array{a, b, d, a, d, e}, handle);
+    quad({point(left, top), point(right, top), point(right, bottom), point(left, bottom)}, rgb,
+         alpha, handle, u0, v0, u1, v1);
+}
+void Canvas::sprites(int64_t handle, std::span<const double> items,
+                     std::span<const int64_t> regions, double px, double py) {
+    auto& bitmap = image(handle);
+    struct Cut {
+        double w, h;
+        float u0, v0, u1, v1;
+        SDL_Rect source;
+    };
+    std::vector<Cut> cuts;
+    for (size_t i = 0; i < regions.size(); i += 4) {
+        const auto r = regions.subspan(i, 4);
+        if (r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 || r[0] > bitmap.width - r[2] ||
+            r[1] > bitmap.height - r[3])
+            throw std::runtime_error("sprite outside texture");
+        const SDL_Rect cut{int(r[0]), int(r[1]), int(r[2]), int(r[3])};
+        cuts.push_back({double(cut.w), double(cut.h), float(cut.x) / bitmap.width,
+                        float(cut.y) / bitmap.height, float(cut.x + cut.w) / bitmap.width,
+                        float(cut.y + cut.h) / bitmap.height, cut});
+    }
+    auto cutOf = [&](const double* p) -> const Cut& {
+        if (!(p[5] >= 0 && p[5] < double(cuts.size())))
+            throw std::runtime_error("sprite without a region");
+        return cuts[size_t(p[5])];
+    };
+    auto inkOf = [](const double* p) {
+        if (!(p[6] >= 0 && p[6] <= 0xffffff)) throw std::runtime_error("invalid sprite color");
+        return uint32_t(p[6]);
+    };
+    if (!gpu || state.shader) {
+        for (size_t i = 0; i < items.size(); i += spriteStride) {
+            const auto* p = &items[i];
+            const auto& cut = cutOf(p);
+            sprite(handle, cut.source, p[0], p[1], cut.w * std::abs(p[3]), cut.h * std::abs(p[4]),
+                   p[2], px, py, p[3] < 0, p[4] < 0, inkOf(p), p[7]);
+        }
+        return;
+    }
+    if (!state.clip.w || !state.clip.h) return;
+    const auto t = state.transform;
+    constexpr size_t portion = 4096 * spriteStride;
+    for (size_t from = 0; from < items.size(); from += portion) {
+        const auto part = items.subspan(from, std::min(portion, items.size() - from));
+        const auto room = gpu->quads(part.size() / spriteStride, handle, state.blend, state.clip);
+        auto* out = room.data();
+        // Problems are reported after all vertices are filled, since the room is handed out.
+        bool valid = true;
+        for (size_t i = 0; i < part.size(); i += spriteStride, out += 6) {
+            const auto* p = &part[i];
+            if (!(p[5] >= 0 && p[5] < double(cuts.size()) && p[6] >= 0 && p[6] <= 0xffffff))
+                [[unlikely]] {
+                std::fill_n(out, 6, Device::Vertex{});
+                valid = false;
+                continue;
+            }
+            const auto& cut = cuts[size_t(p[5])];
+            double c = 1, s = 0;
+            if (p[2]) turn(p[2], s, c);
+            const double w = cut.w * std::abs(p[3]), h = cut.h * std::abs(p[4]);
+            // The edges of the sprite on the screen, and its first corner.
+            const double rightX = (t.a * c + t.c * s) * w, rightY = (t.b * c + t.d * s) * w,
+                         downX = (t.c * c - t.a * s) * h, downY = (t.d * c - t.b * s) * h;
+            const double x = t.a * p[0] + t.c * p[1] + t.x - cameraX - px * rightX - py * downX,
+                         y = t.b * p[0] + t.d * p[1] + t.y - cameraY - px * rightY - py * downY;
+            valid &= std::abs(x) + std::abs(rightX) + std::abs(downX) <= 1e7;
+            valid &= std::abs(y) + std::abs(rightY) + std::abs(downY) <= 1e7;
+            const auto rgb = uint32_t(p[6]);
+            const auto alpha = uint8_t(state.opacity * std::clamp(p[7], 0., 1.) * 255 + 0.5);
+            const std::array<uint8_t, 4> color{uint8_t(rgb >> 16), uint8_t(rgb >> 8), uint8_t(rgb),
+                                               alpha};
+            const bool flipX = p[3] < 0, flipY = p[4] < 0;
+            const float u0 = flipX ? cut.u1 : cut.u0, u1 = flipX ? cut.u0 : cut.u1,
+                        v0 = flipY ? cut.v1 : cut.v0, v1 = flipY ? cut.v0 : cut.v1;
+            const Device::Vertex first{float(x), float(y), 0, u0, v0, color},
+                last{float(x + rightX + downX), float(y + rightY + downY), 0, u1, v1, color};
+            out[0] = first;
+            out[1] = {float(x + rightX), float(y + rightY), 0, u1, v0, color};
+            out[2] = last;
+            out[3] = first;
+            out[4] = last;
+            out[5] = {float(x + downX), float(y + downY), 0, u0, v1, color};
+        }
+        if (valid) continue;
+        for (size_t i = 0; i < part.size(); i += spriteStride) {
+            cutOf(&part[i]);
+            inkOf(&part[i]);
+        }
+        throw std::runtime_error("canvas coordinate outside range");
+    }
 }
 } // namespace castrel

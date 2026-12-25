@@ -136,6 +136,9 @@ class Scene {
     bool drawing() const { return active; }
     void begin(const Camera&, const Sky&);
     void illuminate(const Light&);
+    // Each copy takes a position, a rotation, a scale and a tint.
+    static constexpr size_t copyStride = 10;
+    void each(int64_t handle, std::span<const double> items, const Material&);
     float push(const Pose&);
     void pop();
     // The next objects are copies that their shader places. Zero ends that.

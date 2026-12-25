@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace rook {
 // Each row uses the low five bits, leftmost pixel first.
@@ -112,5 +113,32 @@ inline std::array<uint8_t, 7> glyph(unsigned char ch) {
     default:
         return {14, 17, 1, 2, 4, 0, 4};
     }
+}
+struct GlyphBox {
+    uint8_t x, y, w, h;
+};
+// The pixels of a glyph as few boxes that do not overlap.
+inline const std::vector<GlyphBox>& glyphBoxes(unsigned char ch) {
+    static const auto all = [] {
+        std::array<std::vector<GlyphBox>, 256> all;
+        for (int c = 0; c < 256; ++c) {
+            auto rows = glyph(uint8_t(c));
+            for (int y = 0; y < 7; ++y)
+                for (int x = 0; x < 5; ++x) {
+                    int w = 0, h = 1;
+                    while (x + w < 5 && rows[size_t(y)] & (16 >> (x + w)))
+                        ++w;
+                    if (!w) continue;
+                    const int bits = ((1 << w) - 1) << (5 - x - w);
+                    while (y + h < 7 && (rows[size_t(y + h)] & bits) == bits)
+                        ++h;
+                    for (int j = 0; j < h; ++j)
+                        rows[size_t(y + j)] &= uint8_t(~bits);
+                    all[size_t(c)].push_back({uint8_t(x), uint8_t(y), uint8_t(w), uint8_t(h)});
+                }
+        }
+        return all;
+    }();
+    return all[ch];
 }
 } // namespace rook

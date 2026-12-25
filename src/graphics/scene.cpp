@@ -229,7 +229,8 @@ const Matrix& Scene::current() const {
 }
 float Scene::push(const Pose& pose) {
     if (transforms.size() >= 256) throw std::runtime_error("node hierarchy too deep");
-    auto matrix = current() * Matrix::transform(pose.position, pose.rotation, pose.scale);
+    auto matrix = Matrix::transform(pose.position, pose.rotation, pose.scale);
+    if (const auto& parent = current(); transforms.size() > 1) matrix = parent * matrix;
     matrix.validate();
     transforms.push_back(matrix);
     return (matrix.point({}) - frame.camera.eye).length();
@@ -332,6 +333,56 @@ void Scene::draw(int64_t handle, const Matrix& root, const Material* overrideMat
         auto material = overrideMaterial ? *overrideMaterial : part.material;
         material.wireframe = material.wireframe || wireframe;
         queue(handle, part.geometry, loaded.meshes[part.geometry], transform, material);
+    }
+}
+void Scene::each(int64_t handle, std::span<const double> items, const Material& material) {
+    const auto root = current();
+    const bool nested = transforms.size() > 1;
+    const auto& loaded = model(handle);
+    const size_t count = items.size() / copyStride;
+    if (count > 1000000 - std::min<size_t>(1000000, frame.draws.size()))
+        throw std::runtime_error("scene instance limit exceeded");
+    frame.draws.reserve(std::max(frame.draws.capacity(), frame.draws.size() + count));
+    for (size_t i = 0; i < loaded.parts.size(); ++i) {
+        const auto& part = loaded.parts[i];
+        // Only what differs between the copies is calculated again.
+        size_t first = SIZE_MAX;
+        for (size_t j = 0; j < items.size(); j += copyStride) {
+            const auto* p = &items[j];
+            const auto vector = [&](size_t at) {
+                return Vec3{float(p[at]), float(p[at + 1]), float(p[at + 2])};
+            };
+            if (!(p[9] >= 0 && p[9] <= 0xffffff)) throw std::runtime_error("invalid mesh color");
+            auto transform = Matrix::transform(vector(0), vector(3), vector(6));
+            if (nested) transform = root * transform;
+            if (!loaded.nodes.empty()) transform = transform * part.transform;
+            const auto tint = rgb(uint32_t(p[9]));
+            const Vec3 albedo{material.albedo.x * tint.x, material.albedo.y * tint.y,
+                              material.albedo.z * tint.z};
+            const auto& mesh = loaded.meshes[part.geometry];
+            if (first == SIZE_MAX || material.shader || copies) {
+                auto own = material;
+                own.albedo = albedo;
+                const auto before = frame.draws.size();
+                queue(handle, part.geometry, mesh, transform, own);
+                if (frame.draws.size() > before) first = before;
+                continue;
+            }
+            transform.validate();
+            const Sphere bounds{transform.point(mesh.bounds.center),
+                                mesh.bounds.radius * transform.radiusScale()};
+            const bool visible = cameraVolume->visible(bounds);
+            const bool shadow = material.castsShadow && material.alphaMode != Blend && sunVolume &&
+                                sunVolume->visible(bounds);
+            if (!visible) ++(device ? device->stats : previewStats).culled;
+            if (!visible && !shadow) continue;
+            auto& draw = frame.draws.emplace_back(frame.draws[first]);
+            draw.visible = visible;
+            draw.shadow = shadow;
+            draw.distance = (bounds.center - frame.camera.eye).length();
+            draw.instance.model = transform;
+            draw.instance.albedo = albedo;
+        }
     }
 }
 void Scene::submit(int64_t handle, const Pose& pose, const Material& material) {

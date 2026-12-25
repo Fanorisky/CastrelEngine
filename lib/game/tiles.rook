@@ -2,6 +2,11 @@ namespace game.tiles
 import game
 import game.graphics as gfx
 
+extern fn castrelTileLayer(cells: [Int], cols: Int, rows: Int, image: Int, tileWidth: Int,
+                           tileHeight: Int, imageCols: Int, x: Float, y: Float,
+                           viewX: Float, viewY: Float, viewWidth: Float, viewHeight: Float,
+                           version: Int) -> Int
+extern fn castrelTileVersion() -> Int
 extern fn castrelCopyTiles(cells: [Int], source: [Int], limit: Int) -> Int
 
 class TileSet {
@@ -32,6 +37,7 @@ class TileLayer {
     var opacity: Float = 1
     var drawn: Int = 0
     private var cells: [Int] = []
+    private var version: Int = 0 // Of the cells. Zero after a change.
 
     constructor(tiles: TileSet, cols: Int, rows: Int) {
         this.tiles = tiles
@@ -49,14 +55,17 @@ class TileLayer {
         assert(col >= 0 && row >= 0 && col < this.cols && row < this.rows, "cell outside layer")
         assert(id >= 0 && id <= this.tiles.count, "unknown tile")
         this.cells[row * this.cols + col] = id
+        this.version = 0
     }
     fn fill(id: Int) {
         assert(id >= 0 && id <= this.tiles.count, "unknown tile")
         for i in 0..this.cells.length { this.cells[i] = id }
+        this.version = 0
     }
 
     // Replace every cell. The IDs run from left to right in each row.
     fn load(ids: [Int]) {
+        this.version = 0
         let problem = castrelCopyTiles(this.cells, ids, this.tiles.count)
         assert(problem != -1, "expected ${this.cells.length} cells, not ${ids.length}")
         assert(problem == 0, "unknown tile at index ${problem - 1}")
@@ -78,10 +87,11 @@ class TileLayer {
         this.drawn = 0
         if !this.visible || this.opacity <= 0 { return }
         let s = this.tiles
+        if this.version == 0 { this.version = castrelTileVersion() }
         if this.opacity < 1 { gfx.push(); gfx.opacity(this.opacity) }
-        this.drawn = castrelTiles(this.cells, this.cols, this.rows, s.image, s.width, s.height,
-                                  s.columns, this.offset.x, this.offset.y,
-                                  view.x, view.y, view.w, view.h)
+        this.drawn = castrelTileLayer(this.cells, this.cols, this.rows, s.image, s.width, s.height,
+                                      s.columns, this.offset.x, this.offset.y,
+                                      view.x, view.y, view.w, view.h, this.version)
         if this.opacity < 1 { gfx.pop() }
     }
 }

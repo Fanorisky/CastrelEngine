@@ -67,6 +67,32 @@ def canvas():
         assert expected in run(rook, "run", path, "--headless", status=1).stderr
 
 
+def batches():
+    """A batch draws the same pixels as its parts, with fewer calls."""
+    assets = repo / "examples/moonkeep/assets"
+    source = repo / "tests/cases/batches.rook"
+    parts = Path("parts.rook")
+    parts.write_text(source.read_text().replace("BATCHED = true", "BATCHED = false"))
+    expected = {renderer: image for renderer, image, _ in compare("parts", assets, entry=parts)}
+    for renderer, image, _ in compare("batches", assets):
+        assert len(image.getcolors(image.width * image.height)) > 50
+        assert image.tobytes() == expected[renderer].tobytes(), renderer
+    for calls, message in (
+        ("batch.region(0, 0, 999, 9)\n    batch.add(0, 0)", "sprite outside texture"),
+        ("batch.add(0, 0, 7)", "sprite without a region"),
+        ("batch.add(2e7, 0)", "canvas coordinate outside range"),
+    ):
+        path = Path("invalid.rook")
+        path.write_text("import game\nimport game.sprites as sprites\nfn main() {\n"
+                        '    window(4, 4, "", 1)\n'
+                        '    let batch = sprites.SpriteBatch(texture("sprites.png"))\n'
+                        f"    {calls}\n    batch.draw()\n    present()\n}}\n")
+        for renderer in ("software", "gl"):
+            result = run(rook, "run", path, "--headless", "--renderer", renderer, "--assets", assets,
+                         status=1)
+            assert message in result.stderr, (renderer, result.stderr)
+
+
 def resources():
     folder = Path.cwd() / "assets"
     folder.mkdir()
@@ -89,6 +115,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
         os.chdir(directory)
         canvas()
+        batches()
         resources()
         replay = repo / "tests/cases/edit.input"
         for _, image, _ in compare("edit", Path.cwd(), ("--input", replay), frames=20):

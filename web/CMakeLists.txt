@@ -144,7 +144,9 @@ function(castrel_web_variant target name)
         "${CMAKE_CURRENT_SOURCE_DIR}/loader.js")
 endfunction()
 castrel_web_variant(castrel_web_jspi index -sJSPI)
-castrel_web_variant(castrel_web_asyncify index.compat -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144)
+# Drawing never waits, so it does not need the instrumentation.
+castrel_web_variant(castrel_web_asyncify index.compat -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144
+    "-sASYNCIFY_REMOVE=['castrel::*','rook_castrelParticles*','rook_castrelSprite','rook_castrelPush','rook_castrelPop','rook_castrelTile*','rook_castrelRect']")
 
 add_custom_target(castrel_web ALL
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/shell.html"

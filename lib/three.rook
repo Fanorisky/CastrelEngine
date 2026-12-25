@@ -135,6 +135,12 @@ extern fn castrelShadedSurface(handle: Int, color: Int, emission: Float, roughne
                                strength: Float, opacity: Float, cutoff: Float, alphaMode: Int,
                                normalScale: Float, occlusion: Float, wireframe: Bool, unlit: Bool,
                                shader: Int)
+extern fn castrelSurfaces(items: [Float], handle: Int, color: Int, emission: Float, roughness: Float,
+                          metallic: Float, repeat: Float, texture: Int, castsShadow: Bool,
+                          surfaceMap: Int, normalMap: Int, emissiveMap: Int, occlusionMap: Int,
+                          emissive: Int, strength: Float, opacity: Float, cutoff: Float,
+                          alphaMode: Int, normalScale: Float, occlusion: Float, wireframe: Bool,
+                          unlit: Bool, shader: Int)
 extern fn castrelSpotLight(x: Float, y: Float, z: Float, radius: Float, color: Int,
                            power: Float, dx: Float, dy: Float, dz: Float,
                            outer: Float, inner: Float)
@@ -246,6 +252,61 @@ class Material3D {
                        this.normalMap, this.emissiveMap, this.occlusionMap, this.emissive,
                        this.emissiveStrength, this.opacity, this.alphaCutoff, this.alphaMode,
                        this.normalScale, this.occlusionStrength, wireframe || this.wireframe, this.unlit)
+    }
+}
+
+// Position, rotation, scale and tint of each copy.
+private const COPY = 10
+
+// Draws thousands of copies of one mesh in a single call. Each one has its own place and tint.
+class MeshBatch3D {
+    var mesh: Mesh3DModel
+    var material: Material3D = Material3D()
+    private var items: [Float] = []
+
+    constructor(mesh: Mesh3DModel) { this.mesh = mesh }
+
+    // Returns the index of the copy.
+    fn add(x: Float, y: Float, z: Float) -> Int {
+        for value in [x, y, z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 16777215.0] { this.items.push(value) }
+        return this.count() - 1
+    }
+    fn count() -> Int { return this.items.length / COPY }
+    fn position(copy: Int) -> Vec3 {
+        return Vec3(this.items[copy * COPY], this.items[copy * COPY + 1], this.items[copy * COPY + 2])
+    }
+    fn place(copy: Int, x: Float, y: Float, z: Float) {
+        this.items[copy * COPY] = x
+        this.items[copy * COPY + 1] = y
+        this.items[copy * COPY + 2] = z
+    }
+    fn rotate(copy: Int, x: Float, y: Float, z: Float) {
+        this.items[copy * COPY + 3] = x
+        this.items[copy * COPY + 4] = y
+        this.items[copy * COPY + 5] = z
+    }
+    fn scale(copy: Int, x: Float, y: Float, z: Float) {
+        this.items[copy * COPY + 6] = x
+        this.items[copy * COPY + 7] = y
+        this.items[copy * COPY + 8] = z
+    }
+    // Multiplies the color of the material.
+    fn tint(copy: Int, rgb: Int) { this.items[copy * COPY + 9] = rgb }
+    // The last copy takes the index of the removed one.
+    fn remove(copy: Int) {
+        assert(copy >= 0 && copy < this.count(), "copy index out of bounds")
+        let last = this.items.length - COPY
+        for i in 0..COPY { this.items[copy * COPY + i] = this.items[last + i] }
+        for i in 0..COPY { this.items.pop() }
+    }
+    fn clear() { this.items.clear() }
+    // Between begin() and end() of a scene.
+    fn draw() {
+        let m = this.material
+        castrelSurfaces(this.items, this.mesh.handle, m.color, m.emission, m.roughness, m.metallic,
+                        m.repeat, m.texture, m.castsShadow, m.surfaceMap, m.normalMap, m.emissiveMap,
+                        m.occlusionMap, m.emissive, m.emissiveStrength, m.opacity, m.alphaCutoff,
+                        m.alphaMode, m.normalScale, m.occlusionStrength, m.wireframe, m.unlit, m.shader)
     }
 }
 
