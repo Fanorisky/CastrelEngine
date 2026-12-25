@@ -25,7 +25,8 @@ Castrel groups gameplay APIs by purpose. Most game code uses the Rook modules, w
 | `game.save` | Typed save slots, JSON access, user preferences, and the save folder |
 | `game.sprites` | Atlas regions, nine-slice panels, scene sprites, and animation clips |
 | `game.state` | Scene stack transitions, state machines, stopwatches, countdowns, and object pools |
-| `game.system` | Clipboard text and phone vibration |
+| `game.quality` | Sharpness that adapts to the speed of the device |
+| `game.system` | Platform, languages, clipboard text, web pages and phone vibration |
 | `game.tasks` | Tick-based callbacks and coroutine scheduling with owner and group controls |
 | `game.text` | FreeType font loading, measuring, wrapping, alignment, and UTF-8 editing |
 | `game.tiles` | Editable tile layers, neighbor-based autotiling, and visible-region culling |
@@ -323,6 +324,12 @@ Android games always start fullscreen, and their window size is fixed. In a brow
 | `clipboard()` | Returns the clipboard text, or an empty string when there is none |
 | `setClipboard(text)` | Replace the clipboard text. Returns `false` when the system refuses |
 | `vibrate(seconds, strength)` | Run the phone's motor for up to 10 seconds with a strength from 0 to 1. A zero stops it. Returns `false` without a motor |
+| `platform()` | `"linux"`, `"windows"`, `"macos"`, `"android"` or `"web"` |
+| `mobile()` | Whether players use fingers, as on phones and in their browsers |
+| `languages()` | The preferred languages, best first, such as `"pt-BR"`. Headless runs return `"en"` |
+| `openUrl(url)` | Show an `http` or `https` address in the browser. Returns `false` when that fails |
+
+`input.lastDevice()` returns `"touch"`, `"gamepad"`, `"keyboard"` or `"mouse"`, whichever the player used last. `input.rumble(pad, low, high, seconds)` runs the two motors of a gamepad.
 
 ```rook
 import game

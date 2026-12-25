@@ -108,6 +108,12 @@ else()
     message(STATUS "Audio decoder comparison needs libsndfile and libvorbisfile")
 endif()
 
+if(UNIX)
+    add_test(NAME platforms COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/platforms.sh
+        $<TARGET_FILE:rook> linux)
+    set_tests_properties(platforms PROPERTIES TIMEOUT 120
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+endif()
 foreach(suite template game relay graphics display input_api audio asset_watch)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)

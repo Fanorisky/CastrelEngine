@@ -79,7 +79,7 @@ As on a computer, some changes need a restart, such as a new class or function. 
 - Decide what the [Back button](/guide/device#the-back-button) does.
 - Pause when the player leaves. Castrel stops the game and sound by itself. Override [`pause`](/guide/game-loop#when-each-method-runs) to open a menu.
 - Android draws with the phone's GPU through OpenGL ES 3. Test 3D scenes early, because phones are slower than computers.
-- Android can discard graphics while the game is in the background. Castrel restores images and meshes. Draw [render targets](/guide/effects) that you fill only once again in `resume()`.
+- Android can discard graphics while the game is in the background. Castrel restores images and meshes. Draw [render targets](/guide/effects) that you fill only once again when [`gfx.restored()`](/guide/effects#render-to-a-texture) is `true`.
 
 ## Release
 

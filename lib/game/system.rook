@@ -4,6 +4,25 @@ extern fn castrelClipboard() -> String
 extern fn castrelSetClipboard(text: String) -> Bool
 extern fn castrelVibrate(seconds: Float, strength: Float) -> Bool
 
+extern fn castrelPlatform() -> String
+extern fn castrelMobile() -> Bool
+extern fn castrelLanguage(index: Int) -> String
+extern fn castrelOpenUrl(url: String) -> Bool
+
+// "linux", "windows", "macos", "android" or "web".
+fn platform() -> String { return castrelPlatform() }
+// Whether players use fingers, as on phones and tablets. Also true for a phone's browser.
+fn mobile() -> Bool { return castrelMobile() }
+// The languages the player prefers, best first, such as "pt-BR" or "id".
+fn languages() -> [String] {
+    let result: [String] = []
+    while castrelLanguage(result.length) != "" { result.push(castrelLanguage(result.length)) }
+    return result
+}
+// Shows a page with an http or https address in the browser. Browsers only allow it right after
+// a click or a key.
+fn openUrl(url: String) -> Bool { return castrelOpenUrl(url) }
+
 // Empty when the clipboard holds no text.
 fn clipboard() -> String { return castrelClipboard() }
 fn setClipboard(text: String) -> Bool { return castrelSetClipboard(text) }

@@ -941,10 +941,13 @@ struct Game final : Platform {
         if (scene3d) scene3d->restore();
         if (effects) effects->restore();
         SDL_GL_SetSwapInterval(synced ? 1 : 0);
+        restored = true;
     }
+    bool restored = false;
     void poll() {
         interrupted = false;
         if (std::exchange(leaving, false)) return;
+        restored = false;
         if (gpu) gpu->attach();
         const bool wasSuspended = input.suspended();
         auto read = [&] {

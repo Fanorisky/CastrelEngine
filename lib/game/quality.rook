@@ -1,0 +1,69 @@
+namespace game.quality
+import game.debug as debug
+
+// Finds how sharply a game can draw at a steady speed. Call update() once in every draw() and
+// size render targets with value(), which moves between low and high in seven steps.
+class Adaptive {
+    var low: Float
+    var high: Float
+    var fps: Float = 60
+    private var now: Float = -1
+    private var measured: Float = 0
+    private var spent: Float = 0
+    private var frames: Int = 0
+    private var late: Int = 0
+    private var share: Float = 0
+    private var rounds: Int = 0
+    private var good: Int = 0
+    private var wait: Int = 0
+    private var worst: Float = 0
+
+    fn value() -> Float {
+        if this.now < 0 { this.now = this.low + (this.high - this.low) * 2 / 7.0 }
+        return this.now
+    }
+    // Frames each second and the part of them that came late, over the last 40 frames.
+    fn rate() -> Float { return this.measured }
+    fn lateness() -> Float { return this.share }
+
+    fn update() {
+        assert(this.low > 0 && this.high >= this.low && this.fps > 0, "invalid quality range")
+        let took = min(debug.frameMillis(), 100)
+        this.spent += took
+        this.frames += 1
+        if took > 1200 / this.fps { this.late += 1 }
+        if this.frames < 40 { return }
+        this.measured = this.frames * 1000 / max(this.spent, 1)
+        this.share = this.late / float(this.frames)
+        this.frames = 0
+        this.spent = 0
+        this.late = 0
+        this.rounds += 1
+        this.wait -= 1
+        // The first frames load and compile things.
+        if this.rounds < 3 { return }
+        this.judge()
+    }
+
+    // A single slow frame says nothing, so the part of late frames decides.
+    private fn judge() {
+        let step = (this.high - this.low) / 7
+        let value = this.value()
+        if this.share > 0.12 {
+            this.good = 0
+            if value > this.low {
+                this.now = max(value - step, this.low)
+                this.worst = value
+                this.wait = 30
+            }
+            return
+        }
+        this.good += 1
+        if this.good < 2 || value >= this.high { return }
+        // What was too slow gets another chance after a while.
+        let next = min(value + step, this.high)
+        if this.wait > 0 && next > this.worst - step * 0.1 { return }
+        this.good = 0
+        this.now = next
+    }
+}

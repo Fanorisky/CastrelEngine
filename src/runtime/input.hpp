@@ -56,6 +56,7 @@ class Input {
     static void parse(Snapshot& state, std::string token);
     void addDevice(SDL_JoystickID id);
     void key(const std::string& name, bool down);
+    void note(const std::string& key);
     void padButton(int index, int button, bool down);
     void setPads(const std::map<int, Pad>& next);
     void event(const SDL_Event& event);
@@ -70,6 +71,7 @@ class Input {
     bool sensing = false, pullSeen = false;
     std::array<double, 3> lastPull{0, 1, 0};
     void openAccelerometer();
+    const char* used = nullptr;
 
   public:
     explicit Input(const std::filesystem::path& path);
@@ -115,6 +117,11 @@ class Input {
     // Released contacts keep a slot until their edge is read.
     std::array<Touch, 2 * MaxTouches> touches{};
     bool touchMouse = false;
+    // The kind of device that the player used last.
+    const char* lastDevice(bool mobile) const {
+        return used ? used : mobile ? "touch" : "keyboard";
+    }
+    bool rumble(int64_t index, double low, double high, double seconds);
     Keys keys, hit, up;
     int x = 0, y = 0, dx = 0, dy = 0, wheelX = 0, wheelY = 0;
     int windowWidth = 0, windowHeight = 0;

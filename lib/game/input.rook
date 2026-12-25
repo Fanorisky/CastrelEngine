@@ -12,6 +12,16 @@ extern fn castrelTextArea(x: Float, y: Float, width: Float, height: Float, curso
 extern fn castrelTrapBack(enabled: Bool)
 extern fn castrelGamepadReleased(index: Int, button: String) -> Bool
 
+extern fn castrelRumble(index: Int, low: Float, high: Float, seconds: Float) -> Bool
+extern fn castrelLastDevice() -> String
+
+// "touch", "gamepad", "keyboard" or "mouse", whichever the player used last.
+fn lastDevice() -> String { return castrelLastDevice() }
+// Shakes a gamepad with its heavy and its light motor, each from 0 to 1, for up to 10 seconds.
+// Returns false without such a gamepad.
+fn rumble(index: Int, low: Float, high: Float, seconds: Float) -> Bool {
+    return castrelRumble(index, low, high, seconds)
+}
 fn mouseDeltaX() -> Int { return castrelMouseDX() }
 fn mouseDeltaY() -> Int { return castrelMouseDY() }
 fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }

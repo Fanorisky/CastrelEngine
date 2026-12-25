@@ -9,6 +9,7 @@ rook bundle demo -o dist/demo
 ```text
 dist/demo/
   demo          the program, demo.exe on Windows
+  lib/          libraries it needs, on Linux
   assets/       your files
 ```
 
@@ -32,12 +33,7 @@ Bigger numbers are not always faster. [Measure](/guide/performance) with a repla
 
 ## Libraries
 
-The program uses shared libraries for windows, images, fonts and sound. Players need them too.
-
-| System | What to do |
-| --- | --- |
-| Linux | Name the packages: SDL3, libpng, libjpeg, FreeType, libsndfile and OpenGL. `ldd dist/demo/demo` lists every file |
-| Windows | Copy the needed DLL files from the MSYS2 `mingw64/bin` folder next to the program. `ldd dist/demo/demo.exe` lists them |
+The bundle holds the shared libraries that players may not have, in `lib` on Linux and next to the program on Windows. Graphics drivers, sound servers, fonts and the C and C++ libraries come from the player's system.
 
 Build on the oldest Linux version you want to support. A program built on a newer one may not start there.
 

@@ -42,6 +42,10 @@ jobs:
             node web/verify.mjs --dist moonkeep --screenshot check/moonkeep.png
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
             node web/verify.mjs --dist moonkeep --compat --phone --screenshot check/phone.png
+      - name: Run the tests of a game in Chromium
+        run: |
+          PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \
+            tests/platforms.sh "$RUNNER_TEMP/sdk/bin/rook" web
       - name: Check shaders and WebSocket in Chromium
         run: |
           PLAYWRIGHT_PATH="$RUNNER_TEMP/browser/node_modules/playwright" \

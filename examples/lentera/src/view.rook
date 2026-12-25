@@ -105,7 +105,6 @@ class View {
         this.swarm.setFloat("zoom", ZOOM)
     }
 
-    // Android can discard images that the game drew once, so draw() repeats this now and then.
     private fn bake() {
         let target = this.field[0]
         target.begin()
@@ -271,7 +270,7 @@ class View {
 
     fn draw(hero: Hero, lantern: Lantern, sparks: Sparks) {
         this.resize()
-        if frame() % 30 == 0 { this.bake() }
+        if gfx.restored() { this.bake() }
         let options = this.options
         this.drawLayer(this.layers[0], hero, lantern, 0)
         this.drawLayer(this.layers[1], hero, lantern, 0x808000)

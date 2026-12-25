@@ -12,6 +12,7 @@ extern "C" int rook_game_main(int argc, char** argv);
 #endif
 
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -164,6 +165,37 @@ bool watched() {
     SDL_free(bytes);
     return bytes != nullptr;
 }
+// `rook test --target android` lists the functions of its tests in the package. It names the one to
+// run in a property, and reads the outcome from this file: empty for success, or the error.
+class Test {
+    std::filesystem::path file;
+    int function = -1;
+
+  public:
+    explicit Test(const std::filesystem::path& folder) : file(folder / "test.txt") {
+        void* bytes = SDL_LoadFile("castrel/tests.txt", nullptr);
+        if (!bytes) return;
+        std::istringstream list(static_cast<const char*>(bytes));
+        SDL_free(bytes);
+        char value[PROP_VALUE_MAX]{};
+        __system_property_get("debug.castrel.test", value);
+        const int wanted = *value ? std::atoi(value) : 0;
+        for (int i = 0, next; list >> next; ++i)
+            if (i == wanted) function = next;
+        if (function < 0) throw std::runtime_error("this package has no test " + std::to_string(wanted));
+    }
+    bool active() const { return function >= 0; }
+    void select(rook::Program& program) const {
+        if (active()) program.entry = function;
+    }
+    void finish(const std::string& error) const {
+        if (!active()) return;
+        auto partial = file;
+        partial += ".partial";
+        std::ofstream(partial, std::ios::binary) << "done\n" << error;
+        std::filesystem::rename(partial, file);
+    }
+};
 // The game compiled with --native, or the plugins of a bytecode game.
 struct NativeCode {
     int (*run)(int, char**) = nullptr;
@@ -303,6 +335,9 @@ int main(int, char**) {
 
     int result = 1;
     std::string failure;
+#ifndef ROOK_EMBEDDED
+    std::optional<Test> test;
+#endif
     try {
         const char* storage = SDL_GetAndroidInternalStoragePath();
         if (!storage || !*storage) {
@@ -341,7 +376,10 @@ int main(int, char**) {
             const bool watching = watched();
             if (watching) setenv("ROOK_WATCH", "1", 1);
             Updates updates(assetRoot.parent_path() / "update.rbc");
-            rook::VM vm(loadPackagedProgram(), std::move(options));
+            auto program = loadPackagedProgram();
+            test.emplace(assetRoot.parent_path());
+            test->select(program);
+            rook::VM vm(std::move(program), std::move(options));
             if (code.plugins) code.plugins(const_cast<CvContext*>(&vm.context()));
             if (watching) vm.watch([&] { return updates.poll(); });
             result = vm.run();
@@ -356,6 +394,12 @@ int main(int, char**) {
 
     const std::string& errors = output.stop();
     if (failure.empty() && result != 0) failure = reportedError(errors);
+#ifndef ROOK_EMBEDDED
+    if (test && test->active()) {
+        test->finish(failure);
+        failure.clear();
+    }
+#endif
     if (!failure.empty()) showFatalError(failure);
 
     SDL_RemoveEventWatch(androidEventWatch, &state);

@@ -1,0 +1,119 @@
+import game
+import game.assets as assets
+import game.audio as audio
+import game.graphics as gfx
+import game.input as input
+import game.motion as motion
+import game.quality as quality
+import game.save as save
+import game.shader as shader
+import game.system as system
+import game.text as fonts
+import game.touch as touch
+import http
+import json
+import strings
+
+// CI runs these with `rook test --target` on Linux, Windows, an Android emulator and Chromium.
+fn main() { print("run `rook test` instead") }
+
+fn draw(frames: Int, paint: fn()) {
+    for i in 0..frames {
+        clear(0x102030)
+        paint()
+        present()
+    }
+}
+
+test "platform" {
+    window(64, 64, "Platforms", 1)
+    let expected = strings.trim(assets.readText("platform.txt"))
+    assert(expected == "" || system.platform() == expected, "runs on ${system.platform()}")
+    assert(system.platform() == "android" || system.platform() == "web" || !system.mobile(), "mobile")
+    let languages = system.languages()
+    assert(languages.length > 0 && languages[0].length >= 2, "languages")
+}
+
+test "input" {
+    window(64, 64, "Platforms", 1)
+    draw(3, fn() {})
+    let device = input.lastDevice()
+    if system.mobile() { assert(device == "touch", device) } else { assert(device != "touch", device) }
+    assert(!pressed("space") && touch.touches().length == 0, "nothing is pressed")
+    assert(!input.rumble(0, 1, 1, 0.1), "no gamepad")
+    let pull = motion.pull()
+    assert(abs(pull.x) + abs(pull.y) + abs(pull.z) > 0, "the pull of the earth")
+}
+
+test "images, text and shaders" {
+    window(64, 64, "Platforms", 1)
+    let picture = texture("city.png")
+    let font = fonts.load("DejaVuSans.ttf", 16)
+    assert(gfx.imageWidth(picture) > 0 && font.width("Halo") > 10, "sizes")
+    // Desktop tests draw without a GPU.
+    let desktop = system.platform() == "linux" || system.platform() == "windows"
+    assert(shader.supported() || desktop, "shaders")
+    let tint: [shader.Shader] = []
+    if shader.supported() {
+        tint.push(shader.load("tint.rksl"))
+        tint[0].setFloat("amount", 0.5)
+    }
+    draw(10, fn() {
+        blit(picture, 0, 0, 64, 64, 0, 0, 1, false)
+        font.draw("Halo", 2, 20, gfx.Color(0xffffff))
+        gfx.push()
+        for look in tint { look.use() }
+        rect(4, 40, 20, 12, 0xffaa00)
+        gfx.pop()
+    })
+    assert(!gfx.restored(), "the graphics stayed")
+}
+
+test "sound" {
+    window(64, 64, "Platforms", 1)
+    let tone = audio.load("tone.ogg")
+    let voice = tone.playAt(0.1)
+    assert(voice.active(), "the sound plays")
+    draw(5, fn() {})
+}
+
+test "save" {
+    window(64, 64, "Platforms", 1)
+    let first = save.Preferences("castrel-platforms")
+    first.setInt("best", 42)
+    first.setString("name", "São 🎮")
+    assert(first.save(), "save")
+    let second = save.Preferences("castrel-platforms")
+    assert(second.getInt("best", 0) == 42 && second.getString("name", "") == "São 🎮", "load")
+}
+
+test "steady quality" {
+    window(64, 64, "Platforms", 1)
+    let sharp = quality.Adaptive(0.25, 1)
+    draw(45, fn() { sharp.update() })
+    assert(sharp.rate() > 0 && sharp.value() >= 0.25 && sharp.value() <= 1, "quality")
+}
+
+async fn outcome(url: String) -> String {
+    return match await http.get(url) {
+        Ok(reply) => "status ${reply.status}"
+        Err(error) => error
+    }
+}
+
+// The file lists addresses with the start of the expected outcome.
+test "network" {
+    window(64, 64, "Platforms", 1)
+    for line in strings.split(strings.trim(assets.readText("network.txt")), "\n") {
+        if line == "" { continue }
+        let parts = strings.split(line, " | ")
+        let task = outcome(parts[0])
+        while !task.done() {
+            task.resume()
+            present()
+        }
+        let result = task.value()
+        print("${parts[0]}: ${result}")
+        assert(strings.contains(result, parts[1]), "${parts[0]}: ${result}")
+    }
+}

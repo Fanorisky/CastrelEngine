@@ -1,5 +1,7 @@
 """Compare Castrel programs across source, bytecode and native builds."""
+import json
 import os
+import re
 from pathlib import Path
 import shutil
 import struct
@@ -121,6 +123,39 @@ fn main() {
         Path("bad-tilt.input").write_text(f"0 {bad}\n")
         error = run(rook, "run", motion, "--headless", "--input", "bad-tilt.input", code=1).stderr
         assert "replay" in error, error
+    device = Path("device.rook")
+    device.write_text("""import game
+import game.input as input
+import game.quality as quality
+import game.system as system
+fn main() {
+    window(40, 40, "device", 1)
+    assert(system.languages().length == 1 && system.languages()[0] == "en", "language")
+    assert(!system.mobile() && !system.openUrl("https://example.com/a?b=c"), "simulated player")
+    assert(!input.rumble(0, 1, 1, 0.2) && !input.rumble(-1, 0, 0, 0), "no gamepad")
+    print(system.platform())
+    for expected in ["keyboard", "touch", "touch", "gamepad", "mouse", "keyboard", "gamepad"] {
+        assert(input.lastDevice() == expected, "expected ${expected}, not ${input.lastDevice()}")
+        present()
+    }
+    let sharp = quality.Adaptive(0.3, 1)
+    assert(abs(sharp.value() - 0.5) < 0.001, "starts low")
+    for i in 0..2000 { sharp.update() }
+    assert(sharp.value() == 1 && sharp.lateness() == 0, "fast frames raise it")
+    sharp.fps = 1000000000
+    for i in 0..2000 { sharp.update(); present() }
+    assert(sharp.value() == sharp.low && sharp.lateness() == 1, "late frames lower it")
+}
+""")
+    Path("device.input").write_text(
+        "1 touch0=5,5\n2 back\n3 pad0_a\n4 mouse1\n5 a\n6 pad0_leftx=0.9\n")
+    printed = run(rook, "run", device, "--headless", "--input", "device.input").stdout
+    assert printed.strip() == {"win32": "windows", "cygwin": "windows"}.get(sys.platform, "linux")
+    for url in ("file:///etc/passwd", "javascript:1", "https://a b", 'https://a"b'):
+        Path("url.rook").write_text(f"""import game.system as system
+fn main() {{ system.openUrl({json.dumps(url)}) }}
+""")
+        assert "openUrl" in run(rook, "run", "url.rook", "--headless", code=1).stderr, url
     bridge = Path("bridge.rook")
     bridge.write_text("""import game
 import game.android as android
@@ -287,6 +322,9 @@ def game():
     run(rook, "build", game_dir, "-o", "demo.rbc")
     assert play(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
     run(rook, "bundle", game_dir, "-o", "release")
+    if sys.platform == "linux" and "libSDL3.so" in run("ldd", rook).stdout:
+        libraries = run("ldd", "release/moonkeep").stdout
+        assert re.search(r"libSDL3\S* => .*/release/lib/", libraries), libraries
     assert play("release/moonkeep", *flags, "aot.png").stdout == expected
     image = Path("vm.png").read_bytes()
     assert image.startswith(b"\x89PNG") and len(image) > 5000

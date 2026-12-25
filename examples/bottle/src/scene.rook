@@ -61,7 +61,7 @@ class Scene3 {
     fn scale() -> Float { return this.ahead.dot(this.eye) * -1 / canvasHeight() / this.zoom }
 
     // Android can discard pictures while the game is in the background.
-    fn repaint() { this.stale = 12 }
+    fn repaint() { this.stale = 1 }
 
     fn resize() {
         let width = canvasWidth()
@@ -103,7 +103,7 @@ class Scene3 {
     fn draw(body: Body, liquid: Liquid) {
         this.resize()
         if this.stale > 0 {
-            if this.stale == 12 || this.stale == 1 {
+            if this.stale == 1 {
                 this.room[0].begin()
                 this.fill(this.backdrop, canvasWidth(), canvasHeight())
                 this.room[0].end()

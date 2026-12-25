@@ -254,14 +254,27 @@ void Input::addDevice(SDL_JoystickID id) {
     if (auto* pad = SDL_OpenGamepad(id)) devices.push_back({SDL_GetGamepadID(pad), pad});
 }
 
+void Input::note(const std::string& key) {
+    // A phone has Back without a keyboard.
+    if (key == "back") return;
+    used = !key.starts_with("mouse") ? "keyboard" : touchMouse ? "touch" : "mouse";
+}
+bool Input::rumble(int64_t index, double low, double high, double seconds) {
+    if (index < 0 || size_t(index) >= devices.size()) return false;
+    const auto power = [](double value) { return Uint16(std::clamp(value, 0., 1.) * 65535); };
+    return SDL_RumbleGamepad(devices[size_t(index)].controller, power(low), power(high),
+                             Uint32(std::clamp(seconds, 0., 10.) * 1000));
+}
 void Input::key(const std::string& name, bool down) {
     if (down) {
         if (keys.insert(name).second) hit.insert(name);
+        note(name);
     } else if (keys.erase(name))
         up.insert(name);
 }
 void Input::padButton(int index, int button, bool down) {
     auto& held = pads[index].buttons.at(button);
+    if (down) used = "gamepad";
     if (held != down) {
         (down ? pressed : released)[index].buttons[button] = true;
         held = down;
@@ -278,6 +291,8 @@ void Input::setPads(const std::map<int, Pad>& next) {
         for (int j = 0; j < SDL_GAMEPAD_BUTTON_COUNT; ++j)
             padButton(i, j, state.buttons[j]);
         pads[i].axes = state.axes;
+        for (double value : state.axes)
+            if (std::abs(value) > 0.5) used = "gamepad";
     }
 }
 
@@ -315,8 +330,15 @@ void Input::event(const SDL_Event& e) {
     case SDL_EVENT_FINGER_CANCELED:
         touch(e.tfinger, e.type);
         break;
+    case SDL_EVENT_MOUSE_MOTION:
+        // A desk that shakes is not a player.
+        if (!paused && e.motion.which != SDL_TOUCH_MOUSEID &&
+            std::abs(e.motion.xrel) + std::abs(e.motion.yrel) > 3)
+            used = "mouse";
+        break;
     case SDL_EVENT_MOUSE_WHEEL: {
         if (paused) break;
+        used = "mouse";
         int sign = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
         wheelX += e.wheel.x * sign;
         wheelY += e.wheel.y * sign;
@@ -482,7 +504,10 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
     if (auto it = replay.find(tick); it != replay.end()) {
         auto& s = it->second;
         for (auto& k : s.keys)
-            if (!keys.contains(k)) hit.insert(k);
+            if (!keys.contains(k)) {
+                hit.insert(k);
+                note(k);
+            }
         for (auto& k : keys)
             if (!s.keys.contains(k)) up.insert(k);
         keys = s.keys;
@@ -556,6 +581,7 @@ void Input::press(size_t slot, SDL_TouchID device, SDL_FingerID finger) {
     t.device = device;
     t.finger = finger;
     t.held = t.pressed = t.fresh = touchSeen = true;
+    used = "touch";
 }
 void Input::release(size_t slot) {
     auto& t = touches[slot];

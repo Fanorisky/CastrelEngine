@@ -56,6 +56,10 @@ cp -r "$work/bundle" "$data/game"
 bundled=$("$data/game/folders" --headless | tr -d '\r') || true
 echo "$bundled"
 test "$bundled" = ok
+# The bundle must hold every library that Windows lacks.
+alone=$(PATH="$(cygpath -u "$SYSTEMROOT")/System32" "$data/game/folders" --headless) || true
+test "${alone%$'\r'}" = ok
+tests/platforms.sh build/rook.exe windows
 
 ctest --test-dir build --output-on-failure -R '^installer$'
 tools/package-windows.sh build dist "${1:-}" "${2:-}"
