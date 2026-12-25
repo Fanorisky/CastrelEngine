@@ -40,11 +40,11 @@ void main() {
 )glsl";
 constexpr auto fragmentSource = CASTREL_GLSL_HEADER R"glsl(
 in vec2 texcoord;
-in vec4 color;
+in mediump vec4 color;
 uniform sampler2D atlas;
-out vec4 result;
+out mediump vec4 result;
 void main() {
-    vec4 texel = texture(atlas, texcoord);
+    mediump vec4 texel = texture(atlas, texcoord);
     result = texcoord.x < -0.5 ? color : texel * color;
 }
 )glsl";
@@ -68,8 +68,8 @@ uniform vec2 first;
 uniform vec2 size;
 uniform vec2 tile;
 uniform int columns;
-uniform float opacity;
-out vec4 result;
+uniform mediump float opacity;
+out mediump vec4 result;
 void main() {
     ivec2 step = ivec2(tile);
     ivec2 at = clamp(ivec2(floor(place)), ivec2(0), ivec2(size) - 1);
@@ -89,35 +89,33 @@ uniform vec2 size;
 uniform vec2 tile;
 uniform int columns;
 uniform usampler2D cells;
-out vec2 inside;
-flat out vec2 source;
+out vec2 texel;
 void main() {
     int across = int(size.x) / int(tile.x);
     int index = gl_VertexID / 6;
     int corner = gl_VertexID % 6;
     ivec2 cell = ivec2(index % across, index / across);
     int id = int(texelFetch(cells, ivec2(first) + cell, 0).r) - 1;
-    inside = vec2(corner == 1 || corner == 2 || corner == 4, corner == 2 || corner > 3) * tile;
-    source = vec2(0.0);
+    vec2 inside = vec2(corner == 1 || corner == 2 || corner == 4, corner == 2 || corner > 3) * tile;
+    texel = vec2(0.0);
     if (id < 0) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    source = vec2(id % columns, id / columns) * tile;
+    // Slightly smaller than the tile, so that rounding cannot reach its neighbours.
+    texel = vec2(id % columns, id / columns) * tile + inside + 1.0 / 64.0 - inside / tile / 32.0;
     vec2 place = vec2(cell) * tile + inside;
     vec2 p = (origin + axes.xy * place.x + axes.zw * place.y) * scale - 1.0;
     gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }
 )glsl";
 constexpr auto cellFragment = CASTREL_GLSL_HEADER R"glsl(
-in vec2 inside;
-flat in vec2 source;
+in vec2 texel;
 uniform sampler2D atlas;
-uniform vec2 tile;
-uniform float opacity;
-out vec4 result;
+uniform mediump float opacity;
+out mediump vec4 result;
 void main() {
-    result = texelFetch(atlas, ivec2(source + clamp(floor(inside), vec2(0.0), tile - 1.0)), 0);
+    result = texelFetch(atlas, ivec2(texel), 0);
     result.a *= opacity;
 }
 )glsl";
@@ -545,6 +543,7 @@ void Device::scissor(const SDL_Rect& clip) {
 }
 void Device::flush() {
     if (commands.empty()) return;
+    if (!target && std::ranges::any_of(commands, &Command::spatial)) keepDepth();
     state.sampler(0, 0);
     state.toggle(GL_CULL_FACE, false);
     state.depthMask(true);
@@ -621,6 +620,17 @@ void Device::clear(uint32_t rgb) {
     glClearColor(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f, 1.f);
     state.depthMask(true);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!target) deep = stale = false;
+}
+
+void Device::keepDepth() {
+    if (stale) {
+        state.toggle(GL_SCISSOR_TEST, false);
+        state.depthMask(true);
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    stale = false;
+    deep = true;
 }
 
 void Device::quad(int x, int y, int w, int h, uint32_t rgb, GLuint textureId, float u0, float v0,
@@ -893,6 +903,14 @@ void Device::present(bool visible, rook::ScaleMode mode) {
     std::erase_if(tileWindows, [&](const auto& entry) {
         return presents - entry.second.used > 120;
     });
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    if (!deep && !target) {
+        // Phone GPUs would copy the unused depth values to memory.
+        const GLenum attachment = GL_DEPTH_ATTACHMENT;
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
+        stale = true;
+    }
+#endif
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);

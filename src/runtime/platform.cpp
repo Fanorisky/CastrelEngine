@@ -738,6 +738,11 @@ struct Game final : Platform {
 #else
     bool synced = false;
 #endif
+    bool pacedByDisplay() const {
+        if (!synced) return false;
+        const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()));
+        return mode && mode->refresh_rate > 0 && mode->refresh_rate <= targetFPS * 1.05f;
+    }
     bool setVsync(bool on) {
         if (opts.headless) return false;
 #ifndef __EMSCRIPTEN__
@@ -1143,7 +1148,10 @@ struct Game final : Platform {
             std::chrono::duration<double, std::milli>(time)));
 #else
         if (!opts.headless && targetFPS > 0) {
-            deadline += std::chrono::nanoseconds(1000000000 / targetFPS);
+            const std::chrono::nanoseconds period(1000000000 / targetFPS);
+            // A second clock next to the display's would make frames miss their refresh.
+            // Keep only a limit for drivers that do not wait.
+            deadline = pacedByDisplay() ? lastPresent + period * 3 / 4 : deadline + period;
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
         }

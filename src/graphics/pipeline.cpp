@@ -265,6 +265,7 @@ void Pipeline::render(const View& frame) {
     }
 
     device.bindCanvas();
+    device.keepDepth();
     glClear(GL_DEPTH_BUFFER_BIT);
     if (env.background) {
         state.toggle(GL_DEPTH_TEST, false);

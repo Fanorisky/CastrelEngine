@@ -4,6 +4,10 @@
 
 - Tile maps cost less on phone GPUs: each pixel reads one texture instead of dividing integers
   and reading two.
+- 2D shaders use medium precision for colors, and phones no longer store depth that a 2D game
+  does not use.
+- With vsync on, the display alone paces a game whose frame rate matches it. The extra timer
+  could make frames miss their refresh.
 
 ## 2.0.0 (2026-12-25)
 
