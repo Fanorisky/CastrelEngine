@@ -811,9 +811,11 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     // Android reads the pack inside the package, so it stays uncompressed.
     Pack pack;
     pack.addAssets(file(project.at("assets").get<std::string>()));
+    if (release) pack.prepare(project);
     const auto packed = work / "stored/assets/castrel";
     fs::create_directories(packed);
     pack.save(packed / "game.pak");
+    if (release) pack.report();
     if (fs::is_directory(tools.runtime / "licenses"))
         fs::copy(tools.runtime / "licenses", work / "assets/licenses");
     for (auto& abi : config.abis) {

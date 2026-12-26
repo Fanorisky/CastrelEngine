@@ -35,6 +35,7 @@ Every project has a `rook.json`. A game needs only a name and an entry file, and
 | `type` | `"game"`, `"application"` or `"library"` | None |
 | `rook` | Versions of Rook that can build the project, such as `"^3.0.0"` | Any |
 | `dependencies` | [Packages](/guide/packages) by import name. `rook add` fills this in | None |
+| `assets` | [Smaller sounds and pictures](/guide/desktop#smaller-files) in releases: `ogg`, `png` and `keep` | Off |
 | `platforms` | The settings below | None |
 
 ## Android

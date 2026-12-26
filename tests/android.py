@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -250,7 +251,16 @@ def main(root):
     assert "keystore not found" in run("build", config, code=1, env=release, release=True)
     (root / "my.keystore").write_text("key")
     output = root / "new/out.apk"
-    run("build", config, env=release, release=True, output=str(output))
+    sound = game / "assets/beep.wav"
+    sound.write_bytes(struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 20036, b"WAVE", b"fmt ", 16, 1, 1, 22050, 44100,
+                           2, 16, b"data", 20000) + bytes(20000))
+    packing = {"packing": {"ogg": True}}
+    assert "Largest files" not in run("build", **packing)
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert unpack(apk.read("assets/castrel/game.pak"))["assets/beep.wav"] == sound.read_bytes()
+    report = run("build", config, env=release, release=True, output=str(output), **packing)
+    assert "Largest files" in report, report
+    sound.unlink()
     signing = log.read_text()
     assert "s3cret" not in signing and "env:CASTREL_ANDROID_KEYSTORE_PASSWORD" in signing
     with zipfile.ZipFile(output) as apk:
@@ -262,6 +272,7 @@ def main(root):
         assert "res/mipmap-hdpi/ic_launcher.png" not in apk.namelist()
         assert not any(name.startswith("lib/x86_64") for name in apk.namelist())
         assert b"--debug-mode" not in apk.read("link.txt")
+        assert unpack(apk.read("assets/castrel/game.pak"))["assets/beep.wav"].startswith(b"OggS")
         assert apk.read("assets/castrel/orientation.txt") == b"portrait"
 
     # A bundle for the store.

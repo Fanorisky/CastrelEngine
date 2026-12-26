@@ -54,7 +54,7 @@ def main(root):
     source = "import \"lib/tone.rksl\"; shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return tone.keep(input.color) } }"
     shader.write_text(source)
     (game / "icon.png").write_bytes(PNG)
-    env = os.environ | {"CASTREL_WEB_RUNTIME": str(runtime)}
+    env = os.environ | {"CASTREL_WEB_RUNTIME": str(runtime), "CASTREL_ASSET_CACHE": str(root / "cache")}
 
     def command(name, config=None, args=(), **project):
         stage = Path(tempfile.mkdtemp(dir=root))
@@ -103,6 +103,17 @@ def main(root):
     look = json.loads(files.pop("assets/look.rksl"))
     assert look["name"] == "Look" and list(look["modules"]) == ["assets/lib/tone.rksl"]
     assert files.pop("assets/lib/tone.rksl") == module.read_bytes()
+    # Only a release converts assets.
+    sound = game / "assets/beep.wav"
+    sound.write_bytes(struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 20036, b"WAVE", b"fmt ", 16, 1, 1, 22050, 44100,
+                           2, 16, b"data", 20000) + bytes(20000))
+    packing = {"packing": {"ogg": True}, "unused": ["beep.wav"]}
+    run("build", output=str(root / "debug"), **packing)
+    assert unpack(root / "debug/game.data")["assets/beep.wav"] == sound.read_bytes()
+    report = run("build", output=str(root / "release"), release=True, **packing)
+    assert "Largest files" in report and "Not named in the code" in report, report
+    assert unpack(root / "release/game.data")["assets/beep.wav"].startswith(b"OggS")
+    sound.unlink()
     shader.write_text(source.replace("input.color", "input.uv"))
     assert "assets/look.rksl:1:109: 'c' needs Vec4, not Vec2" in run("build", code=1)
     shader.unlink()
