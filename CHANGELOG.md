@@ -8,6 +8,7 @@
 - `quality.Adaptive` keeps heavy games smooth by choosing how sharply they draw.
 - `gfx.restored()` tells when render targets must be drawn again after a device lost its graphics.
 - `rook test --target android` and `--target web` run tests on a phone and in a browser.
+- Games that use `game.motion` no longer hang at times when they close on Android.
 - `rook bundle` copies the shared libraries that a player may not have.
 - Compile Android games and native plugins with only the NDK. `rook build --target android`
   accepts `--native` and `--trust-plugins`.

@@ -26,6 +26,8 @@ rook run demo --target web
 | [Change the running game](/guide/debugging) | Yes | Yes | Yes | No |
 | [Java and Kotlin code](/guide/android#java-and-kotlin) | No | No | Yes | No |
 
+On Android, network access needs `"permissions": ["INTERNET"]` in the [settings](/guide/android).
+
 A feature that is missing never stops the game by itself. `system.vibrate`, `input.rumble` and `android.call` return `false`, and `shader.supports("compute")` tells you before you use it.
 
 ## Ask where the game runs

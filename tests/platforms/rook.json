@@ -4,7 +4,8 @@
   "entry": "src/main.rook",
   "platforms": {
     "android": {
-      "id": "org.castrel.platforms"
+      "id": "org.castrel.platforms",
+      "permissions": ["INTERNET"]
     }
   }
 }
