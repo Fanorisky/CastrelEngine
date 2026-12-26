@@ -3,6 +3,9 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef __ANDROID__
 #include <EGL/egl.h>
 #endif
@@ -896,6 +899,23 @@ void Device::triangle(const std::array<float, 9>& p, float focal, uint32_t rgb) 
         *batch.add(1) = {p[i] * focal, p[i + 1] * focal, p[i + 2], solid, 0, c};
 }
 
+#ifdef __EMSCRIPTEN__
+// The browser scales the page anyway. A canvas that fills it can stay small, which saves phones
+// from filling the whole screen twice. Bars and a shrunk picture need the pixels of the window.
+static void fitPage(int& w, int& h, rook::ScaleMode mode, int width, int height) {
+    const auto view = rook::viewport(width, height, w, h, mode);
+    if (view.w > width && view.h > height && w - view.w <= 2 && h - view.h <= 2)
+        w = width, h = height;
+    EM_ASM({
+        const canvas = Module.canvas;
+        if (canvas.width == $0 && canvas.height == $1) return;
+        canvas.width = $0;
+        canvas.height = $1;
+        canvas.style.imageRendering = 'pixelated';
+    }, w, h);
+}
+#endif
+
 void Device::present(bool visible, rook::ScaleMode mode) {
     flush();
     // Forget maps that are no longer drawn.
@@ -913,6 +933,9 @@ void Device::present(bool visible, rook::ScaleMode mode) {
 #endif
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
+#ifdef __EMSCRIPTEN__
+        fitPage(w, h, mode, width, height);
+#endif
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         const auto view = rook::viewport(width, height, w, h, mode);
         // Swapped buffers keep stale or undefined contents under the bars.

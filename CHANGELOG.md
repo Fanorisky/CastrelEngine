@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Games in browsers draw the screen once, not twice, which makes them faster on phones.
 - Gust is a new painted 2D example game: draw the wind and carry a seed across a dry valley.
 - Mercusuar is a new 3D example game: guide ships through a storm with the lamp of a lighthouse.
 - Swarm circles the pointer in color and draws light trails in browsers.
