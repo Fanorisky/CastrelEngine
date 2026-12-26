@@ -2,6 +2,8 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { games } from './games.mjs'
+
+const front = ['mercusuar', 'bottle', 'lentera', 'nightmarket'].map(id => [id, games[id]])
 import DemoPlayer from './DemoPlayer.vue'
 
 const grid = ref(null)
@@ -31,7 +33,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <div>
     <ul ref="grid" class="game-grid">
-      <li v-for="(game, id) in games" :key="id">
+      <li v-for="[id, game] in front" :key="id">
         <button type="button" @click="show(id)">
           <video :poster="withBase('/media/' + id + '.webp')" :src="withBase('/media/' + id + '.mp4')" muted loop playsinline preload="none" :aria-label="game.alt"></video>
           <span class="game-name"><strong>{{ game.title }}</strong><span>{{ game.kind }}</span><b>Play</b></span>

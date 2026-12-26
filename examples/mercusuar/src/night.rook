@@ -1,0 +1,216 @@
+namespace night
+
+// The rules of one night. Nothing here draws or plays a sound.
+import game
+import game.math as math
+
+struct Rock { var x: Float; var z: Float; var size: Float; var model: String; var turn: Float }
+struct Kind { var model: String; var speed: Float; var size: Float }
+struct Arrival { var time: Float; var x: Float; var kind: Int }
+
+enum State { Sailing, Mooring, Home, Lost }
+
+const REACH = 4.6
+
+class Ship {
+    var id: Int
+    var kind: Kind
+    var place: Vec2
+    var heading: Float = 1.5708
+    var speed: Float = 0
+    var trust: Float = 1
+    var state: State = State.Sailing
+    var berth: Vec2 = Vec2()
+    var age: Float = 0
+    var lit: Bool = false
+
+    fn way() -> Vec2 { return Vec2(cos(this.heading), sin(this.heading)) }
+    fn sailing() -> Bool { return match this.state { Sailing => true, _ => false } }
+    fn lost() -> Bool { return match this.state { Lost => true, _ => false } }
+    fn home() -> Bool { return match this.state { Home => true, Mooring => true, _ => false } }
+}
+
+fn rocks() -> [Rock] {
+    return [
+        Rock(-3.6, -7.5, 1.5, "reef1", 0), Rock(2.2, -1.2, 1.15, "reef2", 1.3), Rock(4.6, -12.5, 1.9, "reef3", 2.6),
+        Rock(-7.4, -14.5, 1.35, "reef4", 3.9), Rock(7.0, -6.2, 1.15, "reef2", 5.2), Rock(-2.4, -17.0, 1.5, "reef1", 4.0),
+        Rock(9.6, -17.5, 1.35, "reef4", 0.7), Rock(-1.6, 4.6, 1.15, "reef2", 2.2)
+    ]
+}
+
+fn kinds() -> [Kind] {
+    return [Kind("cutter", 2.5, 0.75), Kind("trawler", 2.1, 0.9), Kind("brig", 1.8, 1.15)]
+}
+
+fn arrivals() -> [Arrival] {
+    return [Arrival(1.5, 0.5, 0), Arrival(24, -4, 1), Arrival(32, 6.5, 0), Arrival(54, 1.5, 2), Arrival(60, -7, 0), Arrival(78, 5, 1)]
+}
+
+fn berths() -> [Vec2] {
+    return [Vec2(12.4, 4.05), Vec2(11.8, -0.95), Vec2(11.2, -3.55), Vec2(12.1, 1.35), Vec2(12.2, -8.4), Vec2(11.9, -5.75)]
+}
+
+enum Event { Arrived(ship: Ship), Moored(ship: Ship), Wrecked(ship: Ship), Lightning }
+
+class Night {
+    var ships: [Ship] = []
+    var rocks: [Rock] = rocks()
+    var plan: [Arrival] = arrivals()
+    var events: [Event] = []
+    var aim: Vec2 = Vec2(1, -16)
+    var time: Float = 0
+    var random: math.RandomStream = math.RandomStream(11)
+    private var bolt: Float = 9
+    private var next: Int = 0
+
+    // The weather gets worse with every ship.
+    fn storm() -> Float { return math.smoothstep(18, 72, this.time) }
+    fn saved() -> Int { return this.count(fn(ship: Ship) -> Bool { return ship.home() }) }
+    fn wrecked() -> Int { return this.count(fn(ship: Ship) -> Bool { return ship.lost() }) }
+    fn finished() -> Bool { return this.next == this.plan.length && this.saved() + this.wrecked() == this.plan.length }
+    private fn count(test: fn(Ship) -> Bool) -> Int {
+        var total = 0
+        for ship in this.ships { if test(ship) { total += 1 } }
+        return total
+    }
+
+    fn update(dt: Float) {
+        this.time += dt
+        // Nobody should wait for the next ship when the bay is empty.
+        if this.next < this.plan.length && this.saved() + this.wrecked() == this.next && this.time > 4 {
+            this.time = max(this.time, this.plan[this.next].time - 1.5)
+        }
+        while this.next < this.plan.length && this.time >= this.plan[this.next].time {
+            let plan = this.plan[this.next]
+            let ship = Ship(this.next, kinds()[plan.kind], Vec2(plan.x, -31))
+            ship.speed = ship.kind.speed
+            this.ships.push(ship)
+            this.events.push(Event.Arrived(ship))
+            this.next += 1
+        }
+        this.bolt -= dt * this.storm()
+        if this.bolt < 0 {
+            this.bolt = 7 + this.random.nextFloat() * 8
+            this.events.push(Event.Lightning)
+        }
+        for ship in this.ships { this.move(ship, dt) }
+    }
+
+    private fn move(ship: Ship, dt: Float) {
+        ship.age += dt
+        match ship.state {
+            Sailing => { this.sail(ship, dt) }
+            Mooring => { this.moor(ship, dt) }
+            _ => { ship.speed = max(ship.speed - dt, 0.0) }
+        }
+    }
+
+    private fn steer(ship: Ship, goal: Vec2, rate: Float) {
+        let turn = atan2(goal.y - ship.place.y, goal.x - ship.place.x)
+        ship.heading = math.rotateTowards(ship.heading, turn, rate)
+    }
+
+    private fn sail(ship: Ship, dt: Float) {
+        let away = (this.aim - ship.place).length()
+        // Ships come in on their own until they reach the first rocks.
+        let open = ship.place.y < -25
+        ship.lit = away < REACH
+        if ship.lit { ship.trust = min(ship.trust + dt * 1.6, 1.0) }
+        else if !open { ship.trust = max(ship.trust - dt * 0.45, 0.0) }
+        if ship.lit && away > 0.6 { this.steer(ship, this.aim, 1.25 * dt) }
+        var goal = ship.kind.speed * ship.trust
+        if ship.lit { goal *= clamp((away - 0.3) / 1.2, 0, 1) }
+        ship.speed += (goal - ship.speed) * min(dt * 1.5, 1.0)
+
+        let push = (0.12 + this.storm() * 0.26) * (1 - ship.trust * 0.75)
+        let t = this.time * 0.16 + ship.id * 2.1
+        var step = ship.way() * ship.speed + Vec2(sin(t), 0.2 + cos(t * 0.8) * 0.5) * push
+        for other in this.ships {
+            if other.id == ship.id || !other.sailing() { continue }
+            let gap = ship.place - other.place
+            let near = gap.length()
+            if near < 2.6 && near > 0.01 { step += gap * ((2.6 - near) / near) }
+        }
+        ship.place += step * dt
+        ship.place.x = max(ship.place.x, -9.5)
+        ship.place.y = min(ship.place.y, 8.0)
+
+        for rock in this.rocks {
+            if (ship.place - Vec2(rock.x, rock.z)).length() < rock.size * 0.8 + ship.kind.size * 0.7 { this.wreck(ship); return }
+        }
+        // The rocks below the lighthouse and beside the town.
+        if (ship.place - Vec2(-13.5, 5)).length() < 7 || (ship.place.x > 12 && ship.place.y < -10) { this.wreck(ship); return }
+        if ship.place.x > 8.4 && ship.place.y > -11 && ship.place.y < 7 {
+            ship.berth = berths()[this.saved()]
+            ship.state = State.Mooring
+            this.events.push(Event.Moored(ship))
+        }
+    }
+
+    private fn moor(ship: Ship, dt: Float) {
+        let gate = Vec2(ship.berth.x - 2.6, ship.berth.y)
+        var goal = ship.berth
+        if abs(ship.place.y - ship.berth.y) > 0.25 && ship.place.x < gate.x + 0.4 { goal = gate }
+        let left = (ship.berth - ship.place).length()
+        ship.speed += (min(1.5, 0.15 + left * 0.8) - ship.speed) * min(dt * 2, 1.0)
+        this.steer(ship, goal, 2.2 * dt)
+        ship.place = math.approach(ship.place, goal, ship.speed * dt)
+        if left < 0.06 { ship.state = State.Home; ship.speed = 0 }
+    }
+
+    private fn wreck(ship: Ship) {
+        ship.state = State.Lost
+        ship.age = 0
+        this.events.push(Event.Wrecked(ship))
+    }
+}
+
+test "a ship follows the light into the harbor" {
+    let night = Night()
+    let route = [Vec2(0.5, -22), Vec2(1.0, -14), Vec2(0.5, -9), Vec2(4.0, -3.8), Vec2(6.5, -2.5), Vec2(11, -1)]
+    var leg = 0
+    for i in 0..60 * 40 {
+        night.update(1 / 60.0)
+        if night.ships.length == 0 { continue }
+        let ship = night.ships[0]
+        if leg < route.length - 1 && (route[leg] - ship.place).length() < 1.2 { leg += 1 }
+        night.aim = math.approach(night.aim, route[leg], 0.2)
+        if ship.home() { return }
+    }
+    assert(false, "the ship should be home")
+}
+
+// Leads the ships home one by one, like a careful player would.
+private fn keep(night: Night, step: Float) {
+    let route = [Vec2(1.6, -22), Vec2(1.2, -15), Vec2(0.6, -9), Vec2(4.0, -3.8), Vec2(6.4, -2.4), Vec2(11, -1.5)]
+    var led = -1
+    var leg = 0
+    while !night.finished() && night.time < 300 {
+        night.update(step)
+        if led < 0 || !night.ships[led].sailing() {
+            led = -1
+            for ship in night.ships { if led < 0 && ship.sailing() { led = ship.id; leg = 0 } }
+        }
+        if led < 0 { continue }
+        let ship = night.ships[led]
+        if leg < route.length - 1 && (route[leg] - ship.place).length() < 1.3 { leg += 1 }
+        let way = route[leg] - ship.place
+        var goal = route[leg]
+        if way.length() > 3.5 { goal = ship.place + way.unit() * 3.5 }
+        night.aim = math.approach(night.aim, goal, 14 * step)
+    }
+}
+
+test "a careful keeper can save every ship" {
+    let night = Night()
+    keep(night, 1 / 20.0)
+    assert(night.saved() == 6, "${night.saved()} ships are home")
+}
+
+test "ships drift onto the rocks without a light" {
+    let night = Night()
+    night.aim = Vec2(-9, 7)
+    for i in 0..15 * 150 { night.update(1 / 15.0) }
+    assert(night.wrecked() + night.saved() > 0, "nobody waits forever")
+    assert(night.saved() < 3, "the light matters")
+}

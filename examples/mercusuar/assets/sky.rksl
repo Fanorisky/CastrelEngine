@@ -1,0 +1,35 @@
+import noise
+import "night.rksl"
+
+shader Sky {
+    uniform horizon: Float = 0.24
+    uniform moon: Vec2 = Vec2(0.62, 0.095)
+    uniform flash: Float = 0
+    uniform dawn: Float = 0
+    uniform storm: Float = 0.5
+    uniform time: Float
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let wide = engine.canvas.x / engine.canvas.y
+        let q = Vec2(input.position.x * wide / engine.canvas.x, input.position.y / engine.canvas.y)
+        let up = saturate((horizon - q.y) / 0.45)
+        var color = mix(Night.HORIZON, Night.ZENITH, pow(up, 0.6))
+        let morning = mix(Vec3(0.5, 0.27, 0.19), Vec3(0.1, 0.14, 0.27), pow(up, 0.7))
+        color = mix(color, morning, dawn)
+        let away = length(q - Vec2(moon.x * wide, moon.y))
+        let cell = floor(q * 260)
+        let star = step(0.9982, noise.random(cell)) * (0.5 + 0.5 * sin(time * 2 + cell.x))
+        color += star * 0.35 * (1 - dawn) * (1 - storm * 0.7)
+        let disk = smoothstep(0.0265, 0.0245, away)
+        let seas = smoothstep(0.42, 0.62, noise.fbm(q * 46, 3))
+        color = mix(color, mix(Vec3(0.72, 0.76, 0.78), Vec3(0.34, 0.4, 0.48), seas * 0.75), disk * (1 - dawn))
+        color += Vec3(0.2, 0.3, 0.45) * exp(-away * 7) * (1 - dawn) * 0.55
+        let drift = Vec2(q.x * 2.2 + time * 0.012, (horizon - q.y) * 9)
+        let cloud = smoothstep(0.42 - storm * 0.1, 0.78, noise.fbm(drift, 4))
+        let rim = exp(-away * 5) * (1 - dawn)
+        let gray = mix(Vec3(0.016, 0.03, 0.055) + Vec3(0.3, 0.38, 0.5) * rim, Vec3(0.62, 0.3, 0.24), dawn)
+        color = mix(color, gray + Vec3(0.45, 0.5, 0.65) * flash * noise.value(drift * 0.8), cloud * (0.55 + storm * 0.35))
+        color += Vec3(0.12, 0.15, 0.22) * flash
+        return Vec4(Night.film(color), 1)
+    }
+}

@@ -119,6 +119,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Shader gallery](examples/shaders) | `rook run examples/shaders` | Shaders that build on each other, values for each block, and screen effects that switch |
 | [Swarm](examples/swarm) | `rook run examples/swarm` | A hundred thousand sparks that kernels move and draw on the GPU |
 | [Night Market](examples/nightmarket) | `rook run examples/nightmarket` | A Tiled map, ghosts that find their way, two languages, a custom shader, and multiplayer with a Rook server |
+| [Mercusuar](examples/mercusuar) | `rook run examples/mercusuar` | A 3D lighthouse game with baked light, a stormy sea and a beam in the mist |
 | [Lentera](examples/lentera) | `rook run examples/lentera` | 2D light with soft shadows, water, mist and heat, tuned for cheap phones |
 | [Bottle](examples/bottle) | `rook run examples/bottle` | Liquid in glass that follows the tilt of a phone, with sharpness that adapts to the device |
 | [Neon Relay](examples/relay) | `rook run examples/relay` | A rhythm game with typed events, scheduled tasks, audio, and a perfect-run replay |

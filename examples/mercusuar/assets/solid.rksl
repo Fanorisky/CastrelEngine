@@ -1,0 +1,37 @@
+// Paint and light were baked into the corners. The two texture coordinates carry them as whole numbers.
+import "night.rksl"
+
+shader Solid {
+    uniform lamp: Vec3
+    uniform aim: Vec2
+    uniform power: Float = 1
+    uniform flash: Float = 0
+    uniform dawn: Float = 0
+    instance warm: Float = 1
+    varying paint: Vec3
+    varying light: Vec3
+    varying glow: Float
+
+    vertex fn main(input: SurfaceVertex) -> Vec3 {
+        let a = input.uv.x * 32
+        paint = pow(Vec3(floor(a / 65536), mod(floor(a / 256), 256), mod(a, 256)) / 255, Vec3(2.2))
+        let b = input.uv.y * 32
+        glow = mod(b, 8) / 7
+        let root = Vec3(floor(b / 131072), mod(floor(b / 1024), 128), mod(floor(b / 8), 128)) / 127
+        light = root * root * 4
+        return input.position
+    }
+
+    fragment fn main(input: SurfaceInput) -> Vec4 {
+        let p = input.position
+        let n = normalize(input.normal)
+        let toLamp = normalize(lamp - p)
+        let hit = Night.beam(p.xz, lamp, aim) * power
+        var color = paint * light * mix(0.62, 0.35, dawn)
+        color += paint * Vec3(1, 0.82, 0.52) * hit * (0.3 + max(dot(n, toLamp), 0)) * 1.35
+        color += paint * Vec3(0.75, 0.85, 1) * flash * (0.35 + max(dot(n, Vec3(-0.4, 0.8, 0.45)), 0))
+        color += paint * dawn * (Vec3(0.2, 0.21, 0.29) + Vec3(1.2, 0.62, 0.36) * max(dot(n, Vec3(0.62, 0.42, -0.66)), 0))
+        color += Vec3(2.6, 1.05, 0.26) * glow * warm
+        return Vec4(Night.film(Night.fog(color, length(p - input.eye), dawn, flash)), 1)
+    }
+}
