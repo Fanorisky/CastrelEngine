@@ -4,6 +4,22 @@ const tree = 'https://github.com/Fanorisky/CastrelEngine/tree/main/examples/'
 
 // `keys` become on-screen buttons on touch devices.
 export const games = {
+  lentera: {
+    title: 'Lentera', kind: '2D light and shadow', ratio: '16 / 9',
+    text: 'Amber is solid in the light, violet only in the dark. Carry a swinging lantern through a cave where rocks throw soft shadows and hot air bends the view.',
+    alt: 'A small figure with a glowing lantern in a dark cave, with long soft shadows behind the rocks',
+    help: 'Arrow keys and Space, X to throw the lantern, Esc to switch effects',
+    keys: [],
+    run: 'rook run examples/lentera', source: tree + 'lentera', guide: '/guide/lighting-2d.html'
+  },
+  bottle: {
+    title: 'Bottle', kind: 'Glass and liquid', ratio: '9 / 16',
+    text: 'Shake it, tip it over or turn it with two fingers. One shader traces the light through glass and liquid, and the picture adapts its sharpness to the device.',
+    alt: 'A glass bottle half full of glowing amber liquid that sways',
+    help: 'Drag it, turn it with Q and E',
+    keys: [['KeyQ', '↺', 'Turn left'], ['KeyE', '↻', 'Turn right']],
+    run: 'rook run examples/bottle', source: tree + 'bottle'
+  },
   cloudstep: {
     title: 'Cloudstep Observatory', kind: '3D scene', ratio: '880 / 520',
     text: 'A glTF scene of 153 nodes with PBR materials, shadows, particles and bloom.',
@@ -35,6 +51,22 @@ export const games = {
     help: 'Arrow keys to orbit, Space to stop the spin',
     keys: orbit,
     run: 'rook run examples/citadel.rook', source: tree.replace('tree', 'blob') + 'citadel.rook'
+  },
+  nightmarket: {
+    title: 'Night Market', kind: 'Four players', ratio: '26 / 15',
+    text: 'Light the lanterns before the ghosts catch you. Alone it runs in the browser. With the server from the repository, up to four play together.',
+    alt: 'A night market seen from above with lit lanterns and four ghosts',
+    help: 'Enter to start, arrow keys to walk, L to change the language',
+    keys: [],
+    run: 'rook run examples/nightmarket', source: tree + 'nightmarket', guide: '/guide/multiplayer.html'
+  },
+  swarm: {
+    title: 'Swarm', kind: 'GPU kernels', ratio: '16 / 9',
+    text: 'A hundred thousand sparks chase the pointer. The graphics card moves and draws them all.',
+    alt: 'A glowing swarm of tiny sparks curling through the dark',
+    help: 'Hold the mouse button or a finger to lead the swarm',
+    keys: [],
+    run: 'rook run examples/swarm', source: tree + 'swarm', guide: '/guide/shaders-kernels.html'
   },
   workshop: {
     title: 'Castrel Workshop', kind: 'UI tools', ratio: '880 / 520',

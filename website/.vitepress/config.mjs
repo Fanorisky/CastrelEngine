@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import rookGrammar from './rook-grammar.mjs'
+import rookGrammar, { rksl } from './rook-grammar.mjs'
 
 const apiModules = JSON.parse(readFileSync(path.resolve('.vitepress/generated/api-index.json'), 'utf8'))
 
@@ -14,6 +14,7 @@ const guide = [
     { text: 'Installation', link: '/guide/installation' },
     { text: 'Quick start', link: '/guide/quick-start' },
     { text: 'Your first game', link: '/guide/first-game' },
+    { text: 'Your first phone game', link: '/guide/phone-game' },
     { text: 'Projects and commands', link: '/guide/project' },
     { text: 'Rook for game code', link: '/guide/language' }
   ] },
@@ -36,11 +37,13 @@ const guide = [
     { text: 'Animation clips', link: '/guide/animation' },
     { text: 'Tweens and timelines', link: '/guide/tweens' },
     { text: 'Tile maps', link: '/guide/tiles' },
+    { text: 'Levels from Tiled and LDtk', link: '/guide/level-editors' },
     { text: '2D camera', link: '/guide/camera' },
     { text: 'Collisions', link: '/guide/collisions' },
+    { text: 'Pathfinding', link: '/guide/pathfinding' },
     { text: 'Text and fonts', link: '/guide/text' },
-    { text: 'Shaders', link: '/guide/shaders' },
-    { text: '2D particles', link: '/guide/particles' }
+    { text: '2D particles', link: '/guide/particles' },
+    { text: 'Light and shadow', link: '/guide/lighting-2d' }
   ] },
   { text: 'Input', collapsed: false, items: [
     { text: 'Keyboard and mouse', link: '/guide/keyboard-mouse' },
@@ -52,7 +55,8 @@ const guide = [
     { text: 'User interface', link: '/guide/ui' },
     { text: 'Controls', link: '/guide/ui-controls' },
     { text: 'Layout and themes', link: '/guide/ui-layout' },
-    { text: 'Sound and music', link: '/guide/audio' }
+    { text: 'Sound and music', link: '/guide/audio' },
+    { text: 'Several languages', link: '/guide/localization' }
   ] },
   { text: '3D graphics', collapsed: false, items: [
     { text: 'Your first 3D scene', link: '/guide/3d-start' },
@@ -67,6 +71,16 @@ const guide = [
     { text: '3D math', link: '/guide/3d-math' },
     { text: '3D without a scene', link: '/guide/3d-low-level' }
   ] },
+  { text: 'Shaders', collapsed: false, items: [
+    { text: 'Write a shader', link: '/guide/shaders' },
+    { text: 'Shaders in depth', link: '/guide/shaders-advanced' },
+    { text: 'Kernels', link: '/guide/shaders-kernels' },
+    { text: 'RKSL reference', link: '/guide/rksl' }
+  ] },
+  { text: 'Online', collapsed: false, items: [
+    { text: 'Networking', link: '/guide/networking' },
+    { text: 'Multiplayer', link: '/guide/multiplayer' }
+  ] },
   { text: 'Quality', collapsed: false, items: [
     { text: 'Tests and replays', link: '/guide/testing' },
     { text: 'Debugging and hot reload', link: '/guide/debugging' },
@@ -78,10 +92,20 @@ const guide = [
     { text: 'Desktop', link: '/guide/desktop' },
     { text: 'Web', link: '/guide/web' },
     { text: 'Android', link: '/guide/android' },
+    { text: 'Release on Google Play', link: '/guide/android-release' },
+    { text: 'Java and Kotlin', link: '/guide/android-java' },
+    { text: 'Release checklist', link: '/guide/checklist' },
     { text: 'Packages', link: '/guide/packages' },
     { text: 'Plugins', link: '/guide/plugins' }
   ] },
+  { text: 'Look up', collapsed: false, items: [
+    { text: 'Recipes', link: '/guide/recipes' },
+    { text: 'Commands', link: '/guide/commands' },
+    { text: 'rook.json', link: '/guide/manifest' },
+    { text: 'Questions and answers', link: '/guide/faq' }
+  ] },
   { text: 'More', collapsed: false, items: [
+    { text: 'How Castrel works', link: '/guide/how-it-works' },
     { text: 'Example games', link: '/guide/example-games' },
     { text: 'Neon Relay walkthrough', link: '/reference/relay' },
     { text: 'Engine guide', link: '/reference/engine-guide' },
@@ -96,7 +120,7 @@ export default defineConfig({
   base,
   lang: 'en-US',
   srcExclude: ['README.md'],
-  markdown: { languages: [rookGrammar] },
+  markdown: { languages: [rookGrammar, rksl] },
   cleanUrls: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: base + 'generated/castrel.svg' }],

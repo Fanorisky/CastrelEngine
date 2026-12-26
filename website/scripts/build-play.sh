@@ -38,6 +38,10 @@ pack relay "Neon Relay" "$games/relay" "$games/relay/assets/."
 pack citadel "Citadel" "$games/citadel.rook"
 pack cloudstep "Cloudstep Observatory" "$games/gltf-gallery" "$games/gltf-gallery/assets/."
 pack workshop "Castrel Workshop" "$games/workshop" "$games/workshop/assets/."
+pack lentera "Lentera" "$games/lentera" "$games/lentera/assets/."
+pack bottle "Bottle" "$games/bottle" "$games/bottle/assets/."
+pack nightmarket "Night Market" "$games/nightmarket" "$games/nightmarket/assets/."
+pack swarm "Swarm" "$games/swarm" "$games/swarm/assets/."
 for source in "$site"/samples/*.rook; do
     id=$(basename "$source" .rook)
     assets=

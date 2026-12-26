@@ -64,8 +64,6 @@ rook run demo --headless --frames 120 --screenshot shot.png
 
 `--headless` turns off the window, sound and waiting between frames, so a minute of play takes seconds. Without `--frames`, it stops after one frame. The screenshot shows the last frame at canvas size.
 
-Add `--target android` or `--target web` to run the tests [on a phone or in a browser](/guide/platforms#test-on-the-real-thing).
-
 ## Replays
 
 A replay is a text file with the input for each frame. Each line starts with a frame number and lists **everything** held from then on. A number alone means nothing is held.
@@ -97,7 +95,7 @@ rook run examples/moonkeep --headless --frames 550 \
 | `mouse=120,80` | Pointer position on the canvas |
 | `touch0=40,140` to `touch9=...` | Fingers. A finger missing from the next line is lifted |
 | `tilt=0.2,1,0` | The [pull on the device](/guide/touch#tilt-and-shake) in x, y and z. It stays until the next entry |
-| `message=ads:reward` | A message from an [Android bridge](/guide/android#java-and-kotlin), with `%XX` for special characters |
+| `message=ads:reward` | A message from an [Android bridge](/guide/android-java), with `%XX` for special characters |
 | `wheelup`, `wheeldown` | One step of the wheel |
 | `pad0_a`, `pad0_leftx=0.8` | Buttons and sticks of a gamepad |
 | `text=Hi%20there` | Typed text, with `%XX` for special characters |

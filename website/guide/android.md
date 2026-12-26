@@ -1,6 +1,8 @@
 # Android builds
 
-Castrel builds a signed APK with one command. You need the Android SDK and Java, but no Android Studio project, Gradle or NDK. Only games with [Kotlin or Android libraries](#java-and-kotlin) use Gradle, which downloads itself.
+Castrel builds a signed APK with one command. You need the Android SDK and Java, but no Android Studio project, Gradle or NDK. Only games with [Kotlin or Android libraries](/guide/android-java) use Gradle, which downloads itself.
+
+New to phone games? [From an idea to Google Play](/guide/phone-game) builds a whole one step by step.
 
 ## Set up once
 
@@ -58,19 +60,7 @@ As on a computer, some changes need a restart, such as a new class or function. 
 }
 ```
 
-| Field | Meaning | Default |
-| --- | --- | --- |
-| `id` | Unique app ID. It can never change after publishing | `org.castrel.NAME` |
-| `label` | Name under the icon | Project name |
-| `versionCode` | Whole number. Raise it for every update | 1 |
-| `versionName` | Version shown to players | Project version |
-| `icon` | Square PNG of 192 pixels or more | SDL logo |
-| `iconBackground` | Color such as `"#1a1a2e"` behind the icon. Launchers then cut it into their own shape | None |
-| `meta` | Names and values for `<meta-data>` in the manifest, as some libraries ask for | None |
-| `orientation` | `"landscape"`, `"portrait"` or `"any"` | `"landscape"` |
-| `permissions` | Android permissions, such as `"VIBRATE"` or `"INTERNET"` | None |
-| `bridges`, `dependencies` | [Java and Kotlin](#java-and-kotlin) | None |
-| `abis` | Processor types, such as `"arm64-v8a"` | All in the runtime |
+The [`rook.json` reference](/guide/manifest#android) lists every field, such as `iconBackground`, `abis` and `meta`.
 
 ## Make the game fit a phone
 
@@ -83,121 +73,11 @@ As on a computer, some changes need a restart, such as a new class or function. 
 
 ## Release
 
-Create a key once and keep it safe. Without it you cannot update your game.
-
-```sh
-mkdir -p ~/keys
-keytool -genkeypair -keystore ~/keys/demo.jks -alias demo \
-  -keyalg RSA -keysize 4096 -validity 10000
-```
-
-Pass it through environment variables. Passwords do not belong in `rook.json` or in Git.
-
-```sh
-export CASTREL_ANDROID_KEYSTORE=$HOME/keys/demo.jks
-export CASTREL_ANDROID_KEY_ALIAS=demo
-export CASTREL_ANDROID_KEYSTORE_PASSWORD=...
-rook build demo --target android --release
-```
-
-## Google Play
-
-Google Play expects an `.aab` file. Give the output that ending, and use the same key.
-
-```sh
-rook build demo --target android --release -o demo.aab
-```
-
-Raise `versionCode` for every upload. Phones only download the libraries for their own processor.
+A release is signed with your own key. `rook build demo --target android --release` makes an APK, and adding `-o demo.aab` makes the bundle for Google Play. [Release on Google Play](/guide/android-release) goes through every step.
 
 ## Java and Kotlin
 
-Ads, purchases and sign-in come as Android libraries. A bridge connects them to the game with short texts. Write a class in the game's `android/java` folder:
-
-```java
-// android/java/com/example/demo/Phone.java
-package com.example.demo;
-
-import android.content.Intent;
-import org.castrel.CastrelBridge;
-
-public class Phone extends CastrelBridge {
-    @Override
-    public void call(String name, String data) {
-        if (!name.equals("share")) return;
-        Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TEXT, data);
-        activity().startActivityForResult(Intent.createChooser(intent, null), 1);
-    }
-
-    @Override
-    public void onActivityResult(int request, int result, Intent data) {
-        if (request == 1) send("share closed");
-    }
-}
-```
-
-Name it in `rook.json`:
-
-```json
-"platforms": { "android": { "bridges": { "phone": "com.example.demo.Phone" } } }
-```
-
-The game calls it and reads the answers:
-
-```rook
-import game
-import game.android as android
-
-class Share extends App {
-    var note: String = "S TO SHARE"
-
-    override fn update(dt: Float) {
-        if pressed("s") && !android.call("phone", "share", "I won!") { this.note = "NOT HERE" }
-        for message in android.messages("phone") { this.note = message }
-    }
-
-    override fn draw() {
-        clear(0x171633)
-        text(this.note, 20, 80, 0xffffff, 2)
-    }
-}
-
-fn main() { run(Share(), 320, 180, "Share", 3) }
-```
-
-- `call` returns at once, and Android runs it soon after on its main thread. Without the bridge, as on a computer, it does nothing and returns `false`. `android.available("phone")` tells whether it is there.
-- `send` works from any thread. Messages wait until the game reads them, also while it is in the background.
-- Override `onCreate`, `onStart`, `onResume`, `onPause`, `onStop`, `onDestroy`, `onNewIntent`, `onActivityResult` or `onRequestPermissionsResult` as needed. `activity()` is the Android activity.
-- In a [replay](/guide/testing#touch-and-other-input), `message=phone:share%20closed` stands in for the phone, so that you can test rewards on a computer.
-
-The [bridge example](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/bridge) shares text and shows a notification.
-
-### What goes in the android folder
-
-| Files | How the game is built |
-| --- | --- |
-| `java/**/*.java`, `libs/*.jar` | As before, without Gradle |
-| `kotlin/**/*.kt`, `libs/*.aar`, `res/`, `AndroidManifest.xml` or `dependencies` in `rook.json` | With Gradle |
-
-The commands stay the same. Gradle downloads itself and the libraries on the first build, which takes a few minutes. The NDK is never needed.
-
-```json
-"platforms": {
-  "android": {
-    "meta": { "com.google.android.gms.ads.APPLICATION_ID": "ca-app-pub-0000000000000000~0000000000" },
-    "dependencies": ["com.google.android.gms:play-services-ads:24.0.0"]
-  }
-}
-```
-
-Android merges your `AndroidManifest.xml` into the one of the game, so it only holds what you add.
-
-To continue in Android Studio, write the whole project to a new folder:
-
-```sh
-rook build demo --target android -- --project demo-studio
-```
+A [bridge](/guide/android-java) connects the game to Android code, for example for ads, purchases, sign-in, sharing and notifications.
 
 ## Machine code and plugins
 
@@ -209,6 +89,16 @@ rook build demo --target android --native --release -o demo.aab
 ```
 
 [Native plugins](/guide/plugins) are compiled in the same way. Add `--trust-plugins`, with or without `--native`, because their code runs with the rights of your game.
+
+On a phone with a 64-bit processor, both ways are close. One run of three small tests on a phone with a PowerVR GE8320 took this long, in milliseconds:
+
+| Test | Without `--native` | With `--native -O3` |
+| --- | ---: | ---: |
+| Function calls | 37 | 27 |
+| Arrays | 120 | 133 |
+| Objects | 7 | 4 |
+
+Measure your own game before you decide.
 
 ## Read the log
 

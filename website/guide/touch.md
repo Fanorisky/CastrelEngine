@@ -161,4 +161,4 @@ class Marble extends App {
 fn main() { run(Marble(), 320, 180, "Marble", 3) }
 ```
 
-The directions follow the screen when it rotates. Android phones have the sensor and need no permission for it. Desktops and browsers always give 0, 1, 0, so offer another control there.
+The directions follow the screen when it rotates. Android phones have the sensor and need no permission for it. The browsers of Android phones have it too, on pages served over `https://`. Desktops and iPhones always give 0, 1, 0, so offer another control there. `motion.available()` tells whether the values are real.
