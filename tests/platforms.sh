@@ -18,7 +18,7 @@ peer() {
     openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 \
         -subj "/CN=$1" -addext "subjectAltName=IP:$1" 2> /dev/null
     openssl s_server -quiet -accept 8443 -key key.pem -cert cert.pem -www &
-    printf 'https://%s:8443/ | certificate\nhttps://github.com/ | status 200\n' "$1" \
+    printf 'https://%s:8443/ | Certificate verification failed\nhttps://github.com/ | status 200\n' "$1" \
         > game/assets/network.txt
 }
 
