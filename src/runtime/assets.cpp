@@ -17,7 +17,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Decoded =
     std::variant<castrel::Bitmap, Audio::Clip, Fonts::Font, Documents::Data, castrel::ModelData,
-                 castrel::rksl::Shader>;
+                 castrel::rksl::Shader, std::string>;
 using Key = std::pair<Assets::Kind, fs::path>;
 
 // A missing file has the default stamp.
@@ -61,6 +61,13 @@ bool validText(std::string_view text) {
     return true;
 }
 
+std::string decodeText(const fs::path& path) {
+    auto text = readFile(path);
+    if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
+    if (!validText(text)) throw std::runtime_error("asset is not UTF-8 text: " + path.string());
+    return text;
+}
+
 Decoded decode(const Key& key, const fs::path& root, const std::function<void(const fs::path&)>& visit = {}) {
     auto& [kind, path] = key;
     switch (kind) {
@@ -75,6 +82,8 @@ Decoded decode(const Key& key, const fs::path& root, const std::function<void(co
         return Documents::decode(path);
     case Assets::Mesh:
         return castrel::readModel(path, root, visit);
+    case Assets::Text:
+        return decodeText(path);
     case Assets::Shader:
         return castrel::rksl::load(readFile(path), path.lexically_relative(root).generic_string(),
                                    [&](const std::string& name) {
@@ -166,6 +175,16 @@ struct Assets::Storage {
     castrel::Shading& shading;
     SceneFactory scene;
     int64_t next = 1;
+    struct Document {
+        std::string text;
+        int64_t version;
+    };
+    std::map<int64_t, Document> texts;
+    const Document& document(int64_t handle) const {
+        auto it = texts.find(handle);
+        if (it == texts.end()) throw std::runtime_error("invalid text asset");
+        return it->second;
+    }
     std::map<Key, int64_t> paths;
     std::map<int64_t, Record> assets;
     Workers workers;
@@ -203,6 +222,12 @@ struct Assets::Storage {
                 stamps.emplace(path, stamp(path));
             handle = scene().upload(std::move(model), old);
             record.dependencies = std::move(stamps);
+            break;
+        }
+        case Text: {
+            handle = old ? old : record.id;
+            auto& entry = texts[handle];
+            entry = {std::get<std::string>(std::move(result)), entry.version + 1};
             break;
         }
         case Shader: {
@@ -258,6 +283,9 @@ struct Assets::Storage {
             case Shader:
                 shading.release(handle);
                 break;
+            case Text:
+                texts.erase(handle);
+                break;
             }
         }
         paths.erase(record.key);
@@ -276,10 +304,13 @@ const fs::path& Assets::root() const {
     return store->root;
 }
 std::string Assets::readText(const std::string& name) const {
-    auto text = readFile(resolve(name));
-    if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
-    if (!validText(text)) throw std::runtime_error("asset is not UTF-8 text: " + name);
-    return text;
+    return decodeText(resolve(name));
+}
+const std::string& Assets::text(int64_t handle) const {
+    return store->document(handle).text;
+}
+int64_t Assets::version(int64_t handle) const {
+    return store->document(handle).version;
 }
 fs::path Assets::resolve(const fs::path& name) const {
     auto path = fs::weakly_canonical(store->root / name);
@@ -291,7 +322,7 @@ fs::path Assets::resolve(const fs::path& name) const {
 }
 
 int64_t Assets::load(int64_t kind, const std::string& path, bool async) {
-    if (kind < Texture || kind > Shader) throw std::runtime_error("unknown asset kind");
+    if (kind < Texture || kind > Text) throw std::runtime_error("unknown asset kind");
     Key key{Kind(kind), resolve(path)};
     if (auto it = store->paths.find(key); it != store->paths.end()) {
         auto& existing = store->get(it->second);
@@ -382,6 +413,8 @@ int Assets::refresh(std::ostream* log) {
         if (loaded) ++changed;
         if (!log) continue;
         auto name = record.key.second.lexically_relative(store->root).generic_string();
+        // The reader of a text reports whether it accepted the new version.
+        if (loaded && record.key.first == Text) continue;
         if (loaded)
             *log << "[castrel] reloaded " << name << std::endl;
         else

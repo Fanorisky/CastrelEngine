@@ -11,7 +11,7 @@
 namespace rook {
 class Assets {
   public:
-    enum Kind { Texture, Sound, Music, Font, Json, Mesh, Shader };
+    enum Kind { Texture, Sound, Music, Font, Json, Mesh, Shader, Text };
     using SceneFactory = std::function<castrel::Scene&()>;
     Assets(const std::filesystem::path& directory, castrel::Canvas&, Audio&, Fonts&, Documents&,
            castrel::Shading&, SceneFactory);
@@ -19,6 +19,9 @@ class Assets {
     std::filesystem::path resolve(const std::filesystem::path& relative) const;
     const std::filesystem::path& root() const;
     std::string readText(const std::string& path) const;
+    // The text of a permanent asset, and a number that grows when its file changes.
+    const std::string& text(int64_t handle) const;
+    int64_t version(int64_t handle) const;
     int64_t permanent(Kind kind, const std::string& path);
     int64_t load(int64_t kind, const std::string& path, bool async);
     bool ready(int64_t id);

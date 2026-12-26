@@ -28,6 +28,7 @@ const summaries = {
   'game.sprites': 'Sprite atlases, regions and animation.',
   'game.state': 'Scene stacks, state machines and timing utilities.',
   'game.system': 'Platform, languages, clipboard, links and vibration.',
+  'game.tables': 'Rows of JSON files as structs, checked while compiling.',
   'game.tasks': 'Cooperative tasks and scheduling.',
   'game.text': 'Font loading and text rendering.',
   'game.tiles': 'Tile sets and tile layers.',
@@ -57,7 +58,7 @@ async function walk(dir) {
   return files
 }
 
-function compact(s) { return s.replace(/\s+/g, ' ').trim() }
+function compact(s) { return s.replace(/\s+/g, ' ').replace(/: __rook_\w+/g, '').trim() }
 function slug(s) { return s.replace(/\./g, '-') }
 function parse(source, file) {
   // Preserve offsets and newlines while hiding strings and comments from brace matching.
@@ -72,6 +73,7 @@ function parse(source, file) {
   function description(i) {
     const before = source.slice(0, i).split('\n')
     before.pop()
+    if (/^\s*@asset\(/.test(before.at(-1))) before.pop()
     const lines = []
     while (before.length && /^\s*\/\//.test(before.at(-1))) {
       lines.unshift(before.pop().replace(/^\s*\/\/\s?/, '').trim())

@@ -24,6 +24,7 @@ const guide = [
     { text: 'Scene graph', link: '/guide/nodes' },
     { text: 'Window and display', link: '/guide/window' },
     { text: 'Assets', link: '/guide/assets' },
+    { text: 'Data tables', link: '/guide/tables' },
     { text: 'Save data', link: '/guide/save-data' },
     { text: 'Signals', link: '/guide/signals' },
     { text: 'Timers and coroutines', link: '/guide/timers' },

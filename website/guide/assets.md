@@ -143,7 +143,7 @@ Do not use anything a manager loaded, including music and JSON, after it was cle
 
 ## Read a JSON file
 
-Use JSON for levels, dialog and balance values. A path that starts with `/` reaches into nested data. The last argument is returned when the value is missing or has another type.
+For lists of items, enemies or levels, use a [data table](/guide/tables), which is checked before the game runs. For other JSON, read single values by their path. A path that starts with `/` reaches into nested data. The last argument is returned when the value is missing or has another type.
 
 ```json
 { "name": "Harbor", "start": { "x": 40, "y": 96 }, "enemies": [3, 5, 8] }
@@ -161,4 +161,4 @@ let first = level.getInt("/enemies/0", 1)
 
 ## See changes while the game runs
 
-With `rook run --watch`, changed images, sounds, fonts and shaders are replaced in the running game. If the new file is broken, the old one stays and the terminal says why.
+With `rook run --watch`, changed images, sounds, fonts, shaders and data tables are replaced in the running game. If the new file is broken, the old one stays and the terminal says why.
