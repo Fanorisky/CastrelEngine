@@ -424,6 +424,100 @@ fn main() { run(Demo(), 8, 8, "tables", 1) }
         "[castrel] reloaded items.json"], Path("log").read_text()
 
 
+def packs():
+    def read(path):
+        data = Path(path).read_bytes()
+        assert data[:4] == b"CSTL"
+        start = 8 + int.from_bytes(data[4:8], "little")
+        return json.loads(data[8:start]), data[start:]
+
+    def write(path, index, content=b"", length=None):
+        head = json.dumps(index).encode()
+        Path(path).write_bytes(b"CSTL" + (len(head) if length is None else length).to_bytes(4, "little") + head + content)
+
+    Path("demo/src").mkdir(parents=True)
+    assets = Path("demo/assets")
+    (assets / "sub").mkdir(parents=True)
+    Path("demo/rook.json").write_text('{"name": "demo", "entry": "src/main.rook", "dependencies": {}}')
+    Path("demo/src/main.rook").write_text("""import game
+import game.assets as assets
+import game.audio as audio
+import game.graphics as gfx
+fn main() {
+    window(8, 8, "packs", 1)
+    for name in ["a.txt", "sub/b.txt", "c.txt"] { print(assets.readText(name)) }
+    print(gfx.imageWidth(texture("tile.png")))
+    let music = audio.stream("song.wav")
+    let voice = music.play()
+    voice.seek(1.0)
+    present()
+}
+""")
+    for name, text in (("a.txt", "one"), ("sub/b.txt", "same"), ("c.txt", "same")):
+        (assets / name).write_text(text)
+    Image.new("RGBA", (3, 1)).save(assets / "tile.png")
+    shutil.copy(repo / "examples/moonkeep/assets/nocturne.wav", assets / "song.wav")
+    (assets / "look.rksl").write_text(
+        "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }")
+    flags = ["--headless", "--frames", 2]
+    run(rook, "bundle", "demo", "-o", "v1")
+    assert sorted(path.name for path in Path("v1").iterdir() if path.name != "lib") == ["demo", "game.pak"]
+    index, content = read("v1/game.pak")
+    names = [entry[0] for entry in index]
+    assert names == sorted(names) and "assets/sub/b.txt" in names, names
+    assert content.count(b"same") == 1, "equal files are stored once"
+    assert run("v1/demo", *flags).stdout == "one\nsame\nsame\n3\n"
+    run(rook, "bundle", "demo", "-o", "again")
+    assert Path("again/game.pak").read_bytes() == Path("v1/game.pak").read_bytes()
+
+    # Only changes enter a patch, and the next patch builds on the one before.
+    (assets / "a.txt").write_text("two")
+    run(rook, "bundle", "demo", "-o", "p1", "--patch", "v1/game.pak")
+    assert [entry[0] for entry in read("p1/game1.pak")[0]] == ["assets/a.txt"]
+    shutil.copytree("v1", "player")
+    shutil.copytree("p1", "player", dirs_exist_ok=True)
+    assert run("player/demo", *flags).stdout.startswith("two\nsame\n")
+    (assets / "c.txt").unlink()
+    (assets / "new.txt").write_text("new")
+    run(rook, "run", "demo", *flags, code=1)
+    run(rook, "bundle", "demo", "-o", "p2", "--patch", "player/game.pak")
+    assert read("p2/game2.pak")[0][1:] == [["assets/c.txt", -1]] and not Path("p2/game1.pak").exists()
+    shutil.copytree("p2", "player", dirs_exist_ok=True)
+    assert "c.txt" in run("player/demo", *flags, code=1).stderr
+    unchanged = run(rook, "bundle", "demo", "-o", "p3", "--patch", "player/game.pak")
+    assert "No asset changed" in unchanged.stdout and not list(Path("p3").glob("*.pak"))
+
+    # A folder lies on top of every pack.
+    Path("player/assets").mkdir()
+    for name in ("a.txt", "c.txt"):
+        Path("player/assets", name).write_text("folder")
+    assert run("player/demo", *flags).stdout.startswith("folder\nsame\nfolder\n")
+
+    good = Path("v1/game.pak").read_bytes()
+    size = len(content)
+    for damaged, message in [
+        (b"", "no index"), (b"CSTL", "no index"), (good[:20], "index is cut off"), (good[:-1], "outside the file"),
+        ((["x"],), "index is invalid"), (([["assets/a.txt", "3"]],), "index is invalid"),
+        (([["assets/a.txt", 3.5]],), "index is invalid"), (([["assets/a.txt", 3, -1]],), "index is invalid"),
+        (([["assets/a.txt", -2]],), "outside the file"), (([["assets/a.txt", size + 1]],), "outside the file"),
+        (([["assets/a.txt", 3, 0, size - 2]],), "outside the file"),
+        (([["assets/a.txt", 3, 0, 2**63]],), "outside the file"),
+        (([["assets/a.txt", 2**62], ["assets/b.txt", 2**62]],), "outside the file"),
+        (([["assets/../a.txt", 1]],), "unsafe name"), (([["assets//etc/passwd", 1]],), "unsafe name"),
+        (([["assets/", 1]],), "unsafe name"), (([["assets/a.txt", 3, 1]],), "wrong checksum"),
+        (([], b"", 2**32 - 1), "index is cut off"),
+    ]:
+        if isinstance(damaged, bytes):
+            Path("v1/game.pak").write_bytes(damaged)
+        else:
+            write("v1/game.pak", damaged[0], *(damaged[1:] or [content]))
+        failed = run("v1/demo", *flags, code=1).stderr
+        assert "game.pak is damaged: " in failed and message in failed, (damaged[:1], failed)
+    assert "is not a pack" in run(rook, "bundle", "demo", "-o", "p4", "--patch", "v1/demo", code=1).stderr
+    (assets / "look.rksl").write_text("shader Broken {")
+    assert "look.rksl" in run(rook, "bundle", "demo", "-o", "p5", code=1).stderr
+
+
 def game():
     def play(*args):
         # Every run starts without a saved record.
@@ -472,7 +566,9 @@ def relay():
     bad = run(rook, "bundle", "out/relay.rbc", "-o", "assets/nested", code=1)
     assert "outside assets" in bad.stderr
     run(rook, "bundle", "out/relay.rbc", "-o", "game")
-    assert Path("game/assets/horizon.png").read_bytes() == Path("assets/horizon.png").read_bytes()
+    assert Path("game/game.pak").is_file() and not Path("game/assets").exists()
+    run(rook, "bundle", "out/relay.rbc", "-o", "loose", "--loose")
+    assert Path("loose/assets/horizon.png").read_bytes() == Path("assets/horizon.png").read_bytes()
     commands = ((rook, "run", project), (vm, "out/relay.rbc"), ("game/relay",))
     Path("idle.input").write_text("0 space\n1\n")
     Path("pause.input").write_text("0 space\n1\n3 p\n4\n42 p\n43\n")

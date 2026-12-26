@@ -19,7 +19,7 @@ def unpack(path):
     assert data[:4] == b"CSTL"
     offset = 8 + struct.unpack("<I", data[4:8])[0]
     files = {}
-    for name, size in json.loads(data[8:offset]):
+    for name, size, _ in json.loads(data[8:offset]):
         files[name] = data[offset:offset + size]
         offset += size
     assert offset == len(data)

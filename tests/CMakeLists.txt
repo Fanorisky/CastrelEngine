@@ -97,9 +97,10 @@ pkg_check_modules(SNDFILE QUIET IMPORTED_TARGET sndfile)
 pkg_check_modules(VORBISFILE QUIET IMPORTED_TARGET vorbisfile)
 if(SNDFILE_FOUND AND VORBISFILE_FOUND)
     add_executable(decoder_tests decoder.cpp ../src/runtime/decoder_sndfile.cpp
-        ../src/runtime/decoder_vorbisfile.cpp)
+        ../src/runtime/decoder_vorbisfile.cpp ../src/runtime/files.cpp)
     target_include_directories(decoder_tests PRIVATE ../src/runtime)
-    target_link_libraries(decoder_tests PRIVATE PkgConfig::SNDFILE PkgConfig::VORBISFILE)
+    target_link_libraries(decoder_tests PRIVATE PkgConfig::SNDFILE PkgConfig::VORBISFILE SDL3::SDL3
+        nlohmann_json::nlohmann_json)
     add_test(NAME decoder COMMAND decoder_tests
         ${CMAKE_CURRENT_SOURCE_DIR}/../examples/moonkeep/assets/chime.wav
         ${CMAKE_CURRENT_SOURCE_DIR}/cases/tone.ogg)
@@ -114,7 +115,7 @@ if(UNIX)
     set_tests_properties(platforms PROPERTIES TIMEOUT 120
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endif()
-foreach(suite template game relay graphics display input_api audio asset_watch tables)
+foreach(suite template game relay graphics display input_api audio asset_watch tables packs)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300

@@ -1,11 +1,10 @@
 #include "assets.hpp"
+#include "files.hpp"
 #include "images.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <deque>
-#include <fstream>
 #include <future>
-#include <iterator>
 #include <map>
 #include <ostream>
 #include <thread>
@@ -36,10 +35,7 @@ Stamp stamp(const fs::path& path) {
 }
 
 std::string readFile(const fs::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    std::string text{std::istreambuf_iterator<char>(file), {}};
-    if (!file.is_open() || file.bad()) throw std::runtime_error("cannot read " + path.string());
-    return text;
+    return castrel::files::read(path);
 }
 bool validText(std::string_view text) {
     for (size_t i = 0; i < text.size();) {
@@ -297,7 +293,9 @@ Assets::Assets(const fs::path& path, castrel::Canvas& canvas, Audio& audio, Font
                Documents& docs, castrel::Shading& shading, SceneFactory scene)
     : store(std::make_unique<Storage>(
           fs::weakly_canonical(fs::absolute(path.empty() ? fs::path("assets") : path)), canvas,
-          audio, fonts, docs, shading, std::move(scene))) {}
+          audio, fonts, docs, shading, std::move(scene))) {
+    castrel::files::mountBeside(store->root);
+}
 Assets::~Assets() = default;
 
 const fs::path& Assets::root() const {
@@ -315,7 +313,7 @@ int64_t Assets::version(int64_t handle) const {
 fs::path Assets::resolve(const fs::path& name) const {
     auto path = fs::weakly_canonical(store->root / name);
     auto rel = path.lexically_relative(store->root);
-    if (name.is_absolute() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(path))
+    if (name.is_absolute() || rel.empty() || *rel.begin() == ".." || !castrel::files::exists(path))
         throw std::runtime_error("asset unavailable: " + name.string() + " in " +
                                  store->root.string());
     return path;

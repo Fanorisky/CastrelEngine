@@ -189,21 +189,21 @@ done
 # Native mode embeds the C11 program directly in libmain.so.
 CASTREL_ASSETS_DST="$STAGE_PROJECT/app/src/main/assets/castrel"
 rm -rf "$CASTREL_ASSETS_DST"
-mkdir -p "$CASTREL_ASSETS_DST/assets"
+mkdir -p "$CASTREL_ASSETS_DST"
 
 if [[ "$MODE" == bytecode ]]; then
     cp "$CASTREL_GAME_STAGE/game.rbc" "$CASTREL_ASSETS_DST/game.rbc"
 fi
 
-if [[ -d "$GAME_DIR/assets" ]]; then
-    cp -a "$GAME_DIR/assets/." "$CASTREL_ASSETS_DST/assets/"
-fi
-(
-    cd "$CASTREL_ASSETS_DST/assets"
-    find . -type f | sed 's|^\./||' | LC_ALL=C sort
-) > "$CASTREL_ASSETS_DST/assets.txt"
-
-echo "Staged $(wc -l < "$CASTREL_ASSETS_DST/assets.txt") asset file(s) for $GAME_NAME"
+# The format is described in src/runtime/pack.hpp.
+python3 - "$GAME_DIR/assets" "$CASTREL_ASSETS_DST/game.pak" <<'PY'
+import json, pathlib, sys
+root, output = map(pathlib.Path, sys.argv[1:])
+files = sorted(path for path in root.rglob("*") if path.is_file())
+index = json.dumps([[f"assets/{path.relative_to(root).as_posix()}", path.stat().st_size] for path in files]).encode()
+output.write_bytes(b"CSTL" + len(index).to_bytes(4, "little") + index + b"".join(path.read_bytes() for path in files))
+print(f"Packed {len(files)} asset file(s)")
+PY
 
 GRADLE_TASK="${CASTREL_GRADLE_TASK:-assembleDebug}"
 APP_ID="${CASTREL_APPLICATION_ID:-org.castrel.${GAME_NAME//-/_}}"

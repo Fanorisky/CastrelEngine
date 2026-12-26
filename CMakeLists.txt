@@ -40,7 +40,7 @@ set(CASTREL_RKSL_SOURCES src/rksl/parse.cpp src/rksl/check.cpp src/rksl/evaluate
     src/rksl/optimize.cpp src/rksl/emit.cpp src/rksl/library.cpp src/rksl/artifact.cpp)
 add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.cpp src/runtime/audio.cpp
     src/runtime/decoder_${CASTREL_AUDIO_DECODER}.cpp
-    src/runtime/documents.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
+    src/runtime/documents.cpp src/runtime/files.cpp src/runtime/text.cpp src/runtime/images.cpp src/runtime/assets.cpp
     src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/effects.cpp
     src/graphics/geometry.cpp src/graphics/gltf.cpp src/graphics/scene.cpp src/graphics/pipeline.cpp
     src/graphics/compute.cpp src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
@@ -179,6 +179,15 @@ set(CASTREL_WEB_RUNTIME "" CACHE PATH "Output of tools/web-runtime.sh to include
 if(CASTREL_WEB_RUNTIME)
     install(DIRECTORY "${CASTREL_WEB_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/castrel/web")
 endif()
+
+# `rook bundle` starts this tool to put the assets into one file.
+add_executable(castrel_pack tools/pack/main.cpp)
+target_compile_features(castrel_pack PRIVATE cxx_std_20)
+target_compile_options(castrel_pack PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(castrel_pack PRIVATE castrel_rksl SDL3::SDL3 nlohmann_json::nlohmann_json)
+set_target_properties(castrel_pack PROPERTIES OUTPUT_NAME rook-pack
+    RUNTIME_OUTPUT_DIRECTORY "${ROOK_PLATFORM_TOOLS}")
+install(TARGETS castrel_pack RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 foreach(name moonkeep relay)
     add_executable(${name}_art EXCLUDE_FROM_ALL tools/${name}_art.cpp)

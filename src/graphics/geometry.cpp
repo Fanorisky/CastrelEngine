@@ -1,6 +1,6 @@
 #include "geometry.hpp"
+#include "../runtime/files.hpp"
 #include <charconv>
-#include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -162,10 +162,9 @@ struct ObjReader {
 } // namespace
 
 Geometry readObj(const std::filesystem::path& path) {
-    if (std::filesystem::file_size(path) > 64 * 1024 * 1024)
-        throw std::runtime_error("OBJ exceeds 64 MiB");
-    std::ifstream in(path);
-    if (!in) throw std::runtime_error("cannot open OBJ: " + path.string());
+    if (!files::exists(path)) throw std::runtime_error("cannot open OBJ: " + path.string());
+    if (files::size(path) > 64 * 1024 * 1024) throw std::runtime_error("OBJ exceeds 64 MiB");
+    std::istringstream in(files::read(path));
     ObjReader reader;
     std::string line;
     size_t number = 0;

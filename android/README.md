@@ -113,7 +113,7 @@ desktop build with `-DCASTREL_AUDIO_DECODER=vorbisfile` to test a game with this
 
 - A fatal runtime error opens a dialog with the message and Rook trace before the app closes. The dialog is shortened to fit the screen. The full text is in logcat.
 - `stdout` and `stderr` go to logcat under the `Castrel` tag, with `stderr` at error priority. SDL messages keep the `SDL/APP` tag. Read both with `adb logcat -s Castrel SDL/APP`.
-- Each launch copies the packaged assets to `castrel-app/assets` in internal storage and removes files that are no longer in the package. Saves are stored outside that directory and are kept.
+- Assets are read inside the package from `castrel/game.pak`, which is stored uncompressed. `castrel-app/assets` in internal storage holds only the files that `rook run --watch` sends, and each launch empties it. Saves are stored outside that directory and are kept.
 
 ## Building from source
 

@@ -1,5 +1,5 @@
 // Backend of `rook build|run --target android`: packs bytecode into the prebuilt runtime APK.
-#include "../platform.hpp"
+#include "../pack.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -362,24 +362,6 @@ void replace(std::string& in, const std::string& from, const std::string& to) {
     in.replace(at, from.size(), to);
 }
 
-void stageAssets(const fs::path& from, const fs::path& to) {
-    const auto names = assetNames(from);
-    for (auto& name : names) {
-        if (name.find_first_of("\r\n") != std::string::npos)
-            throw std::runtime_error("asset name contains a line break: " + name);
-        fs::create_directories((to / file(name)).parent_path());
-        if (isShader(file(name)))
-            write(to / file(name), shaderArtifact(from / file(name), "assets/" + name));
-        else
-            fs::copy_file(from / file(name), to / file(name));
-    }
-    fs::create_directories(to);
-    std::string lines;
-    for (auto& name : names)
-        lines += name + "\n";
-    write(to.parent_path() / "assets.txt", lines);
-}
-
 struct Signing {
     std::string keystore, alias, storePassword, keyPassword;
 };
@@ -429,7 +411,8 @@ std::string flag(int number, int value) {
 std::string bundleConfig() {
     // Libraries stay uncompressed and aligned to pages of 16 KiB in the packages of the store.
     const auto libraries = flag(1, 1) + flag(2, 2);
-    return field(1, field(2, "1.18.2")) + field(2, field(2, libraries));
+    return field(1, field(2, "1.18.2")) + field(2, field(2, libraries)) +
+           field(3, field(1, "**.pak"));
 }
 std::string nativeDirectories(const std::vector<std::string>& abis) {
     static const std::map<std::string, int> aliases{
@@ -452,6 +435,7 @@ void bundle(const Toolchain& tools, const Config& config, const Signing& key, co
                                                               : base / name);
     }
     fs::rename(work / "assets", base / "assets");
+    fs::rename(work / "stored/assets/castrel/game.pak", base / "assets/castrel/game.pak");
     fs::rename(work / "native/lib", base / "lib");
     for (auto& item : fs::directory_iterator(work / "native"))
         fs::rename(item.path(), base / "dex" / item.path().filename());
@@ -704,6 +688,7 @@ void writeGradle(const Toolchain& tools, const Config& config, const Sources& so
     fs::copy(work / "AndroidManifest.xml", main / "AndroidManifest.xml");
     fs::copy(work / "res", main / "res", all);
     fs::copy(work / "assets", main / "assets", all);
+    fs::copy(work / "stored/assets", main / "assets", all);
     fs::copy(work / "native/lib", main / "jniLibs", all);
     fs::copy_file(tools.runtime / "classes.jar", to / "app/libs/castrel.jar");
     for (auto* folder : {"java", "kotlin"})
@@ -823,7 +808,12 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         write(assets / "tests.txt", tests);
     }
     if (!project.value("native", false)) fs::copy_file(stage / "game.rbc", assets / "game.rbc");
-    stageAssets(file(project.at("assets").get<std::string>()), assets / "assets");
+    // Android reads the pack inside the package, so it stays uncompressed.
+    Pack pack;
+    pack.addAssets(file(project.at("assets").get<std::string>()));
+    const auto packed = work / "stored/assets/castrel";
+    fs::create_directories(packed);
+    pack.save(packed / "game.pak");
     if (fs::is_directory(tools.runtime / "licenses"))
         fs::copy(tools.runtime / "licenses", work / "assets/licenses");
     for (auto& abi : config.abis) {
@@ -878,6 +868,9 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     require({tools.jar, "--update", "--file", base, "--no-manifest", "--no-compress", "-C",
              text(work / "native"), "."},
             "adding the runtime");
+    require({tools.jar, "--update", "--file", base, "--no-manifest", "--no-compress", "-C",
+             text(work / "stored"), "assets"},
+            "adding the assets");
     require({tools.jar, "--update", "--file", base, "--no-manifest", "-C", text(work), "assets"},
             "adding the game");
     require({tools.tool("zipalign"), "-P", "16", "-f", "4", base, aligned}, "aligning");

@@ -1,9 +1,9 @@
 #include "text.hpp"
+#include "files.hpp"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -118,13 +118,12 @@ struct Fonts::Source {
 };
 
 Fonts::Font Fonts::decode(const std::filesystem::path& path) {
-    auto size = std::filesystem::file_size(path);
+    const auto size = castrel::files::size(path);
     if (size == 0 || size > 64 * 1024 * 1024) throw std::runtime_error("invalid font size");
     auto font = std::make_shared<Source>();
-    font->bytes.resize(size);
-    std::ifstream file(path, std::ios::binary);
-    if (!file.read(reinterpret_cast<char*>(font->bytes.data()), size) ||
-        FT_Init_FreeType(&font->library) ||
+    const auto bytes = castrel::files::read(path);
+    font->bytes.assign(bytes.begin(), bytes.end());
+    if (FT_Init_FreeType(&font->library) ||
         FT_New_Memory_Face(font->library, font->bytes.data(), FT_Long(size), 0, &font->face) ||
         FT_Select_Charmap(font->face, FT_ENCODING_UNICODE))
         throw std::runtime_error("cannot read Unicode font: " + path.string());
