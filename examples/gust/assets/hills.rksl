@@ -1,0 +1,16 @@
+// Hills behind the seed are green already.
+shader Hills {
+    uniform dry: Sampler2D
+    uniform lush: Sampler2D
+    uniform top: Float
+    uniform scroll: Float
+    uniform front: Float
+    uniform zoom: Float = 1
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let spot = input.position / zoom
+        let uv = Vec2((spot.x + scroll) / 2048, clamp((spot.y - top) / 420, 0.003, 0.997))
+        let old = sample(dry, uv)
+        let edge = spot.x + (old.r - old.b) * 420 + (spot.y - top) * 0.3
+        return mix(old, sample(lush, uv), smoothstep(front + 130, front - 130, edge))
+    }
+}

@@ -1,0 +1,36 @@
+import "valley.rksl"
+
+shader Flower {
+    buffer columns: [Valley.Column]
+    uniform sheet: Sampler2D
+    uniform camera: Vec2
+    uniform first: Int
+    uniform gap: Float = 19
+    varying at: Vec2
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let id = float(first + engine.instance)
+        let own = Valley.hash(id * 3.1 + 5)
+        let x = (id + own) * gap
+        let step = x / Valley.STEP
+        let left = columns[int(step)]
+        let right = columns[int(step) + 1]
+        let t = fract(step)
+        let life = mix(left.life, right.life, t)
+        let wind = mix(left.wind, right.wind, t)
+        // Every flower opens at its own moment, and overshoots a little.
+        let open = saturate((life - own * 0.6) * 2.5)
+        let grown = open * (1 + 0.35 * sin(open * 3.14159))
+        let size = (30 + 34 * Valley.hash(id * 5.3)) * grown
+        let up = 1 - input.uv.y
+        let bend = clamp(wind * 0.0028, -1.1, 1.1) + sin(engine.time * 1.4 + x * 0.02) * 0.09
+        // Meadows of one color that change slowly.
+        let kind = floor(mod(x * 0.0021 + Valley.hash(id * 9.7) * 2.6, 8))
+        at = Vec2((kind + clamp(input.uv.x, 0.02, 0.98)) / 8, input.uv.y)
+        let bare = step(26, abs(right.height - left.height))
+        let place = Vec2(x, mix(left.height, right.height, t) + 6 + bare * 2000)
+        return place + Vec2((input.uv.x - 0.5) * size * cos(bend) + sin(bend) * size * up, -cos(bend) * size * up) - camera
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 { return sample(sheet, at) }
+}

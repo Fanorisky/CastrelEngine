@@ -1,0 +1,17 @@
+// Leaves that open and lean with the wind.
+import noise
+
+shader Tree {
+    uniform sheet: Sampler2D
+    instance life: Float = 1
+    instance wind: Float = 0
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let up = 1 - input.uv.y
+        return input.position + Vec2((wind * 0.05 + sin(engine.time * 1.3) * 3) * up * up, 0)
+    }
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let shown = smoothstep(0, 0.12, life * 1.15 - noise.value(input.uv * 17))
+        let c = sample(sheet, input.uv)
+        return Vec4(c.rgb, c.a * shown)
+    }
+}

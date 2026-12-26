@@ -1,0 +1,374 @@
+namespace view
+// Draws the painted valley. The camera follows the seed.
+import air
+import garden
+import game
+import game.graphics as gfx
+import game.math as math
+import game.quality as quality
+import game.shader as shader
+import strings
+import three.effects as effects
+
+const GRASS_GAP = 6.5
+const FLOWER_GAP = 17.0
+
+// A thread of air that shows where the wind goes.
+class Thread {
+    var points: [Vec2]
+    var curl: Float
+    var age: Float = 0
+}
+
+class Petal {
+    var place: Vec2
+    var speed: Vec2
+    var color: Int
+    var turn: Float
+    var age: Float = 0
+}
+
+class View {
+    var garden: garden.Garden
+    var camera: Vec2 = Vec2(-100, 0)
+    var time: Float = 0
+    private var land: shader.Shader
+    private var grass: shader.Shader
+    private var flower: shader.Shader
+    private var hills: shader.Shader
+    private var tree: shader.Shader
+    private var columns: shader.Buffer
+    private var sky: Int
+    private var far: Int
+    private var mid: [Int]
+    private var near: [Int]
+    private var clouds: [Int]
+    private var trunk: Int
+    private var leaves: Int
+    private var bramble: Int
+    private var tower: Int
+    private var sails: Int
+    private var rocks: Int
+    private var flowers: Int
+    private var seed: Int
+    private var big: Int
+    private var brush: shader.Shader
+    private var threads: [Thread] = []
+    private var petals: [Petal] = []
+    private var front: Float = 0
+    private var sharp: quality.Adaptive = quality.Adaptive(0.5, 1)
+    private var target: [effects.RenderTarget] = []
+    private var made: Vec2 = Vec2()
+    private var width: Float = 1280
+    private var height: Float = 720
+    private var random: math.RandomStream = math.RandomStream(5)
+
+    constructor(garden: garden.Garden) {
+        this.garden = garden
+        this.land = shader.load("land.rksl")
+        this.grass = shader.load("grass.rksl")
+        this.flower = shader.load("flower.rksl")
+        this.hills = shader.load("hills.rksl")
+        this.tree = shader.load("tree.rksl")
+        this.columns = this.land.createBuffer(502, "columns")
+        this.sky = texture("sky.png")
+        this.far = texture("far.png")
+        this.mid = [texture("mid_dry.png"), texture("mid_lush.png")]
+        this.near = [texture("near_dry.png"), texture("near_lush.png")]
+        this.clouds = [texture("cloud1.png"), texture("cloud2.png"), texture("cloud3.png")]
+        this.trunk = texture("trunk.png")
+        this.leaves = texture("leaves.png")
+        this.bramble = texture("bramble.png")
+        this.tower = texture("mill.png")
+        this.sails = texture("sails.png")
+        this.rocks = texture("rocks.png")
+        this.flowers = texture("flowers.png")
+        this.seed = texture("seed.png")
+        this.big = texture("buds.png")
+        this.brush = shader.load("paint.rksl")
+    }
+
+    fn start() {
+        this.land.setTexture("soil", texture("soil.png"), true)
+        for part in [this.grass, this.flower] { part.setTexture("sheet", this.flowers, true) }
+        this.grass.setTexture("sheet", texture("tufts.png"), true)
+        for part in [this.land, this.grass, this.flower] { part.setBuffer("columns", this.columns) }
+        let all: [Float] = []
+        for i in 0..garden.COLUMNS + 2 { for value in [this.garden.heights[i], 0.0, 0.0] { all.push(value) } }
+        this.columns.write(all)
+        this.camera = this.goal()
+    }
+
+    private fn goal() -> Vec2 {
+        let seed = this.garden.seed
+        let floor = min(this.garden.ground(seed.x + 120), 600.0)
+        let y = (floor - 640) * 0.8 + (seed.y - 330) * 0.3
+        // At the end the tree makes room for the words.
+        let side = 0.4 + 0.3 * math.smoothstep(0, 3, this.garden.home)
+        return Vec2(max(seed.x - canvasWidth() * side, 0.0), clamp(y, -460, 120))
+    }
+
+    fn world(x: Float, y: Float) -> Vec2 { return Vec2(x, y) + this.camera }
+
+    fn puff(place: Vec2) {
+        if this.threads.length < 30 { this.threads.push(Thread([place], this.random.nextFloat() * 2 - 1)) }
+    }
+
+    fn burst(place: Vec2, count: Int, color: Int) {
+        for i in 0..count {
+            let a = this.random.nextFloat() * 6.283
+            let way = Vec2(cos(a), sin(a)) * (40 + this.random.nextFloat() * 190)
+            this.petals.push(Petal(place, way, color, this.random.nextFloat() * 6))
+        }
+    }
+
+    fn update(dt: Float) {
+        this.time += dt
+        this.camera += (this.goal() - this.camera) * min(dt * 3.2, 1.0)
+        let seed = this.garden.seed
+        this.front = max(this.front, seed.x + this.garden.home * 260)
+        let air = this.garden.air
+        let alive: [Thread] = []
+        for thread in this.threads {
+            thread.age += dt
+            let head = thread.points[thread.points.length - 1]
+            let wind = air.at(head.x, head.y)
+            // Some threads end in a curl.
+            let a = thread.curl * max(thread.age - 0.35, 0.0) * 3.4
+            let way = Vec2(wind.x * cos(a) - wind.y * sin(a), wind.x * sin(a) + wind.y * cos(a))
+            if thread.age < 1.1 { thread.points.push(head + way * (dt * 1.5)) }
+            if thread.points.length > 30 || thread.age >= 1.1 { thread.points.remove(0) }
+            if thread.points.length > 1 { alive.push(thread) }
+        }
+        this.threads = alive
+        let left: [Petal] = []
+        for petal in this.petals {
+            petal.age += dt
+            let wind = air.at(petal.place.x, petal.place.y)
+            petal.speed += (wind * 1.1 + Vec2(sin(petal.turn + petal.age * 3) * 36, 38) - petal.speed) * min(dt * 2.4, 1.0)
+            petal.place += petal.speed * dt
+            let floor = this.garden.ground(petal.place.x) - 6
+            if petal.place.y > floor && floor < 700 { petal.place.y = floor; petal.age += dt * 2 }
+            if petal.age < 5 { left.push(petal) }
+        }
+        this.petals = left
+        // Meadows in bloom give the wind something to carry.
+        if this.petals.length < 90 && this.random.nextFloat() < dt * 26 {
+            let x = this.camera.x + this.random.nextFloat() * canvasWidth()
+            let wind = air.at(x, this.garden.ground(x) - 30)
+            if this.garden.lifeAt(x) > 0.8 && wind.length() > 60 {
+                this.petals.push(Petal(Vec2(x, this.garden.ground(x) - 30), wind * 0.5 + Vec2(0, -70),
+                    [0xffd9e4, 0xfff4cf, 0xf6a5c0, 0xffffff][int(this.random.nextFloat() * 4)], this.random.nextFloat() * 6))
+            }
+        }
+    }
+
+    private fn feed() {
+        let g = this.garden
+        let first = int(clamp(this.camera.x / garden.STEP - 6, 0, garden.COLUMNS))
+        let last = int(clamp((this.camera.x + this.width) / garden.STEP + 8, 0, garden.COLUMNS + 1))
+        let values: [Float] = []
+        for i in first..last + 1 {
+            let high = g.heights[i]
+            let wind = g.air.at(i * garden.STEP, high - 24)
+            values.push(high)
+            values.push(g.life[i])
+            values.push(wind.x + wind.y * 0.2)
+        }
+        this.columns.write(values, first)
+    }
+
+    private fn stamp(image: Int, x: Float, y: Float, wide: Float, tall: Float, turn: Float = 0, pivotX: Float = 0, pivotY: Float = 0,
+        color: Int = 0xffffff, flip: Bool = false, cell: Int = 0, cells: Int = 1) {
+        gfx.push()
+        this.brush.setTexture("sheet", image, true)
+        this.brush.setFloat("cell", cell)
+        this.brush.setFloat("cells", cells)
+        this.brush.use()
+        castrelSprite(image, 0, 0, gfx.imageWidth(image), gfx.imageHeight(image), x, y, wide, tall, turn, pivotX, pivotY, flip, false, color, 1)
+        gfx.pop()
+    }
+
+    private fn picture(image: Int, x: Float, y: Float, scale: Float) {
+        this.stamp(image, x, y, gfx.imageWidth(image) * scale, gfx.imageHeight(image) * scale)
+    }
+
+    private fn back() {
+        let width = this.width
+        let height = this.height
+        let x = this.camera.x
+        let y = this.camera.y
+        this.stamp(this.sky, 0, 0, width, height)
+        for i in 0..5 {
+            let wide = width + 700
+            let at = (i * 437 + this.time * (5 + i % 3 * 2) - x * (0.03 + i % 3 * 0.015)) / wide
+            this.picture(this.clouds[i % 3], (at - floor(at)) * wide - 600, 14 + i * 61 % 150 - y * 0.12, 0.7 + i % 3 * 0.22)
+        }
+        let step = rest(x * 0.08, 2048)
+        for i in 0..3 { this.picture(this.far, i * 2048 - step, 205 - y * 0.16, 1) }
+        this.ridge(this.mid, 300 - y * 0.3, 0.2)
+        this.ridge(this.near, 425 - y * 0.5, 0.42)
+    }
+
+    private fn ridge(images: [Int], top: Float, depth: Float) {
+        gfx.push()
+        this.hills.setTexture("dry", images[0], true)
+        this.hills.setTexture("lush", images[1], true)
+        this.hills.setFloat("top", top)
+        this.hills.setFloat("scroll", this.camera.x * depth)
+        this.hills.setFloat("zoom", this.sharp.value())
+        this.hills.setFloat("front", this.front + 90 - this.camera.x)
+        this.hills.use()
+        rect(0, top, this.width, 420, 0xffffff)
+        gfx.pop()
+        rect(0, top + 418, this.width, max(this.height - top - 418, 0.0), 0x8f9a5c)
+    }
+
+    private fn tuft(gap: Float, sink: Float, tall: Float, shade: Float) {
+        this.grass.setFloat("gap", gap)
+        this.grass.setFloat("sink", sink)
+        this.grass.setFloat("tall", tall)
+        this.grass.setFloat("shade", shade)
+        let first = int(max(this.camera.x - 60, 0.0) / gap)
+        this.grass.setInt("first", first)
+        this.grass.drawMany(0, int((this.width + 130) / gap), 1, 1)
+    }
+
+    private fn wood(x: Float, scale: Float, life: Float) {
+        let spot = Vec2(x, this.garden.ground(x)) - this.camera
+        if spot.x < -400 || spot.x > this.width + 400 { return }
+        let size = 512 * scale
+        this.picture(this.trunk, spot.x - size / 2, spot.y - size + 8, scale)
+        gfx.push()
+        this.tree.use()
+        this.tree.setInstanceFloat("life", life)
+        this.tree.setInstanceFloat("wind", this.garden.air.at(x, this.garden.ground(x) - 200).x)
+        this.tree.setTexture("sheet", this.leaves, true)
+        castrelSprite(this.leaves, 0, 0, 512, 512, spot.x - size / 2, spot.y - size + 8, size, size, 0, 0, 0, false, false, 0xffffff, 1)
+        gfx.pop()
+    }
+
+    private fn windmill() {
+        let mill = this.garden.mill
+        let spot = Vec2(mill.x, this.garden.ground(mill.x)) - this.camera
+        if spot.x < -400 || spot.x > this.width + 400 { return }
+        this.picture(this.tower, spot.x - 136, spot.y - 428, 0.85)
+        this.stamp(this.sails, spot.x, spot.y - 330, 400, 400, mill.angle, 0.5, 0.5)
+    }
+
+    private fn thorns() {
+        for i in 0..this.garden.brambles.length {
+            let item = this.garden.brambles[i]
+            let stands = this.garden.standing(i)
+            let spot = Vec2(item.x, this.garden.ground(item.x) + 14) - this.camera
+            if spot.x < -500 || spot.x > this.width + 500 || stands < 0.02 { continue }
+            let tall = item.tall * 1.08 * stands
+            this.stamp(this.bramble, spot.x - item.width * 0.6, spot.y - tall, item.width * 1.2, tall, 0, 0, 0, 0xffffff, i % 2 == 1)
+        }
+    }
+
+    private fn buds() {
+        for bud in this.garden.buds {
+            let spot = Vec2(bud.x, this.garden.ground(bud.x) + 6) - this.camera
+            if spot.x < -100 || spot.x > this.width + 100 { continue }
+            var size = 74 + sin(this.time * 2.4) * 4
+            var color = 0xa98b80
+            if bud.open {
+                let t = min(bud.age * 1.4, 1.0)
+                size = 74 + (1 - pow(1 - t, 3)) * 96 + sin(min(bud.age * 5, 9.42)) * 14 * max(1 - bud.age * 0.5, 0.0)
+                color = 0xffffff
+            } else {
+                gfx.disk(spot.x, spot.y - size * 0.68, 25 + sin(this.time * 2.4) * 4, gfx.Color(0xfff0b8, 0.22))
+            }
+            let lean = clamp(this.garden.air.at(bud.x, this.garden.ground(bud.x) - 60).x * 0.0012, -0.5, 0.5) + sin(this.time * 1.3 + bud.x) * 0.05
+            this.stamp(this.big, spot.x, spot.y, size, size, lean, 0.5, 1, color, false, bud.kind % 8, 8)
+        }
+    }
+
+    private fn breeze() {
+        for thread in this.threads {
+            let count = thread.points.length
+            let fade = clamp(thread.age * 6, 0, 1) * clamp((1.8 - thread.age) * 1.6, 0, 1)
+            for i in 1..count {
+                let t = i / float(count)
+                let a = thread.points[i - 1] - this.camera
+                let b = thread.points[i] - this.camera
+                gfx.thickLine(a.x, a.y, b.x, b.y, 1.5 + 5.5 * sin(t * 3.14159), gfx.Color(0xffffff, fade * t * 0.7))
+            }
+        }
+        for petal in this.petals {
+            let p = petal.place - this.camera
+            let a = petal.turn + petal.age * 3.5
+            let wide = 3 + abs(sin(a * 1.3)) * 3.4
+            let way = Vec2(cos(a), sin(a)) * 7
+            let side = Vec2(-sin(a), cos(a)) * wide
+            gfx.polygon([p - way, p - way * 0.2 + side, p + way * 0.7 + side * 0.6, p + way, p + way * 0.7 - side * 0.6, p - way * 0.2 - side],
+                gfx.Color(petal.color, clamp((5 - petal.age) * 0.8, 0, 1) * 0.92))
+        }
+    }
+
+    private fn parachute() {
+        let g = this.garden
+        if g.held > 0 && g.held < 1 { return }
+        let p = g.seed - this.camera
+        var size = 112.0
+        if g.home > 0 { size = 112 * clamp(1.6 - g.home, 0, 1) }
+        for i in 0..4 { gfx.disk(p.x, p.y - 14, 30 + i * 15, gfx.Color(0xfff1b0, 0.1 * size / 112)) }
+        this.stamp(this.seed, p.x, p.y, size, size, g.lean + sin(this.time * 2) * 0.06, 0.5, 0.62)
+    }
+
+    fn report() -> String { return "${strings.fixed(this.sharp.rate(), 1)} FPS  ${int(this.sharp.value() * 100 + 0.5)}%" }
+
+    // The picture is as sharp as the device can draw it at a steady speed.
+    fn draw() {
+        this.sharp.update()
+        let k = this.sharp.value()
+        // Inside a target the canvas is as large as the target.
+        this.width = canvasWidth()
+        this.height = canvasHeight()
+        let size = Vec2(ceil(this.width * k), ceil(this.height * k))
+        if size.x != this.made.x || size.y != this.made.y {
+            for target in this.target { target.dispose() }
+            this.target = [effects.RenderTarget(int(size.x), int(size.y))]
+            this.made = size
+        }
+        let target = this.target[0]
+        target.begin()
+        gfx.transform(0, 0, 0, k, k)
+        this.paint()
+        gfx.pop()
+        target.end()
+        target.drawScaled(0, 0, canvasWidth(), canvasHeight())
+    }
+
+    private fn paint() {
+        this.back()
+        this.feed()
+        let g = this.garden
+        for part in [this.land, this.grass, this.flower] { part.setVec2("camera", this.camera.x, this.camera.y) }
+        this.wood(1330, 0.86, g.lifeAt(1330))
+        this.wood(3010, 0.7, g.lifeAt(3010))
+        this.wood(6480, 0.8, g.lifeAt(6480))
+        this.wood(garden.GOAL, clamp(g.home * 0.32, 0.04, 1.2), clamp(g.home * 0.4 - 0.7, 0, 1))
+        this.windmill()
+        for i in 0..14 {
+            let x = i * 547.0 + 240
+            let spot = Vec2(x, g.ground(x) + 12) - this.camera
+            this.stamp(this.rocks, spot.x - 60, spot.y - 120, 120, 120, 0, 0, 0, 0xffffff, i % 3 == 1, i % 4, 4)
+        }
+        this.tuft(GRASS_GAP, 3, 1.3, 0.86)
+        this.thorns()
+        let first = int(clamp(this.camera.x / garden.STEP - 1, 0, garden.COLUMNS))
+        this.land.setInt("first", first)
+        this.land.drawMany(0, int(min(this.width / garden.STEP + 3, float(garden.COLUMNS - first))), 1, 1)
+        this.flower.setFloat("gap", FLOWER_GAP)
+        this.flower.setInt("first", int(max(this.camera.x - 60, 0.0) / FLOWER_GAP))
+        this.flower.drawMany(0, int((this.width + 130) / FLOWER_GAP), 1, 1)
+        this.buds()
+        this.tuft(GRASS_GAP * 1.1, 14, 1.1, 1)
+        this.parachute()
+        this.breeze()
+    }
+}
+
+fn rest(value: Float, size: Float) -> Float { return value - floor(value / size) * size }

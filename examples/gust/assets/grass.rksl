@@ -1,0 +1,44 @@
+import "valley.rksl"
+
+shader Grass {
+    buffer columns: [Valley.Column]
+    uniform sheet: Sampler2D
+    uniform camera: Vec2
+    uniform first: Int
+    uniform gap: Float = 7
+    uniform sink: Float = 4
+    uniform tall: Float = 1
+    uniform shade: Float = 1
+    varying at: Vec2
+    varying life: Float
+    varying tone: Float
+
+    vertex fn main(input: SpriteVertex) -> Vec2 {
+        let id = float(first + engine.instance)
+        let own = Valley.hash(id + sink * 7)
+        let x = (id + own) * gap
+        let step = x / Valley.STEP
+        let left = columns[int(step)]
+        let right = columns[int(step) + 1]
+        let t = fract(step)
+        let green = mix(left.life, right.life, t)
+        let wind = mix(left.wind, right.wind, t)
+        let up = 1 - input.uv.y
+        let size = (30 + 26 * Valley.hash(id * 1.7 + 3)) * tall * (0.62 + green * 0.5)
+        let bend = clamp(wind * 0.0034, -1.2, 1.2) + sin(engine.time * 1.7 + x * 0.013) * 0.1 + sin(engine.time * 9 + id) * 0.0004 * abs(wind)
+        life = green
+        tone = own
+        at = Vec2((floor(own * 7.99) + clamp(input.uv.x, 0.02, 0.98)) / 8, input.uv.y)
+        let ground = mix(left.height, right.height, t)
+        // Steep walls stay bare.
+        let bare = step(26, abs(right.height - left.height))
+        let blade = Vec2((input.uv.x - 0.5) * size + sin(bend) * size * up, sink - cos(bend) * size * up)
+        return Vec2(x, ground + bare * 2000) + blade - camera
+    }
+
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let c = sample(sheet, at)
+        let color = Valley.turf(life, saturate(c.g * 0.75 + c.r * 0.45 - 0.08), tone) * shade
+        return Vec4(color, c.a)
+    }
+}

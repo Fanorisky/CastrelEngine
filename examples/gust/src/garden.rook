@@ -1,0 +1,319 @@
+namespace garden
+// The rules: a seed, the wind and a dry valley. Nothing here draws or plays a sound.
+import air
+import game
+import game.math as math
+
+const STEP = 16.0
+const COLUMNS = 500
+const GOAL = 7180.0
+
+struct Point { var x: Float; var y: Float }
+struct Bramble { var x: Float; var width: Float; var tall: Float }
+
+class Bud {
+    var x: Float
+    var kind: Int
+    var open: Bool = false
+    var age: Float = 0
+}
+
+class Mill {
+    var x: Float
+    var angle: Float = 0
+    var speed: Float = 0
+    var work: Float = 0
+}
+
+enum Event { Opened(bud: Bud), Turning, Watered, Snagged, Returned, Home }
+
+private fn outline() -> [Point] {
+    return [
+        Point(0, 520), Point(420, 560), Point(900, 520), Point(1320, 455), Point(1720, 545), Point(2150, 575), Point(2520, 500),
+        Point(2920, 405), Point(3250, 520), Point(3700, 560), Point(4150, 560), Point(4560, 520), Point(4840, 470), Point(4885, 490),
+        Point(4930, 1300), Point(5180, 1300), Point(5215, 560), Point(5345, 560), Point(5380, 1300), Point(5690, 1300), Point(5735, 480),
+        Point(6000, 450), Point(6330, 500), Point(6700, 400), Point(7180, 300), Point(7700, 330), Point(8100, 300)
+    ]
+}
+
+class Garden {
+    var air: air.Air = air.Air()
+    var seed: Vec2 = Vec2(260, 330)
+    var speed: Vec2 = Vec2(40, 0)
+    var lean: Float = 0
+    var held: Float = 0
+    var heights: [Float] = []
+    var life: [Float] = []
+    var goal: [Float] = []
+    var brambles: [Bramble] = [Bramble(2110, 330, 150), Bramble(4260, 210, 470), Bramble(6200, 300, 150)]
+    var mill: Mill = Mill(3760)
+    var buds: [Bud] = []
+    var events: [Event] = []
+    var last: Vec2 = Vec2(260, 330)
+    var home: Float = 0
+    var falls: Int = 0
+    private var low: Int = 500
+    private var high: Int = 0
+
+    constructor() {
+        let points = outline()
+        var next = 1
+        for i in 0..COLUMNS + 2 {
+            let x = i * STEP
+            while next < points.length - 1 && points[next].x < x { next += 1 }
+            let a = points[next - 1]
+            let b = points[next]
+            let t = math.smoothstep(a.x, b.x, x)
+            this.heights.push(a.y + (b.y - a.y) * t + sin(x * 0.021) * 5 + sin(x * 0.0093) * 7)
+            this.life.push(0)
+            this.goal.push(0)
+        }
+        for x in [720.0, 1330.0, 2540.0, 2930.0, 3400.0, 4640.0, 5282.0, 5880.0, 6700.0] { this.buds.push(Bud(x, this.buds.length)) }
+    }
+
+    fn ground(x: Float) -> Float {
+        let step = clamp(x / STEP, 0, COLUMNS)
+        let i = int(step)
+        return this.heights[i] + (this.heights[i + 1] - this.heights[i]) * (step - i)
+    }
+    fn lifeAt(x: Float) -> Float { return this.life[int(clamp(x / STEP, 0, COLUMNS))] }
+
+    fn bloom(x: Float, wide: Float, amount: Float) {
+        let first = int(max((x - wide) / STEP, 0.0))
+        let last = int(min((x + wide) / STEP, float(COLUMNS))) + 1
+        if first < this.low { this.low = first }
+        if last > this.high { this.high = last }
+        for i in first..last {
+            let near = 1 - abs(i * STEP - x) / wide
+            if near > 0 { this.goal[i] = max(this.goal[i], min(near * 1.8, 1.0) * amount) }
+        }
+    }
+
+    // The part of the valley that blooms, without the bare canyon.
+    fn share() -> Float {
+        var sum = 0.0
+        var all = 0
+        for i in 8..int(GOAL / STEP) {
+            if this.heights[i] > 700 { continue }
+            sum += this.goal[i]
+            all += 1
+        }
+        return sum / all
+    }
+
+    fn update(dt: Float) {
+        this.air.update(dt)
+        // Only the part that still grows needs work.
+        var low = COLUMNS
+        var high = 0
+        for i in this.low..this.high {
+            let left = this.goal[i] - this.life[i]
+            if left == 0 { continue }
+            this.life[i] += min(left, dt * 0.85)
+            if i < low { low = i }
+            high = i + 1
+        }
+        this.low = low
+        this.high = high
+        for bud in this.buds { if bud.open { bud.age += dt } }
+        this.turn(dt)
+        if this.home > 0 { this.home += dt; this.root(dt); return }
+        if this.held > 0 {
+            this.held -= dt
+            if this.held <= 0 {
+                this.seed = this.last
+                this.speed = Vec2(0, -20)
+                this.events.push(Event.Returned)
+            }
+            return
+        }
+        this.fly(dt)
+    }
+
+    private fn turn(dt: Float) {
+        let mill = this.mill
+        let hub = Vec2(mill.x, this.ground(mill.x) - 330)
+        var push = 0.0
+        // Wind that passes on either side of the hub turns the sails.
+        for i in 0..4 {
+            let a = i * 1.5708 + 0.6
+            let arm = Vec2(cos(a), sin(a))
+            let wind = this.air.at(hub.x + arm.x * 130, hub.y + arm.y * 130)
+            push += abs(wind.x) + abs(wind.y) * 0.5
+        }
+        mill.speed += (push * 0.004 - mill.speed * 0.45) * dt
+        mill.speed = clamp(mill.speed, 0, 5)
+        mill.angle += mill.speed * dt
+        if mill.work >= 1 { return }
+        if mill.speed > 0.5 {
+            if mill.work == 0 { this.events.push(Event.Turning) }
+            mill.work += mill.speed * dt * 0.16
+        }
+        if mill.work >= 1 {
+            this.bloom(4180, 560, 1)
+            this.events.push(Event.Watered)
+        }
+    }
+
+    // How much of a bramble still stands. The mill waters the tall one until it is all flowers.
+    fn standing(index: Int) -> Float {
+        if index == 1 { return 1 - math.smoothstep(0.98, 1, this.mill.work) * math.smoothstep(0.2, 0.9, this.lifeAt(4260)) }
+        return 1
+    }
+
+    private fn root(dt: Float) {
+        let rest = Vec2(GOAL, this.ground(GOAL) - 12)
+        this.seed += (rest - this.seed) * min(dt * 2.2, 1.0)
+        this.lean *= 1 - min(dt * 3, 1.0)
+        this.bloom(GOAL, this.home * 230, 1)
+    }
+
+    private fn fly(dt: Float) {
+        let wind = this.air.at(this.seed.x, this.seed.y)
+        // The parachute follows the wind at once, and sinks slowly without it.
+        this.speed += (wind - this.speed) * min(dt * 2.6, 1.0)
+        this.speed.y += 122 * dt
+        // Wind that hits the ground turns up and lifts the seed out of the grass.
+        let near = this.ground(this.seed.x) - this.seed.y
+        if near < 150 { this.speed.y -= wind.length() * 3.4 * clamp(1 - (near - 26) / 124, 0, 1) * dt }
+        this.seed += this.speed * dt
+        this.lean += (clamp(this.speed.x * 0.0026, -0.9, 0.9) - this.lean) * min(dt * 6, 1.0)
+
+        let floor = this.ground(this.seed.x)
+        let high = floor - this.seed.y
+        if this.seed.x < 60 { this.seed.x = 60; this.speed.x = max(this.speed.x, 0.0) }
+        if high > 520 && floor < 700 { this.speed.y += (high - 520) * 4 * dt }
+        if this.seed.y < 0 { this.speed.y += -this.seed.y * 5 * dt }
+        if high < 26 && floor < 700 {
+            this.seed.y = floor - 26
+            // Walls stop the seed, slopes only slow it.
+            if this.ground(this.seed.x + this.speed.x * 0.02) < floor - 30 { this.speed.x = this.speed.x * -0.3 }
+            this.speed = Vec2(this.speed.x * (1 - min(dt * 0.8, 1.0)), min(this.speed.y, 0.0))
+        }
+        if high < 300 && high > 0 { this.bloom(this.seed.x, 150 - high * 0.25, 1) }
+
+        for bud in this.buds {
+            if bud.open || abs(bud.x - this.seed.x) > 130 || abs(this.ground(bud.x) - 60 - this.seed.y) > 210 { continue }
+            bud.open = true
+            this.last = Vec2(bud.x, this.ground(bud.x) - 190)
+            this.bloom(bud.x, 400, 1)
+            this.events.push(Event.Opened(bud))
+        }
+        for i in 0..this.brambles.length {
+            let bramble = this.brambles[i]
+            let side = abs(this.seed.x - bramble.x) / (bramble.width * 0.5)
+            if side >= 1 { continue }
+            let top = bramble.tall * this.standing(i) * (1 - side * side * 0.55)
+            if this.ground(this.seed.x) - this.seed.y < top - 14 { this.lose() }
+        }
+        if this.seed.y > 860 { this.lose() }
+        if this.seed.x > GOAL - 170 && high < 260 {
+            this.home = 0.01
+            this.events.push(Event.Home)
+        }
+    }
+
+    private fn lose() {
+        this.held = 1.3
+        this.falls += 1
+        this.events.push(Event.Snagged)
+    }
+}
+
+// Plays like a calm person: short strokes from behind the seed.
+class Player {
+    var garden: Garden
+    private var wait: Float = 0
+    private var left: Float = 0
+    private var from: Vec2 = Vec2()
+    private var way: Vec2 = Vec2()
+
+    fn update(dt: Float) {
+        this.wait -= dt
+        if this.left > 0 {
+            this.left -= dt
+            let next = this.from + this.way * dt
+            this.garden.air.stroke(this.from, next, dt)
+            this.from = next
+            return
+        }
+        let g = this.garden
+        if this.wait > 0 || g.held > 0 || g.home > 0 { return }
+        let seed = g.seed
+        if seed.x > 3480 && seed.x < 4100 && g.mill.work < 1 && g.ground(seed.x) - seed.y < 200 {
+            // Blow at the sails while the seed rests.
+            this.begin(Vec2(g.mill.x - 220, g.ground(g.mill.x) - 430), Vec2(1150, 60), 0.35, 0.55)
+            return
+        }
+        if seed.x > 3700 && seed.x < 4100 && g.mill.work < 1 { this.wait = 0.1; return }
+        if seed.x > 4000 && seed.x < 4450 && g.standing(1) > 0.05 { this.wait = 0.2; return }
+        var goal = g.ground(seed.x + 120) - 190
+        if seed.x > 4640 && seed.x < 5850 { goal = 260 }
+        for bramble in g.brambles { if abs(seed.x + 130 - bramble.x) < bramble.width * 0.5 + 170 && bramble.tall < 300 { goal = g.ground(bramble.x) - 290 } }
+        let lift = clamp((goal - seed.y) * 3.4 - 130, -800, 240)
+        let way = Vec2(640, lift)
+        this.begin(seed - way.unit() * 90, way, 0.26, 0.34)
+    }
+
+    private fn begin(from: Vec2, way: Vec2, long: Float, wait: Float) {
+        this.from = from
+        this.way = way
+        this.left = long
+        this.wait = long + wait
+    }
+}
+
+test "calm strokes bring the seed home" {
+    let garden = Garden()
+    let player = Player(garden)
+    var time = 0.0
+    while garden.home == 0 && time < 200 {
+        player.update(1 / 30.0)
+        garden.update(1 / 30.0)
+        time += 1 / 30.0
+    }
+    assert(garden.home > 0, "the seed stopped at ${garden.seed.x}")
+}
+
+test "a seed without wind stays where it is" {
+    let garden = Garden()
+    for i in 0..300 { garden.update(1 / 30.0) }
+    assert(garden.home == 0 && garden.seed.x < 500, "it drifted")
+}
+
+test "thorns hold the seed and give it back at the last flower" {
+    let garden = Garden()
+    garden.last = Vec2(1330, 260)
+    garden.seed = Vec2(2110, garden.ground(2110) - 60)
+    garden.update(1 / 30.0)
+    assert(garden.falls == 1, "the thorns let it pass")
+    for i in 0..45 { garden.update(1 / 30.0) }
+    assert(abs(garden.seed.x - 1330) < 60, "it is at ${garden.seed.x}")
+}
+
+test "the tall brambles only open for the mill" {
+    let garden = Garden()
+    assert(garden.standing(1) == 1, "closed at first")
+    garden.mill.speed = 4
+    for i in 0..400 {
+        garden.air.stroke(Vec2(3600, 160), Vec2(3660, 160), 1 / 30.0)
+        garden.update(1 / 30.0)
+    }
+    assert(garden.standing(1) < 0.02, "still ${garden.standing(1)}")
+}
+
+test "one stroke near a resting seed lifts it" {
+    let garden = Garden()
+    for i in 0..150 { garden.update(1 / 30.0) }
+    let start = garden.seed
+    var from = start + Vec2(60, -100)
+    for i in 0..12 {
+        let next = from + Vec2(28, -8)
+        garden.air.stroke(from, next, 1 / 30.0)
+        from = next
+        garden.update(1 / 30.0)
+    }
+    var top = garden.seed.y
+    for i in 0..30 { garden.update(1 / 30.0); top = min(top, garden.seed.y) }
+    assert(garden.seed.x > start.x + 90 && top < start.y - 40, "it moved ${garden.seed.x - start.x}, up ${start.y - top}")
+}

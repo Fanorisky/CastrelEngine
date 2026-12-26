@@ -1,0 +1,14 @@
+// The ground every 16 units: how high it is, how much it blooms and how hard the wind blows there.
+module Valley {
+    struct Column { height: Float, life: Float, wind: Float }
+    const STEP = 16.0
+
+    fn hash(n: Float) -> Float { return fract(sin(n * 12.9898) * 43758.5453) }
+
+    // Dry straw turns into fresh green.
+    fn turf(life: Float, light: Float, tone: Float) -> Vec3 {
+        let dry = mix(Vec3(0.5, 0.33, 0.2), Vec3(0.96, 0.82, 0.5), light)
+        let lush = mix(Vec3(0.13, 0.36, 0.25), mix(Vec3(0.55, 0.8, 0.3), Vec3(0.78, 0.86, 0.34), tone), light)
+        return mix(dry, lush, life)
+    }
+}
