@@ -40,6 +40,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/runtime/decoder_vorbisfile.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/documents.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/files.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/runtime/panel.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/text.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/images.cpp"
     "${CASTREL_SOURCE_ROOT}/src/runtime/assets.cpp"

@@ -116,11 +116,16 @@ rook::Program loadPackagedProgram() {
 
 #ifndef ROOK_EMBEDDED
 // `rook run --target android --watch` marks the package and puts changes in this folder.
-// Release packages never hold the mark.
-bool watched() {
-    void* bytes = SDL_LoadFile("castrel/watch.txt", nullptr);
+// Release packages never hold these marks.
+bool marked(const char* name) {
+    void* bytes = SDL_LoadFile(name, nullptr);
     SDL_free(bytes);
     return bytes != nullptr;
+}
+void announce(const char* name) {
+    setenv(name, "1", 1);
+    // SDL copied the environment earlier.
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, "1", true);
 }
 // `rook test --target android` lists the functions of its tests in the package. It names the one to
 // run in a property, and reads the outcome from this file: empty for success, or the error.
@@ -302,6 +307,7 @@ int main(int, char**) {
         }
         const auto assetRoot = std::filesystem::path(storage) / "castrel-app" / "assets";
         prepareAssets(assetRoot);
+        if (marked("castrel/debug.txt")) announce("ROOK_RUN");
         const std::string renderer = selectRenderer();
 
 #ifdef ROOK_EMBEDDED
@@ -329,12 +335,8 @@ int main(int, char**) {
             rook_register_vm_plugins(options);
 #endif
 
-            const bool watching = watched();
-            if (watching) {
-                setenv("ROOK_WATCH", "1", 1);
-                // SDL copied the environment earlier.
-                SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "ROOK_WATCH", "1", true);
-            }
+            const bool watching = marked("castrel/watch.txt");
+            if (watching) announce("ROOK_WATCH");
             Updates updates(assetRoot.parent_path() / "update.rbc");
             auto program = loadPackagedProgram();
             test.emplace(assetRoot.parent_path());

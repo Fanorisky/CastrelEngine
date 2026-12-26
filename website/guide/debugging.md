@@ -27,6 +27,7 @@ Save a file and the running game picks up the change. The window, objects and sc
 | A [shader](/guide/shaders) | Compiled again at once. Shaders that import it follow |
 | The start value of a field | Used for new objects only |
 | New fields, functions, classes or files | Restart the game |
+| A number in [`debug.tune`](#tune-values-while-you-play) | Active at once |
 | A 3D model | Restart the game |
 
 When the new code has an error, the message is printed and the last working version keeps running.
@@ -70,6 +71,66 @@ fn main() { run(Check(), 320, 180, "Check", 3) }
 ```
 
 `Overlay` shows the frame time and draw counts. In 3D, [guides](#guides-in-3d) draw a grid, axes and boxes.
+
+## Tune values while you play
+
+Finding the right jump height means trying many numbers. Wrap a number in `debug.tune` and change it with a slider while the game runs.
+
+```rook
+import game
+import game.debug as debug
+
+class Jumper extends App {
+    var y: Float = 140
+    var speed: Float = 0
+    var coins: Int = 0
+
+    override fn update(dt: Float) {
+        let gravity = debug.tune("gravity", 900, 0, 2000)
+        let jump = debug.tune("jump", 320, 100, 600)
+        if pressed("space") && this.y >= 140 { this.speed = -jump }
+        this.speed += gravity * dt
+        this.y = min(140, this.y + this.speed * dt)
+        if this.y >= 140 { this.speed = 0 }
+
+        debug.command("coins", fn(args: [String]) {
+            this.coins += args.length
+            debug.reply("${this.coins} coins")
+        })
+    }
+
+    override fn draw() {
+        clear(debug.tuneColor("sky", 0x336699))
+        rect(150, this.y, 20, 20, 0xffc766)
+        if debug.tuneBool("grid", false) { line(0, 160, 320, 160, 0xffffff) }
+    }
+}
+
+fn main() { run(Jumper(), 320, 180, "Jumper", 3) }
+```
+
+Start it with `rook run` and press **F1**. On a phone, tap the screen with three fingers at once.
+
+| Function | Control |
+| --- | --- |
+| `tune(name, value, low, high)` | Slider for a `Float`, from 0 to 1 if you leave out the range |
+| `tuneInt(name, value, low, high)` | Slider for whole numbers |
+| `tuneBool(name, value)` | Switch |
+| `tuneColor(name, value)` | Three sliders for red, green and blue |
+
+Call these where you use the value, every frame. Each name stands for one value. Changed values turn yellow, and a tap on the number brings back the one from the code. **Copy** puts lines such as `debug.tune("jump", 410, 100, 600)` on the clipboard and in the terminal, ready to paste over the old ones.
+
+With `--watch`, your changes stay when the code reloads. If you change the number in the code, that number wins.
+
+### Commands
+
+`debug.command` adds a word that you can type at the top of the panel. The words after it arrive as a list, and quotes keep several words together: `give "iron key" 3`. Call it in `update` too. Check `args.length` before you read from the list. `debug.reply` prints an answer in the panel and the terminal.
+
+Press the up key for earlier commands and Tab to complete a name. While you type, the game gets no keys.
+
+### Who sees the panel
+
+Only games started with `rook run`, and debug packages on Android. Bundles, builds with `--release` and published web pages return the values from the code, so you can leave the calls in. Tests, replays and `--headless` ignore the panel too, unless the environment variable `CASTREL_PANEL` is `1`.
 
 ## Step through code
 

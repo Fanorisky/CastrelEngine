@@ -1,10 +1,41 @@
 namespace game.debug
 import game
 import game.graphics as gfx
+import strings
 
 extern fn castrelStats() -> [Int]
 extern fn castrelFrameMillis() -> Float
 extern fn castrelDriver() -> String
+extern fn castrelTune(kind: Int, name: String, value: Float, low: Float, high: Float) -> Float
+extern fn castrelCommand(name: String) -> Bool
+extern fn castrelCommandWords() -> String
+extern fn castrelCommandReply(text: String)
+
+// These return the value from the code, unless someone changed it in the panel of `rook run`.
+// F1 or a tap with three fingers opens it.
+fn tune(name: String, value: Float, low: Float = 0, high: Float = 1) -> Float {
+    return castrelTune(0, name, value, low, high)
+}
+fn tuneInt(name: String, value: Int, low: Int = 0, high: Int = 100) -> Int {
+    return int(castrelTune(1, name, value, low, high))
+}
+fn tuneBool(name: String, value: Bool) -> Bool {
+    var number = 0.0
+    if value { number = 1 }
+    return castrelTune(2, name, number, 0, 1) > 0
+}
+fn tuneColor(name: String, value: Int) -> Int {
+    return int(castrelTune(3, name, value, 0, 0xffffff))
+}
+
+// Call this in `update`. It runs the action after someone typed the command in the panel.
+fn command(name: String, action: fn([String])) {
+    if !castrelCommand(name) { return }
+    let words = strings.split(castrelCommandWords(), "\n")
+    words.pop()
+    action(words)
+}
+fn reply(text: String) { castrelCommandReply(text) }
 
 class Stats {
     var draws: Int

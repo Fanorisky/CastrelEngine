@@ -169,6 +169,9 @@ def main(root):
             return response.status, response.getheader("Content-Type"), response.read()
 
         assert get("/?x=1")[:2] == (200, "text/html; charset=utf-8")
+        # The debug panel is for this server only, not for the files.
+        assert b"castrelRun = true" in get("/")[2]
+        assert "castrelRun" not in (out / "index.html").read_text()
         assert get("/index.wasm") == (200, "application/wasm", b"\0asm")
         assert get("/game.data")[2] == (out / "game.data").read_bytes()
         assert get("/index.wasm", "HEAD") == (200, "application/wasm", b"")

@@ -251,6 +251,10 @@ class Server {
 #endif
         for (auto& name : assetNames(root))
             files["/" + name] = read(root / file(name));
+        // The page itself stays the same, so it can be published without the debug panel.
+        auto& page = files["/index.html"];
+        if (const auto at = page.find("</title>"); at != std::string::npos)
+            page.insert(at + 8, "\n<script>globalThis.castrelRun = true</script>");
     }
     // Tries the next ports only when the caller did not ask for a certain one.
     void open(int first, bool exact, bool lan) {
