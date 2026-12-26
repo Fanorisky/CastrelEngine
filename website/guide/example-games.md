@@ -106,7 +106,7 @@ A hundred thousand sparks follow the pointer while the left button is down.
 rook run examples/swarm
 ```
 
-A [kernel](/guide/shaders-kernels) moves the sparks and one call draws them. Where the graphics driver has compute shaders, two more kernels count the sparks and paint a glow behind them. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/swarm).
+A [kernel](/guide/shaders-kernels) moves the sparks and one call draws them. Where the graphics driver has compute shaders, two more kernels count the sparks and paint a glow behind them. Elsewhere the sparks draw trails into a render target. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/swarm).
 
 ## Neon Relay
 

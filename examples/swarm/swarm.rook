@@ -1,13 +1,14 @@
 // A hundred thousand sparks that only the GPU touches. They follow the pointer.
 import game
-import game.graphics
+import game.graphics as gfx
 import game.shader as shader
+import three.effects as effects
 
 const COUNT = 100000
-const COLUMNS = 160
-const ROWS = 90
+const COLUMNS = 320
+const ROWS = 180
 
-// The glow needs OpenGL 4.3 or ES 3.1. The sparks fly without it, also in browsers.
+// The glow needs OpenGL 4.3 or ES 3.1. Browsers draw trails instead.
 class Glow {
     var heat: shader.Shader
     var paint: shader.Shader
@@ -16,7 +17,27 @@ class Glow {
     fn draw() {
         this.heat.dispatch(COUNT)
         this.paint.dispatch(COLUMNS, ROWS)
-        castrelSprite(this.image, 0, 0, COLUMNS, ROWS, 0, 0, 640, 360, 0, 0, 0, false, false, 0xffffff, 1)
+        castrelSprite(this.image, 0, 0, COLUMNS, ROWS, 0, 0, 1280, 720, 0, 0, 0, false, false, 0xffffff, 1)
+    }
+}
+
+// Without compute shaders each frame keeps a fading copy of the last one.
+class Trail {
+    var now: effects.RenderTarget = effects.RenderTarget(1280, 720)
+    var last: effects.RenderTarget = effects.RenderTarget(1280, 720)
+
+    fn draw(look: shader.Shader) {
+        let old = this.last
+        this.last = this.now
+        this.now = old
+        this.now.begin()
+        clear(0)
+        castrelSprite(this.last.image(), 0, 0, 1280, 720, 0, 0, 1280, 720, 0, 0, 0, false, false, 0xffffff, 0.88)
+        gfx.blend(gfx.ADD)
+        look.drawMany(0, COUNT, 1, 1)
+        gfx.blend(gfx.ALPHA)
+        this.now.end()
+        this.now.draw(0, 0)
     }
 }
 
@@ -32,28 +53,33 @@ fn createGlow(sparks: shader.Buffer) -> Glow {
 
 fn main() {
     shader.enableCompute()
-    window(640, 360, "Swarm", 2)
+    window(1280, 720, "Swarm", 1)
     let move = shader.load("move.rksl")
     let look = shader.load("sparks.rksl")
     let sparks = move.createBuffer(COUNT)
     let start: [Float] = []
     for i in 0..COUNT {
-        for value in [random() * 640, random() * 360, 0.0, 0.0] { start.push(value) }
+        for value in [random() * 1280, random() * 720, 0.0, 0.0] { start.push(value) }
     }
     sparks.write(start)
     look.setBuffer("sparks", sparks)
     let glow: [Glow] = []
+    let trail: [Trail] = []
     if shader.supports("compute") && shader.supported() { glow.push(createGlow(sparks)) }
+    else if shader.supported() { trail.push(Trail()); look.setFloat("shine", 0.42) }
 
     while running() {
         let time = float(frame()) / 60
         if down("mouse1") { move.setVec2("target", float(mouseX()), float(mouseY())) }
-        else { move.setVec2("target", 320 + sin(time * 0.7) * 200, 180 + sin(time * 1.1) * 110) }
+        else { move.setVec2("target", 640 + sin(time * 0.7) * 330, 360 + sin(time * 1.1) * 150) }
         clear(0)
         if shader.supported() { move.run(sparks) }
         else { text("The sparks need a graphics card", 8, 8, 0xffffff, 1) }
         for part in glow { part.draw() }
+        for part in trail { part.draw(look) }
+        gfx.blend(gfx.ADD)
         look.drawMany(0, COUNT, 1, 1)
+        gfx.blend(gfx.ALPHA)
         present()
     }
 }

@@ -2,14 +2,15 @@ import "fly.rksl"
 
 shader Sparks {
     buffer sparks: [Fly.Spark]
+    uniform shine: Float = 0.9
     varying speed: Float
 
     vertex fn main(input: SpriteVertex) -> Vec2 {
         let spark = sparks[engine.instance]
-        speed = saturate(length(spark.velocity) / 260)
+        speed = saturate(length(spark.velocity) / 620)
         return input.position + spark.position
     }
     fragment fn main(input: SpriteInput) -> Vec4 {
-        return Vec4(mix(Vec3(0.2, 0.4, 1), Vec3(1, 0.8, 0.4), speed), 0.5)
+        return Vec4(mix(mix(Vec3(0.1, 0.25, 1), Vec3(0.75, 0.2, 0.85), saturate(speed * 2)), Vec3(1, 0.75, 0.35), saturate(speed * 2 - 1)), shine)
     }
 }

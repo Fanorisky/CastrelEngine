@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Mercusuar is a new 3D example game: guide ships through a storm with the lamp of a lighthouse.
+- Swarm circles the pointer in color and draws light trails in browsers.
 - The website has new guides for phone games, Google Play, Java and Kotlin, networking,
   multiplayer, languages, level editors, pathfinding and 2D light, plus recipes and references
   for all commands and `rook.json`. Lentera, Bottle, Night Market and Swarm run in the browser.
