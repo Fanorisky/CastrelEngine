@@ -54,7 +54,13 @@ class Game extends App {
 fn main() { run(Game(), 320, 180, "Assets", 3) }
 ```
 
-A missing file stops the game with `asset unavailable` and the folder that was searched.
+`rook check` finds wrong names before the game runs, and so do `build`, `bundle` and `test`:
+
+```text
+src/main.rook:9:29: error: asset "sprite.png" does not exist. Did you mean "sprites.png"?
+```
+
+It also reports `Sprites.png` for a file named `sprites.png`, which works on Windows and fails on Android. `rook run` prints a warning instead and starts anyway. Names that the game puts together while it runs, such as `"level${n}.json"`, are not checked. A missing file then stops the game with `asset unavailable` and the folder that was searched.
 
 ## A loading screen
 

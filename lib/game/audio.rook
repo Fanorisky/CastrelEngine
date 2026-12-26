@@ -72,7 +72,9 @@ class Music extends Sound {
     }
 }
 
+@asset("wav", "ogg")
 fn load(path: String) -> Sound { return Sound(sound(path)) }
+@asset("wav", "ogg")
 fn stream(path: String) -> Music { return Music(castrelMusic(path)) }
 fn activeVoices() -> Int { return castrelVoiceCount() }
 

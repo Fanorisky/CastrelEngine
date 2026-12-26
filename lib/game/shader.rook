@@ -155,6 +155,7 @@ class Shader {
     }
 }
 
+@asset("rksl")
 fn load(path: String) -> Shader { return Shader(castrelShader(path)) }
 fn reset() { castrelShaderUse(0) }
 
