@@ -1,5 +1,6 @@
 """Writes the sea mesh, a tiling wave map, and the map of distances to the shore."""
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -61,11 +62,30 @@ sy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 5
 h = (height - height.min()) / np.ptp(height)
 Image.fromarray((np.clip(np.stack((sx * .5 + .5, sy * .5 + .5, h), -1), 0, 1) * 255).astype(np.uint8)).save(out / 'waves.png')
 
-# x -32..32 and z -26..18, two texels in each quarter unit.
+# A tile of soft noise for clouds and mist.
+cloud = np.zeros((size, size))
+for octave in range(4):
+    cells = 8 * 2 ** octave
+    grid = rnd.random((cells, cells))
+    at = np.arange(size) / size * cells
+    low = at.astype(int)
+    t = at - low
+    t = t * t * (3 - 2 * t)
+    high = (low + 1) % cells
+    rowed = grid[low] * (1 - t)[:, None] + grid[high] * t[:, None]
+    cloud += (rowed[:, low] * (1 - t) + rowed[:, high] * t) * .5 ** (octave + 1)
+cloud = (cloud - cloud.mean()) / cloud.std() * .16 + .52
+Image.fromarray((np.clip(cloud, 0, 1) * 255).astype(np.uint8)).save(out / 'clouds.png')
+
+# How far the land and the rocks are. x -32..32 and z -26..18, four texels in each unit.
 w, d = 256, 176
 land = np.zeros((d, w), bool)
 for j in range(d):
     for i in range(w):
         land[j, i] = m.ground(-32 + (i + .5) / 4, 26 - (j + .5) / 4) > .15
-away = distance_transform_edt(~land) / 4
-Image.fromarray((np.clip(gaussian_filter(away, 1) / 6, 0, 1) * 255).astype(np.uint8)).save(out / 'shore.png')
+away = gaussian_filter(distance_transform_edt(~land) / 4, 1)
+rules = (Path(__file__).parent.parent / 'src/night.rook').read_text()
+px, pz = np.meshgrid(-32 + (np.arange(w) + .5) / 4, -26 + (np.arange(d) + .5) / 4)
+for x, z, radius in re.findall(r'Rock\(([-\d.]+), ([-\d.]+), ([-\d.]+), "', rules):
+    away = np.minimum(away, np.maximum(np.hypot(px - float(x), pz - float(z)) - float(radius) * .8, 0))
+Image.fromarray((np.clip(away / 6, 0, 1) * 255).astype(np.uint8)).save(out / 'shore.png')

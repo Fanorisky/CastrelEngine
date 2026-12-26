@@ -1,8 +1,8 @@
 // The beam in the wet air: a flat fan of light with drifting mist.
-import noise
 import "night.rksl"
 
 shader Ray {
+    uniform clouds: Channel
     uniform lamp: Vec3
     uniform aim: Vec2
     uniform power: Float = 1
@@ -26,7 +26,7 @@ shader Ray {
 
     fragment fn main(input: SurfaceInput) -> Vec4 {
         let p = input.position
-        let mist = noise.fbm(p.xz * 0.5 + Vec2(time * 0.25, p.y * 0.6), 3)
+        let mist = sample(clouds, (p.xz * 0.5 + Vec2(time * 0.25, p.y * 0.6)) / 8)
         let core = exp(-across * across * 5) * smoothstep(1, 0.75, abs(across))
         let strength = core * mix(0.8, 0.13, pow(along, 0.45)) * smoothstep(1, 0.8, along) * (0.45 + mist * 0.9)
         return Vec4(1, 0.88, 0.6, saturate(strength * power))

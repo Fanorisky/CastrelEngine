@@ -1,0 +1,15 @@
+// The last steps of a frame: bright spots are collected in a small picture that spreads its light.
+shader Bright {
+    uniform source: Sampler2D
+    uniform texel: Vec2
+    fragment fn main(input: SpriteInput) -> Vec4 {
+        let uv = input.position / engine.canvas
+        var sum = Vec3(0)
+        for i in 0..4 {
+            let side = Vec2(float(i % 2) * 2 - 1, float(i / 2) * 2 - 1)
+            let c = sample(source, uv + side * texel).rgb
+            sum += c * smoothstep(0.7, 0.85, max(c.r, max(c.g, c.b)))
+        }
+        return Vec4(sum / 4, 1)
+    }
+}
