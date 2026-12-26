@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { games } from './games.mjs'
 
-const front = ['mercusuar', 'bottle', 'lentera', 'nightmarket'].map(id => [id, games[id]])
+const front = ['mercusuar', 'bottle', 'lentera'].map(id => [id, games[id]])
 import DemoPlayer from './DemoPlayer.vue'
 
 const grid = ref(null)
