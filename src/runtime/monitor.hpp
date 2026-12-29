@@ -66,7 +66,11 @@ class Monitor {
     bool visible() const { return open; }
     void show(bool on) { open = on; }
     // Whether frames are measured at all.
-    bool active() const { return open || recording || !file.empty() || asked; }
+    bool active() const { return open || recording || !file.empty() || asked || watched; }
+    bool watched = false;
+    // The last frames for a program that shows them, and the names of the own measures of the game.
+    std::vector<float> numbers() const;
+    std::string labels() const;
     void record(double seconds);
     bool busy() const { return recording; }
 

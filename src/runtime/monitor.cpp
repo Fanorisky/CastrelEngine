@@ -304,6 +304,41 @@ Monitor::Summary Monitor::ask() {
     return summarize(&recent, nullptr, recent.size() > 60 ? recent.size() - 60 : 0);
 }
 
+std::vector<float> Monitor::numbers() const {
+    const auto s = summarize(&recent, nullptr, 0);
+    const size_t measured = std::min<size_t>(names.size(), 8);
+    std::vector<float> all;
+    const auto put = [&](auto... values) { (all.push_back(float(values)), ...); };
+    put(s.fps(), s.millis, s.slow, s.game, s.engine, s.card, s.wait, s.limit, s.likely, s.wanted,
+        recording, memory(), measured);
+    std::array<double, Gauge::Count> parts{};
+    size_t cards = 0;
+    for (const auto& f : recent)
+        if (f.card >= 0) {
+            ++cards;
+            for (size_t i = 0; i < parts.size(); ++i)
+                parts[i] += f.parts[i];
+        }
+    for (const double part : parts)
+        put(cards ? part / double(cards) : 0);
+    for (size_t i = 0; i < measured; ++i) {
+        double sum = 0;
+        for (const auto& f : recent)
+            if (i < f.own.size()) sum += f.own[i];
+        put(timed[i], recent.empty() ? 0 : sum / double(recent.size()));
+    }
+    for (const auto& f : recent)
+        put(f.millis, f.game, f.engine, f.wait, f.card, f.work.draws, f.work.triangles,
+            f.work.uploadBytes, f.compiles);
+    return all;
+}
+std::string Monitor::labels() const {
+    std::string all;
+    for (size_t i = 0; i < names.size() && i < 8; ++i)
+        all += names[i] + "\n";
+    return all;
+}
+
 void Monitor::record(double time) {
     if (!(time > 0 && time <= 600)) throw std::runtime_error("debug.record takes 1 to 600 seconds");
     if (!file.empty()) throw std::runtime_error("the whole run is already being recorded");

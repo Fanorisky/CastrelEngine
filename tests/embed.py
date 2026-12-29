@@ -112,7 +112,17 @@ class Tool extends App {
             }
             4 => { if this.kept.length > 0 { print("free") } this.kept = []; this.next(this.waited(10)) }
             5 => { this.next(this.waited(40)) }
-            6 => { this.next(this.waited(10)) }
+            6 => {
+                host.watch(true)
+                match host.timings() {
+                    Some(seen) => { if seen.frames.length >= 10 {
+                        assert(seen.times.fps > 0 && seen.stages.length == 6 && seen.frames[0].millis > 0, "times of the game")
+                        host.watch(false)
+                        this.next(true)
+                    } }
+                    None => {}
+                }
+            }
             7 => { this.width = 600; this.height = 200; assert(host.resize(600, 200, 1), "larger"); this.next(host.width() == 600) }
             8 => { host.pause(true); this.next(this.waited(20)) }
             9 => { this.held = host.frames(); host.step(); this.next(true) }

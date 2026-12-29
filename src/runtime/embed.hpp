@@ -44,6 +44,12 @@ class Memory {
     void forget();
 };
 
+// Where the time of the game goes, as numbers and the names of its own measures.
+struct Timings {
+    static constexpr size_t capacity = 1200, room = 512;
+    std::vector<float> values;
+    std::string names;
+};
 struct Picture {
     int width = 0, height = 0, x = 0, y = 0;
     std::vector<uint8_t> rgba;
@@ -58,7 +64,7 @@ struct Message {
 // The side of the game.
 class Guest {
     Memory memory;
-    uint32_t stepped = 0, tick = 0;
+    uint32_t stepped = 0, tick = 0, recorded = 0;
     std::chrono::steady_clock::time_point checked;
     explicit Guest(std::string name);
 
@@ -87,6 +93,10 @@ class Guest {
     void cursor(bool visible, bool relative);
     void cursor(std::string_view shape);
     void cursor(const Picture& picture);
+    // Whether the host looks at the times, and whether it wants a new recording.
+    bool watched() const;
+    bool recordingAsked();
+    void tell(const Timings& timings);
 };
 
 // The side of the program around it.
@@ -137,6 +147,9 @@ class Host {
     void hold(bool on);
     void step();
     void mute(bool on);
+    void watch(bool on);
+    void record();
+    Timings timings() const;
     bool attached() const;
     uint64_t frames() const;
     SDL_Point canvas() const;

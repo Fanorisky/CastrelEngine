@@ -1,6 +1,8 @@
 // Shows the picture of another game inside this program. Editors use it to run a game in a tab.
 namespace game.embed
+import core
 import game
+import game.debug as debug
 import game.graphics as gfx
 import game.input as pointer
 import strings
@@ -13,9 +15,39 @@ extern fn castrelHostImage(host: Int) -> Int
 extern fn castrelHostSend(host: Int, focus: Bool, over: Bool, x: Float, y: Float, kept: String)
 extern fn castrelHostSet(host: Int, what: Int, on: Bool)
 extern fn castrelHostState(host: Int) -> [Int]
+extern fn castrelHostTimes(host: Int) -> [Float]
+extern fn castrelHostNames(host: Int) -> String
 extern fn castrelHostTitle(host: Int) -> String
 extern fn castrelHostCursor(host: Int) -> String
 extern fn castrelHostPointer(host: Int) -> Bool
+
+// One frame of the game, in milliseconds. `gpu` is below zero while the graphics card has not answered.
+class Frame {
+    var millis: Float
+    var game: Float
+    var engine: Float
+    var wait: Float
+    var gpu: Float
+    var draws: Int
+    var triangles: Int
+    var uploaded: Int
+    var compiled: Int
+}
+class Measure { var name: String; var time: Bool; var value: Float }
+// Where the time of a game goes, as `debug.frameTimes()` tells inside of it.
+class Timings {
+    var times: debug.FrameTimes
+    // Whether the share of the graphics card is only a conclusion.
+    var likely: Bool = false
+    // How long a frame may take, or zero.
+    var wanted: Float = 0
+    var recording: Bool = false
+    var memory: Int = 0
+    // Shares of the graphics card, and what the game measures itself.
+    var stages: [Measure] = []
+    var own: [Measure] = []
+    var frames: [Frame] = []
+}
 
 // A game in its own process, so that this program goes on if it crashes. Create the host in `init`, set its
 // size and start the game with `process.start`. Then call `launched`.
@@ -69,6 +101,32 @@ class Host {
     // Lets a paused game go on for one frame.
     fn step() { if this.open() { castrelHostSet(this.handle, 1, true) } }
     fn mute(on: Bool) { this.muted = on; if this.open() { castrelHostSet(this.handle, 2, on) } }
+    // Measures the game while this is on. `timings` is nothing before the first answer.
+    fn watch(on: Bool) { if this.open() { castrelHostSet(this.handle, 3, on) } }
+    // Lets the game write a report about the next ten seconds into its folder.
+    fn record() { if this.open() { castrelHostSet(this.handle, 4, true) } }
+    fn timings() -> core.Option<Timings> {
+        if !this.open() { return core.Option<Timings>.None }
+        let v = castrelHostTimes(this.handle)
+        if v.length < 19 { return core.Option<Timings>.None }
+        let names = strings.split(castrelHostNames(this.handle), "\n")
+        let limits = ["unknown", "gpu", "game", "engine", "display"]
+        let result = Timings(debug.FrameTimes(v[0], v[1], v[2], v[3], v[4], v[5], v[6], limits[int(v[7])]))
+        result.likely = v[8] != 0
+        result.wanted = v[9]
+        result.recording = v[10] != 0
+        result.memory = int(v[11])
+        let count = int(v[12])
+        let stages = ["other", "shadows", "world", "flat", "effects", "screen"]
+        for i in 0..stages.length { result.stages.push(Measure(stages[i], true, v[13 + i])) }
+        var at = 13 + stages.length
+        for i in 0..count { result.own.push(Measure(names[i], v[at] != 0, v[at + 1])); at += 2 }
+        while at + 9 <= v.length {
+            result.frames.push(Frame(v[at], v[at + 1], v[at + 2], v[at + 3], v[at + 4], int(v[at + 5]), int(v[at + 6]), int(v[at + 7]), int(v[at + 8])))
+            at += 9
+        }
+        return core.Option<Timings>.Some(result)
+    }
     // Whether the game has opened its window here.
     fn attached() -> Bool { return this.state[0] != 0 }
     fn frames() -> Int { return this.state[1] }

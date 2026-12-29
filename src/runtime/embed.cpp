@@ -24,7 +24,7 @@ namespace rook::embed {
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr const char* variable = "CASTREL_EMBED";
-constexpr uint32_t magic = 0x43454d31;
+constexpr uint32_t magic = 0x43454d32;
 constexpr size_t mostPixels = size_t(5120) * 2880, frameBytes = mostPixels * 4, page = 65536;
 constexpr uint32_t queueBytes = 65536, slots = 4;
 constexpr int cursorSide = 256;
@@ -93,6 +93,11 @@ struct Shared {
         int32_t width, height;
         uint32_t tick, number, steps;
     } frame[slots];
+    // The host asks for the times. An odd number of `told` means that they are being written.
+    std::atomic<uint32_t> watched, recordings, told;
+    uint32_t timed;
+    float times[Timings::capacity];
+    char timeNames[Timings::room];
     std::atomic<uint32_t> head, tail;
     uint8_t queue[queueBytes];
     uint8_t cursorPixels[cursorSide * cursorSide * 4];
@@ -288,6 +293,21 @@ void Guest::describe(const std::string& title, int width, int height) {
     memory->canvas = uint64_t(uint32_t(width)) << 32 | uint32_t(height);
     memory->attached = self();
 }
+bool Guest::watched() const {
+    return memory->watched;
+}
+bool Guest::recordingAsked() {
+    const uint32_t asked = memory->recordings;
+    return std::exchange(recorded, asked) != asked;
+}
+void Guest::tell(const Timings& timings) {
+    memory->told.fetch_add(1, std::memory_order_acq_rel);
+    const auto count = std::min(timings.values.size(), Timings::capacity);
+    std::copy_n(timings.values.begin(), count, memory->times);
+    memory->timed = uint32_t(count);
+    copyText(memory->timeNames, sizeof(memory->timeNames), timings.names);
+    memory->told.fetch_add(1, std::memory_order_release);
+}
 void Guest::cursor(bool visible, bool relative) {
     memory->visible = visible;
     memory->relative = relative;
@@ -432,6 +452,26 @@ void Host::send(const Input& input, bool focus, bool over, float px, float py, c
 void Host::hold(bool on) { memory->held = on; }
 void Host::step() { ++memory->steps; }
 void Host::mute(bool on) { memory->muted = on; }
+void Host::watch(bool on) {
+    memory->watched = on;
+}
+void Host::record() {
+    ++memory->recordings;
+}
+Timings Host::timings() const {
+    for (int i = 0; i < 100; ++i) {
+        const uint32_t before = memory->told.load(std::memory_order_acquire);
+        if (!before) return {};
+        if (before % 2) continue;
+        Timings result;
+        const auto count = std::min<size_t>(memory->timed, Timings::capacity);
+        result.values.assign(memory->times, memory->times + count);
+        result.names.assign(memory->timeNames, ::strnlen(memory->timeNames, Timings::room));
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (memory->told.load(std::memory_order_relaxed) == before) return result;
+    }
+    return {};
+}
 bool Host::attached() const { return memory->attached; }
 uint64_t Host::frames() const { return memory->frames; }
 SDL_Point Host::canvas() const {

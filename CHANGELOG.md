@@ -7,6 +7,7 @@
   ten seconds and writes a report to send to someone. `CASTREL_DEBUG_REPORT=FILE` records a whole run.
 - `game.debug` has `frameTimes()`, `measure()`, `count()`, `mark()`, `record()`, `report()`, `device()`, `memory()` and
   `monitor()`, and `view()` shows the triangles, the overdraw or the draw calls of a picture.
+- A program that shows a game with `game.embed` can `watch()` it, read its `timings()` and let it `record()` a report.
 - The code editor draws lines with tabs or letters such as é where its cursor is. It left out the space before them.
   Tabs reach to the next stop.
 - The web and Android runtimes contain what the new modules need, and build again.

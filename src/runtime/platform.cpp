@@ -1994,6 +1994,14 @@ struct Game final : Platform {
         if (what == 0) host.hold(on);
         if (what == 1) host.step();
         if (what == 2) host.mute(on);
+        if (what == 3) host.watch(on);
+        if (what == 4) host.record();
+    }
+    CvValue embeddingTimes(CvContext* ctx, int64_t id) {
+        std::vector<CvValue> values;
+        for (const float value : embedding(id).host.timings().values)
+            values.push_back(cv_float(value));
+        return cv_array(ctx, int(values.size()), values.data());
     }
     CvValue embeddingState(CvContext* ctx, int64_t id) {
         auto& it = embedding(id);
@@ -2033,6 +2041,10 @@ struct Game final : Platform {
     }
     void present() {
         requireScreen();
+        if (guest) {
+            monitor.watched = guest->watched();
+            if (guest->recordingAsked() && !monitor.busy()) monitor.record(10);
+        }
         monitor.leave();
         // Tools read what the game prints through a pipe, which would keep it until the end.
         if (developing) std::fflush(stdout), std::cout.flush();
@@ -2121,6 +2133,7 @@ struct Game final : Platform {
             const auto s = stats();
             monitor.arrive({s.draws, s.triangles, s.uploads, s.uploadBytes, s.readbacks},
                            program ? program->heap.size() : 0);
+            if (monitor.watched) guest->tell({monitor.numbers(), monitor.labels()});
         }
     }
     std::vector<uint8_t> canvasPNG() {
