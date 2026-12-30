@@ -20,7 +20,7 @@
 <p align="center">
 </p>
 
-Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, input, UI, audio, assets, and save data. Develop in Rook source or CastleVM bytecode, then make optimized native builds with the same game API. Software and OpenGL rendering support reproducible headless runs.
+Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, input, UI, audio, assets, and save data. Develop in Rook source or CastleVM bytecode, then make optimized native builds with the same game API. It draws with OpenGL or in software, also without a display.
 
 ## Install
 
@@ -41,7 +41,7 @@ Then [create a game](#create-a-game). `rook upgrade` installs the newest release
 
 ## Build on Linux
 
-Clone Castrel with its Rook 0.3 and CastleVM submodules.
+Clone Castrel with its Rook and CastleVM submodules.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git

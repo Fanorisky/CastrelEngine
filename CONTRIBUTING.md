@@ -4,7 +4,13 @@ Start with the [build instructions](README.md#build-on-linux). Windows desktop b
 
 ## Changes and compatibility
 
-Public gameplay modules under `lib/game` and `lib/three`, the `rook` game commands, and the installed `CastrelEngine::castrel_platform` target are compatibility surfaces. Additive changes may ship in a minor release; breaking changes require a major version and a migration note in `CHANGELOG.md`. Bug fixes that preserve those contracts may ship in a patch release.
+Public gameplay modules under `lib/game` and `lib/three`, the `rook` game commands, and the installed `CastrelEngine::castrel_platform` target are compatibility surfaces. Avoid breaking them. When it has to happen, it goes into a minor release with a migration note in `CHANGELOG.md`.
+
+### Versions
+
+Castrel, Rook and CastleVM share their minor version. A minor release such as 0.6.0 comes at most once a month, and only when there is something worth telling. Bug fixes go into 0.5.1 and so on. Everything else waits in the `Unreleased` section of the changelog.
+
+1.0.0 needs a finished game made with Castrel, three months without a breaking change, at least one user besides the maintainer, and installs and upgrades that work on Linux, Windows and Android.
 
 Keep pull requests focused. Include a reproduction or user-visible behavior, update the relevant example or documentation, and run the tests for the affected subsystem. Changes to shared runtime behavior should run the source, CastleVM, and native integration paths. The existing CI runs the complete suite on GCC Release and Clang with sanitizers.
 
@@ -90,4 +96,4 @@ The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleV
 
 ## Package a Linux SDK
 
-Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-0.1.1-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` with curl, jq and network access. The gate checks license files, third-party notices and the current GitHub reporting channel before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.
+Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-*-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` with curl, jq and network access. The gate checks license files, third-party notices and the current GitHub reporting channel before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.

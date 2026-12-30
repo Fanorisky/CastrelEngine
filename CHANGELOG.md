@@ -1,49 +1,8 @@
 # Changelog
 
-## Unreleased
-
-- F3 or a tap with four fingers opens a monitor over every game under `rook run` and in APKs for testing. It shows how long
-  the game, the engine and the graphics card work on a frame, and which of them limits the frame rate. Its button records
-  ten seconds and writes a report to send to someone. `CASTREL_DEBUG_REPORT=FILE` records a whole run.
-- `game.debug` has `frameTimes()`, `measure()`, `count()`, `mark()`, `record()`, `report()`, `device()`, `memory()` and
-  `monitor()`, and `view()` shows the triangles, the overdraw or the draw calls of a picture.
-- A program that shows a game with `game.embed` can `watch()` it, read its `timings()` and let it `record()` a report.
-- The code editor draws lines with tabs or letters such as é where its cursor is. It left out the space before them.
-  Tabs reach to the next stop.
-- The web and Android runtimes contain what the new modules need, and build again.
-- `graphics.view()` shows a whole picture at another place and size, with everything that it clips.
-- `TextInput.secret` shows dots for a password and keeps it out of the clipboard.
-- `rook doctor android` finds the Android SDK of the Arch Linux and Debian packages.
-- The suggestions of the code editor show ten names, scroll, and mark the letters that were typed. A suggestion can have
-  a sign for its kind, a note beside the list and a place for the cursor. `CodeArea.accepted` tells which one was taken.
-- `code.fit()` finds typed letters in a name, as `drt` in `drawText`.
-- `CodeArea.suggestionArea()` gives the box of the suggestions, so that other hints can stay beside it.
-- The code editor colors `.ui` and `.style` files, and levels and tables in JSON.
-- `shader.problems()` finds what is wrong in every function of a shader without drawing it, and the package `panels`
-  has `mistakes()` for pages and styles. Both are for editors.
-- `assets.mount()` lets tools read the assets of another folder. The package `panels` has `Preview`, `Draft` and changes
-  of rules for editors, which leave everything else in a file as it was written.
-- `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
-  in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
-- `input.modifier("ctrl")` also sees shortcuts whose keys are up again before the next frame. Text fields and the
-  code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
-- Windows on scaled Wayland displays are drawn with all pixels of the screen, so they are no longer enlarged and blurred.
-- `game.embed` shows another game inside a program, as sharp as in a window of its own. The game stays a process of its own, takes mouse, keyboard and gamepads from its host, and can be paused and moved on by single frames.
-- A game in `game.embed` moves as evenly as in a window of its own. Its pictures arrive in order, one for each frame of
-  the host, and `repeated()` tells how often one was not ready.
-- Games with `vsync` count the pictures of the display for their steps, so that small delays no longer cause frames with
-  no step or two.
-- `display.setTitle()` changes the title of the window.
-- Lines that a game prints under `rook run` reach other programs in every frame instead of at the end.
-- Games under `rook run --watch` no longer stand still while changed code is compiled.
-- `rook debug` stops where a game fails, shows what its objects hold, and lets an editor drive it. Finished games take
-  words on the command line without `--`. A game under such an editor goes on while the editor has the focus.
-- The code editor knows more keys: copying, cutting, moving, repeating and deleting lines, new lines above and below,
-  deleting words, selecting lines and the next match, and scrolling. Text fields move by words and delete them, too.
-  Ctrl+Tab no longer moves the code, and Enter of the number pad works.
-- The right button of the mouse opens context menus. It was the middle one before.
-
 ## 0.5.0
+
+### Interfaces
 
 - `game.ui` has lists that only make controls for the rows on the screen, trees, tables with columns that sort,
   split views, context menus, switches, radio buttons, number fields, a color picker, short notes and labels with
@@ -58,95 +17,45 @@
   edges, gradients, borders and shadows behind them.
 - Lists scroll sideways, bounce and snap to pages. `root.fill()` keeps an interface clear of notches, `stackBelow`
   turns rows into columns, and menus and dropdowns can float above everything else.
+- Controls have smallest and largest sizes, a share of the room and an alignment. Rows can wrap, and labels
+  break lines at the width they get.
+- `ui.TextArea` holds several lines, and text fields can undo and redo.
+- Pages and windows start beside a notch, and side bars and shades continue below it.
+- While a mouse button or finger is held, only what it first touched is hovered, and a finger that went up hovers nothing.
+- `game.pointing` lets objects of any shape react to hovering, clicks and dragging.
+- The right button of the mouse opens context menus. It was the middle one before.
+- `examples/skins` is a game screen with three looks that only differ in their style sheet.
 - `examples/panels` 1.2 checks interface files while compiling, with the line and column of a mistake, and gives every
   ID a typed name. A page shows the data of the program: `{game.health}`, `bind`, `if`, `each` and templates with
   typed parameters. The compiler checks the code in the file. Style sheets have states such as `:hover` and `:press`,
   nested rules, variables, mixins, arithmetic, `@media`, transitions, `@keyframes` and filters. F12 shows which rules
   hold while the game runs with `--watch` and a tree of the page, and the compiler warns about rules that fit no
   element.
-- `examples/skins` is a game screen with three looks that only differ in their style sheet.
+
+### Code editor and text input
+
+- `game.ui.code` has an editor for code. A change in a file with thousands of lines only costs as much as the lines it
+  touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
+  has handles for the selection and keys for symbols. `examples/editor` shows it.
+- The code editor knows more keys: copying, cutting, moving, repeating and deleting lines, new lines above and below,
+  deleting words, selecting lines and the next match, and scrolling. Text fields move by words and delete them, too.
+  Ctrl+Tab no longer moves the code, and Enter of the number pad works.
+- The suggestions of the code editor show ten names, scroll, and mark the letters that were typed. A suggestion can have
+  a sign for its kind, a note beside the list and a place for the cursor. `CodeArea.accepted` tells which one was taken.
+- `code.fit()` finds typed letters in a name, as `drt` in `drawText`.
+- `CodeArea.suggestionArea()` gives the box of the suggestions, so that other hints can stay beside it.
+- The code editor colors `.ui` and `.style` files, and levels and tables in JSON.
+- `TextInput.secret` shows dots for a password and keeps it out of the clipboard.
+- `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
 - Text fields show the unfinished words of input methods for Chinese, Japanese and Korean, and
   `input.cursorShape()` changes the pointer.
 - Text fields keep the order of deleting and typing, so corrections of on-screen keyboards arrive complete. Games with
   their own fields read `input.typedParts()`.
 - `display.keyboardArea()` tells how much of the canvas the keyboard of Android covers, and `display.keyboardPan(false)`
-  keeps Android from moving the picture.
-- Pages and windows start beside a notch, and side bars and shades continue below it.
-- While a mouse button or finger is held, only what it first touched is hovered, and a finger that went up hovers nothing.
-- Built-in controls outside of the visible part of a list are not drawn.
-- A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
-  several times faster.
-- Native games only contain the functions they use, so they build faster and get smaller.
-- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
-- Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
-  Adaptive quality accounts for short and long refresh intervals that average out over a full window.
-- The Windows SDK is built with the UCRT64 environment of MSYS2, since MINGW64 is going away. `rook bundle` needs its
-  terminal and compiler too.
-- The Collisions sample limits how many pixels it draws on dense screens. Sprites plays the full run
-  animation, and Render Passes uses a shader to display all four pictures without reading pixels back.
-- Masks show their object again on the web when `gfx.antialias()` is on.
-- The software renderer puts pictures at part pixels on the same pixel as OpenGL.
-- The knight of `examples/spritebake` holds its sword in front of the body.
-- `game.ui.code` has an editor for code. A change in a file with thousands of lines only costs as much as the lines it
-  touches. It colors Rook, RKSL and JSON, indents, pairs brackets, finds and replaces, and marks mistakes. On phones it
-  has handles for the selection and keys for symbols. `examples/editor` shows it.
-- `input.startTextInput()` and `TextInput.keyboard` choose the keyboard of a phone, for code, numbers, mail or passwords.
+  keeps the picture still while it is open.
 - `display.safeArea()` no longer leaves room for the hidden system bars of Android, only for the camera.
-- `display.keyboardPan(false)` also keeps the picture still on phones that moved it anyway.
 
-- `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
-  quarter of the graphics memory or less, also inside GLB models. Android and the web get the format of
-  phones, and bundles that of desktops.
-- `assets.stepTextures()` shows small versions of compressed textures at once and sends the rest over the next
-  frames. `assets.limitTextures()` leaves out large versions on weak devices.
-- `debug.textureMemory()` counts the bytes of all pictures on the graphics card.
-
-- The graphics card moves the vertices of animated models, so a crowd hardly takes processor time.
-- Models can have shape keys, for example for faces. Clips move them, and so does `rig.setShape()`.
-- `animation.Blend` mixes clips by speed or direction, in step with each other. `playOver()` plays a clip only for
-  some bones, `mark()` reports moments such as steps, `turnBone()` lets a head follow something, and `learn()`
-  uses the clips of another model.
-- `animation.Swing` moves hair, tails and capes like springs.
-- A scene can have 256 lights instead of 16. `AreaLight3D` is a panel of light, such as a window or a sign.
-- `three.decals` puts marks on the surfaces of other objects.
-- `three.level` joins objects that never move, makes the parts of a large level around the camera, and leaves
-  out what other objects hide.
-
-- `game.pointing` lets objects of any shape react to hovering, clicks and dragging.
-- Controls have smallest and largest sizes, a share of the room and an alignment. Rows can wrap, and labels
-  break lines at the width they get.
-- `ui.TextArea` holds several lines, and text fields can undo and redo.
-- `game.drop` gives the files that a player drops on the window.
-- The package `panels` builds interfaces from a file and a style sheet that reload while the game runs.
-
-- `game.filters` gives objects and groups a blur, a glow, a shadow, an outline, ripples or other colors, and
-  filters can be combined. `gfx.mask()` limits drawing to any shape.
-- `particles.Effect2D` has gradients, animation frames, rotation, five shapes to start from, and recipes in
-  JSON files that reload while the game runs. `Trail2D` draws a ribbon behind something that moves.
-- `Particles3D` lets the graphics card move thousands of particles, and `Trail3D` leaves a ribbon in 3D.
-- `game.richtext` puts several colors, fonts, images and links into one paragraph.
-- `text.scalable()` loads a font that stays sharp at every size and can have an outline. `text.bitmap()`
-  loads fonts in the BMFont format.
-- Sounds can have a place, a low-pass filter and reverb. Buses of your own can limit their voices, have a
-  priority, and lower other buses. `three.sound` carries sounds with 3D objects.
-
-- Lamps and spotlights cast shadows with `castsShadow`, so they no longer shine through walls.
-- `Environment.surround()` lights a scene with a panorama, and metal shows what is around it. Panoramas can
-  be HDR files, which keep how bright lamps and windows are. `reflect()` does the same with any sky.
-- `mirror()` lets smooth surfaces show other objects, and `darkCorners()` darkens corners and gaps.
-- `farShadows()` keeps the shadows of the sun sharp near the camera and lets them reach far.
-- `three.outline` draws a line around an object, also through walls.
-- Fixed: additive and multiplying rectangles on the software renderer with the SDL of the release packages.
-
-- `three.ray` finds the 3D object under the pointer and what a ray hits, down to the triangle. `Picker`
-  reports hovering and clicks, and `pushOut()` keeps a player outside of walls and floors.
-- `Environment.highRange()` draws a scene with a high dynamic range and one of four tone curves, and
-  `glow()` lets bright places shine. Scenes without them look the same as before.
-- `Sky3D.textureFilter` keeps textures calm in the distance and sharp at low angles.
-- Materials can leave out faces, change the depth test, draw in a given order, and use a stencil.
-- `mesh.Builder` makes meshes from vertices of the game and changes them in every frame.
-- `three.lines` draws lines, boxes, circles, grids and arrows inside a scene.
-- `camera.Viewer` is an orbit camera for players, with smooth zoom, panning, limits and touch.
+### 2D graphics
 
 - `gfx.sharp()` draws shapes, fonts and 3D with the pixels of the screen, while the game keeps its canvas
   size and coordinates. `gfx.antialias()` smooths the edges. Both are also fields of `GameConfig`. Games
@@ -154,26 +63,126 @@
 - New shapes in `game.graphics`: `ellipse`, `pie`, `arc`, `ring`, `outline` and `lines`. A `Path` has
   curves and holes. `fillWith` and `strokeWith` paint with gradients and repeated images.
 - New blend modes: `SCREEN`, `ERASE`, `LIGHTEN`, `DARKEN` and `SUBTRACT`, with both renderers.
+- `game.filters` gives objects and groups a blur, a glow, a shadow, an outline, ripples or other colors, and
+  filters can be combined. `gfx.mask()` limits drawing to any shape.
+- `particles.Effect2D` has gradients, animation frames, rotation, five shapes to start from, and recipes in
+  JSON files that reload while the game runs. `Trail2D` draws a ribbon behind something that moves.
+- `game.richtext` puts several colors, fonts, images and links into one paragraph.
+- `text.scalable()` loads a font that stays sharp at every size and can have an outline. `text.bitmap()`
+  loads fonts in the BMFont format.
+- Fonts have `spacing`, `lineSpacing` and a `shadow`. `text.Typewriter` shows a text letter by letter.
 - `Node2D` has `treeOpacity`, `treeColor` and `treeBlend`, which its children inherit. `drawLayer` and
   `sortByY` choose what covers what.
 - `Camera2D` can turn, and `viewport()` shows it in a part of the canvas, for split screens and small maps.
-- Fonts have `spacing`, `lineSpacing` and a `shadow`. `text.Typewriter` shows a text letter by letter.
-- `input.cursorImage()` turns part of an image into the mouse cursor.
+- `graphics.scaleMode("window")` gives the canvas the size of the window, and `graphics.windowZoom()` makes everything
+  in it larger or smaller, with letters on whole pixels of the screen. `display.rest()` lets tools wait for input while nothing moves.
+- `graphics.view()` shows a whole picture at another place and size, with everything that it clips.
+- Sprite clips can give each frame its own time, and regions can say where they were in a larger picture.
+- `texture()` reads `.aseprite` files, with every frame and all visible layers.
+- The software renderer puts pictures at part pixels on the same pixel as OpenGL.
 
-- Update to [Rook 0.5](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with the packages
-  `sheets`, `csv` and `pixelkit`.
+### 3D graphics
+
+- A scene can have 256 lights instead of 16. `AreaLight3D` is a panel of light, such as a window or a sign.
+- Lamps and spotlights cast shadows with `castsShadow`, so they no longer shine through walls.
+- `farShadows()` keeps the shadows of the sun sharp near the camera and lets them reach far.
+- `Environment.surround()` lights a scene with a panorama, and metal shows what is around it. Panoramas can
+  be HDR files, which keep how bright lamps and windows are. `reflect()` does the same with any sky.
+- `mirror()` lets smooth surfaces show other objects, and `darkCorners()` darkens corners and gaps.
+- `Environment.highRange()` draws a scene with a high dynamic range and one of four tone curves, and
+  `glow()` lets bright places shine. Scenes without them look the same as before.
+- `Sky3D.textureFilter` keeps textures calm in the distance and sharp at low angles.
+- Materials can leave out faces, change the depth test, draw in a given order, and use a stencil.
+- `mesh.Builder` makes meshes from vertices of the game and changes them in every frame.
+- `three.lines` draws lines, boxes, circles, grids and arrows inside a scene.
+- `three.outline` draws a line around an object, also through walls.
+- `three.decals` puts marks on the surfaces of other objects.
+- `three.level` joins objects that never move, makes the parts of a large level around the camera, and leaves
+  out what other objects hide.
+- `Particles3D` lets the graphics card move thousands of particles, and `Trail3D` leaves a ribbon in 3D.
+- `three.ray` finds the 3D object under the pointer and what a ray hits, down to the triangle. `Picker`
+  reports hovering and clicks, and `pushOut()` keeps a player outside of walls and floors.
+- `camera.Viewer` is an orbit camera for players, with smooth zoom, panning, limits and touch.
+- `World.drawPass()` draws the colors, directions, depth or materials of a world as plain data.
+
+### Animated models
+
 - Animated glTF models. `animation.Rig` gives each copy of a model its own pose, and `animation.Player`
   plays its clips and fades between them. Skins, bones and moving nodes work with both renderers.
-- `World.drawPass()` draws the colors, directions, depth or materials of a world as plain data.
-- `RenderTarget.pixels()` and `clear()`, and the new module `game.image`, which turns pixels into PNG
-  files and textures and back.
-- `texture()` reads `.aseprite` files, with every frame and all visible layers.
-- Sprite clips can give each frame its own time, and regions can say where they were in a larger picture.
+- The graphics card moves the vertices of animated models, so a crowd hardly takes processor time.
+- Models can have shape keys, for example for faces. Clips move them, and so does `rig.setShape()`.
+- `animation.Blend` mixes clips by speed or direction, in step with each other. `playOver()` plays a clip only for
+  some bones, `mark()` reports moments such as steps, `turnBone()` lets a head follow something, and `learn()`
+  uses the clips of another model.
+- `animation.Swing` moves hair, tails and capes like springs.
 - Models list their parts and materials, hide parts, load from memory with `loadBytes()`, and can show
   their textures without smoothing.
 - `examples/spritebake` turns the animations of a 3D model into a pixel art sheet.
+
+### Assets and sound
+
+- `compress` in `rook.json` turns pictures into compressed textures while a release is built. They take a
+  quarter of the graphics memory or less, also inside GLB models. Android and the web get the format of
+  phones, and bundles that of desktops.
+- `assets.stepTextures()` shows small versions of compressed textures at once and sends the rest over the next
+  frames. `assets.limitTextures()` leaves out large versions on weak devices.
+- `debug.textureMemory()` counts the bytes of all pictures on the graphics card.
+- `RenderTarget.pixels()` and `clear()`, and the new module `game.image`, which turns pixels into PNG
+  files and textures and back.
+- Sounds can have a place, a low-pass filter and reverb. Buses of your own can limit their voices, have a
+  priority, and lower other buses. `three.sound` carries sounds with 3D objects.
+- `assets.mount()` lets tools read the assets of another folder. The package `panels` has `Preview`, `Draft` and changes
+  of rules for editors, which leave everything else in a file as it was written.
 - A file that another program is still writing is read again once it is complete, instead of reporting an
   error during `rook run --watch`.
+
+### Windows and input
+
+- `input.cursorImage()` turns part of an image into the mouse cursor.
+- `game.drop` gives the files that a player drops on the window.
+- `display.setTitle()` changes the title of the window.
+- `input.modifier("ctrl")` also sees shortcuts whose keys are up again before the next frame. Text fields and the
+  code editor use it. `input.typedParts(true)` keeps Enter in its place between the letters of one frame, and modifiers of sticky keys count.
+- Windows on scaled Wayland displays are drawn with all pixels of the screen, so they are no longer enlarged and blurred.
+
+### Debugging and embedding
+
+- F3 or a tap with four fingers opens a monitor over every game under `rook run` and in APKs for testing. It shows how long
+  the game, the engine and the graphics card work on a frame, and which of them limits the frame rate. Its button records
+  ten seconds and writes a report to send to someone. `CASTREL_DEBUG_REPORT=FILE` records a whole run.
+- `game.debug` has `frameTimes()`, `measure()`, `count()`, `mark()`, `record()`, `report()`, `device()`, `memory()` and
+  `monitor()`, and `view()` shows the triangles, the overdraw or the draw calls of a picture.
+- `rook debug` stops where a game fails, shows what its objects hold, and lets an editor drive it. Finished games take
+  words on the command line without `--`. A game under such an editor goes on while the editor has the focus.
+- Lines that a game prints under `rook run` reach other programs in every frame instead of at the end.
+- Games under `rook run --watch` no longer stand still while changed code is compiled.
+- `game.embed` shows another game inside a program, as sharp and even as in a window of its own. The game stays a
+  process of its own, takes mouse, keyboard and gamepads from its host, and can be paused and moved on by single
+  frames. `repeated()` tells how often a picture was not ready.
+- A program that shows a game with `game.embed` can `watch()` it, read its `timings()` and let it `record()` a report.
+- `shader.problems()` finds what is wrong in every function of a shader without drawing it, and the package `panels`
+  has `mistakes()` for pages and styles. Both are for editors.
+
+### Performance and platforms
+
+- Native games only contain the functions they use, so they build faster and get smaller.
+- Games with `vsync` count the pictures of the display for their steps, so that small delays no longer cause frames with
+  no step or two.
+- Built-in controls outside of the visible part of a list are not drawn.
+- A single picture with color filters is drawn at once instead of on a layer of its own, so a page full of them is
+  several times faster.
+- Release web builds avoid waiting for WebGL error checks when a mesh builder uploads geometry during play.
+- Browser games keep fixed updates in step with the frame limit on displays such as 90 Hz and 144 Hz.
+  Adaptive quality accounts for short and long refresh intervals that average out over a full window.
+- The Windows SDK is built with the UCRT64 environment of MSYS2, since MINGW64 is going away. `rook bundle` needs its
+  terminal and compiler too.
+- `rook doctor android` finds the Android SDK of the Arch Linux and Debian packages.
+- Fixed: additive and multiplying rectangles on the software renderer with the SDL of the release packages.
+
+### Rook
+
+- Update to [Rook 0.5](https://github.com/Fanorisky/RookLang/blob/main/CHANGELOG.md), with the packages
+  `sheets`, `csv` and `pixelkit`.
 
 ## 0.4.0
 

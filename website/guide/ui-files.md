@@ -7,7 +7,7 @@ rook add registry:panels
 ```
 
 ::: info
-This page describes version 1.2 of `panels`, which needs Rook 0.5 and the next version of Castrel.
+This page describes version 1.2 of `panels`, which needs Rook and Castrel 0.5.
 :::
 
 ## Write the page
