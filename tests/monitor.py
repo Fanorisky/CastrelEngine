@@ -16,13 +16,17 @@ import game.graphics as gfx
 class Demo extends App {
     var kind: String = ""
     var sum: Float = 0
+    var drawn: Int = 0
+    var told: Bool = false
     override fn update(dt: Float) {
         debug.measure("ai", fn() { if this.kind == "cpu" { for i in 0..3000000 { this.sum += sin(i * 0.001) } } })
         debug.count("enemies", 12)
         if frame() == 10 { debug.mark("boss") }
         if pressed("f3") { print("saw f3") }
         if pressed("mouse1") { print("saw click ${int(mouseX())}") }
-        if frame() == 30 {
+        // Slow computers do several steps before a picture.
+        if this.drawn >= 30 && !this.told {
+            this.told = true
             let t = debug.frameTimes()
             print("limit ${t.limit} ${t.fps > 0} ${t.millis >= t.game}")
             assert(strings.contains(debug.report(), "limited by"), "report")
@@ -31,6 +35,7 @@ class Demo extends App {
         if frame() == 2 { _ = debug.frameTimes() }
     }
     override fn draw() {
+        this.drawn += 1
         clear(0x203040)
         if this.kind == "wireframe" || this.kind == "overdraw" || this.kind == "batches" { _ = debug.view(this.kind) }
         if this.kind == "gpu" { for i in 0..60 { gfx.disk(320, 180, 700, gfx.Color(0xff0000 + i, 0.02)) } }
