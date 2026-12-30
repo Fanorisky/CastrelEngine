@@ -18,10 +18,13 @@ class Demo extends App {
     var sum: Float = 0
     var drawn: Int = 0
     var told: Bool = false
+    var met: Bool = false
+    // Some pictures come without a step, so nothing here waits for a certain one.
+    override fn init() { _ = debug.frameTimes() }
     override fn update(dt: Float) {
         debug.measure("ai", fn() { if this.kind == "cpu" { for i in 0..3000000 { this.sum += sin(i * 0.001) } } })
         debug.count("enemies", 12)
-        if frame() == 10 { debug.mark("boss") }
+        if this.drawn >= 10 && !this.met { this.met = true; debug.mark("boss") }
         if pressed("f3") { print("saw f3") }
         if pressed("mouse1") { print("saw click ${int(mouseX())}") }
         // Slow computers do several steps before a picture.
@@ -32,7 +35,6 @@ class Demo extends App {
             assert(strings.contains(debug.report(), "limited by"), "report")
             assert(strings.contains(debug.device(), "renderer"), "device")
         }
-        if frame() == 2 { _ = debug.frameTimes() }
     }
     override fn draw() {
         this.drawn += 1
