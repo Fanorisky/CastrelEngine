@@ -12,12 +12,13 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype
-      const calls = window.calls = { width: 0, height: 0, readPixels: 0, getError: 0, createVertexArray: 0, uiBlits: 0, allocations: 0 }
+      const calls = window.calls = { width: 0, height: 0, readPixels: 0, getError: 0, createVertexArray: 0, uiBlits: 0, copies: 0, allocations: 0 }
       for (const name of ['renderbufferStorage', 'blitFramebuffer', 'renderbufferStorageMultisample', 'readPixels', 'getError', 'createVertexArray']) {
         const original = gl[name]
         gl[name] = function (...args) {
           if (name === 'blitFramebuffer') {
-            if (args[2] === 320 && args[3] === 180 && args[6] === 640 && args[7] === 360) calls.uiBlits++
+            if (args[2] === 320 && args[3] === 180 && args[6] === 1280 && args[7] === 720) calls.uiBlits++
+            if (args[2] === 1280 && args[3] === 720) calls.copies++
           } else if (name === 'renderbufferStorage') {
             if (window.castrelFrame >= 5) calls.allocations++
           } else if (name === 'renderbufferStorageMultisample') {
@@ -59,7 +60,8 @@ try {
     if (game === 'collisions') assert.deepEqual([calls.width, calls.height], [640, 360])
     if (game === 'interface') {
       assert.ok(calls.uiBlits >= 5, 'enlarge the world before drawing controls')
-      assert.equal(calls.allocations, 0, 'keep the UI buffer between frames')
+      assert.equal(calls.copies, 0, 'draw the UI directly into the browser canvas')
+      assert.equal(calls.allocations, 0, 'reuse buffers between frames')
       assert.equal(calls.readPixels, 0, 'leave UI pixels on the GPU')
       assert.equal(calls.width, 0, 'analytic curves work without multisampling')
     }

@@ -719,11 +719,27 @@ void Device::readCanvas() {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target ? target : worldWidth ? canvasName() : GLuint(canvas));
 }
 
+#ifdef __EMSCRIPTEN__
+static void sizePage(int w, int h) {
+    EM_ASM({
+        const canvas = Module.canvas;
+        if (canvas.width == $0 && canvas.height == $1) return;
+        canvas.width = $0;
+        canvas.height = $1;
+        canvas.style.imageRendering = 'pixelated';
+    }, w, h);
+}
+#endif
+
 void Device::beginUI(int w, int h, bool window) {
     if (worldWidth || (w == wide && h == high)) return;
     flush();
     int dw = 0, dh = 0;
     direct = window && SDL_GetWindowSizeInPixels(context.window, &dw, &dh) && dw == w && dh == h;
+#ifdef __EMSCRIPTEN__
+    // Resizing the browser canvas after drawing would discard the finished UI.
+    if (direct) sizePage(w, h);
+#endif
     if (!direct && (!composite || w != compositeWidth || h != compositeHeight)) {
         if (!composite) composite.emplace();
         glBindFramebuffer(GL_FRAMEBUFFER, composite->frame);
@@ -1468,13 +1484,7 @@ static void fitPage(int& w, int& h, rook::Scaling mode, int width, int height, i
                     int high) {
     const auto view = rook::viewport(width, height, w, h, mode);
     if (view.w > wide && view.h > high && w - view.w <= 2 && h - view.h <= 2) w = wide, h = high;
-    EM_ASM({
-        const canvas = Module.canvas;
-        if (canvas.width == $0 && canvas.height == $1) return;
-        canvas.width = $0;
-        canvas.height = $1;
-        canvas.style.imageRendering = 'pixelated';
-    }, w, h);
+    sizePage(w, h);
 }
 #endif
 
@@ -1498,10 +1508,10 @@ void Device::present(bool visible, rook::Scaling mode) {
 #endif
     int w = 0, h = 0;
     if (visible && SDL_GetWindowSizeInPixels(context.window, &w, &h) && w > 0 && h > 0) {
-#ifdef __EMSCRIPTEN__
-        fitPage(w, h, mode, width, height, wide, high);
-#endif
         if (!direct) {
+#ifdef __EMSCRIPTEN__
+            fitPage(w, h, mode, width, height, wide, high);
+#endif
             readCanvas();
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             const auto view = rook::viewport(width, height, w, h, mode);

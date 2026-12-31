@@ -1215,11 +1215,7 @@ struct Game final : Platform {
         if (!(limit >= 1 && limit <= 16)) throw std::runtime_error("UI sharpness must be 1 to 16");
         if (!gpu) return;
         const auto fine = finePixels({width, height}, limit);
-        bool direct = !offstage() && opts.screenshot.empty() && !gpu->detached();
-#ifdef __EMSCRIPTEN__
-        // fitPage can resize the browser's drawing buffer during presentation.
-        direct = false;
-#endif
+        const bool direct = !offstage() && opts.screenshot.empty() && !gpu->detached();
         gpu->beginUI(std::max(gpu->wide, fine.x), std::max(gpu->high, fine.y), direct);
         drawing.uiPixels = true;
         drawing.snap = true;
