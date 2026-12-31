@@ -398,7 +398,7 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, std::string_view text, dou
                           : scalable      ? std::clamp<int64_t>(std::llround(double(size) * density), 1, 256)
                                           : std::clamp<int64_t>(std::llround(double(size) * density), size, 256);
     const bool refined = !ready && !fields && (scalable || fineSize != size);
-    const bool aligned = refined && !scalable && canvas.alignsLetters();
+    const bool aligned = (refined || canvas.uiPixels) && !scalable && canvas.alignsLetters();
     const double shrink = ready || fields ? scale
                           : aligned       ? 1 / density
                                           : double(size) / double(fineSize);
@@ -417,7 +417,7 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, std::string_view text, dou
                                     : fields ? font.fields[glyph->page].handle
                                              : font.pages[glyph->page].handle;
                 canvas.sprite(handle, {glyph->x, glyph->y, glyph->w, glyph->h}, left + dx, top + dy,
-                              glyph->w * shrink, glyph->h * shrink, 0, 0, 0, false, false, color, opacity);
+                              glyph->w * shrink, glyph->h * shrink, 0, 0, 0, false, false, color, opacity, true);
             }
         };
         const double outline = look.outline;

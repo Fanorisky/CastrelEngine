@@ -2,6 +2,8 @@ namespace game.graphics
 import game
 import strings
 
+extern fn castrelSnapUI(enabled: Bool)
+extern fn castrelSmoothUI(enabled: Bool)
 extern fn castrelView(x: Float, y: Float, zoom: Float)
 extern fn castrelClip(x: Float, y: Float, width: Float, height: Float)
 extern fn castrelBlend(mode: Int)
@@ -109,6 +111,9 @@ fn sharp(limit: Float = 16) { castrelSharpen(limit, 0) }
 fn antialias(samples: Int = 4) { castrelSharpen(0, samples) }
 // How many pixels of the screen one unit of the canvas takes now.
 fn sharpness() -> Float { return castrelSharpness() }
+// Inside a separate UI. Reset to true and false respectively on each new frame.
+fn snapUI(enabled: Bool) { castrelSnapUI(enabled) }
+fn smoothUI(enabled: Bool) { castrelSmoothUI(enabled) }
 fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {
     castrelRect(x, y, w, h, 0, color.rgb, color.alpha)
 }

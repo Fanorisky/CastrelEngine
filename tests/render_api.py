@@ -46,6 +46,29 @@ def compare(name, assets, extra=(), frames=1, entry=None):
         yield renderer, Image.open(io.BytesIO(expected)).convert("RGB"), stats
 
 
+def ui_pixels():
+    assets = repo / "examples/shared"
+    for renderer, image, stats in compare("ui_pixels", assets, frames=7):
+        scale = 3 if renderer == "gl" else 1
+        assert image.size == (120 * scale, 80 * scale)
+        assert image.getpixel((7 * scale, 7 * scale)) == (221, 34, 17)
+        assert image.getpixel((95 * scale, 12 * scale)) == (255, 204, 0)
+        assert image.getpixel((31 * scale, 32 * scale)) == (0, 136, 68)
+        if renderer == "gl":
+            # A hairline survives rounding. Turning alignment off leaves it between pixels.
+            assert [x for x in range(160, 230) if image.getpixel((x, 160)) == (0, 255, 255)] == [181]
+            assert any(17 < v < 255 for v, _, _ in image.crop((18, 132, 78, 192)).getdata())
+            assert stats["readbacks"] == 1
+            os.environ["CASTREL_LOSE_CONTEXT"] = "5"
+            try:
+                result = run(vm, "ui_pixels.rbc", "--headless", "--assets", assets, "--renderer",
+                             "gl", "--frames", 7, "--screenshot", "recovered.png")
+                assert "restoring graphics" in result.stderr
+                assert Image.open("recovered.png").convert("RGB").tobytes() == image.tobytes()
+            finally:
+                del os.environ["CASTREL_LOSE_CONTEXT"]
+
+
 def canvas():
     for renderer, image, stats in compare("canvas", repo / "examples/shared"):
         assert image.size == (144, 100)
@@ -429,7 +452,7 @@ def controls():
 
 
 if __name__ == "__main__":
-    halves = {"basics": (canvas, batches, resources, shapes, controls, editor),
+    halves = {"ui": (ui_pixels,), "basics": (canvas, batches, resources, shapes, controls, editor),
               "effects": (letters, filters, tones, sprays, forms, sharp)}
     with tempfile.TemporaryDirectory(prefix="castrel-api-") as directory:
         os.chdir(directory)

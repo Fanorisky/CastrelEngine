@@ -2,6 +2,7 @@ namespace three.effects
 import game
 
 extern fn castrelTarget(width: Int, height: Int) -> Int
+extern fn castrelPanelBegin(id: Int, width: Int, height: Int)
 extern fn castrelTargetBegin(id: Int)
 extern fn castrelTargetEnd()
 extern fn castrelTargetClear(rgb: Int, alpha: Float)
@@ -27,6 +28,11 @@ class RenderTarget {
     }
     fn begin() {
         castrelTargetBegin(this.handle)
+        this.active = true
+    }
+    // Keep logical coordinates when the target has more pixels than the canvas.
+    fn beginSized(width: Int, height: Int) {
+        castrelPanelBegin(this.handle, width, height)
         this.active = true
     }
     fn end() {

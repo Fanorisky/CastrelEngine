@@ -177,10 +177,16 @@ class Canvas {
     double density() const { return gpu ? gpu->density() : 1; }
     // Letters take whole pixels of the window, for canvases as large as the window.
     bool aligned = false;
-    bool uiPixels = false;
+    bool uiPixels = false, snap = true, curves = false;
+    bool staticUI() const {
+        const auto& t = state.transform;
+        return uiPixels && !cameraX && !cameraY && !t.x && !t.y &&
+               t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
+    }
     bool alignsLetters() const {
         const auto& t = state.transform;
-        return (aligned || uiPixels) && gpu && t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
+        if (uiPixels) return snap && staticUI();
+        return aligned && gpu && t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
     }
     // The nearest place that starts a pixel.
     Point2 onPixel(double x, double y) const {
@@ -189,7 +195,7 @@ class Canvas {
         return {std::round((x + t.x) * across) / across - t.x, std::round((y + t.y) * down) / down - t.y};
     }
     void quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle = 0,
-              float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0);
+              float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float radius = 0);
     void rect(double x, double y, double w, double h, double radius, uint32_t rgb, double alpha);
     // Commands: 0 move, 1 line, 2 and 3 curves, 4 arc, 5 close. A thickness of zero fills.
     void path(std::span<const double> commands, double thickness, uint32_t rgb, double alpha,
@@ -207,6 +213,6 @@ class Canvas {
                  double pivotX, double pivotY);
     void sprite(int64_t handle, SDL_Rect source, double x, double y, double w, double h,
                 double rotation, double pivotX, double pivotY, bool flipX, bool flipY, uint32_t rgb,
-                double alpha);
+                double alpha, bool glyph = false);
 };
 } // namespace castrel

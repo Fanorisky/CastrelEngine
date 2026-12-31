@@ -40,7 +40,7 @@ class Effects {
     // Recreate every target, now black, after the device recovered from a lost context.
     void restore();
     int64_t create(int width, int height);
-    void begin(int64_t id);
+    void begin(int64_t id, int w = 0, int h = 0);
     void end();
     bool drawing() const { return active != 0; }
     void blit(int64_t id, int x, int y, int width, int height);

@@ -268,12 +268,12 @@ struct Game final : Platform {
         if (!effects) effects = std::make_unique<castrel::Effects>(*gpu);
         return *effects;
     }
-    void switchTarget(int64_t id, bool open) {
+    void switchTarget(int64_t id, bool open, int w = 0, int h = 0) {
         auto& manager = filters();
         if (drawing.active())
             throw std::runtime_error("restore canvas state before switching targets");
         if (open)
-            manager.begin(id);
+            manager.begin(id, w, h);
         else
             manager.end();
         drawing.open(gpu.get(), nullptr, gpu->width, gpu->height);
@@ -1215,16 +1215,19 @@ struct Game final : Platform {
         if (!(limit >= 1 && limit <= 16)) throw std::runtime_error("UI sharpness must be 1 to 16");
         if (!gpu) return;
         const auto fine = finePixels({width, height}, limit);
-        bool direct = !offstage() && !guest && opts.screenshot.empty() && !gpu->detached();
+        bool direct = !offstage() && opts.screenshot.empty() && !gpu->detached();
 #ifdef __EMSCRIPTEN__
         // fitPage can resize the browser's drawing buffer during presentation.
         direct = false;
 #endif
         gpu->beginUI(std::max(gpu->wide, fine.x), std::max(gpu->high, fine.y), direct);
         drawing.uiPixels = true;
+        drawing.snap = true;
+        drawing.curves = false;
     }
     void sharpen(double limit, int64_t samples) {
         requireScreen();
+        if (drawing.uiPixels) throw std::runtime_error("change world sharpness before drawUI");
         // Zero keeps the current value.
         if (!limit) limit = sharpness;
         if (!samples) samples = wantedSamples;
@@ -1236,6 +1239,8 @@ struct Game final : Platform {
         fitCanvas();
     }
     void fitCanvas() {
+        // A scale mode or zoom change from drawUI takes effect at the next poll.
+        if (drawing.uiPixels) return;
         drawing.aligned = input.scaling.mode == ScaleMode::Window;
         const auto size = input.canvasFor(baseWidth, baseHeight);
         auto fine = finePixels(size, sharpness);
@@ -1551,11 +1556,17 @@ struct Game final : Platform {
         if (effects) effects->restore();
         SDL_GL_SetSwapInterval(synced ? 1 : 0);
         restored = true;
+        ++generation;
     }
+    int64_t generation = 0;
     bool restored = false;
     void poll() {
         interrupted = false;
-        if (std::exchange(leaving, false)) return;
+        if (std::exchange(leaving, false)) {
+            if (gpu) gpu->resumeWorld();
+            drawing.uiPixels = false;
+            return;
+        }
         restored = false;
         if (gpu) gpu->attach();
         const bool wasSuspended = input.suspended();

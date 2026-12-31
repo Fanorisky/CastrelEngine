@@ -157,14 +157,15 @@ int64_t Effects::create(int w, int h) {
     device.bindCanvas();
     return id;
 }
-void Effects::begin(int64_t id) {
+void Effects::begin(int64_t id, int w, int h) {
     if (active) throw std::runtime_error("render targets cannot be nested");
     auto& target = get(id);
     screenWidth = device.width;
     screenHeight = device.height;
     screenWide = device.wide;
     screenHigh = device.high;
-    device.setTarget(target.frame, target.width, target.height, target.width, target.height);
+    device.setTarget(target.frame, w ? w : target.width, h ? h : target.height,
+                     target.width, target.height);
     active = id;
 }
 void Effects::end() {

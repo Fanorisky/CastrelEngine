@@ -1,0 +1,57 @@
+namespace game.ui.cache
+import game
+import game.graphics as gfx
+import three.effects as effects
+
+extern fn castrelGeneration() -> Int
+
+// An opaque panel. Draw moving parts on top, after draw() returns.
+class Panel {
+    private var target: [effects.RenderTarget] = []
+    private var dirty: Bool = true
+    private var generation: Int = -1
+    private var background: Int = -1
+    private var width: Int = 0
+    private var height: Int = 0
+
+    fn invalidate() { this.dirty = true }
+    fn dispose() {
+        for picture in this.target { picture.dispose() }
+        this.target.clear()
+        this.invalidate()
+    }
+    // Paint from (0, 0) inside the panel. Moving it reuses the same picture.
+    fn draw(x: Int, y: Int, w: Int, h: Int, rgb: Int, paint: fn()) {
+        if w <= 0 || h <= 0 { return }
+        let density = gfx.sharpness()
+        let pw = int(max(1, floor(w * density + 0.5)))
+        let ph = int(max(1, floor(h * density + 0.5)))
+        if !hasGPU() || max(pw, ph) > 4096 || max(w, h) > 4096 {
+            gfx.view(x, y, 1)
+            gfx.clip(0, 0, w, h)
+            gfx.rectangle(0, 0, w, h, gfx.Color(rgb))
+            paint()
+            gfx.pop()
+            return
+        }
+        if this.target.length > 0 && (this.target[0].width != pw || this.target[0].height != ph) {
+            this.dispose()
+        }
+        if this.target.length == 0 { this.target.push(effects.RenderTarget(pw, ph)) }
+        let picture = this.target[0]
+        let generation = castrelGeneration()
+        if this.dirty || generation != this.generation || this.background != rgb ||
+           this.width != w || this.height != h {
+            picture.beginSized(w, h)
+            picture.clear(rgb)
+            this.dirty = false
+            paint()
+            picture.end()
+            this.generation = generation
+            this.background = rgb
+            this.width = w
+            this.height = h
+        }
+        picture.drawScaled(x, y, w, h)
+    }
+}

@@ -239,12 +239,12 @@ class Device {
         ToneProgram();
     };
     std::optional<ToneProgram> toneProgram;
-    struct LetterProgram {
+    struct EdgeProgram {
         Program program;
         GLint scale, edge, mixing;
-        LetterProgram();
+        explicit EdgeProgram(bool letters);
     };
-    std::optional<LetterProgram> letterProgram;
+    std::optional<EdgeProgram> letterProgram, curveProgram;
 
     struct TileProgram {
         Program program;

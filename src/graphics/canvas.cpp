@@ -467,7 +467,7 @@ void Canvas::triangles(std::span<const SDL_Vertex> vertices, int64_t handle) {
 }
 
 void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alpha, int64_t handle,
-                  float u0, float v0, float u1, float v1) {
+                  float u0, float v0, float u1, float v1, float radius) {
     const auto ink = tint(rgb, alpha);
     if (!gpu || state.shader) {
         auto a = vertex(corners[0], ink, u0, v0), b = vertex(corners[1], ink, u1, v0),
@@ -498,18 +498,28 @@ void Canvas::quad(const std::array<Point2, 4>& corners, uint32_t rgb, double alp
     if (!state.clip.w || !state.clip.h) return;
     if (!groups.empty() && groups.back().waits) {
         auto& g = groups.back();
-        if (!g.held && state.blend == 1 && !edgeOfLetters) {
+        if (!g.held && state.blend == 1 && !edgeOfLetters && !radius) {
             g.held = {quad, handle, state.clip};
             return;
         }
         settle();
     }
-    gpu->quad(quad, handle, state.blend, state.clip, edgeOfLetters);
+    gpu->quad(quad, handle, state.blend, state.clip, radius ? -radius : edgeOfLetters);
 }
 
 void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb, double alpha) {
     if (w <= 0 || h <= 0) return;
+    if (staticUI() && snap) {
+        const auto from = onPixel(x, y), to = onPixel(x + w, y + h);
+        w = std::max(to.x - from.x, double(gpu->width) / gpu->wide);
+        h = std::max(to.y - from.y, double(gpu->height) / gpu->high);
+        x = from.x;
+        y = from.y;
+    }
     r = std::clamp(r, 0., 0.5 * std::min(w, h));
+    if (r > 0 && curves && staticUI() && !state.shader)
+        return quad({{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}}, rgb, alpha,
+                    0, 0, 0, 1, 1, float(r * density()));
     if (!r) return quad({{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}}, rgb, alpha);
     auto ink = tint(rgb, alpha);
     std::array<Point2, 4> corners{
@@ -534,6 +544,10 @@ void Canvas::rect(double x, double y, double w, double h, double r, uint32_t rgb
 void Canvas::segment(Point2 a, Point2 b, double thickness, uint32_t rgb, double alpha) {
     double dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
     if (!length || thickness <= 0) return;
+    if (staticUI() && snap && (!dx || !dy)) {
+        if (!dx) return rect(a.x - thickness / 2, std::min(a.y, b.y), thickness, length, 0, rgb, alpha);
+        return rect(std::min(a.x, b.x), a.y - thickness / 2, length, thickness, 0, rgb, alpha);
+    }
     double nx = -dy * thickness / (length * 2), ny = dx * thickness / (length * 2);
     quad({{{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}}},
          rgb, alpha);
@@ -604,7 +618,7 @@ void Canvas::polygon(std::span<const Point2> points, uint32_t rgb, double alpha)
 }
 void Canvas::sprite(int64_t handle, SDL_Rect src, double x, double y, double w, double h,
                     double rotation, double px, double py, bool flipX, bool flipY, uint32_t rgb,
-                    double alpha) {
+                    double alpha, bool glyph) {
     auto& bitmap = image(handle);
     if (src.x < 0 || src.y < 0 || src.w <= 0 || src.h <= 0 || src.x > bitmap.width - src.w ||
         src.y > bitmap.height - src.h)
@@ -616,6 +630,11 @@ void Canvas::sprite(int64_t handle, SDL_Rect src, double x, double y, double w, 
     if (flipY) std::swap(v0, v1);
     double c = 1, s = 0;
     if (rotation) turn(rotation, s, c);
+    else if (!glyph && staticUI() && snap) {
+        const auto origin = onPixel(x - px * w, y - py * h);
+        x = origin.x + px * w;
+        y = origin.y + py * h;
+    }
     const double left = 0 - px * w, right = w - px * w, top = 0 - py * h, bottom = h - py * h;
     auto point = [&](double dx, double dy) {
         return Point2{x + c * dx - s * dy, y + s * dx + c * dy};

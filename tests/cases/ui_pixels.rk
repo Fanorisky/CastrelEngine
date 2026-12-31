@@ -1,0 +1,70 @@
+import game
+import game.graphics as gfx
+import game.ui as ui
+import game.ui.cache as cache
+import game.quality as quality
+import game.text as fonts
+
+class Overlay extends Scene {
+    var config: GameConfig = GameConfig()
+    var panel: cache.Panel = cache.Panel()
+    var paints: Int = 0
+    var losses: Int = 0
+    var level: quality.Adaptive = quality.Adaptive(0.5, 0.5)
+    var theme: ui.Theme = ui.Theme()
+
+    override fn enter() {
+        this.theme.useFont(fonts.load("DejaVuSans.ttf", 10))
+    }
+    override fn draw() {
+        if gfx.restored() { this.losses += 1 }
+        if hasGPU() && frame() > 0 { assert(gfx.sharpness() == 0.5, "world restored") }
+        this.level.updateWorld()
+        clear(0x112233)
+        gfx.rectangle(2, 2, 12, 12, gfx.Color(0xdd2211))
+        camera(20, 0)
+        if frame() == 1 { this.config.uiSharpness = 2 }
+        if frame() == 2 { this.config.uiSharpness = ui.AUTO }
+        if frame() == 3 { this.config.uiSharpness = ui.NATIVE }
+    }
+    override fn drawUI() {
+        var expected = 1.0
+        if frame() == 1 { expected = 2 }
+        if frame() == 2 { expected = 1.5 }
+        if frame() >= 3 { expected = 3 }
+        if !hasGPU() { expected = 1 }
+        assert(gfx.sharpness() == expected, "UI density ${gfx.sharpness()} at ${frame()}")
+        assert(canvasWidth() == 120 && canvasHeight() == 80, "canvas units")
+        if frame() == 6 { this.panel.invalidate() }
+        this.panel.draw(30, 10, 70, 25, 0x008844, fn() {
+            assert(canvasWidth() == 70 || !hasGPU(), "logical panel bounds")
+            this.paints += 1
+            this.theme.write("Cache", 3.25, 2, 0xffffff)
+            gfx.rectangle(60, 0, 10, 5, gfx.Color(0xffcc00))
+        })
+        assert(gfx.sharpness() == expected, "target restored")
+        gfx.smoothUI(true)
+        gfx.disk(16, 54, 10, gfx.Color(0xffffff))
+        gfx.rectangle(60.25, 50, 0.05, 15, gfx.Color(0x00ffff))
+        gfx.snapUI(false)
+        gfx.rectangle(70.25, 50, 0.05, 15, gfx.Color(0x00ffff))
+    }
+    override fn dispose() {
+        if hasGPU() { assert(this.paints == 5 + this.losses, "repaint count ${this.paints}") }
+        else { assert(this.paints == 7, "software fallback") }
+        this.panel.dispose()
+        print("ok")
+    }
+}
+class Test extends App {
+    var config: GameConfig = GameConfig()
+    override fn init() { this.setScene(Overlay(this.config)) }
+}
+fn main() {
+    let config = GameConfig(120, 80, "UI", 3)
+    config.antialias = 4
+    config.uiPixelBudget = 21600
+    let app = Test()
+    app.config = config
+    runWithConfig(app, config)
+}

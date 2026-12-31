@@ -70,6 +70,19 @@ void main() {
     result = color;
     result.a *= smoothstep(edge - soft, edge + soft, distance);
 )glsl" CASTREL_MIX;
+constexpr auto curveFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
+in vec2 texcoord;
+in mediump vec4 color;
+uniform float edge;
+out mediump vec4 result;
+void main() {
+    // Distance from the nearest corner, in pixels of the current framebuffer.
+    vec2 size = 1.0 / fwidth(texcoord);
+    vec2 corner = edge - min(texcoord, 1.0 - texcoord) * size;
+    float dist = length(max(corner, vec2(0))) + min(max(corner.x, corner.y), 0.0);
+    result = color;
+    result.a *= clamp(edge + 0.5 - dist, 0.0, 1.0);
+)glsl" CASTREL_MIX;
 constexpr auto toneFragment = CASTREL_GLSL_HEADER "\n" CASTREL_MIXING R"glsl(
 in vec2 texcoord;
 in mediump vec4 color;
@@ -377,11 +390,11 @@ Device::TileProgram::TileProgram(const char* vertex, const char* fragment)
     glUniform1i(program.uniform("cells"), 1);
 }
 
-Device::LetterProgram::LetterProgram()
-    : program(vertexSource, letterFragment), scale(program.uniform("scale")),
+Device::EdgeProgram::EdgeProgram(bool letters)
+    : program(vertexSource, letters ? letterFragment : curveFragment), scale(program.uniform("scale")),
       edge(program.uniform("edge")), mixing(program.uniform("mixing")) {
     program.use();
-    glUniform1i(program.uniform("atlas"), 0);
+    if (letters) glUniform1i(program.uniform("atlas"), 0);
 }
 
 Device::ToneProgram::ToneProgram()
@@ -625,6 +638,9 @@ void Device::recover() {
         layout = Layout();
         stream = Buffer();
         blank = Texture();
+        letterProgram.reset();
+        curveProgram.reset();
+        toneProgram.reset();
         tileProgram.reset();
         cellProgram.reset();
         own.reset();
@@ -851,11 +867,12 @@ void Device::flush() {
             const auto& program = shading->bind(command.shader).main;
             glUniform2f(program.area, 2.f / width, 2.f / height);
             glUniform1i(program.mixing, mixingOf(command.blend));
-        } else if (command.edge > 0) {
-            state.use(letterProgram->program);
-            glUniform2f(letterProgram->scale, 2.f / width, 2.f / height);
-            glUniform1f(letterProgram->edge, command.edge);
-            glUniform1i(letterProgram->mixing, mixingOf(command.blend));
+        } else if (command.edge) {
+            const auto& edge = command.edge > 0 ? *letterProgram : *curveProgram;
+            state.use(edge.program);
+            glUniform2f(edge.scale, 2.f / width, 2.f / height);
+            glUniform1f(edge.edge, std::abs(command.edge));
+            glUniform1i(edge.mixing, mixingOf(command.blend));
         } else if (command.tone) {
             const auto& tone = tones[command.tone - 1];
             state.use(toneProgram->program);
@@ -1001,7 +1018,11 @@ void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip,
                   const Tone* tone) {
     if (batch.size() >= capacity) activate();
     if (edge > 0 && !letterProgram) {
-        letterProgram.emplace();
+        letterProgram.emplace(true);
+        state.forget();
+    }
+    if (edge < 0 && !curveProgram) {
+        curveProgram.emplace(false);
         state.forget();
     }
     if (tone && !toneProgram) {
@@ -1013,7 +1034,8 @@ void Device::quad(const Quad& q, int64_t handle, int mode, const SDL_Rect& clip,
     if (tone && batch.size() >= capacity) flush();
     if (tone && (tones.empty() || tones.back() != *tone)) tones.push_back(*tone);
     prepare(false, image, mode, clip, 0, false, edge, tone ? tones.size() : 0);
-    const float u0 = handle ? q.u0 : solid, u1 = handle ? q.u1 : solid;
+    const bool uv = handle || edge < 0;
+    const float u0 = uv ? q.u0 : solid, u1 = uv ? q.u1 : solid;
     const auto [a, b, c, d] = q.corners;
     auto* out = batch.add(6);
     out[0] = out[3] = {a.x, a.y, 0, u0, q.v0, q.color};

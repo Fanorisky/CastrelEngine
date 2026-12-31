@@ -11,6 +11,8 @@ import strings
 import game.text as fonts
 import game.touch as touch
 
+extern fn castrelUIPixels() -> Bool
+
 // A held key acts again after a pause, and then quickly.
 private const REPEAT_DELAY = 0.4
 private const REPEAT_EVERY = 0.05
@@ -86,7 +88,8 @@ class Theme {
     // Glyphs lose rows of pixels at fractional positions.
     fn write(value: String, x: Float, y: Float, color: Int) {
         if this.typeface.length > 0 {
-            this.typeface[0].draw(value, floor(x + 0.5), floor(y + 0.5), gfx.Color(color))
+            if castrelUIPixels() { this.typeface[0].draw(value, x, y, gfx.Color(color)) }
+            else { this.typeface[0].draw(value, floor(x + 0.5), floor(y + 0.5), gfx.Color(color)) }
         }
         else { text(value, x, y, color, 1) }
     }
@@ -118,7 +121,8 @@ class Theme {
     }
     fn writeWrapped(value: String, x: Float, y: Float, width: Float, color: Int, align: Int = 0) {
         if this.typeface.length > 0 {
-            this.typeface[0].drawBox(value, floor(x + 0.5), floor(y + 0.5), width, align, gfx.Color(color))
+            if castrelUIPixels() { this.typeface[0].drawBox(value, x, y, width, align, gfx.Color(color)) }
+            else { this.typeface[0].drawBox(value, floor(x + 0.5), floor(y + 0.5), width, align, gfx.Color(color)) }
             return
         }
         let lines = this.fold(value, width)
@@ -2588,6 +2592,8 @@ class Root extends Control {
     var cacheLayout: Bool = false
     private var dirty: Bool = true
     private var measured: Box = Box(0, 0, 0, 0)
+    private var measuredFont: Int = 0
+    private var measuredSize: Int = 0
 
     override fn invalidateLayout() { this.dirty = true }
 
@@ -2606,6 +2612,19 @@ class Root extends Control {
         if this.filling == 2 {
             let area = display.safeArea()
             this.place(area.x, area.y, area.w, area.h)
+        }
+        if this.cacheLayout {
+            var handle = 0
+            var size = 0
+            if this.theme.typeface.length > 0 {
+                handle = this.theme.typeface[0].handle
+                size = this.theme.typeface[0].pixels
+            }
+            if handle != this.measuredFont || size != this.measuredSize {
+                this.dirty = true
+                this.measuredFont = handle
+                this.measuredSize = size
+            }
         }
         if this.cacheLayout && !this.dirty && this.x == this.measured.x && this.y == this.measured.y &&
            this.width == this.measured.w && this.height == this.measured.h {
@@ -2730,7 +2749,7 @@ class Root extends Control {
     }
     private fn updateControls() {
         if !this.visible || !this.enabled { this.focus.clear(); return }
-        this.ensureLayout()
+        if this.cacheLayout { this.ensureLayout() } else { this.reflow() }
         this.used = this.closesPopup()
         if this.focus.dragged().length > 0 && (pressed("escape") || padPressed("b")) {
             input.claim("escape")
@@ -2757,7 +2776,7 @@ class Root extends Control {
     }
     override fn draw() {
         if !this.visible { return }
-        this.ensureLayout()
+        if this.cacheLayout { this.ensureLayout() } else { this.reflow() }
         for control in this.children { if !control.modal && !control.drawnLast() { control.drawTree() } }
         for control in this.children { if control.modal { control.drawTree() } }
         for control in this.children { if control.drawnLast() { control.drawTree() } }
