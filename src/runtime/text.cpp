@@ -5,7 +5,9 @@
 #include FT_FREETYPE_H
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <map>
+#include <tuple>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -147,6 +149,21 @@ struct Fonts::Source {
     std::vector<uint8_t> bytes;
     std::vector<Atlas> pages, fields;
     std::unordered_map<uint64_t, Glyph> cache;
+    // Glyph addresses stay valid when the atlas grows. A replacement font starts empty.
+    struct Placed {
+        const Glyph* picture;
+        double x, y;
+    };
+    struct Run {
+        Layout metrics{};
+        std::vector<Placed> glyphs;
+    };
+    using Key = std::tuple<std::string, int64_t, double, int64_t, double, double,
+                           bool, bool, int64_t, int64_t, double>;
+    std::map<Key, Run, std::less<>> runs;
+    std::deque<decltype(runs)::iterator> oldest;
+    size_t stored = 0;
+
     // A font whose letters are drawn already.
     struct Drawn {
         double size = 0, height = 0, ascent = 0;
@@ -357,7 +374,7 @@ int64_t Fonts::size(int64_t id) const {
     return it->second->drawn ? int64_t(it->second->drawn->size) : 0;
 }
 
-Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, double wrap,
+Fonts::Layout Fonts::layout(int64_t id, int64_t size, std::string_view text, double wrap,
                             bool draw, double x, double y, int64_t align, uint32_t rgb,
                             double alpha, Spacing spacing, int64_t visible, Look look) {
     auto it = fonts.find(id);
@@ -368,12 +385,67 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     // The sizes that glyphs are measured with, and how large they become.
     const int64_t measured = scalable ? fieldSize : size;
     const double scale = ready ? double(size) / ready->size : double(size) / double(measured);
-    if (size < 1 || size > (scalable || ready ? 2048 : 256) || wrap < 0 || align < 0 || align > 2 ||
-        (!ready && FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(measured))))
+    if (size < 1 || size > (scalable || ready ? 2048 : 256) || !(wrap >= 0) ||
+        align < 0 || align > 2)
         throw std::runtime_error("invalid text size or alignment");
     if (!(look.outline >= 0 && look.outline <= 64)) throw std::runtime_error("invalid text outline");
     if (!(std::abs(spacing.letters) <= 1024 && std::abs(spacing.lines) <= 1024))
         throw std::runtime_error("invalid text spacing");
+    // Finer pictures of the letters, at the places that the coarse ones have.
+    const bool fields = scalable && canvas.shapesLetters();
+    const double density = canvas.density() * (scalable ? canvas.magnification() : 1);
+    const auto fineSize = ready || fields ? size
+                          : scalable      ? std::clamp<int64_t>(std::llround(double(size) * density), 1, 256)
+                                          : std::clamp<int64_t>(std::llround(double(size) * density), size, 256);
+    const bool refined = !ready && !fields && (scalable || fineSize != size);
+    const bool aligned = refined && !scalable && canvas.alignsLetters();
+    const double shrink = ready || fields ? scale
+                          : aligned       ? 1 / density
+                                          : double(size) / double(fineSize);
+    const auto paint = [&](const Source::Run& line) {
+        if (!draw) return line.metrics;
+        const auto& placed = line.glyphs;
+        const auto stamp = [&](double dx, double dy, uint32_t color, double opacity) {
+            for (const auto& [glyph, px, py] : placed) {
+                double left = x + px, top = y + py;
+                if (aligned) {
+                    const auto start = canvas.onPixel(left, top);
+                    left = start.x;
+                    top = start.y;
+                }
+                const auto handle = ready    ? ready->handles[glyph->page]
+                                    : fields ? font.fields[glyph->page].handle
+                                             : font.pages[glyph->page].handle;
+                canvas.sprite(handle, {glyph->x, glyph->y, glyph->w, glyph->h}, left + dx, top + dy,
+                              glyph->w * shrink, glyph->h * shrink, 0, 0, 0, false, false, color, opacity);
+            }
+        };
+        const double outline = look.outline;
+        if (outline > 0 && look.outlineAlpha > 0) {
+            if (fields) {
+                canvas.letters(float(0.5 - std::min(0.47, outline / scale / (2 * fieldReach))));
+                stamp(0, 0, look.outlineColor, look.outlineAlpha);
+            } else {
+                const int copies = std::clamp(int(std::ceil(outline * density * 4)), 8, 32);
+                for (int i = 0; i < copies; ++i) {
+                    const double angle = i * 6.283185307179586 / copies;
+                    stamp(std::cos(angle) * outline, std::sin(angle) * outline, look.outlineColor,
+                          look.outlineAlpha);
+                }
+            }
+        }
+        if (fields) canvas.letters(0.5f);
+        stamp(0, 0, rgb, alpha);
+        canvas.letters(0);
+        return line.metrics;
+    };
+    const auto key = std::tuple{text, size, wrap, align, spacing.letters, spacing.lines,
+                                scalable, fields, visible, draw ? fineSize : 0, draw ? shrink : 0.};
+    if (text.size() <= 1024) {
+        if (auto hit = font.runs.find(key); hit != font.runs.end()) return paint(hit->second);
+    }
+    if (!ready && FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(measured)))
+        throw std::runtime_error("invalid text size or alignment");
     const double height = std::max(
         1., (ready ? ready->height : font.face->size->metrics.height / 64.) * scale + spacing.lines);
     const double ascent = (ready ? ready->ascent : font.face->size->metrics.ascender / 64.) * scale;
@@ -402,17 +474,6 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
         for (int j = 0; j < n; ++j)
             items.push_back({&glyph, cp == ' ' || cp == '\t', nullptr, cp == '\t' ? ' ' : cp, place});
     }
-    // Finer pictures of the letters, at the places that the coarse ones have.
-    const bool fields = scalable && canvas.shapesLetters();
-    const double density = canvas.density() * (scalable ? canvas.magnification() : 1);
-    const auto fineSize = ready || fields ? size
-                          : scalable      ? std::clamp<int64_t>(std::llround(double(size) * density), 1, 256)
-                                          : std::clamp<int64_t>(std::llround(double(size) * density), size, 256);
-    const bool refined = !ready && !fields && (scalable || fineSize != size);
-    const bool aligned = refined && !scalable && canvas.alignsLetters();
-    const double shrink = ready || fields ? scale
-                          : aligned       ? 1 / density
-                                          : double(size) / double(fineSize);
     if (draw) {
         if (refined) {
             FT_Set_Pixel_Sizes(font.face, 0, FT_UInt(fineSize));
@@ -435,12 +496,9 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
             for (auto& page : ready->images)
                 ready->handles.push_back(canvas.upload(std::move(page)));
     }
-    struct Placed {
-        const Glyph* picture;
-        double x, y;
-    };
-    std::vector<Placed> placed;
-    Layout result{};
+    Source::Run run;
+    auto& result = run.metrics;
+    auto& placed = run.glyphs;
     result.ascent = ascent;
     size_t start = 0;
     do {
@@ -477,8 +535,8 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
         }
         result.width = std::max(result.width, width);
         if (draw) {
-            double pen = x + (wrap - width) * align * 0.5;
-            double base = y + height * result.lines + ascent;
+            double pen = (wrap - width) * align * 0.5;
+            double base = height * result.lines + ascent;
             prev = 0;
             for (size_t i = start; i < end; ++i) {
                 auto& g = *items[i].glyph;
@@ -487,11 +545,6 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
                 const auto& picture = refined ? *items[i].fine : g;
                 if (picture.w && picture.h) {
                     double left = pen + picture.bearingX * shrink, top = base - picture.bearingY * shrink;
-                    if (aligned) {
-                        const auto start = canvas.onPixel(left, top);
-                        left = start.x;
-                        top = start.y;
-                    }
                     placed.push_back({&picture, left, top});
                 }
                 pen += g.advance * scale;
@@ -503,33 +556,21 @@ Fonts::Layout Fonts::layout(int64_t id, int64_t size, const std::string& text, d
     } while (start < items.size());
     if (!items.empty() && !items.back().glyph) ++result.lines;
     result.height = result.lines * height;
-    const auto stamp = [&](double dx, double dy, uint32_t color, double opacity) {
-        for (const auto& [glyph, left, top] : placed) {
-            const auto handle = ready    ? ready->handles[glyph->page]
-                                : fields ? font.fields[glyph->page].handle
-                                         : font.pages[glyph->page].handle;
-            canvas.sprite(handle, {glyph->x, glyph->y, glyph->w, glyph->h}, left + dx, top + dy,
-                          glyph->w * shrink, glyph->h * shrink, 0, 0, 0, false, false, color, opacity);
+    if (text.size() <= 1024) {
+        // Bound both the number of short labels and the space taken by long paragraphs.
+        const auto cost = placed.size() + text.size();
+        while (font.runs.size() >= 4096 || font.stored + cost > 65536) {
+            auto first = font.oldest.front();
+            font.oldest.pop_front();
+            font.stored -= first->second.glyphs.size() + std::get<0>(first->first).size();
+            font.runs.erase(first);
         }
-    };
-    const double outline = look.outline;
-    if (outline > 0 && look.outlineAlpha > 0) {
-        if (fields) {
-            canvas.letters(float(0.5 - std::min(0.47, outline / scale / (2 * fieldReach))));
-            stamp(0, 0, look.outlineColor, look.outlineAlpha);
-        } else {
-            const int copies = std::clamp(int(std::ceil(outline * density * 4)), 8, 32);
-            for (int i = 0; i < copies; ++i) {
-                const double angle = i * 6.283185307179586 / copies;
-                stamp(std::cos(angle) * outline, std::sin(angle) * outline, look.outlineColor,
-                      look.outlineAlpha);
-            }
-        }
+        auto entry = font.runs.emplace(Source::Key(key), std::move(run)).first;
+        font.stored += cost;
+        font.oldest.push_back(entry);
+        return paint(entry->second);
     }
-    if (fields) canvas.letters(0.5f);
-    stamp(0, 0, rgb, alpha);
-    canvas.letters(0);
-    return result;
+    return paint(run);
 }
 int64_t Fonts::boundary(std::string_view text, int64_t cursor, int64_t direction) {
     int64_t length = 0;

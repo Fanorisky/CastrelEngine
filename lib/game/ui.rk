@@ -239,7 +239,14 @@ class Control {
     // The list or window that clips it.
     private var clipView: [Control] = []
 
+    // Call after changing a field that affects measurement on a cached root.
+    fn invalidateLayout() {
+        if this.parent.length > 0 { this.parent[0].invalidateLayout() }
+    }
     fn place(x: Float, y: Float, width: Float, height: Float) {
+        if this.x != x || this.y != y || this.width != width || this.height != height {
+            this.invalidateLayout()
+        }
         this.x = x
         this.y = y
         this.width = width
@@ -260,6 +267,7 @@ class Control {
         if child.parent.length > 0 { child.parent[0].remove(child) }
         child.parent.push(this)
         this.children.push(child)
+        this.invalidateLayout()
         return child
     }
     fn remove(child: Control) -> Bool {
@@ -268,6 +276,7 @@ class Control {
                 this.children.remove(i)
                 child.parent.clear()
                 child.blur()
+                this.invalidateLayout()
                 return true
             }
         }
@@ -291,10 +300,11 @@ class Control {
     fn clear() {
         for child in this.children { child.parent.clear(); child.blur() }
         this.children.clear()
+        this.invalidateLayout()
     }
     fn length() -> Int { return this.children.length }
     fn childAt(index: Int) -> Control { return this.children[index] }
-    fn setAnchor(anchor: Anchor) { this.anchor = [anchor] }
+    fn setAnchor(anchor: Anchor) { this.anchor = [anchor]; this.invalidateLayout() }
     fn measure() {}
     fn arrange() {}
     // Returns to its own size, unless the program changed it.
@@ -1547,9 +1557,11 @@ class ScrollView extends Container {
     }
     private fn moveTo(value: Float) {
         let next = clamp(value, 0, this.limit())
+        if next != this.position() { this.invalidateLayout() }
         if this.horizontal { this.scrollX = next } else { this.scrollY = next }
     }
     private fn pull(value: Float) {
+        if value != 0 || this.pulled.x != 0 || this.pulled.y != 0 { this.invalidateLayout() }
         this.pulled = Vec2()
         if this.horizontal { this.pulled.x = value } else { this.pulled.y = value }
     }
@@ -1687,6 +1699,7 @@ class ScrollView extends Container {
         super.edgeScroll()
     }
     override fn reveal(child: Control) {
+        this.invalidateLayout()
         if child.y < this.y { this.scrollY -= this.y - child.y }
         else if child.y + child.height > this.y + this.height {
             this.scrollY += child.y + child.height - this.y - this.height
@@ -1816,6 +1829,7 @@ class List<T: Control> extends ScrollView {
     }
     // Scrolls as little as it takes to show an item.
     fn scrollTo(index: Int) {
+        this.invalidateLayout()
         this.halt()
         this.size()
         let p = this.style.padding
@@ -2568,17 +2582,32 @@ class Root extends Control {
     private var used: Bool = false
     // 0 keeps its own place, 1 fills the canvas and 2 its safe part.
     private var filling: Int = 0
+    var cacheLayout: Bool = false
+    private var dirty: Bool = true
+    private var measured: Box = Box(0, 0, 0, 0)
+
+    override fn invalidateLayout() { this.dirty = true }
 
     // Keeps the size of the canvas, without the parts below notches and system bars.
     fn fill(safe: Bool = true) {
+        this.invalidateLayout()
         this.filling = 1
         if safe { this.filling = 2 }
     }
     fn reflow() {
+        this.invalidateLayout()
+        this.ensureLayout()
+    }
+    private fn ensureLayout() {
         if this.filling == 1 { this.place(0, 0, canvasWidth(), canvasHeight()) }
         if this.filling == 2 {
             let area = display.safeArea()
             this.place(area.x, area.y, area.w, area.h)
+        }
+        if this.cacheLayout && !this.dirty && this.x == this.measured.x && this.y == this.measured.y &&
+           this.width == this.measured.w && this.height == this.measured.h {
+            for layer in this.layers { this.settle(layer) }
+            return
         }
         if this.x != 0 || this.y != 0 {
             // What takes a share of the room starts at its corner, which may be beside a notch.
@@ -2589,6 +2618,8 @@ class Root extends Control {
         }
         this.layout(this.theme)
         this.positionChildren()
+        this.dirty = !this.cacheLayout
+        if this.cacheLayout { this.measured = this.bounds() }
         for layer in this.layers { this.settle(layer) }
     }
     private fn settle(layer: Layer) {
@@ -2696,7 +2727,7 @@ class Root extends Control {
     }
     private fn updateControls() {
         if !this.visible || !this.enabled { this.focus.clear(); return }
-        this.reflow()
+        this.ensureLayout()
         this.used = this.closesPopup()
         if this.focus.dragged().length > 0 && (pressed("escape") || padPressed("b")) {
             input.claim("escape")
@@ -2723,7 +2754,7 @@ class Root extends Control {
     }
     override fn draw() {
         if !this.visible { return }
-        this.reflow()
+        this.ensureLayout()
         for control in this.children { if !control.modal && !control.drawnLast() { control.drawTree() } }
         for control in this.children { if control.modal { control.drawTree() } }
         for control in this.children { if control.drawnLast() { control.drawTree() } }

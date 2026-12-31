@@ -23,6 +23,14 @@ fn main() {
     assert(pixel.pixels == 8 && pixel.width("AB") == 9 && pixel.width("BA") == 10, "advances and pairs")
     assert(same.width("AB") == 9 && pixel.height("A\nA", 0) == 20, "both formats")
 
+    let advance = plain.width("office")
+    plain.spacing = 2
+    assert(plain.width("office") == advance + 10, "spacing belongs to the layout")
+    plain.spacing = 0
+    assert(plain.height("one two", plain.width("one")) > plain.height("one two", 0), "wrap width")
+    for i in 0..4200 { plain.width("item ${i}") }
+    assert(plain.width("office") == advance, "evicted runs can be measured again")
+
     let icon = texture("icon.png")
     let page = rich.RichText(plain, "Take <gold>10 coins</> <:coin> to <@shop>the old shop</> or <#00ff00>g</>o << home", 130)
     page.style("gold", gfx.Color(0xffc040)).icon("coin", icon, 12)

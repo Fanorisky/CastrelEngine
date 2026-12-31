@@ -31,7 +31,7 @@ class Fonts {
         int lines;
         double ascent = 0;
     };
-    Layout layout(int64_t handle, int64_t pixels, const std::string& text, double wrap,
+    Layout layout(int64_t handle, int64_t pixels, std::string_view text, double wrap,
                   bool draw = false, double x = 0, double y = 0, int64_t alignment = 0,
                   uint32_t rgb = 0xffffff, double alpha = 1, Spacing spacing = {0, 0},
                   int64_t visible = -1, Look look = {false, 0, 0, 0});

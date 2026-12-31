@@ -1,0 +1,42 @@
+import game
+import game.ui as ui
+
+class Probe extends ui.Control {
+    var passes: Int = 0
+    override fn measure() { this.passes += 1 }
+}
+
+fn main() {
+    window(120, 80, "layout", 1)
+    let root = ui.Root()
+    root.place(0, 0, 120, 80)
+    let parent = root.add(ui.Control())
+    let probe = Probe()
+    parent.add(probe)
+    root.update()
+    root.draw()
+    assert(probe.passes == 2, "default checks mutable fields")
+    root.cacheLayout = true
+    root.update()
+    root.draw()
+    root.draw()
+    assert(probe.passes == 3, "unchanged layout")
+    probe.place(1, 2, 10, 8)
+    root.draw()
+    root.width = 130
+    root.draw()
+    assert(probe.passes == 5, "child and root bounds")
+    let other = parent.add(ui.Control())
+    root.draw()
+    other.leave()
+    root.draw()
+    probe.invalidateLayout()
+    root.draw()
+    root.reflow()
+    root.draw()
+    assert(probe.passes == 9, "add, remove, manual change and forced reflow")
+    parent.clear()
+    root.draw()
+    assert(probe.passes == 9, "removed control")
+    print("ok")
+}
