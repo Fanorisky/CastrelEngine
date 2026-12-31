@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
-cases = ["empty", "20", "100", "500", "1000", "list", "editor", "hud", "menu"]
+cases = ["empty", "20", "100", "500", "1000", "list", "editor", "hud", "menu", "curves", "scene"]
 
 
 def measure(command, case, mode, scale, options):
@@ -36,7 +36,8 @@ def main():
     parser.add_argument("--renderer", choices=["gl", "software"], default="gl")
     parser.add_argument("--target", choices=["native", "vm"], default="native")
     parser.add_argument("--cases", nargs="+", choices=cases, default=cases)
-    parser.add_argument("--modes", nargs="+", choices=["canvas", "full"], default=["canvas"])
+    parser.add_argument("--modes", nargs="+", choices=["canvas", "layout", "full", "split", "cached",
+                        "fractional", "auto", "adaptive", "analytic"], default=["canvas"])
     parser.add_argument("--scale", type=int, nargs="+", default=[1], help="3 for 1080p, 6 for 4K")
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--frames", type=int, default=180)

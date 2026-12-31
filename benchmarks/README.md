@@ -12,3 +12,27 @@ The program draws a 640 × 360 canvas. Scale 3 gives a 1080p window and 6 gives 
 Each number is the median of five runs, each timing 180 frames after 30 warmup frames. The JSON includes each run and renderer counts. Draws and triangles are averages over the whole run including warmup. Uploads and readbacks are totals. Compare with the empty case for the cost of clearing and presenting. These are whole frames measured with a millisecond clock. Increase the frame count on fast machines.
 
 The numbered cases lay out short labels. The other cases show a virtual list with 100,000 entries, a 5,000-line document, a changing score and a menu covering the canvas.
+
+## Compare rendering paths
+
+```sh
+python3 benchmarks/ui.py build/rook --target vm --renderer software --modes canvas layout --out layout.json
+python3 benchmarks/ui.py build/rook --scale 3 --cases curves menu --modes split analytic cached --out panels.json
+python3 benchmarks/ui.py build/rook --scale 3 6 --cases empty scene --modes full split fractional auto adaptive --out world.json
+```
+
+| Mode | World | UI |
+| --- | --- | --- |
+| canvas | 1× | Inherits the canvas, measures on update and draw |
+| layout | 1× | Inherits the canvas, reuses static layout |
+| full | Native | Native |
+| split | 1× | Native |
+| fractional | 1× | Up to 1.5× |
+| auto | 1× | Up to the default UI budget |
+| adaptive | Adaptive between 0.5× and 1× | Native |
+| analytic | 1× | Native with smooth curves |
+| cached | 1× | Native with a GPU copy of the static panel |
+
+The scene draws twelve overlapping translucent disks behind a changing HUD. The curves case draws 100 rounded rectangles and 100 disks. It always redraws them, including in cached mode. The HUD and scene always measure and paint their changing content. All modes except canvas reuse layout on static roots. Software always renders at canvas resolution.
+
+A headless canvas run has fewer output pixels than a split run. Use full and split at the same scale to compare frame times at matching output sizes. Check uploads and readbacks as well as elapsed time. Adaptive needs several 40-frame windows to change resolution. Run it long enough to observe the changes.
