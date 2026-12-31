@@ -36,6 +36,7 @@ const summaries = {
   'game.touch': 'Simultaneous touch positions and edges.',
   'game.touchpad': 'On-screen buttons and analog sticks.',
   'game.ui': 'User interface controls, layout and focus.',
+  'game.ui.cache': 'Keep an opaque panel on the GPU between frames.',
   'game.ui.code': 'An editor for code, with documents, undo and colors.',
   'game.ui.data': 'Trees and tables for game.ui.',
   'game.ui.forms': 'Forms with checks, calendars, tags and property grids.',

@@ -42,6 +42,89 @@ fn main() { run(Menu(), 320, 180, "Menu", 3) }
 
 Buttons report through a [signal](/guide/signals). Connect a function to `clicked` to react.
 
+## Sharp text over a low-resolution world
+
+Draw the world in `draw()` and put the controls in `drawUI()` on the app or its scene. Both use the same canvas units. The camera returns to the origin before the UI. The mouse, touch coordinates and control bounds stay in those units.
+
+```rook
+import game
+import game.ui as ui
+import game.text as fonts
+import game.graphics as gfx
+
+class Score extends App {
+    var root: ui.Root = ui.Root()
+
+    override fn init() {
+        this.root.fill()
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 14))
+        this.root.add(ui.Button("Pause", 12, 12, 80, 28))
+        this.root.cacheLayout = true
+    }
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() {
+        clear(0x171b2b)
+        gfx.disk(160, 90, 40, gfx.Color(0xffaa60))
+    }
+    override fn drawUI() {
+        gfx.smoothUI(true)
+        this.root.draw()
+    }
+}
+
+fn main() {
+    let config = GameConfig(320, 180, "Score", 3)
+    config.uiSharpness = ui.NATIVE
+    runWithConfig(Score(), config)
+}
+```
+
+| `config.uiSharpness` | Drawing resolution on OpenGL |
+| --- | --- |
+| `ui.INHERIT` (default) | Use the world canvas, including pixel art |
+| `ui.NATIVE` | Use the pixels of the displayed viewport, up to 16× and the engine's 8192-pixel side limit |
+| `ui.AUTO` | Aim for at most `config.uiPixelBudget` pixels, by default 3,686,400 |
+| A number from 1 to 16 | Limit the number of screen pixels per canvas unit, for example 1.5 |
+
+A separate UI is at least as large as the logical canvas and the rendered world. Software uses the canvas for both. For small letters, load a font file. Enlarging the built-in pixel font preserves its blocks.
+
+Finish render targets, filters and transforms before entering a separate UI. Castrel aligns static text, icons, rectangles and straight horizontal or vertical lines to physical pixels. Transforms can still move between pixels. For animation that changes the coordinates directly, call `gfx.snapUI(false)` before drawing it. Turn it back on with `gfx.snapUI(true)`. `gfx.smoothUI(true)` smooths upright rounded rectangles and disks without MSAA. It can cost more on small canvases. Each separate UI frame starts with alignment on and smooth curves off.
+
+## Reusing layout and painted panels
+
+Castrel keeps recent short text layouts per font. Changing a label's position or tint can reuse the same glyph positions. Long runs bypass the cache.
+
+For a stable tree, set `root.cacheLayout = true`. Moving controls with `place()`, changing anchors with `setAnchor()`, adding or removing children, scrolling, changing the root's font size and resizing a filled root trigger layout again. After writing a field such as `label.value`, `visible`, padding or font spacing directly, call `control.invalidateLayout()`. Use `root.reflow()` to measure immediately. Leave caching off for trees that change on every update.
+
+For a static opaque background with expensive decoration, use `game.ui.cache.Panel`. Draw it outside active render targets and transforms. The callback paints in local coordinates. It runs again after a size, density, background or graphics context change. Call `invalidate()` when content or assets change. Draw hover, caret, focus and other moving details on top each frame.
+
+```rook
+import game
+import game.ui as ui
+import game.ui.cache as cache
+import game.graphics as gfx
+
+class Card extends App {
+    var panel: cache.Panel = cache.Panel()
+    override fn draw() { clear(0x121426) }
+    override fn drawUI() {
+        this.panel.draw(16, 16, 180, 64, 0x243047, fn() {
+            gfx.disk(28, 32, 14, gfx.Color(0x60e2bb))
+            text("Inventory", 54, 28, 0xffffff, 1)
+        })
+    }
+    override fn dispose() { this.panel.dispose() }
+}
+
+fn main() {
+    let config = GameConfig(320, 180, "Card", 3)
+    config.uiSharpness = ui.AUTO
+    runWithConfig(Card(), config)
+}
+```
+
+A panel uses a render target sized to its bounds. Software and panels larger than 4096 pixels on either side paint directly every frame. Caching saves repeated drawing at the cost of GPU memory and a copy of the panel each frame.
+
 ## Focus
 
 One control at a time has the focus, shown by an outline. Keyboard and gamepad input goes to it.

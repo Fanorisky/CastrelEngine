@@ -10,8 +10,7 @@ class Panel extends App {
     var next: Int = 0
 
     override fn init() {
-        gfx.sharp()
-        gfx.antialias()
+        this.root.cacheLayout = true
         this.root.width = 320
         this.root.height = 180
         this.size.minimum = 10
@@ -31,8 +30,10 @@ class Panel extends App {
 
     override fn update(dt: Float) { this.root.update() }
 
-    override fn draw() {
-        clear(0x182033)
+    override fn draw() { clear(0x182033) }
+
+    override fn drawUI() {
+        gfx.smoothUI(true)
         gfx.disk(232, 90, this.size.value, gfx.Color(this.colors[this.next]))
         if !this.filled.checked {
             gfx.disk(232, 90, this.size.value - 4, gfx.Color(0x182033))
@@ -41,4 +42,8 @@ class Panel extends App {
     }
 }
 
-fn main() { run(Panel(), 320, 180, "Interface", 3) }
+fn main() {
+    let config = GameConfig(320, 180, "Interface", 3)
+    config.uiSharpness = ui.NATIVE
+    runWithConfig(Panel(), config)
+}

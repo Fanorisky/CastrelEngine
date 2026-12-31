@@ -86,6 +86,8 @@ class Heavy extends App {
 fn main() { run(Heavy(), 640, 360, "Sharpness", 2) }
 ```
 
+For the whole world, call `sharp.updateWorld()` once per `draw()` in place of `sharp.update()`. Use a range from 0.125 to 1. The next frame uses that fraction of the usual world resolution in each dimension. To choose a fixed fraction yourself, use `quality.worldScale(0.75)`. A [separate UI](/guide/ui#sharp-text-over-a-low-resolution-world) keeps its own resolution. With the default `ui.INHERIT`, the UI follows the world.
+
 The two numbers are the lowest and highest sharpness. Set `sharp.fps` when your game does not aim for 60 frames each second. `rate()` and `lateness()` return what it measured.
 
 ## Less texture memory

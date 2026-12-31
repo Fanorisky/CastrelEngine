@@ -67,7 +67,7 @@ fn main() { run(Round(), 320, 180, "Round", 3) }
 | `gfx.antialias(samples)` | Smooth edges from 2, 4 or 8 samples per pixel. 4 is the default and 1 turns them off |
 | `gfx.sharpness()` | How many pixels of the screen one unit takes now |
 
-`GameConfig` has the same settings as `sharpness` and `antialias`.
+`GameConfig` has the same settings as `sharpness` and `antialias`. Use [`uiSharpness`](/guide/ui#sharp-text-over-a-low-resolution-world) for text and controls that need more pixels than the world.
 
 More pixels cost more time, above all with 3D or full-screen shaders on a phone. `gfx.sharp(2)` stops at two pixels per unit, and `gfx.sharp(1)` returns to the canvas. Images keep their own pixels, and [render targets](/guide/effects) keep the size you gave them. Screenshots have the size of the sharp picture.
 
