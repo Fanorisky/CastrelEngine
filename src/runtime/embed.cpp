@@ -319,15 +319,22 @@ int Guest::available(uint32_t pending) const {
 uint8_t* Guest::draw(int width, int height) {
     if (width <= 0 || height <= 0 || size_t(width) * size_t(height) > mostPixels) return nullptr;
     // The host makes room before it asks for a size, and only it knows the largest one.
-    const auto wanted = pictureSize();
+    const auto setting = memory->preview.load();
+    if ((setting >> 16) == 1) return nullptr;
+    const auto screen = size();
+    const auto wanted = reduced(screen, setting);
     if (width != wanted.x || height != wanted.y) return nullptr;
     const int slot = available(0);
-    if (slot < 0 && memory->held) retryPicture();
-    return slot < 0 ? nullptr : memory.pixels(uint32_t(slot));
+    if (slot < 0) {
+        if (memory->held) retryPicture();
+        return nullptr;
+    }
+    // The editor can resize the pane while we copy these rows.
+    memory->display[slot] = screen;
+    return memory.pixels(uint32_t(slot));
 }
 void Guest::publish(int width, int height, uint32_t began, uint32_t steps, uint32_t texture) {
     const uint32_t at = memory->written;
-    memory->display[at % slots] = size();
     memory->texture[at % slots] = texture;
     memory->frame[at % slots] = {width, height, began, uint32_t(memory->frames + 1), steps};
     memory->written.store(at + 1, std::memory_order_release);
@@ -385,11 +392,12 @@ Host::~Host() {
 }
 void Host::launched() { environment(nullptr); }
 bool Host::resize(int width, int height, double scale) {
-    if (width <= 0 || height <= 0) return false;
+    const auto density = float(scale);
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
+        !std::isfinite(density) || density <= 0) return false;
     const auto size = uint64_t(uint32_t(width)) << 32 | uint32_t(height);
-    memory->scale = std::bit_cast<uint32_t>(float(scale));
-    if (size == memory->size) return true;
-    if (!memory.reserve(size_t(width) * size_t(height) * 4)) return false;
+    if (size != memory->size && !memory.reserve(size_t(width) * size_t(height) * 4)) return false;
+    memory->scale = std::bit_cast<uint32_t>(density);
     memory->size = size;
     return true;
 }

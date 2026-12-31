@@ -66,7 +66,8 @@ class Host {
     fn launched() { castrelHostLaunched() }
     fn open() -> Bool { return this.handle != 0 }
     // Pixels of the screen, and how many of them the display takes for one unit. The picture is as
-    // sharp as in a window if it keeps this size. Returns false when there is not enough memory.
+    // sharp as in a window if it keeps this size. Each side can have up to 8192 pixels.
+    // Returns false for an invalid size or density, or when there is not enough memory.
     fn resize(width: Int, height: Int, scale: Float = 1) -> Bool {
         return this.open() && castrelHostResize(this.handle, width, height, scale)
     }

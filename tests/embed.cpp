@@ -1,5 +1,6 @@
 #include "embed.hpp"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace rook::embed;
@@ -62,11 +63,22 @@ int main() try {
         pair.host.release();
         pair.host.preview(1, 0);
         check(!guest.wantsPicture(start + 5s) && !guest.wantsPicture(start + 10s), "no hidden copies");
+        check(!guest.draw(8, 8), "skip queued copies when switching tabs");
         pair.host.preview(1, -1);
         check(guest.wantsPicture(start + 11s, true) && !guest.wantsPicture(start + 12s, true),
               "refresh a paused preview only on change");
         pair.host.resize(16, 16, 2);
         check(guest.wantsPicture(start + 13s, true), "a paused resize needs a new copy");
+        check(!pair.host.resize(8193, 8, 1) && !pair.host.resize(8, 8193, 1), "each side must fit a texture");
+        check(!pair.host.resize(8192, 8192, 1) && !pair.host.resize(8, 8, 0) &&
+                  !pair.host.resize(8, 8, std::numeric_limits<double>::infinity()), "invalid size or density");
+        check(guest.size().x == 16 && guest.scale() == 2, "a failed resize leaves the window alone");
+        check(guest.draw(16, 16), "begin a copy");
+        check(pair.host.resize(20, 20, 1), "resize during the copy");
+        guest.publish(16, 16, 0, 2);
+        const auto old = pair.host.frame();
+        check(old && old->displayWidth == 16 && old->displayHeight == 16, "the copy keeps its display size");
+        pair.host.release();
     }
     {
         Pair pair;
