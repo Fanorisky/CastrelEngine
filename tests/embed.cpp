@@ -151,6 +151,8 @@ int main() try {
         check(!pair.guest->draw(8, 8), "a game does not write over what the host reads");
         pair.host.next();
         check(pair.host.frame().has_value(), "the newest picture");
+        check(pair.guest->available(slots - 2) >= 0 && pair.guest->available(slots - 1) == -1,
+              "reuse skipped slots while the editor uploads the selected pixels");
         pair.host.release();
         check(pair.guest->draw(8, 8), "and goes on");
     }

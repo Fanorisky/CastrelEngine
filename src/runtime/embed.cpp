@@ -449,18 +449,23 @@ std::optional<Host::Frame> Host::frame() {
         return std::nullopt;
     }
     selected = next;
-    const auto& frame = memory->frame[*found % slots];
+    const auto slot = *found % slots;
+    const auto& frame = memory->frame[slot];
+    const auto texture = memory->texture[slot];
     shown = frame.tick;
-    if ((memory->texture[*found % slots] && !memory->textures) ||
+    if ((texture && !memory->textures) ||
         frame.width <= 0 || frame.height <= 0 || size_t(frame.width) * size_t(frame.height) > mostPixels) {
         release();
         return std::nullopt;
     }
+    // While we upload the newest pixels, the game can already refill the
+    // skipped slots. Shared textures wait for the editor's GPU fence instead.
+    if (!texture) memory->taken.store(*found, std::memory_order_release);
     ++displayed;
-    const auto display = memory->display[*found % slots];
-    return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1,
+    const auto display = memory->display[slot];
+    return Frame{memory.pixels(slot), frame.width, frame.height, int(now - frame.tick) + 1,
                  display.x > 0 ? display.x : frame.width, display.y > 0 ? display.y : frame.height,
-                 frame.number, frame.steps, *found % slots, memory->texture[*found % slots]};
+                 frame.number, frame.steps, slot, texture};
 }
 void Host::keepLatest() { memory->taken.store(selected - 1, std::memory_order_release); }
 void Host::release() { memory->taken.store(selected, std::memory_order_release); }
