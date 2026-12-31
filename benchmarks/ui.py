@@ -7,6 +7,7 @@ import re
 import statistics
 import subprocess
 import tempfile
+import time
 
 repo = Path(__file__).resolve().parents[1]
 cases = ["empty", "20", "100", "500", "1000", "list", "editor", "hud", "menu", "curves", "scene"]
@@ -15,17 +16,19 @@ cases = ["empty", "20", "100", "500", "1000", "list", "editor", "hud", "menu", "
 def measure(command, case, mode, scale, options):
     name, size = ("grid", case) if case.isdigit() else (case, "0")
     frames = options.frames + options.warmup
+    start = time.monotonic()
     result = subprocess.run([*command, "--headless", "--renderer", options.renderer,
                              "--frames", str(frames), "--assets", repo / "examples/shared",
                              "--render-stats", "--", name, size, str(options.warmup), str(scale), mode],
                             capture_output=True, text=True, timeout=300)
+    process_ms = (time.monotonic() - start) * 1000
     if result.returncode:
         raise RuntimeError(result.stderr + result.stdout)
     count, elapsed = map(int, result.stdout.split())
     stats = dict(re.findall(r"(\w+)=(\d+)", result.stderr))
     if count != options.frames or int(stats["frames"]) != frames:
         raise RuntimeError("incomplete run")
-    return dict(ms=elapsed / count, draws=int(stats["draws"]) / frames,
+    return dict(ms=elapsed / count, process_ms=process_ms, draws=int(stats["draws"]) / frames,
                 triangles=int(stats["triangles"]) / frames, uploads=int(stats["uploads"]),
                 readbacks=int(stats["readbacks"]))
 

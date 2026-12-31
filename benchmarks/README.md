@@ -9,7 +9,7 @@ python3 benchmarks/ui.py build/rook --scale 3 6 --modes canvas full --cases empt
 
 The program draws a 640 × 360 canvas. Scale 3 gives a 1080p window and 6 gives 4K. The canvas mode keeps the original rendering resolution. Full draws the entire game at window resolution on OpenGL. Headless runs leave out the window swap.
 
-Each number is the median of five runs, each timing 180 frames after 30 warmup frames. The JSON includes each run and renderer counts. Draws and triangles are averages over the whole run including warmup. Uploads and readbacks are totals. Compare with the empty case for the cost of clearing and presenting. These are whole frames measured with a millisecond clock. Increase the frame count on fast machines.
+Each number is the median of five runs, each timing 180 frames after 30 warmup frames. The JSON includes each run and renderer counts. Draws and triangles are averages over the whole run including warmup. Uploads and readbacks are totals. Compare with the empty case for the cost of clearing and presenting. These are whole frames measured with a millisecond clock. The `process_ms` field also records wall time for the entire process, including startup, warmup and shutdown. Compare it with the timed frames to spot short runs dominated by startup or queued GPU work. Increase the frame count if the numbers disagree. These timings include CPU work and exclude the window swap.
 
 The numbered cases lay out short labels. The other cases show a virtual list with 100,000 entries, a 5,000-line document, a changing score and a menu covering the canvas.
 
