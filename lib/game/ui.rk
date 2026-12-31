@@ -152,6 +152,9 @@ class Skin {
 }
 // Where a child lies in its cell, and where the children lie in a larger container.
 const INHERIT = -1
+// Limits for GameConfig.uiSharpness.
+const AUTO = 0
+const NATIVE = 16
 const START = 0
 const CENTER = 1
 const END = 2

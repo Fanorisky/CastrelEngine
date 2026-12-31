@@ -262,6 +262,11 @@ class Device {
         Renderbuffer color;
     };
     std::optional<Samples> soft;
+    // The window itself can take the UI unless we need to keep its pixels or scale again.
+    std::optional<Samples> composite;
+    int compositeWidth = 0, compositeHeight = 0;
+    int worldWidth = 0, worldHeight = 0;
+    bool direct = false;
     struct Stage {
         Framebuffer frame;
         Renderbuffer color;
@@ -398,7 +403,12 @@ class Device {
     void bindCanvas() const;
     // What drawing goes to: zero for the canvas, or the frame of setTarget().
     GLuint targetName() const { return target; }
-    GLuint canvasName() const { return soft ? soft->frame : canvas; }
+    GLuint canvasName() const {
+        if (worldWidth) return direct ? 0 : GLuint(composite->frame);
+        return soft ? soft->frame : canvas;
+    }
+    void beginUI(int w, int h, bool window);
+    void resumeWorld();
     void scissor(const SDL_Rect& clip);
     // Binds the finished pixels of the canvas for reading.
     void readCanvas();

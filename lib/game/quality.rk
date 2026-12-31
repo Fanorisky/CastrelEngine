@@ -1,6 +1,11 @@
 namespace game.quality
 import game.debug as debug
 
+extern fn castrelWorldScale(factor: Float)
+
+// Apply on the next frame. A separate UI keeps its own density.
+fn worldScale(factor: Float) { castrelWorldScale(factor) }
+
 // Finds how sharply a game can draw at a steady speed. Call update() once in every draw() and
 // size render targets with value(), which moves between low and high in seven steps.
 class Adaptive {
@@ -25,6 +30,12 @@ class Adaptive {
     // Frames each second and the part of them that came late, over the last 40 frames.
     fn rate() -> Float { return this.measured }
     fn lateness() -> Float { return this.share }
+
+    // Instead of update(), with a range between 0.125 and 1.
+    fn updateWorld() {
+        this.update()
+        worldScale(this.value())
+    }
 
     fn update() {
         assert(this.low > 0 && this.high >= this.low && this.fps > 0, "invalid quality range")

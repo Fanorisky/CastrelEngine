@@ -615,6 +615,12 @@ void Device::recover() {
         color = Texture();
         depth = Renderbuffer();
         soft.reset();
+        composite.reset();
+        if (worldWidth) {
+            wide = std::exchange(worldWidth, 0);
+            high = worldHeight;
+            direct = false;
+        }
         basic = Program(vertexSource, fragmentSource);
         layout = Layout();
         stream = Buffer();
@@ -684,17 +690,54 @@ std::string Device::driver() const {
 }
 
 void Device::bindCanvas() const {
-    glBindFramebuffer(GL_FRAMEBUFFER, target ? target : GLuint(soft ? soft->frame : canvas));
+    glBindFramebuffer(GL_FRAMEBUFFER, target ? target : canvasName());
     glViewport(0, 0, wide, high);
 }
 void Device::readCanvas() {
-    if (!target && soft) {
+    if (!target && !worldWidth && soft) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, soft->frame);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, canvas);
         state.toggle(GL_SCISSOR_TEST, false);
         glBlitFramebuffer(0, 0, wide, high, 0, 0, wide, high, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, target ? target : GLuint(canvas));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target ? target : worldWidth ? canvasName() : GLuint(canvas));
+}
+
+void Device::beginUI(int w, int h, bool window) {
+    if (worldWidth || (w == wide && h == high)) return;
+    flush();
+    int dw = 0, dh = 0;
+    direct = window && SDL_GetWindowSizeInPixels(context.window, &dw, &dh) && dw == w && dh == h;
+    if (!direct && (!composite || w != compositeWidth || h != compositeHeight)) {
+        if (!composite) composite.emplace();
+        glBindFramebuffer(GL_FRAMEBUFFER, composite->frame);
+        glBindRenderbuffer(GL_RENDERBUFFER, composite->color);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, composite->color);
+        checkTarget("UI");
+        compositeWidth = w;
+        compositeHeight = h;
+    }
+    readCanvas();
+    worldWidth = wide;
+    worldHeight = high;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, canvasName());
+    state.toggle(GL_SCISSOR_TEST, false);
+    const bool smoothWorld = wide != width || high != height;
+    glBlitFramebuffer(0, 0, wide, high, 0, 0, w, h, GL_COLOR_BUFFER_BIT,
+                      smoothWorld ? GL_LINEAR : GL_NEAREST);
+    wide = w;
+    high = h;
+    bindCanvas();
+    checkFrame("drawing the world under the UI");
+}
+
+void Device::resumeWorld() {
+    if (!worldWidth) return;
+    wide = std::exchange(worldWidth, 0);
+    high = worldHeight;
+    direct = false;
+    bindCanvas();
 }
 
 void Device::setTarget(GLuint id, int w, int h, int pw, int ph) {
@@ -1424,7 +1467,7 @@ void Device::present(bool visible, rook::Scaling mode) {
         return presents - entry.second.used > 120;
     });
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    if (!deep && !target) {
+    if (!deep && !target && !worldWidth) {
         // Phone GPUs would copy the unused depth values to memory.
         const GLenum attachment = GL_DEPTH_STENCIL_ATTACHMENT;
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
@@ -1436,18 +1479,20 @@ void Device::present(bool visible, rook::Scaling mode) {
 #ifdef __EMSCRIPTEN__
         fitPage(w, h, mode, width, height, wide, high);
 #endif
-        readCanvas();
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        const auto view = rook::viewport(width, height, w, h, mode);
-        // Swapped buffers keep stale or undefined contents under the bars.
-        if (view.w != w || view.h != h) {
-            glClearColor(0, 0, 0, 1);
-            glClear(GL_COLOR_BUFFER_BIT);
+        if (!direct) {
+            readCanvas();
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            const auto view = rook::viewport(width, height, w, h, mode);
+            // Swapped buffers keep stale or undefined contents under the bars.
+            if (view.w != w || view.h != h) {
+                glClearColor(0, 0, 0, 1);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+            const int bottom = h - view.y - view.h;
+            const bool fine = wide != width && view.w != wide;
+            glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h,
+                              GL_COLOR_BUFFER_BIT, view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
         }
-        const int bottom = h - view.y - view.h;
-        const bool fine = wide != width && view.w != wide;
-        glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h,
-                          GL_COLOR_BUFFER_BIT, view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
         gauge.end();
         const auto start = std::chrono::steady_clock::now();
         SDL_GL_SwapWindow(context.window);

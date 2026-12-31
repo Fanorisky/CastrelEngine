@@ -1178,8 +1178,9 @@ struct Game final : Platform {
     // Milliseconds that the next frame may wait for input.
     int resting = 0;
     int wantedSamples = 1, madeSamples = 1;
-    SDL_Point finePixels(SDL_Point size) {
-        if (sharpness <= 1 || !gpu) return size;
+    double worldScale = 1;
+    SDL_Point finePixels(SDL_Point size, double limit) {
+        if (limit <= 1 || !gpu) return size;
         int w = size.x * scale, h = size.y * scale;
         if (opts.headless && input.scaling.mode == ScaleMode::Window) {
             w = int(std::lround(w * input.zoom));
@@ -1194,10 +1195,33 @@ struct Game final : Platform {
             h = view.h;
         }
         const double most = std::min(
-            {sharpness, 8192. / size.x, 8192. / size.y,
+            {limit, 8192. / size.x, 8192. / size.y,
              std::max(1., std::max(double(w) / size.x, double(h) / size.y))});
         return {std::clamp(w, size.x, int(std::lround(size.x * most))),
                 std::clamp(h, size.y, int(std::lround(size.y * most)))};
+    }
+    void scaleWorld(double factor) {
+        if (!(factor >= 0.125 && factor <= 1))
+            throw std::runtime_error("world scale must be between 0.125 and 1");
+        worldScale = factor;
+    }
+    void beginUI(double limit, int64_t budget) {
+        requireScreen();
+        if (drawing.active()) throw std::runtime_error("restore graphics state before drawUI");
+        if (!limit) {
+            if (budget < 1) throw std::runtime_error("UI pixel budget must be positive");
+            limit = std::clamp(std::sqrt(double(budget) / width / height), 1., 16.);
+        }
+        if (!(limit >= 1 && limit <= 16)) throw std::runtime_error("UI sharpness must be 1 to 16");
+        if (!gpu) return;
+        const auto fine = finePixels({width, height}, limit);
+        bool direct = !offstage() && !guest && opts.screenshot.empty() && !gpu->detached();
+#ifdef __EMSCRIPTEN__
+        // fitPage can resize the browser's drawing buffer during presentation.
+        direct = false;
+#endif
+        gpu->beginUI(std::max(gpu->wide, fine.x), std::max(gpu->high, fine.y), direct);
+        drawing.uiPixels = true;
     }
     void sharpen(double limit, int64_t samples) {
         requireScreen();
@@ -1214,7 +1238,11 @@ struct Game final : Platform {
     void fitCanvas() {
         drawing.aligned = input.scaling.mode == ScaleMode::Window;
         const auto size = input.canvasFor(baseWidth, baseHeight);
-        const auto fine = finePixels(size);
+        auto fine = finePixels(size, sharpness);
+        if (gpu && worldScale != 1) {
+            fine.x = std::max(1, int(std::lround(fine.x * worldScale)));
+            fine.y = std::max(1, int(std::lround(fine.y * worldScale)));
+        }
         if (size.x == width && size.y == height &&
             (!gpu || (gpu->wide == fine.x && gpu->high == fine.y && wantedSamples == madeSamples)))
             return;
@@ -1544,7 +1572,11 @@ struct Game final : Platform {
         recoverGraphics();
         if (opts.frames && frame >= opts.frames) live = false;
         // Keep the last frame for the screenshot when no other will be drawn.
-        if (live) fitCanvas();
+        if (live) {
+            if (gpu) gpu->resumeWorld();
+            drawing.uiPixels = false;
+            fitCanvas();
+        }
         if (width) panel.update(input, width, height, preserveEdges);
         if (width) monitor.update(input, width, height, preserveEdges);
         if (panel.visible() != panelShown) {

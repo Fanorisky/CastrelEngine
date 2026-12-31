@@ -69,6 +69,8 @@ EXT(castrelRestored, "", CV_BOOL, cv_bool(g.restored))
 EXT(castrelGPU, "", CV_BOOL, cv_bool(g.gpu != nullptr))
 
 EXT(castrelSharpen, "fi", CV_VOID, (g.sharpen(a[0].f, a[1].i), cv_void()))
+EXT(castrelBeginUI, "fi", CV_VOID, (g.beginUI(a[0].f, a[1].i), cv_void()))
+EXT(castrelWorldScale, "f", CV_VOID, (g.scaleWorld(a[0].f), cv_void()))
 EXT(castrelSharpness, "", CV_FLOAT, cv_float(g.drawing.density()))
 EXT(castrelPush, "ffffff", CV_VOID, (g.drawing.push({a[0].f,a[1].f,a[2].f,a[3].f,a[4].f,a[5].f}), cv_void()))
 EXT(castrelPop, "", CV_VOID, (g.drawing.pop(), cv_void()))

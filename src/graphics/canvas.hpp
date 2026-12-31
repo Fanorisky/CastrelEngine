@@ -177,9 +177,10 @@ class Canvas {
     double density() const { return gpu ? gpu->density() : 1; }
     // Letters take whole pixels of the window, for canvases as large as the window.
     bool aligned = false;
+    bool uiPixels = false;
     bool alignsLetters() const {
         const auto& t = state.transform;
-        return aligned && gpu && t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
+        return (aligned || uiPixels) && gpu && t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1;
     }
     // The nearest place that starts a pixel.
     Point2 onPixel(double x, double y) const {
