@@ -90,6 +90,22 @@ For the whole world, call `sharp.updateWorld()` once per `draw()` in place of `s
 
 The two numbers are the lowest and highest sharpness. Set `sharp.fps` when your game does not aim for 60 frames each second. `rate()` and `lateness()` return what it measured.
 
+## A game inside an editor
+
+An editor can use `game.embed.Host` to show a game running in another process. Call `host.resize(1280, 720, 2)` for a pane with 1280 × 720 screen pixels at twice the usual density. Call `host.preview()` when the player has the keyboard. While editing code, you can send fewer pixels without resizing the game or changing its simulation rate.
+
+| Call | Picture sent to the editor |
+| --- | --- |
+| `host.preview(0.5, 30)` | 640 × 360, at most 30 times per second |
+| `host.preview(1, 0)` | No new pictures. The game keeps running. |
+| `host.preview()` | 1280 × 720 at the game's own rate |
+
+The scale can range from 0.25 to 1. The rate can be 1 to 1000, 0 to hide the preview, or −1 to follow the game. Use `host.pause(true)` to stop the simulation.
+
+Call `host.update()` before reading the latest picture. `width()` and `height()` count the pixels in that picture. `displayWidth()` and `displayHeight()` give its size on screen. Use the screen size to position the picture and pass pointer coordinates in screen pixels relative to its top left. `host.draw(x, y)` takes canvas coordinates and scales the picture for you.
+
+On Linux, two OpenGL programs using EGL can share a texture through DMA-BUF. `host.sharedTexture()` tells how the last picture arrived. If either side lacks support, Castrel sends RGBA pixels through shared memory. Set `CASTREL_SHARED_TEXTURES=0` before starting the editor to compare the two paths. To measure the preview rate, divide the change in `host.shown()` by elapsed seconds.
+
 ## Less texture memory
 
 Large pictures slow a phone down even when they look simple. [Compressed textures](/guide/textures) take a quarter of the memory or less, and `assets.limitTextures(1024)` halves the pictures of weak devices.

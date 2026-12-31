@@ -94,6 +94,8 @@ cmake --build build/host
 
 The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL3, OpenGL, PNG, JPEG, FreeType, libsndfile, and JSON dependencies through CMake.
 
+For a game running inside an editor, see [game previews](website/guide/performance.md#a-game-inside-an-editor). The `embed` test compares the game in a tab with its own window. It also exercises software rendering and forced pixel copies. On a Linux EGL device with DMA-BUF import and export, require texture sharing with `CASTREL_EXPECT_SHARED=1 ctest --test-dir build -R '^embed$' -V`. Set `CASTREL_EXPECT_SHARED=0` when checking a driver that should fall back.
+
 ## Package a Linux SDK
 
 Run `tools/package.sh build dist` from a Release checkout. The output includes the source archive, an SDK with all five native demos, and a SHA-256 manifest. Verify it with `(cd dist && sha256sum -c castrel-*-SHA256SUMS.txt)`. The `sdk_distribution` test relocates the SDK, builds a project and an external C++ host, and exercises each bundled game. Before tagging a public release, run `tools/check-release-clearance.sh` with curl, jq and network access. The gate checks license files, third-party notices and the current GitHub reporting channel before packaging or uploading artifacts. See [release readiness](docs/release-readiness.md) for current exit criteria and open owner decisions.

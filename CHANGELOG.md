@@ -5,6 +5,7 @@
 - Apps and scenes can draw controls in `drawUI()` at a separate resolution. Set `GameConfig.uiSharpness` to `ui.NATIVE`, `ui.AUTO` or a density limit. Existing games keep their canvas resolution.
 - Added pixel alignment, optional smooth UI curves, `quality.Adaptive.updateWorld()` and an opaque panel cache.
 - Fonts reuse recent text layouts. Static control trees can opt into `Root.cacheLayout` and invalidate layout after edits.
+- Editors can limit the size and rate of game pictures with `game.embed.Host.preview()`. On compatible Linux EGL drivers the two processes share textures. Set `CASTREL_SHARED_TEXTURES=0` to use pixel copies.
 
 - New projects and examples use `.rk`. Existing `.rook` files still work. When both names exist in one folder, imports prefer `.rk`.
 - A node that changes parents during an update no longer runs twice in the same step. This applies to both 2D and 3D.
