@@ -55,6 +55,7 @@ build and the full tests without overrides, including `sdk_distribution`.
 ## Test rendering and behavior
 
 ```sh
+ctest --test-dir build -R 'bundles|graphics|opengl|render' --output-on-failure
 ctest --test-dir build -R 'template|documentation' --output-on-failure
 ctest --test-dir build --output-on-failure -j 2
 ```
@@ -76,25 +77,33 @@ cmake --build build-asan -j 2
 ctest --test-dir build-asan --output-on-failure -j 2
 ```
 
-## Regenerate example assets
+## Regenerate shared assets
 
-Their native generators write to a separate directory so you can inspect the result before replacing checked-in files.
+The guide and its samples share the files in `examples/shared`. The script needs Pillow and can write to another directory for a comparison.
 
-Keep the license file with DejaVu Sans when redistributing either demo.
+```sh
+python3 tools/guide_art.py build/guide-assets
+diff -q examples/shared build/guide-assets
+```
+
+Keep the license file with DejaVu Sans when redistributing it.
+
 ## Install and embed
 
-Install into a dedicated prefix so that the game-enabled compiler, VM, modules, and platform are selected together.
+Install into a dedicated prefix so that the game-enabled compiler, VM, modules, and platform are selected together. The [C++ example](examples/host/render.cpp) uses the installed CastleVM package to render eight frames of a program.
 
 ```sh
 cmake --install build --prefix "$PWD/build/sdk"
 cmake -S examples/host -B build/host -G Ninja \
   -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
 cmake --build build/host
+build/sdk/bin/rook build tests/cases/particles3d.rk -o build/shapes.rbc
+build/host/render build/shapes.rbc build/shapes.png
 ```
 
 The SDK exports `CastrelEngine::castrel_platform`. Applications linking `CastleVM::castle` from this installation receive the platform, SDL3, OpenGL, PNG, JPEG, FreeType, libsndfile, and JSON dependencies through CMake.
 
-For a game running inside an editor, see [game previews](website/guide/performance.md#a-game-inside-an-editor). The `embed` test compares the game in a tab with its own window. It also exercises software rendering and forced pixel copies. On a Linux EGL device with DMA-BUF import and export, require texture sharing with `CASTREL_EXPECT_SHARED=1 ctest --test-dir build -R '^embed$' -V`. Set `CASTREL_EXPECT_SHARED=0` when checking a driver that should fall back.
+For a game running inside an editor, see [game.embed](lib/game/embed.rk). The `embed` test compares the game in a tab with its own window. It also exercises software rendering and forced pixel copies. On a Linux EGL device with DMA-BUF import and export, require texture sharing with `CASTREL_EXPECT_SHARED=1 ctest --test-dir build -R '^embed$' -V`. Set `CASTREL_EXPECT_SHARED=0` when checking a driver that should fall back.
 
 ## Package a Linux SDK
 
