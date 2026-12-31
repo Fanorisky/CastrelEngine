@@ -54,7 +54,7 @@ class Timings {
 // size and start the game with `process.start`. Then call `launched`.
 class Host {
     private var handle: Int = 0
-    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
     // The last picture, or 0 before the first one.
     var image: Int = 0
     var paused: Bool = false
@@ -144,6 +144,8 @@ class Host {
     // Screen pixels covered by this picture, even if the copy has fewer pixels.
     fn displayWidth() -> Int { return this.state[13] }
     fn displayHeight() -> Int { return this.state[14] }
+    // The last picture crossed processes as a GPU texture.
+    fn sharedTexture() -> Bool { return this.state[15] != 0 }
     // How many frames of this program lie between input and the picture that shows it.
     fn delay() -> Int { return this.state[6] }
     // Which picture of the game this is, and how many steps the game had done for it.

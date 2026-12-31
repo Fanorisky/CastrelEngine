@@ -1,4 +1,7 @@
 #include "../graphics/canvas.hpp"
+#ifdef CASTREL_DMA_BUF
+#include "../graphics/preview.hpp"
+#endif
 #include "../graphics/effects.hpp"
 #include "../graphics/scene.hpp"
 #include "assets.hpp"
@@ -976,6 +979,9 @@ struct Game final : Platform {
     Input input;
     // Set while another program shows the picture, which leaves this one without a window to show.
     std::unique_ptr<embed::Guest> guest;
+#ifdef CASTREL_DMA_BUF
+    std::unique_ptr<castrel::TextureLink> textures;
+#endif
     bool offstage() const { return opts.headless || guest; }
     // `rook run` opens the way to the panel. Released games, tests and replays never show it.
     Panel panel{[this] {
@@ -1886,7 +1892,12 @@ struct Game final : Platform {
         if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
         if (!offstage()) input.attach(win.get());
-        if (guest) guest->describe(cv_chars(a[2]), width, height);
+        if (guest) {
+            guest->describe(cv_chars(a[2]), width, height);
+#ifdef CASTREL_DMA_BUF
+            if (gpu) textures = castrel::TextureLink::connect(*gpu, *guest);
+#endif
+        }
         live = true;
 #ifdef __EMSCRIPTEN__
         presented = Clock::now();
@@ -1913,11 +1924,25 @@ struct Game final : Platform {
     }
     void stageGuest() {
         const auto picture = guest->pictureSize();
-        gpu->stage(picture.x, picture.y, previewArea(picture), guestTag());
+        const auto view = previewArea(picture);
+#ifdef CASTREL_DMA_BUF
+        if (textures) {
+            if (textures->stage(*guest, picture, view, guestTag())) return;
+            textures.reset();
+        }
+#endif
+        gpu->stage(picture.x, picture.y, view, guestTag());
     }
     void publish(std::chrono::nanoseconds patience) {
         const auto room = [this](int w, int h) { return guest->draw(w, h); };
         if (gpu) {
+#ifdef CASTREL_DMA_BUF
+            if (textures) {
+                if (textures->publish(*guest, patience)) return;
+                textures.reset();
+                guest->retryPicture();
+            }
+#endif
             gpu->collect(uint64_t(std::max<int64_t>(0, patience.count())), room, [this](int w, int h, uint64_t tag) {
                 guest->publish(w, h, uint32_t(tag >> 32), uint32_t(tag));
             });
@@ -1984,6 +2009,10 @@ struct Game final : Platform {
     // Programs that show the pictures of other games.
     struct Embedding {
         embed::Host host;
+#ifdef CASTREL_DMA_BUF
+        std::unique_ptr<castrel::TextureLink> textures;
+#endif
+        bool shared = false;
         int64_t image = 0;
         int width = 0, height = 0, age = 0;
         int displayWidth = 0, displayHeight = 0;
@@ -1993,7 +2022,11 @@ struct Game final : Platform {
     std::map<int64_t, std::unique_ptr<Embedding>> embeddings;
     int64_t nextEmbedding = 0;
     int64_t createEmbedding() {
-        embeddings.emplace(++nextEmbedding, std::make_unique<Embedding>());
+        auto entry = std::make_unique<Embedding>();
+#ifdef CASTREL_DMA_BUF
+        if (gpu) entry->textures = castrel::TextureLink::listen(*gpu, entry->host);
+#endif
+        embeddings.emplace(++nextEmbedding, std::move(entry));
         return nextEmbedding;
     }
     static void launchedEmbedding() { embed::Host::launched(); }
@@ -2014,10 +2047,27 @@ struct Game final : Platform {
     void takeEmbeddings() {
         for (auto& [id, entry] : embeddings) {
             auto& it = *entry;
+#ifdef CASTREL_DMA_BUF
+            if (it.textures && it.textures->waiting(it.host)) continue;
+#endif
             const auto frame = it.host.frame();
             if (!frame) continue;
-            it.image = drawing.stream(it.image, frame->width, frame->height, frame->pixels);
-            it.host.release();
+            if (frame->texture) {
+#ifdef CASTREL_DMA_BUF
+                if (!it.textures || !it.textures->take(it.host, *frame, drawing, it.image)) {
+                    it.textures.reset();
+                    it.host.rejectTexture();
+                    continue;
+                }
+#else
+                it.host.rejectTexture();
+                continue;
+#endif
+            } else {
+                it.image = drawing.stream(it.image, frame->width, frame->height, frame->pixels);
+                it.host.release();
+            }
+            it.shared = frame->texture != 0;
             it.width = frame->width;
             it.height = frame->height;
             it.displayWidth = frame->displayWidth;
@@ -2059,7 +2109,8 @@ struct Game final : Platform {
         const CvValue values[]{cv_int(it.host.attached()), cv_int(int64_t(it.host.frames())), cv_int(size.x),
                                cv_int(size.y), cv_int(it.width), cv_int(it.height), cv_int(it.age),
                                cv_int(it.host.cursorVisible()), cv_int(it.host.relative()), cv_int(it.number), cv_int(it.steps), cv_int(it.host.seen()),
-                               cv_int(it.host.repeated()), cv_int(it.displayWidth), cv_int(it.displayHeight)};
+                               cv_int(it.host.repeated()), cv_int(it.displayWidth), cv_int(it.displayHeight),
+                               cv_int(it.shared)};
         return cv_array(ctx, int(std::size(values)), values);
     }
     // Gives the pointer the picture that the game chose, and says whether it has one.

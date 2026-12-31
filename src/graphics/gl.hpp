@@ -430,6 +430,7 @@ class Device {
     // Copies the canvas as a window of this size would show it, without waiting for the GPU. The tag
     // comes back with the copy.
     void stage(int w, int h, SDL_Rect view, uint64_t tag);
+    void copyView(GLuint target, int w, int h, SDL_Rect view, bool flip);
     // Hands out the copies that are ready, the oldest one first, and waits for them at most this long.
     void collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room,
                  const std::function<void(int, int, uint64_t)>& done);

@@ -70,6 +70,29 @@ int main() try {
     }
     {
         Pair pair;
+        auto& guest = *pair.guest;
+        check(!guest.textures(), "wait for both sides");
+        pair.host.offerTextures(true);
+        check(guest.textures() && guest.hostId() == pair.host.gameId(), "shared texture offer");
+        for (uint32_t i = 0; i < slots; ++i)
+            check(guest.available(i) == int(i), "reserve the next slot while drawing");
+        check(guest.available(slots) == -1, "pending GPU work fills the queue");
+        for (uint32_t i = 0; i < slots; ++i) guest.publish(8, 8, 0, i, 20 + i);
+        auto frame = pair.host.frame();
+        check(frame && frame->slot == slots - 1 && frame->texture == 20 + slots - 1, "newest texture");
+        check(guest.available(slots - 1) == -1, "the GPU still needs the last slot");
+        pair.host.rejectTexture();
+        check(!guest.textures() && !pair.host.seen() && guest.available(slots - 1) >= 0, "failed import");
+        guest.wantsPicture({}, true);
+        guest.retryPicture();
+        check(guest.wantsPicture({}, true), "send pixels even while paused");
+        guest.publish(8, 8, 0, 4);
+        frame = pair.host.frame();
+        check(frame && !frame->texture && pair.host.seen() == 1, "back to pixels");
+        pair.host.release();
+    }
+    {
+        Pair pair;
         pair.run(500, [](uint32_t) { return 0u; });
         check(pair.repeats == 0 && pair.skips == 0 && pair.age == 1, "quick games show every picture at once");
         // One slow frame does not delay the others.

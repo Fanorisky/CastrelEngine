@@ -122,6 +122,7 @@ class Canvas {
     int64_t upload(Bitmap bitmap, int64_t replace = 0);
     // Shows rows of opaque RGBA in an image that changes in every frame, or in a new one.
     int64_t stream(int64_t handle, int width, int height, const uint8_t* rgba);
+    int64_t streamTexture(int64_t handle, int width, int height, uint32_t frame);
     void update(int64_t handle, const Bitmap& bitmap, SDL_Rect area);
     void release(int64_t handle);
     const Sprite& image(int64_t handle) const;

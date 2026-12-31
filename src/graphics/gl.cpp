@@ -1273,8 +1273,10 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
         textures.emplace_back(std::move(t)), sizes.push_back(0);
     if (replace) packs.erase(replace);
     sizes[replace ? size_t(replace - 1) : sizes.size() - 1] = uint64_t(w) * uint64_t(h) * 4;
-    ++stats.uploads;
-    stats.uploadBytes += uint64_t(w) * h * 4;
+    if (pixels) {
+        ++stats.uploads;
+        stats.uploadBytes += uint64_t(w) * h * 4;
+    }
 }
 
 void Device::upload(std::shared_ptr<const Packed> image, int64_t replace, bool deep) {
@@ -1548,6 +1550,21 @@ Device::Stage::~Stage() {
     for (auto& copy : copies)
         if (copy.done && !LostNames::dropping()) glDeleteSync(copy.done);
 }
+void Device::copyView(GLuint destination, int w, int h, SDL_Rect view, bool flip) {
+    state.toggle(GL_SCISSOR_TEST, false);
+    readCanvas();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
+    if (view.w != w || view.h != h) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    const int bottom = flip ? view.y + view.h : h - view.y - view.h;
+    const int top = flip ? view.y : bottom + view.h;
+    const bool fine = wide != width && view.w != wide;
+    glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, top, GL_COLOR_BUFFER_BIT,
+                      view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
+}
+
 void Device::stage(int w, int h, SDL_Rect view, uint64_t tag) {
     flush();
     if (!staged) staged.emplace();
@@ -1562,17 +1579,7 @@ void Device::stage(int w, int h, SDL_Rect view, uint64_t tag) {
         own.width = w;
         own.height = h;
     }
-    state.toggle(GL_SCISSOR_TEST, false);
-    readCanvas();
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, own.frame);
-    if (view.w != w || view.h != h) {
-        glClearColor(0, 0, 0, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
-    const int bottom = h - view.y - view.h;
-    const bool fine = wide != width && view.w != wide;
-    glBlitFramebuffer(0, 0, wide, high, view.x, bottom, view.x + view.w, bottom + view.h, GL_COLOR_BUFFER_BIT,
-                      view.w < wide || fine ? GL_LINEAR : GL_NEAREST);
+    copyView(own.frame, w, h, view, false);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, own.frame);
     auto& copy = own.copies[own.next];
     own.next = (own.next + 1) % own.copies.size();

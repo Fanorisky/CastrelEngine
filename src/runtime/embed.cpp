@@ -28,7 +28,7 @@ using Clock = std::chrono::steady_clock;
 constexpr const char* variable = "CASTREL_EMBED";
 constexpr uint32_t magic = 0x43454d32;
 constexpr size_t mostPixels = size_t(5120) * 2880, frameBytes = mostPixels * 4, page = 65536;
-constexpr uint32_t queueBytes = 65536, slots = 4;
+constexpr uint32_t queueBytes = 65536;
 constexpr int cursorSide = 256;
 
 void environment(const char* value) {
@@ -106,6 +106,8 @@ struct Shared {
     // Keep the original fields and pixel offsets for games built with earlier SDKs.
     std::atomic<uint32_t> preview;
     SDL_Point display[slots];
+    std::atomic<uint32_t> textures;
+    uint32_t texture[slots];
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 
@@ -307,18 +309,26 @@ void Guest::pace(uint32_t pictures) {
     // An intentionally skipped frame is never late.
     memory->pace = (policy >> 16) ? 0 : pictures;
 }
+bool Guest::textures() const { return memory->textures; }
+uint32_t Guest::hostId() const { return memory->host; }
+int Guest::available(uint32_t pending) const {
+    const uint32_t at = memory->written + pending;
+    if (at - memory->taken.load(std::memory_order_acquire) >= slots) return -1;
+    return int(at % slots);
+}
 uint8_t* Guest::draw(int width, int height) {
     if (width <= 0 || height <= 0 || size_t(width) * size_t(height) > mostPixels) return nullptr;
     // The host makes room before it asks for a size, and only it knows the largest one.
     const auto wanted = pictureSize();
     if (width != wanted.x || height != wanted.y) return nullptr;
-    const uint32_t at = memory->written;
-    if (at - memory->taken.load(std::memory_order_acquire) >= slots) return nullptr;
-    return memory.pixels(at % slots);
+    const int slot = available(0);
+    if (slot < 0 && memory->held) retryPicture();
+    return slot < 0 ? nullptr : memory.pixels(uint32_t(slot));
 }
-void Guest::publish(int width, int height, uint32_t began, uint32_t steps) {
+void Guest::publish(int width, int height, uint32_t began, uint32_t steps, uint32_t texture) {
     const uint32_t at = memory->written;
     memory->display[at % slots] = size();
+    memory->texture[at % slots] = texture;
     memory->frame[at % slots] = {width, height, began, uint32_t(memory->frames + 1), steps};
     memory->written.store(at + 1, std::memory_order_release);
     ++memory->frames;
@@ -390,6 +400,13 @@ void Host::preview(double scale, int64_t fps) {
     memory->preview = (uint32_t(fps + 1) << 16) | smaller;
 }
 
+uint32_t Host::gameId() const { return memory->attached; }
+void Host::offerTextures(bool on) { memory->textures = on; }
+void Host::rejectTexture() {
+    offerTextures(false);
+    --displayed;
+    release();
+}
 void Host::refresh(double rate) { memory->refresh = std::bit_cast<uint32_t>(float(rate)); }
 void Host::next() {
     ++memory->tick;
@@ -431,7 +448,7 @@ std::optional<Host::Frame> Host::frame() {
     const auto display = memory->display[*found % slots];
     return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1,
                  display.x > 0 ? display.x : frame.width, display.y > 0 ? display.y : frame.height,
-                 frame.number, frame.steps};
+                 frame.number, frame.steps, *found % slots, memory->texture[*found % slots]};
 }
 void Host::release() { memory->taken.fetch_add(1, std::memory_order_release); }
 void Host::put(const Message& message) {

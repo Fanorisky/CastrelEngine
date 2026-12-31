@@ -20,7 +20,7 @@ import game.graphics as gfx
 import game.input as input
 import strings
 class Demo extends App {
-    var log: String = ""
+    var changed: Bool = false
     override fn init() {
         gfx.scaleMode(env.args()[0])
         if env.args()[0] == "window" { gfx.sharp(); if env.args().length > 1 { gfx.windowZoom(strings.parseFloat(env.args()[2]) ?? 1) } }
@@ -36,10 +36,11 @@ class Demo extends App {
         }
         if mouseWheelY() != 0 { this.note("wheel ${mouseWheelY()}") }
         if input.typedText() != "" { this.note("text ${input.typedText()}") }
+        if pressed("a") { this.changed = true }
         if pressed("q") { assert(false, "broken game") }
     }
     override fn draw() {
-        clear(0x203040)
+        clear(match this.changed { true => 0x409020, false => 0x203040 })
         for i in 0..20 {
             gfx.disk(30 + i * 13, 20 + i * 37 % 140, 7.5, gfx.Color(0xff8800 + i * 5))
             gfx.thickLine(0, i * 9, 300, i * 5 + 20, 0.7, gfx.Color(0x66ccff))
@@ -102,7 +103,11 @@ class Tool extends App {
             0 => { this.next(host.attached() && host.frames() > 5 && host.width() == 480) }
             1 => {
                 assert(host.title() == "Demo é" && host.height() == 270, "the game says what it is")
-                if this.waited(3) { assert(display.screenshot("tab.png"), "saved"); this.next(true) }
+                if this.waited(3) {
+                    print("shared ${host.sharedTexture()}")
+                    assert(display.screenshot("tab.png"), "saved")
+                    this.next(true)
+                }
             }
             2 => { host.cursor(); print("ready"); this.next(true) }
             3 => {
@@ -111,7 +116,9 @@ class Tool extends App {
                 this.next(this.waited(160))
             }
             4 => { if this.kept.length > 0 { print("free") } this.kept = []; this.next(this.waited(10)) }
-            5 => { this.next(this.waited(40)) }
+            5 => {
+                if this.waited(40) { assert(display.screenshot("changed.png"), "saved"); this.next(true) }
+            }
             6 => {
                 host.watch(true)
                 match host.timings() {
@@ -133,6 +140,7 @@ class Tool extends App {
             14 => {
                 host.preview(0.5, 30)
                 if host.width() == 250 {
+                    print("shared ${host.sharedTexture()}")
                     assert(host.height() == 150 && host.displayWidth() == 500 && host.displayHeight() == 300, "half-size picture, same area")
                     host.preview(1, 0)
                     this.next(true)
@@ -148,6 +156,7 @@ class Tool extends App {
             }
             17 => { this.next(host.width() == 500 && host.frames() > this.held) }
             18 => {
+                print("shared ${host.sharedTexture()}")
                 if env.args()[4] == "close" { host.close(); host.close(); assert(!host.open() && !host.resize(5, 5), "closed") }
                 if env.args()[4] == "die" { print("dying") }
                 this.next(true)
@@ -204,14 +213,14 @@ def same(left, right):
     assert difference is None, (left, right, difference)
 
 
-def show(renderer, mode, end, scale):
+def show(renderer, mode, end, scale, game):
     # Run alone in a window, for the picture that the tab has to match.
     alone = [rook, "run", "demo.rk", "--renderer", renderer, "--", mode, "alone.png", scale]
     if mode == "window" and renderer == "gl":
         subprocess.run(alone, check=True, timeout=60, capture_output=True)
     Path("host.input").write_text(replay())
     command = [rook, "run", "host.rk", "--renderer", renderer, "--input", "host.input", "--",
-               rook, "demo.rk", renderer, mode, end, scale]
+               rook, "demo.rk", game, mode, end, scale]
     host = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if end == "die":
         text = ""
@@ -236,9 +245,18 @@ def show(renderer, mode, end, scale):
     assert "text hé" in lines[lines.index("kept"):lines.index("free")], "kept keys leave the letters to the game"
     assert "pause" not in lines, text
     assert not any("errors:" in line for line in lines), text
-    if mode == "window" and renderer == "gl":
+    if mode == "window" and renderer == game == "gl":
         same("alone.png", "tab.png")
-    print(renderer, mode, end, "ok")
+    assert Image.open("tab.png").convert("RGB").getpixel((460, 240)) == (32, 48, 64)
+    assert Image.open("changed.png").convert("RGB").getpixel((460, 240)) == (64, 144, 32)
+    transfers = [line for line in lines if line.startswith("shared ")]
+    want = os.environ.get("CASTREL_EXPECT_SHARED")
+    if "software" in (renderer, game) or os.environ.get("CASTREL_SHARED_TEXTURES") == "0":
+        want = "0"
+    if want is not None:
+        assert transfers == ["shared " + ("true" if want == "1" else "false")] * 3, text
+    assert len(transfers) == 3, text
+    print(renderer, game, mode, end, scale, ", ".join(transfers), "ok")
 
 
 def alone(case):
@@ -246,14 +264,21 @@ def alone(case):
         folder = Path(folder).resolve()
         (folder / "demo.rk").write_text(GAME)
         (folder / "host.rk").write_text(HOST)
-        return subprocess.run([sys.executable, Path(__file__).resolve(), rook, vm, *case], cwd=folder, capture_output=True, text=True)
+        renderer, mode, end, scale, *options = case
+        env = os.environ.copy()
+        if "pixels" in options:
+            env["CASTREL_SHARED_TEXTURES"] = "0"
+        game = "software" if "mixed" in options else renderer
+        return subprocess.run([sys.executable, Path(__file__).resolve(), rook, vm, renderer, mode, end, scale, game],
+                              cwd=folder, env=env, capture_output=True, text=True)
 
 
 if one:
     show(*one)
 else:
     cases = [("gl", "window", "close", "1.5"), ("gl", "fit", "die", "1.5"), ("software", "fit", "close", "1.5"),
-             ("gl", "window", "close", "1"), ("gl", "window", "close", "2")]
+             ("gl", "window", "close", "1"), ("gl", "window", "close", "2"),
+             ("gl", "window", "close", "1.5", "pixels"), ("gl", "fit", "close", "1.5", "mixed")]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(alone, cases))
     for done in results:

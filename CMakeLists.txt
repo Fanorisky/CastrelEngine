@@ -45,6 +45,10 @@ add_library(castrel_platform STATIC src/runtime/platform.cpp src/runtime/input.c
     src/graphics/gauge.cpp src/graphics/gl.cpp src/graphics/canvas.cpp src/graphics/shapes.cpp src/graphics/effects.cpp
     src/graphics/blocks.cpp src/graphics/geometry.cpp src/graphics/collide.cpp src/graphics/film.cpp src/graphics/layers.cpp src/graphics/clouds.cpp src/graphics/surroundings.cpp src/graphics/gltf.cpp src/graphics/animation.cpp src/graphics/scene.cpp src/graphics/rig.cpp src/graphics/world.cpp src/graphics/pipeline.cpp
     src/graphics/compute.cpp src/graphics/shading.cpp ${CASTREL_RKSL_SOURCES})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(castrel_platform PRIVATE src/graphics/preview.cpp)
+    target_compile_definitions(castrel_platform PRIVATE CASTREL_DMA_BUF)
+endif()
 if(WIN32)
     target_sources(castrel_platform PRIVATE src/graphics/gl_win.cpp)
 endif()

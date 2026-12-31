@@ -16,6 +16,7 @@
 // one block of memory with a few frames, a queue of input and a few settings.
 namespace rook::embed {
 struct Shared;
+inline constexpr uint32_t slots = 4;
 
 class Memory {
     Shared* data = nullptr;
@@ -79,6 +80,8 @@ class Guest {
     // Only the picture travels at a reduced rate or size. The game keeps its own clock and window.
     SDL_Point pictureSize() const;
     bool wantsPicture(std::chrono::steady_clock::time_point now, bool paused = false);
+    // A stalled transfer may have been the last picture before a pause.
+    void retryPicture() { lastSize = {}; }
     bool muted() const;
     // Whether the host holds the game. A step lets one frame through.
     bool held();
@@ -93,7 +96,12 @@ class Guest {
     double refresh() const;
     // Where the rows of the next frame go, from the first one. Nothing while the host takes none.
     uint8_t* draw(int width, int height);
-    void publish(int width, int height, uint32_t tick, uint32_t steps);
+    // An exported texture uses the same slot and lifetime as a block of pixels.
+    int available(uint32_t pending) const;
+    bool textures() const;
+    uint32_t hostId() const;
+    const std::string& name() const { return memory.id(); }
+    void publish(int width, int height, uint32_t tick, uint32_t steps, uint32_t texture = 0);
     void describe(const std::string& title, int width, int height);
     void cursor(bool visible, bool relative);
     void cursor(std::string_view shape);
@@ -125,6 +133,7 @@ class Host {
         int displayWidth, displayHeight;
         // Its place among the pictures of the game, and the steps of the game up to it.
         uint32_t number, steps;
+        uint32_t slot, texture;
     };
     // The next program that this one starts shows its picture here.
     Host();
@@ -133,6 +142,10 @@ class Host {
     bool resize(int width, int height, double scale);
     void refresh(double rate);
     void preview(double scale, int64_t fps);
+    const std::string& name() const { return memory.id(); }
+    uint32_t gameId() const;
+    void offerTextures(bool on);
+    void rejectTexture();
     // Once for each picture of the host.
     void next();
     // Takes the frame for the next picture. Frames wait here for a moment, so that each one shows
