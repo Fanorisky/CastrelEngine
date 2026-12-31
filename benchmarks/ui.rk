@@ -1,0 +1,67 @@
+import game
+import game.graphics as gfx
+import game.ui as ui
+import game.ui.code as code
+import game.text as fonts
+import env
+import strings
+import time
+
+class Bench extends App {
+    var root: ui.Root = ui.Root()
+    var start: Int = 0
+    var kind: String = ""
+    var warmup: Int = 0
+    var count: Int = 0
+    var status: ui.Label = ui.Label("Score", 20, 20)
+
+    override fn init() {
+        let args = env.args()
+        this.kind = args[0]
+        this.count = strings.parseInt(args[1]) ?? 0
+        this.warmup = strings.parseInt(args[2]) ?? 0
+        this.root.fill()
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 13))
+        if this.kind == "list" {
+            let list = ui.List(12, 12, 620, 330, 24, fn() -> ui.Button { return ui.Button("", 0, 0, 610, 22) },
+                               fn(row: ui.Button, index: Int) { row.label = "Row ${index}" })
+            list.count = 100000
+            this.root.add(list)
+        } else if this.kind == "editor" {
+            let doc = code.Document(strings.repeat("let text = fn(n: Int) -> String { return str(n) }\n", 5000), code.rook())
+            this.root.add(code.CodeArea(doc, 0, 0, 640, 360))
+        } else if this.kind == "hud" {
+            this.root.add(this.status)
+            this.root.add(ui.Slider(20, 55, 150))
+        } else if this.kind == "menu" {
+            this.root.add(ui.Panel(0, 0, 640, 360))
+            for i in 0..10 { this.root.add(ui.Button("Option ${i}", 180, 10 + 34 * i, 280, 29)) }
+        } else if this.kind == "grid" {
+            let columns = int(ceil(sqrt(this.count * 1.8)))
+            let w = 640.0 / columns
+            let h = 360.0 / ceil(this.count / float(columns))
+            for i in 0..this.count {
+                this.root.add(ui.Label("${i}", (i % columns) * w, (i / columns) * h))
+            }
+        }
+    }
+    override fn update(dt: Float) {
+        if frame() == this.warmup { this.start = time.monotonicMillis() }
+        if this.kind == "hud" { this.status.value = "Score ${frame()}" }
+        if this.kind != "empty" { this.root.update() }
+    }
+    override fn draw() {
+        clear(0x122034)
+        if this.kind != "empty" { this.root.draw() }
+    }
+    override fn shutdown() {
+        print("${frame() - this.warmup} ${time.monotonicMillis() - this.start}")
+    }
+}
+
+fn main() {
+    let args = env.args()
+    let config = GameConfig(640, 360, "UI", strings.parseInt(args[3]) ?? 1)
+    if args[4] == "full" { config.sharpness = 16 }
+    runWithConfig(Bench(), config)
+}
