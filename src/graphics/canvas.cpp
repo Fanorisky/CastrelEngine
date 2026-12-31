@@ -135,7 +135,8 @@ int64_t Canvas::upload(Bitmap bitmap, int64_t replace) {
 }
 
 int64_t Canvas::stream(int64_t handle, int width, int height, const uint8_t* rgba) {
-    if (!handle || image(handle).width != width || image(handle).height != height || (gpu && gpu->recoverable)) {
+    if (!handle || image(handle).width != width || image(handle).height != height ||
+        (gpu && (gpu->recoverable || gpu->isPreview(handle)))) {
         Bitmap bitmap;
         bitmap.width = width;
         bitmap.height = height;

@@ -80,7 +80,10 @@ int main() try {
         for (uint32_t i = 0; i < slots; ++i) guest.publish(8, 8, 0, i, 20 + i);
         auto frame = pair.host.frame();
         check(frame && frame->slot == slots - 1 && frame->texture == 20 + slots - 1, "newest texture");
-        check(guest.available(slots - 1) == -1, "the GPU still needs the last slot");
+        check(guest.available(0) == -1, "the editor is still drawing the old frame");
+        pair.host.keepLatest();
+        check(guest.available(slots - 2) >= 0 && guest.available(slots - 1) == -1, "only the last slot is busy");
+        check(!pair.host.frame(), "holding an image does not count it twice");
         pair.host.rejectTexture();
         check(!guest.textures() && !pair.host.seen() && guest.available(slots - 1) >= 0, "failed import");
         guest.wantsPicture({}, true);
@@ -89,6 +92,23 @@ int main() try {
         guest.publish(8, 8, 0, 4);
         frame = pair.host.frame();
         check(frame && !frame->texture && pair.host.seen() == 1, "back to pixels");
+        pair.host.release();
+    }
+    {
+        Pair pair;
+        auto& guest = *pair.guest;
+        pair.host.offerTextures(true);
+        // A slow startup sets the normal delay to two. Keeping the current
+        // texture and fencing its predecessor must still leave room to draw.
+        for (uint32_t i = 1; i <= 80; ++i) {
+            pair.host.next();
+            guest.follow({}, 0);
+            check(guest.available(0) >= 0, "a free slot for the game");
+            guest.publish(8, 8, guest.began() - (i <= 8 ? 2u : 0u), i, i);
+            if (i > 1) pair.host.keepLatest();
+            const auto frame = pair.host.frame();
+            if (i > 10) check(frame && frame->age <= 2 && frame->steps >= i - 1, "no stalled preview");
+        }
         pair.host.release();
     }
     {

@@ -20,7 +20,7 @@ class TextureLink {
     bool stage(rook::embed::Guest& guest, SDL_Point size, SDL_Rect view, uint64_t tag);
     bool publish(rook::embed::Guest& guest, std::chrono::nanoseconds patience);
 
-    // In the editor. Keep the slot until the GPU has taken its copy.
+    // The editor draws straight from the current slot. Fence the last use of the previous one.
     bool waiting(rook::embed::Host& host);
     bool take(rook::embed::Host& host, const rook::embed::Host::Frame& frame, Canvas& canvas, int64_t& image);
 };

@@ -1271,12 +1271,13 @@ void Device::upload(int w, int h, const unsigned char* pixels, int64_t replace) 
         textures[replace - 1] = std::move(t), writable.erase(replace), changed(replace);
     else
         textures.emplace_back(std::move(t)), sizes.push_back(0);
-    if (replace) packs.erase(replace);
-    sizes[replace ? size_t(replace - 1) : sizes.size() - 1] = uint64_t(w) * uint64_t(h) * 4;
-    if (pixels) {
-        ++stats.uploads;
-        stats.uploadBytes += uint64_t(w) * h * 4;
+    if (replace) {
+        packs.erase(replace);
+        previews.erase(replace);
     }
+    sizes[replace ? size_t(replace - 1) : sizes.size() - 1] = uint64_t(w) * uint64_t(h) * 4;
+    ++stats.uploads;
+    stats.uploadBytes += uint64_t(w) * h * 4;
 }
 
 void Device::upload(std::shared_ptr<const Packed> image, int64_t replace, bool deep) {
@@ -1456,14 +1457,17 @@ GLuint Device::mipmapped(int64_t handle) {
     return name;
 }
 GLuint Device::texture(int64_t handle) const {
-    if (handle <= 0 || uint64_t(handle) > textures.size() || !textures[handle - 1])
-        throw std::runtime_error("invalid texture handle");
-    return *textures[size_t(handle) - 1];
+    if (handle > 0 && uint64_t(handle) <= textures.size()) {
+        if (const auto& own = textures[size_t(handle) - 1]) return *own;
+        if (auto it = previews.find(handle); it != previews.end()) return it->second;
+    }
+    throw std::runtime_error("invalid texture handle");
 }
 
 void Device::release(int64_t handle) {
     if (pending(texture(handle))) flush();
     textures[handle - 1].reset();
+    previews.erase(handle);
     packs.erase(handle);
     sizes[size_t(handle - 1)] = 0;
     changed(handle);

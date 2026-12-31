@@ -289,6 +289,8 @@ class Device {
     Layout layout;
     Buffer stream;
     std::vector<std::optional<Texture>> textures;
+    // The shared preview queue owns these names until the next frame arrives.
+    std::map<int64_t, GLuint> previews;
     // The textures that compute shaders can write.
     std::set<int64_t> writable;
     // The textures with smaller versions of their pixels.
@@ -431,6 +433,8 @@ class Device {
     // comes back with the copy.
     void stage(int w, int h, SDL_Rect view, uint64_t tag);
     void copyView(GLuint target, int w, int h, SDL_Rect view, bool flip);
+    void preview(int64_t handle, int w, int h, GLuint name);
+    bool isPreview(int64_t handle) const { return previews.contains(handle); }
     // Hands out the copies that are ready, the oldest one first, and waits for them at most this long.
     void collect(uint64_t nanoseconds, const std::function<uint8_t*(int, int)>& room,
                  const std::function<void(int, int, uint64_t)>& done);

@@ -427,8 +427,11 @@ std::optional<Host::Frame> Host::frame() {
         lagged[i] *= 0.99f;
         if (lagged[i] > (delay >= i ? 0.2f : 2.5f)) wanted = i;
     }
+    // A shared picture can hold two slots while the GPU finishes drawing the
+    // previous one. Leave the fourth slot free for the game to draw into.
+    if (selected != memory->taken) wanted = std::min(wanted, 1u);
     delay = still ? 0 : wanted;
-    uint32_t next = memory->taken;
+    uint32_t next = selected;
     std::optional<uint32_t> found;
     while (next != written && now - memory->frame[next % slots].tick >= delay)
         found = next++;
@@ -437,20 +440,22 @@ std::optional<Host::Frame> Host::frame() {
         if (displayed && pace && !still && now - delay - shown >= pace && now - delay - shown < 1u << 31) ++missed;
         return std::nullopt;
     }
-    memory->taken.store(*found, std::memory_order_release);
+    selected = next;
     const auto& frame = memory->frame[*found % slots];
     shown = frame.tick;
-    ++displayed;
-    if (frame.width <= 0 || frame.height <= 0 || size_t(frame.width) * size_t(frame.height) > mostPixels) {
+    if ((memory->texture[*found % slots] && !memory->textures) ||
+        frame.width <= 0 || frame.height <= 0 || size_t(frame.width) * size_t(frame.height) > mostPixels) {
         release();
         return std::nullopt;
     }
+    ++displayed;
     const auto display = memory->display[*found % slots];
     return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1,
                  display.x > 0 ? display.x : frame.width, display.y > 0 ? display.y : frame.height,
                  frame.number, frame.steps, *found % slots, memory->texture[*found % slots]};
 }
-void Host::release() { memory->taken.fetch_add(1, std::memory_order_release); }
+void Host::keepLatest() { memory->taken.store(selected - 1, std::memory_order_release); }
+void Host::release() { memory->taken.store(selected, std::memory_order_release); }
 void Host::put(const Message& message) {
     const auto length = uint16_t(std::min<size_t>(message.text.size(), 4096));
     const uint32_t size = 11 + length, head = memory->head;

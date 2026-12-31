@@ -163,8 +163,9 @@ struct EGL {
         const auto image = create(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attrs);
         if (!image) return false;
         glBindTexture(GL_TEXTURE_2D, in.texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         bind(GL_TEXTURE_2D, image);
+        sampling(GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
         destroy(display, image);
         in.desc = d;
         return in.attach();
@@ -178,7 +179,7 @@ struct TextureLink::Link {
     File listener, socket;
     std::array<std::unique_ptr<Image>, slots> images;
     uint32_t pending = 0, serial = 0;
-    Fence copying;
+    Fence retiring;
     explicit Link(Device& device) : device(device) {}
     // Creating and importing an image changes bindings outside State.
     void restore() {
@@ -257,8 +258,8 @@ std::unique_ptr<TextureLink> TextureLink::connect(Device& device, Guest& guest) 
 
 bool TextureLink::stage(Guest& guest, SDL_Point size, SDL_Rect view, uint64_t tag) {
     auto& l = *link;
-    if (!guest.textures()) return false;
     const int index = guest.available(l.pending);
+    if (!guest.textures()) return false;
     if (index < 0) {
         guest.retryPicture();
         return true;
@@ -315,50 +316,57 @@ bool TextureLink::publish(Guest& guest, nanoseconds patience) {
 }
 
 bool TextureLink::waiting(Host& host) {
-    auto& copying = link->copying;
-    if (!copying.id) return false;
-    const auto status = glClientWaitSync(copying.id, 0, 0);
+    auto& retiring = link->retiring;
+    if (!retiring.id) return false;
+    const auto status = glClientWaitSync(retiring.id, 0, 0);
     if (status == GL_TIMEOUT_EXPIRED) return true;
     if (status == GL_WAIT_FAILED) glFinish();
-    copying.reset();
-    host.release();
+    retiring.reset();
+    host.keepLatest();
     return false;
 }
 
 bool TextureLink::take(Host& host, const Host::Frame& frame, Canvas& canvas, int64_t& image) {
     if (!link->receive(host, frame)) return false;
-    auto& source = *link->images[frame.slot];
-    image = canvas.streamTexture(image, frame.width, frame.height, source.frame);
-    if (glGetError() != GL_NO_ERROR) return false;
-    link->copying.reset(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
-    if (!link->copying.id) {
-        glFinish();
-        return false;
+    const bool first = !image;
+    image = canvas.streamTexture(image, frame.width, frame.height, link->images[frame.slot]->texture);
+    if (first) {
+        host.keepLatest();
+    } else {
+        link->retiring.reset(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
+        if (!link->retiring.id) {
+            glFinish();
+            host.keepLatest();
+        } else
+            glFlush();
     }
-    glFlush();
     return true;
 }
 
-// Keep a private texture so the game can reuse its slot even if the editor stays paused.
-int64_t Canvas::streamTexture(int64_t handle, int w, int h, uint32_t frame) {
+void Device::preview(int64_t handle, int w, int h, GLuint name) {
+    if (size_t(handle) > textures.size()) {
+        textures.emplace_back();
+        sizes.push_back(0);
+    } else {
+        textures[handle - 1].reset();
+        writable.erase(handle);
+    }
+    previews[handle] = name;
+    sizes[handle - 1] = uint64_t(w) * h * 4;
+    changed(handle);
+}
+
+int64_t Canvas::streamTexture(int64_t handle, int w, int h, uint32_t name) {
     settle();
     gpu->flush();
-    if (!handle || image(handle).width != w || image(handle).height != h) {
-        gpu->upload(w, h, nullptr, handle);
-        if (!handle) {
-            images.emplace_back();
-            handle = int64_t(images.size());
-        }
-        auto& sprite = images[handle - 1];
-        sprite.width = w;
-        sprite.height = h;
+    if (!handle) {
+        images.emplace_back();
+        handle = int64_t(images.size());
     }
-    gpu->changed(handle);
-    gpu->state.edit(gpu->texture(handle));
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, frame);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
-    gpu->bindCanvas();
+    auto& sprite = images[handle - 1];
+    sprite.width = w;
+    sprite.height = h;
+    gpu->preview(handle, w, h, name);
     return handle;
 }
 } // namespace castrel

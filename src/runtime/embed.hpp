@@ -115,7 +115,7 @@ class Guest {
 // The side of the program around it.
 class Host {
     Memory memory;
-    uint32_t arrived = 0, pictures = 0, shown = 0, delay = 0, missed = 0, displayed = 0;
+    uint32_t arrived = 0, selected = 0, pictures = 0, shown = 0, delay = 0, missed = 0, displayed = 0;
     // How often frames came one or two pictures late, where older ones count less.
     std::array<float, 3> lagged{};
     std::set<std::string> sent;
@@ -151,6 +151,8 @@ class Host {
     // Takes the frame for the next picture. Frames wait here for a moment, so that each one shows
     // for the same time even if the game needs longer for some of them.
     std::optional<Frame> frame();
+    // Let the game reuse older slots while the editor keeps drawing this one.
+    void keepLatest();
     // Gives the memory of that frame back to the game.
     void release();
     // Frames that came to the screen, and pictures for which the next one was not ready.

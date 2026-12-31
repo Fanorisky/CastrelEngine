@@ -2055,7 +2055,7 @@ struct Game final : Platform {
             if (frame->texture) {
 #ifdef CASTREL_DMA_BUF
                 if (!it.textures || !it.textures->take(it.host, *frame, drawing, it.image)) {
-                    it.textures.reset();
+                    // The last good image still belongs to this link until the pixels arrive.
                     it.host.rejectTexture();
                     continue;
                 }
@@ -2065,6 +2065,9 @@ struct Game final : Platform {
 #endif
             } else {
                 it.image = drawing.stream(it.image, frame->width, frame->height, frame->pixels);
+#ifdef CASTREL_DMA_BUF
+                it.textures.reset();
+#endif
                 it.host.release();
             }
             it.shared = frame->texture != 0;
