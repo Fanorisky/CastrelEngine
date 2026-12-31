@@ -70,6 +70,16 @@ inline SDL_Rect viewport(int canvasW, int canvasH, int outputW, int outputH, Sca
     return {int((ow - w) / 2), int((oh - h) / 2), int(w), int(h)};
 }
 
+// Scale the final viewport, including its bars. Recomputing integer zoom on a smaller
+// picture would move the game relative to the pointer.
+inline SDL_Rect previewViewport(int canvasW, int canvasH, SDL_Point screen, SDL_Point picture, Scaling mode) {
+    const auto v = viewport(canvasW, canvasH, screen.x, screen.y, mode);
+    if (screen.x == picture.x && screen.y == picture.y) return v;
+    const auto x = [&](int n) { return int(std::lround(double(n) * picture.x / screen.x)); };
+    const auto y = [&](int n) { return int(std::lround(double(n) * picture.y / screen.y)); };
+    return {x(v.x), y(v.y), std::max(1, x(v.x + v.w) - x(v.x)), std::max(1, y(v.y + v.h) - y(v.y))};
+}
+
 // Map a window position to the canvas. Positions over the bars are outside
 // 0..canvas on purpose, so round down rather than towards zero. The window
 // size must match the presented output: integer zoom depends on its units.

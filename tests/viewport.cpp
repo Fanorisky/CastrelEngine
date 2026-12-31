@@ -20,6 +20,9 @@ void place(SDL_Point canvas, SDL_Point output, rook::Scaling mode, SDL_Rect expe
 }
 
 void testMath() {
+    const auto scaled = rook::previewViewport(320, 180, {1080, 720}, {540, 360}, ScaleMode::Integer);
+    const SDL_Rect wanted{30, 45, 480, 270};
+    check(SDL_RectsEqual(&scaled, &wanted), "preview preserves integer zoom and bars");
     // 16:9 on a 20:9 phone, then in portrait.
     place({640, 360}, {2400, 1080}, ScaleMode::Fit, {240, 0, 1920, 1080});
     place({640, 360}, {2400, 1080}, ScaleMode::Integer, {240, 0, 1920, 1080});

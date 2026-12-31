@@ -53,7 +53,9 @@ class Presenter {
 
   public:
     static bool blit(SDL_Surface* screen, SDL_Surface* canvas, Scaling mode) {
-        const auto view = viewport(canvas->w, canvas->h, screen->w, screen->h, mode);
+        return blit(screen, canvas, viewport(canvas->w, canvas->h, screen->w, screen->h, mode));
+    }
+    static bool blit(SDL_Surface* screen, SDL_Surface* canvas, SDL_Rect view) {
         const int right = view.x + view.w, bottom = view.y + view.h;
         const SDL_Rect bars[]{{0, 0, screen->w, view.y},
                               {0, bottom, screen->w, screen->h - bottom},

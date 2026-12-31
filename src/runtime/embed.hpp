@@ -64,7 +64,9 @@ struct Message {
 // The side of the game.
 class Guest {
     Memory memory;
-    uint32_t stepped = 0, tick = 0, recorded = 0;
+    uint32_t stepped = 0, tick = 0, recorded = 0, policy = 0;
+    std::chrono::steady_clock::time_point nextPicture{};
+    SDL_Point lastSize{};
     std::chrono::steady_clock::time_point checked;
     explicit Guest(std::string name);
 
@@ -74,6 +76,9 @@ class Guest {
     ~Guest();
     SDL_Point size() const;
     double scale() const;
+    // Only the picture travels at a reduced rate or size. The game keeps its own clock and window.
+    SDL_Point pictureSize() const;
+    bool wantsPicture(std::chrono::steady_clock::time_point now, bool paused = false);
     bool muted() const;
     // Whether the host holds the game. A step lets one frame through.
     bool held();
@@ -117,6 +122,7 @@ class Host {
         int width, height;
         // Pictures of the host from the input to this frame.
         int age;
+        int displayWidth, displayHeight;
         // Its place among the pictures of the game, and the steps of the game up to it.
         uint32_t number, steps;
     };
@@ -126,6 +132,7 @@ class Host {
     static void launched();
     bool resize(int width, int height, double scale);
     void refresh(double rate);
+    void preview(double scale, int64_t fps);
     // Once for each picture of the host.
     void next();
     // Takes the frame for the next picture. Frames wait here for a moment, so that each one shows

@@ -131,6 +131,23 @@ class Tool extends App {
             12 => { assert(host.width() == 500, "a paused game follows the size too"); host.pause(false); this.next(true) }
             13 => { this.next(host.frames() > this.held + 20) }
             14 => {
+                host.preview(0.5, 30)
+                if host.width() == 250 {
+                    assert(host.height() == 150 && host.displayWidth() == 500 && host.displayHeight() == 300, "half-size picture, same area")
+                    host.preview(1, 0)
+                    this.next(true)
+                }
+            }
+            15 => { if this.waited(12) { this.held = host.frames(); this.next(true) } }
+            16 => {
+                if this.waited(12) {
+                    assert(host.frames() == this.held, "no hidden copies")
+                    host.preview()
+                    this.next(true)
+                }
+            }
+            17 => { this.next(host.width() == 500 && host.frames() > this.held) }
+            18 => {
                 if env.args()[4] == "close" { host.close(); host.close(); assert(!host.open() && !host.resize(5, 5), "closed") }
                 if env.args()[4] == "die" { print("dying") }
                 this.next(true)

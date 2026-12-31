@@ -11,6 +11,7 @@ extern fn castrelHost() -> Int
 extern fn castrelHostLaunched()
 extern fn castrelHostFree(host: Int)
 extern fn castrelHostResize(host: Int, width: Int, height: Int, scale: Float) -> Bool
+extern fn castrelHostPreview(host: Int, scale: Float, fps: Int)
 extern fn castrelHostImage(host: Int) -> Int
 extern fn castrelHostSend(host: Int, focus: Bool, over: Bool, x: Float, y: Float, kept: String)
 extern fn castrelHostSet(host: Int, what: Int, on: Bool)
@@ -53,7 +54,7 @@ class Timings {
 // size and start the game with `process.start`. Then call `launched`.
 class Host {
     private var handle: Int = 0
-    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+    private var state: [Int] = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
     // The last picture, or 0 before the first one.
     var image: Int = 0
     var paused: Bool = false
@@ -68,6 +69,11 @@ class Host {
     // sharp as in a window if it keeps this size. Returns false when there is not enough memory.
     fn resize(width: Int, height: Int, scale: Float = 1) -> Bool {
         return this.open() && castrelHostResize(this.handle, width, height, scale)
+    }
+    // Limit the copies sent to the editor without changing the game's window or clock.
+    // Scale is 0.25 to 1. Use 0 fps to hide the preview, -1 to follow the game.
+    fn preview(scale: Float = 1, fps: Int = -1) {
+        if this.open() { castrelHostPreview(this.handle, scale, fps) }
     }
     // Learns the state of the game. Its pictures arrive by themselves, one for each frame of this program.
     fn update() {
@@ -90,12 +96,12 @@ class Host {
         if !this.open() || castrelHostPointer(this.handle) { return }
         pointer.cursorShape(match castrelHostCursor(this.handle) { "picture" => "default", _ => castrelHostCursor(this.handle) })
     }
-    // Draws the picture with every pixel on one of the screen. X and Y are in units of this canvas.
+    // Draw at the size of the simulated window. X and Y are in units of this canvas.
     fn draw(x: Float, y: Float) {
         if this.image == 0 { return }
         let size = gfx.sharpness()
         gfx.castrelSprite(this.image, 0, 0, this.state[4], this.state[5], floor(x * size + 0.5) / size,
-            floor(y * size + 0.5) / size, this.state[4] / size, this.state[5] / size, 0, 0, 0, false, false, 0xffffff, 1)
+            floor(y * size + 0.5) / size, this.displayWidth() / size, this.displayHeight() / size, 0, 0, 0, false, false, 0xffffff, 1)
     }
     fn pause(on: Bool) { this.paused = on; if this.open() { castrelHostSet(this.handle, 0, on) } }
     // Lets a paused game go on for one frame.
@@ -135,6 +141,9 @@ class Host {
     // The pixels of the last picture.
     fn width() -> Int { return this.state[4] }
     fn height() -> Int { return this.state[5] }
+    // Screen pixels covered by this picture, even if the copy has fewer pixels.
+    fn displayWidth() -> Int { return this.state[13] }
+    fn displayHeight() -> Int { return this.state[14] }
     // How many frames of this program lie between input and the picture that shows it.
     fn delay() -> Int { return this.state[6] }
     // Which picture of the game this is, and how many steps the game had done for it.

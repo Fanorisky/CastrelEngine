@@ -1548,7 +1548,7 @@ Device::Stage::~Stage() {
     for (auto& copy : copies)
         if (copy.done && !LostNames::dropping()) glDeleteSync(copy.done);
 }
-void Device::stage(int w, int h, rook::Scaling mode, uint64_t tag) {
+void Device::stage(int w, int h, SDL_Rect view, uint64_t tag) {
     flush();
     if (!staged) staged.emplace();
     auto& own = *staged;
@@ -1565,7 +1565,6 @@ void Device::stage(int w, int h, rook::Scaling mode, uint64_t tag) {
     state.toggle(GL_SCISSOR_TEST, false);
     readCanvas();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, own.frame);
-    const auto view = rook::viewport(width, height, w, h, mode);
     if (view.w != w || view.h != h) {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);

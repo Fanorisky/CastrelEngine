@@ -1908,6 +1908,13 @@ struct Game final : Platform {
         return panel.blocks(input, key) || monitor.blocks(input, key);
     }
     uint64_t guestTag() const { return uint64_t(guest->began()) << 32 | stepped; }
+    SDL_Rect previewArea(SDL_Point picture) const {
+        return previewViewport(width, height, {input.windowWidth, input.windowHeight}, picture, input.scaling);
+    }
+    void stageGuest() {
+        const auto picture = guest->pictureSize();
+        gpu->stage(picture.x, picture.y, previewArea(picture), guestTag());
+    }
     void publish(std::chrono::nanoseconds patience) {
         const auto room = [this](int w, int h) { return guest->draw(w, h); };
         if (gpu) {
@@ -1916,11 +1923,12 @@ struct Game final : Platform {
             });
             return;
         }
-        const int w = input.windowWidth, h = input.windowHeight;
+        if (!guest->wantsPicture(Clock::now())) return;
+        const auto [w, h] = guest->pictureSize();
         auto* rows = room(w, h);
         if (!rows) return;
         Surface frame{SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rows, w * 4), SDL_DestroySurface};
-        sdlCheck(frame && Presenter::blit(frame.get(), canvas.get(), input.scaling));
+        sdlCheck(frame && Presenter::blit(frame.get(), canvas.get(), previewArea({w, h})));
         for (size_t i = 3; i < size_t(w) * size_t(h) * 4; i += 4)
             rows[i] = 255;
         guest->publish(w, h, guest->began(), stepped);
@@ -1958,10 +1966,10 @@ struct Game final : Platform {
                 if (event.type == SDL_EVENT_QUIT) live = false;
             if (guest->gone()) live = false;
             const auto size = guest->size();
-            if (size.x != input.windowWidth || size.y != input.windowHeight) {
+            if (guest->wantsPicture(Clock::now(), true)) {
                 input.windowWidth = size.x;
                 input.windowHeight = size.y;
-                if (gpu) gpu->stage(size.x, size.y, input.scaling, guestTag());
+                if (gpu) stageGuest();
                 publish(milliseconds(100));
             }
             std::this_thread::sleep_for(milliseconds(4));
@@ -1978,6 +1986,7 @@ struct Game final : Platform {
         embed::Host host;
         int64_t image = 0;
         int width = 0, height = 0, age = 0;
+        int displayWidth = 0, displayHeight = 0;
         uint32_t number = 0, steps = 0;
         std::unique_ptr<SDL_Cursor, decltype(&SDL_DestroyCursor)> pointer{nullptr, SDL_DestroyCursor};
     };
@@ -2011,6 +2020,8 @@ struct Game final : Platform {
             it.host.release();
             it.width = frame->width;
             it.height = frame->height;
+            it.displayWidth = frame->displayWidth;
+            it.displayHeight = frame->displayHeight;
             it.age = frame->age;
             it.number = frame->number;
             it.steps = frame->steps;
@@ -2048,7 +2059,7 @@ struct Game final : Platform {
         const CvValue values[]{cv_int(it.host.attached()), cv_int(int64_t(it.host.frames())), cv_int(size.x),
                                cv_int(size.y), cv_int(it.width), cv_int(it.height), cv_int(it.age),
                                cv_int(it.host.cursorVisible()), cv_int(it.host.relative()), cv_int(it.number), cv_int(it.steps), cv_int(it.host.seen()),
-                               cv_int(it.host.repeated())};
+                               cv_int(it.host.repeated()), cv_int(it.displayWidth), cv_int(it.displayHeight)};
         return cv_array(ctx, int(std::size(values)), values);
     }
     // Gives the pointer the picture that the game chose, and says whether it has one.
@@ -2103,7 +2114,7 @@ struct Game final : Platform {
                 leaving = input.enteredBackground() && gpu->detach();
             }
 #endif
-            if (guest) gpu->stage(input.windowWidth, input.windowHeight, input.scaling, guestTag());
+            if (guest && guest->wantsPicture(Clock::now())) stageGuest();
             gpu->present(!offstage() && !gpu->detached(), input.scaling);
             monitor.swapped(gpu->swapping);
             gpu->look = look;

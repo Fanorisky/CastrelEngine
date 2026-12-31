@@ -46,6 +46,29 @@ struct Pair {
 
 int main() try {
     {
+        using namespace std::chrono_literals;
+        Pair pair;
+        auto& guest = *pair.guest;
+        const auto start = std::chrono::steady_clock::time_point{};
+        check(guest.wantsPicture(start), "default preview");
+        pair.host.preview(0.5, 30);
+        check(guest.wantsPicture(start), "a new limit shows a picture right away");
+        check(!guest.wantsPicture(start + 16ms) && guest.wantsPicture(start + 34ms), "limit transfers");
+        check(guest.size().x == 8 && guest.pictureSize().x == 4, "leave the window alone");
+        check(!guest.draw(8, 8) && guest.draw(4, 4), "discard pending copies of the old size");
+        guest.publish(4, 4, 0, 1);
+        const auto frame = pair.host.frame();
+        check(frame && frame->width == 4 && frame->displayWidth == 8, "display size travels with the picture");
+        pair.host.release();
+        pair.host.preview(1, 0);
+        check(!guest.wantsPicture(start + 5s) && !guest.wantsPicture(start + 10s), "no hidden copies");
+        pair.host.preview(1, -1);
+        check(guest.wantsPicture(start + 11s, true) && !guest.wantsPicture(start + 12s, true),
+              "refresh a paused preview only on change");
+        pair.host.resize(16, 16, 2);
+        check(guest.wantsPicture(start + 13s, true), "a paused resize needs a new copy");
+    }
+    {
         Pair pair;
         pair.run(500, [](uint32_t) { return 0u; });
         check(pair.repeats == 0 && pair.skips == 0 && pair.age == 1, "quick games show every picture at once");

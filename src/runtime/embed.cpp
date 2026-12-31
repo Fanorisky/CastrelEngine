@@ -3,6 +3,8 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -101,11 +103,15 @@ struct Shared {
     std::atomic<uint32_t> head, tail;
     uint8_t queue[queueBytes];
     uint8_t cursorPixels[cursorSide * cursorSide * 4];
+    // Keep the original fields and pixel offsets for games built with earlier SDKs.
+    std::atomic<uint32_t> preview;
+    SDL_Point display[slots];
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 
 namespace {
 constexpr size_t headBytes = (sizeof(Shared) + page - 1) / page * page;
+static_assert(headBytes == (offsetof(Shared, preview) + page - 1) / page * page);
 constexpr size_t totalBytes = headBytes + frameBytes * slots;
 void copyText(char* to, size_t room, std::string_view text) {
     auto length = std::min(text.size(), room - 1);
@@ -227,6 +233,34 @@ SDL_Point Guest::size() const {
     const uint64_t both = memory->size;
     return {std::max(1, int(both >> 32)), std::max(1, int(both & 0xffffffff))};
 }
+namespace {
+SDL_Point reduced(SDL_Point size, uint32_t policy) {
+    const int scale = int(policy & 0xffff);
+    if (!scale || scale >= 1024) return size;
+    auto shrink = [scale](int n) { return std::max(1, int((int64_t(n) * scale + 512) / 1024)); };
+    return {shrink(size.x), shrink(size.y)};
+}
+} // namespace
+
+SDL_Point Guest::pictureSize() const { return reduced(size(), memory->preview); }
+
+bool Guest::wantsPicture(Clock::time_point now, bool paused) {
+    const auto setting = memory->preview.load();
+    const auto screen = size();
+    const bool changed = policy != setting || lastSize.x != screen.x || lastSize.y != screen.y;
+    policy = setting;
+    lastSize = screen;
+    const int rate = int(setting >> 16) - 1;
+    if (!rate) return false;
+    if (paused) return changed;
+    if (rate < 0 || memory->held) return true;
+    const auto period = std::chrono::nanoseconds(1000000000 / rate);
+    if (changed || now >= nextPicture + period) nextPicture = now;
+    if (now < nextPicture) return false;
+    nextPicture += period;
+    return true;
+}
+
 double Guest::scale() const { return std::bit_cast<float>(memory->scale.load()); }
 double Guest::refresh() const { return std::bit_cast<float>(memory->refresh.load()); }
 bool Guest::muted() const { return memory->muted; }
@@ -269,11 +303,14 @@ uint32_t Guest::follow(Clock::time_point latest, uint32_t pictures) {
     const uint32_t now = memory->tick;
     return now - std::exchange(tick, now);
 }
-void Guest::pace(uint32_t pictures) { memory->pace = pictures; }
+void Guest::pace(uint32_t pictures) {
+    // An intentionally skipped frame is never late.
+    memory->pace = (policy >> 16) ? 0 : pictures;
+}
 uint8_t* Guest::draw(int width, int height) {
     if (width <= 0 || height <= 0 || size_t(width) * size_t(height) > mostPixels) return nullptr;
     // The host makes room before it asks for a size, and only it knows the largest one.
-    const auto wanted = size();
+    const auto wanted = pictureSize();
     if (width != wanted.x || height != wanted.y) return nullptr;
     const uint32_t at = memory->written;
     if (at - memory->taken.load(std::memory_order_acquire) >= slots) return nullptr;
@@ -281,6 +318,7 @@ uint8_t* Guest::draw(int width, int height) {
 }
 void Guest::publish(int width, int height, uint32_t began, uint32_t steps) {
     const uint32_t at = memory->written;
+    memory->display[at % slots] = size();
     memory->frame[at % slots] = {width, height, began, uint32_t(memory->frames + 1), steps};
     memory->written.store(at + 1, std::memory_order_release);
     ++memory->frames;
@@ -345,6 +383,13 @@ bool Host::resize(int width, int height, double scale) {
     memory->size = size;
     return true;
 }
+void Host::preview(double scale, int64_t fps) {
+    if (!(scale >= 0.25 && scale <= 1) || fps < -1 || fps > 1000)
+        throw std::runtime_error("preview scale must be 0.25 to 1 and fps -1 to 1000");
+    const auto smaller = scale == 1 ? 0u : uint32_t(std::lround(scale * 1024));
+    memory->preview = (uint32_t(fps + 1) << 16) | smaller;
+}
+
 void Host::refresh(double rate) { memory->refresh = std::bit_cast<uint32_t>(float(rate)); }
 void Host::next() {
     ++memory->tick;
@@ -383,8 +428,10 @@ std::optional<Host::Frame> Host::frame() {
         release();
         return std::nullopt;
     }
-    return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1, frame.number,
-                 frame.steps};
+    const auto display = memory->display[*found % slots];
+    return Frame{memory.pixels(*found % slots), frame.width, frame.height, int(now - frame.tick) + 1,
+                 display.x > 0 ? display.x : frame.width, display.y > 0 ? display.y : frame.height,
+                 frame.number, frame.steps};
 }
 void Host::release() { memory->taken.fetch_add(1, std::memory_order_release); }
 void Host::put(const Message& message) {
