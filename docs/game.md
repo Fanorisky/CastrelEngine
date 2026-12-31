@@ -1,6 +1,6 @@
 # Engine guide
 
-Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game modules](../lib), the [`three` module](../lib/three.rook), and a CastleVM build with Castrel's shared platform runtime.
+Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game modules](../lib), the [`three` module](../lib/three.rk), and a CastleVM build with Castrel's shared platform runtime.
 
 ## Rook API modules
 
@@ -194,7 +194,7 @@ rook test demo
 rook run demo --watch
 ```
 
-The [template](../templates/game.rook) draws a square that moves with the arrow keys. Press **Esc** to quit. Replace `demo/src/main.rook` with this example and restart it with `rook run demo`. The circle moves horizontally at a fixed simulation rate.
+The [template](../templates/game.rk) draws a square that moves with the arrow keys. Press **Esc** to quit. Replace `demo/src/main.rk` with this example and restart it with `rook run demo`. The circle moves horizontally at a fixed simulation rate.
 
 ```rook
 import game
@@ -477,7 +477,7 @@ Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an of
 
 ## Indexed 3D scenes
 
-The [three module](../lib/three.rook) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to 256 local lights can be submitted in one scene pass.
+The [three module](../lib/three.rk) includes `Mesh3DModel`, `Camera3D`, `Sky3D`, `Light3D`, `Material3D`, and `GpuScene3D`. Load an OBJ mesh after opening the game window. The renderer uploads indexed vertex data once and batches scene instances that use the same mesh and texture. Configure the perspective camera, sky colors, sunlight, fog, and optional directional shadow map before submitting draws. Up to 256 local lights can be submitted in one scene pass.
 
 ```rook
 import game
@@ -513,11 +513,11 @@ class Gallery extends App {
 fn main() { run(Gallery(), 384, 216, "Gallery", 1) }
 ```
 
-Run the checked-in example with `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets`. The OBJ is indexed and uploaded at load time. The software renderer applies perspective projection, depth testing, flat directional and point lighting, and fog. It does not draw the GPU directional shadow map.
+Run the checked-in example with `rook run examples/gpu-scene.rk --assets examples/gpu-scene/assets`. The OBJ is indexed and uploaded at load time. The software renderer applies perspective projection, depth testing, flat directional and point lighting, and fog. It does not draw the GPU directional shadow map.
 
 ## 3D meshes
 
-The [three module](../lib/three.rook) provides `Vec3`, `Face3D`, `Mesh3D`, and `OrbitCamera`. In camera space, positive Z points forward and positive Y points up. Construct geometry once and update the camera each frame.
+The [three module](../lib/three.rk) provides `Vec3`, `Face3D`, `Mesh3D`, and `OrbitCamera`. In camera space, positive Z points forward and positive Y points up. Construct geometry once and update the camera each frame.
 
 ```rook
 import game
@@ -565,7 +565,7 @@ fn main() {
 }
 ```
 
-[Signals](../lib/game/events.rook) call listeners in registration order. `connect` and `once` return IDs local to that signal. A one-shot listener disconnects before its callback executes, including during nested emissions. `disconnect(id)` removes a listener immediately and returns true if it was active. `clear()` removes all listeners. Listeners added during delivery participate in the next emission.
+[Signals](../lib/game/events.rk) call listeners in registration order. `connect` and `once` return IDs local to that signal. A one-shot listener disconnects before its callback executes, including during nested emissions. `disconnect(id)` removes a listener immediately and returns true if it was active. `clear()` removes all listeners. Listeners added during delivery participate in the next emission.
 
 ## Timers and coroutines
 
@@ -580,7 +580,7 @@ fn main() {
 }
 ```
 
-This prints three ticks. Call `jobs.update()` once inside `update(dt)` to advance the [scheduler](../lib/game/tasks.rook). Skip that call to pause scheduled work. `after(n, callback)` fires once on tick n and `every(n, callback)` repeats every n ticks. Both require n ≥ 1.
+This prints three ticks. Call `jobs.update()` once inside `update(dt)` to advance the [scheduler](../lib/game/tasks.rk). Skip that call to pause scheduled work. `after(n, callback)` fires once on tick n and `every(n, callback)` repeats every n ticks. Both require n ≥ 1.
 
 Pass a custom `Coroutine<Void>` to `start(job)`. A task handle supports `active()` and `cancel()`. `clear()` cancels all jobs. Tasks added during an update begin on the next update.
 

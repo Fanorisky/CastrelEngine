@@ -28,6 +28,17 @@ fn main() {
     assert(controls.unbind("confirm", "space") && controls.bindingsCount() == 1,
            "remove binding")
 
+    let tile = Box(0, 0, 16, 16)
+    let map = TileMap(1, 1, 16, [1], 0, 1)
+    for empty in [Box(4, 4, 0, 8), Box(4, 4, 8, 0), Box(4, 4, -1, 8)] {
+        assert(!empty.overlaps(tile) && !tile.overlaps(empty), "empty bounds")
+        assert(!map.collides(empty), "empty bounds inside a tile")
+    }
+    let edge = Box(16, 4, 1, 1)
+    assert(!tile.overlaps(edge) && !map.collides(edge), "shared edge")
+    edge.x -= 0.5
+    assert(tile.overlaps(edge) && map.collides(edge), "partial overlap")
+
     let motion = tween.Tween(0, 10, 1)
     motion.easing = 1
     motion.update(0.5)

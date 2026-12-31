@@ -23,6 +23,22 @@ fn rays(world: scene.World) {
     assert(close(ray.Ray(Vec3(0, 5, 0), Vec3(0, -1, 0)).capsule(Vec3(0, -2, 0), Vec3(0, 2, 0), 0.5).point,
                  Vec3(0, 2.5, 0)), "end of a capsule")
 
+    let bottom = Vec3(0, -2, 0)
+    let top = Vec3(0, 2, 0)
+    let side = ray.Ray(Vec3(), Vec3(3, 0, 0)).capsule(bottom, top, 1)
+    assert(side.found && side.distance == 1 && side.normal == Vec3(1, 0, 0), "exit through the side")
+    let up = ray.Ray(Vec3(), Vec3(0, 1, 0))
+    let end = up.capsule(bottom, top, 1)
+    assert(end.found && end.distance == 3 && end.normal == Vec3(0, 1, 0), "skip the inner hemisphere")
+    assert(up.capsule(Vec3(), Vec3(), 1).distance == 1, "a capsule of zero length is a sphere")
+    let seam = ray.Ray(Vec3(-2, 2, 1), Vec3(1, 0, 0)).capsule(top, bottom, 1)
+    assert(seam.found && seam.distance == 2, "tangent where the cap meets the side")
+    let parallel = ray.Ray(Vec3(1, 0, 0), Vec3(0, 1, 0)).capsule(bottom, top, 1)
+    assert(parallel.found && parallel.distance == 0, "already on the side")
+    let diagonal = ray.Ray(Vec3(0, -2.5, 0), Vec3(1, 1, 0)).capsule(bottom, top, 1)
+    assert(diagonal.found && close(diagonal.point, Vec3(1, -1.5, 0)), "from the cap to the side")
+    assert(!ray.Ray(Vec3(2, 0, 0), Vec3(1, 0, 0)).capsule(bottom, top, 1).found, "behind the ray")
+
     let a = mesh.cube()
     a.scale = Vec3(2, 2, 2)
     a.rotation.y = 0.7853981633974483

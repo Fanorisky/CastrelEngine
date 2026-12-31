@@ -120,7 +120,7 @@ rook test demo --target android
 | `rkslc test FILE` | [Run its tests](/guide/shaders-advanced#test-a-shader) on the CPU |
 | `rkslc stack A B` | Check whether shaders can be [joined](/guide/shaders-advanced#join-shaders) |
 | `rkslc cost FILE` | Count image samples and calculations for each pixel |
-| `rkslc bind FILE --assets . -o OUT.rook` | Write a Rook class with [checked names](/guide/shaders-advanced#checked-names) |
+| `rkslc bind FILE --assets . -o OUT.rk` | Write a Rook class with [checked names](/guide/shaders-advanced#checked-names) |
 | `rkslc --library NAME` | Print the source of a built-in module |
 
 ## Environment variables

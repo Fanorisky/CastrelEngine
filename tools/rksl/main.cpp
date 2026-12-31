@@ -15,7 +15,7 @@ constexpr auto usage = R"(Usage: rkslc FILE.rksl [options]
        rkslc test FILE.rksl...
        rkslc cost FILE.rksl [--option NAME=VALUE]... [--max-samples N]
        rkslc stack FILE.rksl... [--emit PROFILE STAGE]
-       rkslc bind FILE.rksl... [--assets DIR] -o FILE.rook [--check]
+       rkslc bind FILE.rksl... [--assets DIR] -o FILE.rk [--check]
 
 Checks a Rook shader or module. Without other options it only reports errors.
 
@@ -316,7 +316,7 @@ int bind(const std::vector<std::string>& args) {
         else if (arg.starts_with('-')) throw std::runtime_error("unexpected argument '" + arg + "'");
         else inputs.push_back(arg);
     }
-    if (inputs.empty() || output.empty()) throw std::runtime_error("bind needs shaders and -o FILE.rook");
+    if (inputs.empty() || output.empty()) throw std::runtime_error("bind needs shaders and -o FILE.rk");
     std::string text = "// Made by rkslc bind. Change the shaders and run it again instead of editing this.\n"
                        "import game.shader as shaders\n";
     std::map<std::string, std::string> classes;

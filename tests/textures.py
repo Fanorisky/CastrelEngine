@@ -145,9 +145,9 @@ def textures():
     models(art)
 
     def bundle(name, settings, limit=0, steps="false"):
-        Path("demo/src/main.rook").write_text(GAME.replace("LIMIT", str(limit)).replace("STEPS", steps))
+        Path("demo/src/main.rk").write_text(GAME.replace("LIMIT", str(limit)).replace("STEPS", steps))
         Path("demo/rook.json").write_text(json.dumps(
-            {"name": "demo", "entry": "src/main.rook", "dependencies": {}, "assets": settings}))
+            {"name": "demo", "entry": "src/main.rk", "dependencies": {}, "assets": settings}))
         return run(rook, "bundle", "demo", "-o", name).stderr
 
     def play(name, shot, renderer="gl", formats="", frames=60):
@@ -192,7 +192,7 @@ def textures():
 
     for settings, message in (({"compress": True}, "needs a list"), ({"compress": ["arts/"]}, "'compress' names arts/")):
         Path("demo/rook.json").write_text(json.dumps(
-            {"name": "demo", "entry": "src/main.rook", "dependencies": {}, "assets": settings}))
+            {"name": "demo", "entry": "src/main.rk", "dependencies": {}, "assets": settings}))
         assert message in run(rook, "bundle", "demo", "-o", f"bad{len(message)}", status=1).stderr
 
 

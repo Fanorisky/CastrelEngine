@@ -37,7 +37,7 @@ This page describes version 1.2 of `panels`, which needs Rook and Castrel 0.5.
 
 ## Show it
 
-One module per page writes its type. `src/settings.rook`:
+One module per page writes its type. `src/settings.rk`:
 
 ```text
 import panels as panels
@@ -45,7 +45,7 @@ import panels as panels
 @generate panels.page("settings.ui", "settings.style")
 ```
 
-`src/main.rook`:
+`src/main.rk`:
 
 ```text
 import game

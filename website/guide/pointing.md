@@ -55,7 +55,7 @@ Where objects overlap, only the one in front reacts. Hidden objects never do.
 
 All of them carry the place of the pointer. `hovered`, `held` and `dragging` say the same at any time.
 
-With `draggable`, the object follows the pointer. Leave it off to do something else during a drag, such as drawing a line. Set `enabled` to `false` to ignore an object for a while, and call `forget(node)` when it leaves the game.
+With `draggable`, the object follows the pointer. Leave it off to do something else during a drag, such as drawing a line. Set `enabled` to `false` to ignore an object for a while, and call `forget(node)` when it leaves the game. This clears `hovered`, `held` and `dragging` immediately. Forgetting a node during a drag cancels it without a click or drop.
 
 ## With a camera or an interface
 

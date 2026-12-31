@@ -24,6 +24,11 @@ private class InstanceValue {
     var values: [Float]
 }
 
+// One frame can have several updates. A moved child still belongs to the same step.
+private class TreeStep {
+    var running: Bool = false
+}
+
 class Node3D {
     var position: Vec3 = Vec3()
     var rotation: Vec3 = Vec3()
@@ -43,6 +48,7 @@ class Node3D {
     private var instanceValues: [InstanceValue] = []
     private var parent: [Node3D] = []
     private var children: [Node3D] = []
+    private var step: TreeStep = TreeStep()
 
     fn localTransform() -> math.Matrix4 {
         return math.transformMatrix(this.position, this.rotation, this.scale)
@@ -125,10 +131,15 @@ class Node3D {
     fn draw() {}
     fn updateTree(dt: Float) {
         if !this.active { return }
+        let root = !this.step.running
+        if root { this.step = TreeStep(true) }
         this.update(dt)
         for child in this.children {
-            if child.attached() && child.parent[0] == this { child.updateTree(dt) }
+            if !child.attached() || child.parent[0] != this || child.step == this.step { continue }
+            child.step = this.step
+            child.updateTree(dt)
         }
+        if root { this.step.running = false }
     }
     fn drawTree() {
         if !this.visible { return }

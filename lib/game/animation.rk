@@ -70,6 +70,7 @@ class Tween {
 class Sequence {
     private var items: [Tween] = []
     private var current: Int = 0
+    private var revision: Int = 0
 
     fn add(item: Tween) { this.items.push(item) }
 
@@ -80,7 +81,10 @@ class Sequence {
             let item = this.items[this.current]
             if item.done() { this.current += 1; continue }
             let before = item.elapsed
+            let revision = this.revision
             item.update(remaining)
+            // A callback replaced the queue. Start it on the next update.
+            if this.revision != revision { return }
             if !item.done() { break }
             remaining = max(0, remaining - (item.elapsed - before))
             this.current += 1
@@ -89,7 +93,7 @@ class Sequence {
     }
 
     fn done() -> Bool { return this.current >= this.items.length }
-    fn clear() { this.items.clear(); this.current = 0 }
+    fn clear() { this.items.clear(); this.current = 0; this.revision += 1 }
 }
 
 class Parallel {

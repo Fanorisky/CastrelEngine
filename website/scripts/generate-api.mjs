@@ -62,7 +62,7 @@ async function walk(dir) {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const p = path.join(dir, entry.name)
     if (entry.isDirectory()) files.push(...await walk(p))
-    else if (entry.name.endsWith('.rook')) files.push(p)
+    else if (entry.name.endsWith('.rk')) files.push(p)
   }
   return files
 }
@@ -90,7 +90,7 @@ function parse(source, file) {
     return before.length ? lines.join(' ') : ''
   }
   const namespace = mask.match(/^\s*namespace\s+([\w.]+)/m)?.[1] ??
-    file.replace(/^lib\//, '').replace(/\.rook$/, '').replaceAll('/', '.')
+    file.replace(/^lib\//, '').replace(/\.rk$/, '').replaceAll('/', '.')
   const types = []
   const typeRe = /^[ \t]*(?:(private|public)\s+)?(class|struct|enum|interface|trait)\s+([A-Za-z_]\w*)[^\n{]*\{/gm
   for (const m of mask.matchAll(typeRe)) {
@@ -137,7 +137,7 @@ function parse(source, file) {
 }
 
 const files = (await walk(path.join(root, 'lib'))).filter(f =>
-  /^lib\/(game|three)(?:\/|\.rook$)/.test(path.relative(root, f).split(path.sep).join('/')))
+  /^lib\/(game|three)(?:\/|\.rk$)/.test(path.relative(root, f).split(path.sep).join('/')))
 const modules = []
 for (const f of files) {
   const rel = path.relative(root, f).split(path.sep).join('/')

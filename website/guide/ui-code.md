@@ -40,7 +40,7 @@ import game.ui.code as code
 
 fn main() {
     window(320, 180, "Document", 2)
-    let document = code.Document("speed = 4", code.languageOf("main.rook"))
+    let document = code.Document("speed = 4", code.languageOf("main.rk"))
     document.select(code.Place(0, 0), code.Place(0, 5))
     document.insert("pace")
     print(document.text())

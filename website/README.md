@@ -26,7 +26,7 @@ python3 tests/site_guides.py build/rook sprites tiles
 
 ## Demos and samples
 
-`samples/*.rook` are the programs on the Samples pages. An optional shader with the same base name,
+`samples/*.rk` are the programs on the Samples pages. An optional shader with the same base name,
 such as `samples/passes.rksl`, appears alongside the code on the page and in the playground.
 The pack includes the shader as an asset. Titles, help text and touch buttons live in `.vitepress/theme/games.mjs`.
 

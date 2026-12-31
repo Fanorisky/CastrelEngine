@@ -16,7 +16,7 @@ Move the square with **Left** and **Right**. Press **Esc** to close the window.
 
 ## Change it while it runs
 
-Leave the game open. In `demo/src/main.rook`, change `90` to `240` in both movement lines and save. The square speeds up without a restart. [Hot reload](/guide/debugging#hot-reload) explains which edits work this way.
+Leave the game open. In `demo/src/main.rk`, change `90` to `240` in both movement lines and save. The square speeds up without a restart. [Hot reload](/guide/debugging#hot-reload) explains which edits work this way.
 
 ## Read the program
 
@@ -53,3 +53,4 @@ fn main() { run(Demo(), 320, 180, "Demo", 3) }
 
 ## Next steps
 
+Open a [sample](/samples/) and change it, or read how the [example games](/guide/example-games) are built.

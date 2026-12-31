@@ -22,15 +22,15 @@ expect() {
 
 expect "watch: first"
 pid=$(adb shell pidof org.castrel.watch)
-sed -i 's/"first"/"second"/' "$work/watch/src/main.rook"
+sed -i 's/"first"/"second"/' "$work/watch/src/main.rk"
 expect "watch: second"
 # The counter goes on, so the game kept its state.
 before=$(grep -aoE "first [0-9]+" "$work/log" | tail -1 | cut -d' ' -f2)
 after=$(grep -aoE "second [0-9]+" "$work/log" | head -1 | cut -d' ' -f2)
 ((after == before + 30))
-cp "$root/../examples/shared/city.png" "$work/watch/assets/sky.png"
+cp "$root/../examples/shared/hills.png" "$work/watch/assets/sky.png"
 expect "reloaded sky.png"
-sed -i 's/ticks += 1/ticks += oops/' "$work/watch/src/main.rook"
+sed -i 's/ticks += 1/ticks += oops/' "$work/watch/src/main.rk"
 expect "keeping current code"
 [[ $(adb shell pidof org.castrel.watch) == "$pid" ]]
 adb shell am force-stop org.castrel.watch

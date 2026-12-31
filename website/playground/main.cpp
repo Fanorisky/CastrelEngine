@@ -11,6 +11,7 @@
 #include <rook/compiler.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 namespace rksl = castrel::rksl;
@@ -84,6 +85,10 @@ rook::cli::Project rook::cli::project(fs::path input) {
     project.opts.sdkRoots = {"/lib"};
     connectAssets(project.opts, project.assets());
     return project;
+}
+
+rook::cli::Project rook::cli::project(fs::path input, const ProjectOptions&) {
+    return project(std::move(input));
 }
 
 EMSCRIPTEN_BINDINGS(compiler) {

@@ -6,7 +6,7 @@ Every project has a `rook.json`. A game needs only a name and an entry file, and
 {
   "name": "demo",
   "version": "1.2.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "dependencies": {
     "netplay": "github:Fanorisky/rook-netplay@^1.0.0"
   },

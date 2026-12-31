@@ -18,7 +18,7 @@ dist/physics/physics --headless --frames 620 --renderer software \
 
 The replay produces 100, 125 and 225 points. [The regression test](../tests/physics.py) compares the VM and C11 score logs and PNG files from a cold offline install.
 
-- [The game](../examples/physics/src/main.rook) advances a Box2D world from the fixed update callback. Static peg and wall bodies own their shapes. Each marble has one dynamic body. The game destroys a marble when it reaches a bin, then closes the world after its last body.
+- [The game](../examples/physics/src/main.rk) advances a Box2D world from the fixed update callback. Static peg and wall bodies own their shapes. Each marble has one dynamic body. The game destroys a marble when it reaches a bin, then closes the world after its last body.
 - Each landing inserts a bound integer inside a SQLite transaction. A second statement checks the running total and row count against the result from mathx. Statements are finalized before the connection closes.
 - [The project manifest](../examples/physics/rook.json) imports the three public libraries at exact commits plus [castrel_frame](../extensions/frame/rook.json). The general physics library has no Castrel dependency.
 

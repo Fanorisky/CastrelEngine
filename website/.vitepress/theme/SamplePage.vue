@@ -39,7 +39,7 @@ const links = computed(() => sample.value.modules.map(name => modules.find(m => 
           <DemoPlayer :id="id" :key="id" />
           <div class="actions">
             <a class="button quiet small" :href="withBase('/playground.html') + '#' + id"><Icon name="pencil" />Edit in the playground</a>
-            <a class="button quiet small" :href="'https://github.com/Fanorisky/CastrelEngine/blob/main/website/samples/' + id + '.rook'"><Icon name="file-text" />View the file</a>
+            <a class="button quiet small" :href="'https://github.com/Fanorisky/CastrelEngine/blob/main/website/samples/' + id + '.rk'"><Icon name="file-text" />View the file</a>
           </div>
           <p>Uses <template v-for="(m, i) in links" :key="m.name"><template v-if="i">, </template><a :href="withBase(m.href)"><code>{{ m.name }}</code></a></template></p>
         </div>

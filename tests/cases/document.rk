@@ -22,6 +22,10 @@ private fn offset(text: String, place: code.Place) -> Int {
 fn main() {
     window(160, 90, "Document", 1)
     let language = code.rook()
+    for name in ["hello.rk", "hello.rook"] {
+        let sample = "import game"
+        assert(colors(code.Document(sample, code.languageOf(name))) == colors(code.Document(sample, language)), name)
+    }
     let runs: [Int] = []
     assert(language.paint("let a = \"x\${f(1)}y\" // no", 0, runs) == 0, "state")
     assert(listed(runs) == "0 4 4 0 8 2 12 6 13 0 14 3 15 0 16 2 20 1", "runs: ${listed(runs)}")

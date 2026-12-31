@@ -53,12 +53,20 @@ class Pointer2D {
     }
     fn forget(node: Node2D) {
         let keep: [Target] = []
-        for target in this.targets { if target.node != node { keep.push(target) } }
+        for target in this.targets {
+            if target.node != node { keep.push(target); continue }
+            target.hovered = false
+            target.held = false
+            target.dragging = false
+        }
         this.targets = keep
         if this.over.length > 0 && this.over[0].node == node { this.over.clear() }
         if this.grabbed.length > 0 && this.grabbed[0].node == node { this.grabbed.clear() }
     }
-    fn hovered() -> [Target] { return this.over }
+    fn hovered() -> [Target] {
+        if this.over.length == 0 { return [] }
+        return [this.over[0]]
+    }
 
     // Every shown node from the root down, or nothing if one of them is hidden.
     private fn chain(node: Node2D) -> [Node2D] {
@@ -117,6 +125,8 @@ class Pointer2D {
             old.hovered = false
             this.over = []
             old.left.emit(at)
+            // A listener may have removed the next target.
+            if next.length > 0 && this.grabbed.length == 0 { next = this.find(at) }
         }
         if this.over.length == 0 && next.length > 0 {
             this.over = [next[0]]
@@ -139,6 +149,7 @@ class Pointer2D {
         if there && !target.dragging && (canvas - this.startOnCanvas).length() > SLACK {
             target.dragging = true
             target.dragStarted.emit(this.start)
+            if this.grabbed.length == 0 { return }
         }
         if there && target.dragging && at != this.last {
             if target.draggable {
@@ -147,6 +158,7 @@ class Pointer2D {
                 target.node.position = place
             }
             target.dragMoved.emit(at)
+            if this.grabbed.length == 0 { return }
         }
         this.last = at
         if there && down("mouse1") { return }

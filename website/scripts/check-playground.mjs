@@ -79,12 +79,12 @@ async function editing() {
   await page.click('.pg-problems .bad')
   assert.match(await page.locator('.pg-code').evaluate(({ view }) => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)), /oops/)
 
-  await page.click('.pg-tabs button:has-text("main.rook")')
+  await page.click('.pg-tabs button:has-text("main.rk")')
   await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    print("hello <b>")\n    while running() { clear(0); present() }\n}\n')
   await page.click('.pg-tabs button:has-text("waves.rksl")')
   page.once('dialog', dialog => dialog.accept())
   await page.click('.pg-tabs [aria-label="Remove waves.rksl"]')
-  assert.equal(await page.locator('.pg-tabs [aria-label^="Remove"]').count(), 0, 'main.rook cannot be removed')
+  assert.equal(await page.locator('.pg-tabs [aria-label^="Remove"]').count(), 0, 'main.rk cannot be removed')
   await run(page)
   await frames(page, 5)
   assert.equal(await output(page), 'hello <b>')
@@ -92,13 +92,13 @@ async function editing() {
   await edit(page, 'import game\nfn main() { let x: Int = "no" }\n')
   await run(page)
   await page.waitForSelector('.pg-problems .bad')
-  assert.match(await problems(page), /main\.rook:2:\d+: expected/)
+  assert.match(await problems(page), /main\.rk:2:\d+: expected/)
   assert.equal(await page.locator('.player-screen iframe').count(), 0)
 
   await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    present()\n    while true { }\n}\n')
   await run(page)
   await page.waitForFunction(() => document.querySelector('.pg-output').innerText.includes('never ends'), null, { timeout: 60000 })
-  assert.equal((await output(page)).match(/main\.rook:5/g).length, 1)
+  assert.equal((await output(page)).match(/main\.rk:5/g).length, 1)
   await shoot(page, 'loop')
   await page.click('.pg-bar button:has-text("Stop")')
 
@@ -130,7 +130,7 @@ fn main() { run(Game(), 64, 48, "x", 1) }
 // Changed code reaches the running game, which keeps its values.
 async function reload() {
   const page = await open()
-  await page.click('.pg-tabs button:has-text("main.rook")')
+  await page.click('.pg-tabs button:has-text("main.rk")')
   await edit(page, program('first'))
   await run(page)
   await page.waitForFunction(() => /first 90/.test(document.querySelector('.pg-output').innerText), null, { timeout: 30000 })
@@ -160,7 +160,7 @@ async function reload() {
 // Completion, hover and warnings come from the compiler.
 async function editor() {
   const page = await open()
-  await page.click('.pg-tabs button:has-text("main.rook")')
+  await page.click('.pg-tabs button:has-text("main.rk")')
   const type = async (text, first, at) => {
     const whole = `import game\nimport game.ui as ui\nclass Hero extends App {\n    var root: ui.Root = ui.Root()\n    override fn init() {\n        \n    }\n}\nfn main() { run(Hero(), 64, 48, "x", 1) }\n`
     await edit(page, whole)
@@ -187,12 +187,12 @@ async function editor() {
   assert.match(await code(page), /let b = ui\.Button\n/)
   labels = await type('if down("poi', 'pointer')
   assert.equal(labels[0], 'pointer')
-  labels = await type('texture("shi', 'ship.png')
-  assert.ok(labels.includes('ship.png'), labels.join())
+  labels = await type('texture("hil', 'hills.png')
+  assert.ok(labels.includes('hills.png'), labels.join())
 
   await edit(page, 'import game\nfn main() {\n    window(64, 48, "x", 1)\n    if down("spcae") { print("no") }\n}\n')
   await page.waitForSelector('.pg-problems .odd', { state: 'attached' })
-  assert.match(await problems(page), /main\.rook:4:13: there is no key named "spcae"\. Did you mean "space"\?/)
+  assert.match(await problems(page), /main\.rk:4:13: there is no key named "spcae"\. Did you mean "space"\?/)
   assert.equal(await page.locator('.cm-lintRange-warning').count(), 1)
   await page.locator('.cm-line:has-text("window(")').hover({ position: { x: 50, y: 10 } })
   await page.waitForSelector('.pg-hover')
@@ -229,7 +229,7 @@ async function library() {
   assert.equal(download.suggestedFilename(), 'my_program.zip')
   const names = execFileSync('unzip', ['-Z1', await download.path()], { encoding: 'utf8' }).split('\n')
   execFileSync('unzip', ['-tq', await download.path()])
-  assert.ok(names.includes('my_program/rook.json') && names.includes('my_program/src/main.rook'), names.join())
+  assert.ok(names.includes('my_program/rook.json') && names.includes('my_program/src/main.rk'), names.join())
   assert.deepEqual(page.problems, [])
   await page.context().close()
 }

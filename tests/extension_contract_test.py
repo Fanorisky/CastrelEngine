@@ -19,7 +19,7 @@ class ExtensionContractTests(unittest.TestCase):
         self.temp.cleanup()
 
     def check(self, rook, native):
-        (self.lib / "api.rook").write_text(rook, encoding="utf-8")
+        (self.lib / "api.rk").write_text(rook, encoding="utf-8")
         self.table.write_text(native, encoding="utf-8")
         return extension_contract.check(self.lib, self.table)
 

@@ -2,7 +2,7 @@ import game
 import game.graphics as gfx
 import game.input as input
 
-class Knight extends App {
+class Runner extends App {
     var keys: input.InputMap = input.InputMap()
     var hero: Sprite = Sprite(0, 24, 24)
     var speedY: Float = 0
@@ -49,4 +49,4 @@ class Knight extends App {
     }
 }
 
-fn main() { run(Knight(), 320, 180, "Sprites", 3) }
+fn main() { run(Runner(), 320, 180, "Sprites", 3) }

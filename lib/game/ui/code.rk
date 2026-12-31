@@ -271,7 +271,7 @@ fn rules() -> Language { return Rules() }
 fn plain() -> Language { return Language() }
 // The language for the name of a file.
 fn languageOf(path: String) -> Language {
-    if strings.endsWith(path, ".rook") { return rook() }
+    if strings.endsWith(path, ".rk") || strings.endsWith(path, ".rook") { return rook() }
     if strings.endsWith(path, ".rksl") { return rksl() }
     for end in [".json", ".tmj", ".tsj", ".ldtk", ".cdb"] { if strings.endsWith(path, end) { return json() } }
     if strings.endsWith(path, ".ui") { return markup() }

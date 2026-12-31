@@ -18,7 +18,6 @@ tar -xzf "$name-source.tar.gz"
 test -f "$name/CMakeLists.txt"
 test -x "$name/web/build.sh"
 test -x "$name/android/build.sh"
-test -s "$name/android/check.py"
 test -s "$name/deps/RookLang/registry/index.json"
 cmp "$name/extensions/frame/native/castrel/frame.h" "$sdk/include/castrel/frame.h"
 cmp "$name/deps/RookLang/deps/CastleVM/include/rook/plugin.h" "$sdk/include/rook/plugin.h"
@@ -57,11 +56,11 @@ test "$(command -v castlevm)" = "$prefix/bin/castlevm"
 test "$(rook --version)" = "$("$build/rook" --version)"
 test "$(castlevm --version)" = "$("$build/castlevm" --version)"
 "$python" "$prefix/tests/documentation.py" "$prefix/bin/rook"
-rook build "$temp/source tree/examples/towers.rook" -o towers.rbc
-castlevm towers.rbc --headless --frames 8 --screenshot bytecode.png
+rook build "$temp/source tree/tests/cases/particles3d.rk" -o shapes.rbc
+castlevm shapes.rbc --headless --frames 8 --screenshot bytecode.png
 cmake -S "$prefix/examples/host" -B host -DCMAKE_PREFIX_PATH="$prefix"
 cmake --build host
-host/render towers.rbc host.png
+host/render shapes.rbc host.png
 cmp bytecode.png host.png
 rook search score --offline | grep -F "scoreboard@1.0.0"
 ROOK_PKG_CACHE="$temp/plugin-cache" rook check "$prefix/examples/physics" --offline --frozen
@@ -73,37 +72,10 @@ rook build sample --native
 sample/out/sample --headless --frames 2 --screenshot sample.png
 test -s sample.png
 
-rook test "$prefix/examples/runner"
+rook test "$prefix/examples/chess/tests/chess.rk" --limit 2000000000
 export XDG_DATA_HOME="$temp/data"
-for game in platformer runner; do
-    if [[ "$game" == platformer ]]; then
-        frames=550
-        expected='Platformer cleared'
-    else
-        frames=820
-        expected='Runner clear'
-    fi
-    flags=(--headless --frames "$frames" --input "$prefix/examples/$game/perfect.input")
-    actual=$("$prefix/games/$game/$game" "${flags[@]}" --screenshot "$game.png")
-    echo "$actual"
-    test "$actual" = "$expected"
-    test -s "$game.png"
-done
-"$prefix/games/towers/towers" --headless --frames 8 --screenshot towers.png
-test -s towers.png
-cmp bytecode.png towers.png
-for project in form gltf-scene; do
-    if [[ "$project" == form ]]; then
-        folder=form
-        binary=form
-        replay="$prefix/tests/cases/form.input"
-    else
-        folder=gltf-scene
-        binary=island
-        replay="$prefix/examples/gltf-scene/orbit.input"
-    fi
-    flags=(--headless --renderer software --frames 42 --input "$replay")
-    rook run "$prefix/examples/$project" "${flags[@]}" --screenshot "$project-source.png"
-    "$prefix/games/$binary/$binary" "${flags[@]}" --screenshot "$project-bundle.png"
-    cmp "$project-source.png" "$project-bundle.png"
+for game in chess gust lentera mercusuar; do
+    rook run "$prefix/examples/$game" --headless --frames 42 --screenshot "$game-source.png"
+    "$prefix/games/$game/$game" --headless --frames 42 --screenshot "$game-bundle.png"
+    cmp "$game-source.png" "$game-bundle.png"
 done

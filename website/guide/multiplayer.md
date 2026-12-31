@@ -13,7 +13,7 @@ rook add registry:netplay@1.0.0
 Put everything that server and client must agree on into one file. It draws nothing.
 
 ```rook ignore
-// src/rules.rook
+// src/rules.rk
 namespace rules
 
 struct Steer { var x: Float; var y: Float }
@@ -41,7 +41,7 @@ The client sends where it wants to go, not where it is. A changed client can the
 Extend `Room`. The server creates one for each room name that players ask for.
 
 ```rook ignore
-// src/server.rook
+// src/server.rk
 import json
 import netplay
 import rules
@@ -101,7 +101,7 @@ async fn main() {
 `update` never waits, so it fits into the game loop.
 
 ```rook ignore
-// src/main.rook
+// src/main.rk
 import game
 import netplay
 import rules
@@ -164,7 +164,7 @@ fn main() { run(Arena(), 320, 180, "Arena", 3) }
 Start the server in one terminal, and the game in two others.
 
 ```sh
-rook run src/server.rook
+rook run src/server.rk
 rook run
 ```
 
@@ -210,12 +210,12 @@ Message(kind, data) => {
 }
 ```
 
-Fields can be numbers, texts, arrays, maps, tuples, `Option`, enums and other structs, and only the outer one needs the annotation. A broken message changes nothing and returns an error.
+Fields can be numbers, texts, arrays, maps, tuples, `Option`, enums and other structs, and only the outer one needs the annotation. These messages take fewer bytes than JSON. A broken message changes nothing and returns an error.
 
 Messages build on each other, so send them over a connection that keeps their order, as `netplay` does. Set `decimals` of a sender when numbers may be rounded.
 
 ## Put the server online
 
-A server is an ordinary Rook program without graphics. `rook build src/server.rook --native` makes an executable for your Linux host. Pages on `https://` can only open `wss://` addresses, so use `listenTLS` with a certificate or put a proxy with TLS in front. Set `origins` of the server to the address of your page, and keep its limits `maxRooms`, `maxMembers` and `maxMessages`.
+A server is an ordinary Rook program without graphics. `rook build src/server.rk --native` makes an executable for your Linux host. Pages on `https://` can only open `wss://` addresses, so use `listenTLS` with a certificate or put a proxy with TLS in front. Set `origins` of the server to the address of your page, and keep its limits `maxRooms`, `maxMembers` and `maxMessages`.
 
 The [package page](https://github.com/Fanorisky/rook-netplay) lists every member.

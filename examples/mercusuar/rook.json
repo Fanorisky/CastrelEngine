@@ -1,7 +1,7 @@
 {
   "name": "mercusuar",
   "version": "1.0.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "android": { "label": "Mercusuar", "permissions": ["VIBRATE"] }
   }

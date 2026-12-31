@@ -9,12 +9,12 @@ import { ask, assetNames, decode, encode, loadPrograms, pack, project, saveProgr
 
 const shaderPrograms = {
   waves: { title: 'Color waves', help: 'Edit waves.rksl while it runs' },
-  dissolve: { title: 'Dissolve', help: 'Move the mouse to dissolve the ship' },
+  dissolve: { title: 'Dissolve', help: 'Move the mouse to dissolve the fox' },
   swarm: { title: 'Swarm', help: 'Hold the mouse button to lead the sparks' },
   sea: { title: 'Rolling sea', help: 'Edit sea.rksl while it runs' }
 }
 const groups = [{ title: 'Shaders', samples: shaderPrograms }, ...sampleGroups]
-const sampleFiles = import.meta.glob('../../samples/*.{rook,rksl}', { query: '?raw', import: 'default' })
+const sampleFiles = import.meta.glob('../../samples/*.{rk,rksl}', { query: '?raw', import: 'default' })
 const programFiles = import.meta.glob('../../playground/programs/*/*', { query: '?raw', import: 'default' })
 const layoutKey = 'castrel-playground-layout'
 const starter = `import game
@@ -41,8 +41,8 @@ fn main() { run(Game(), 320, 180, "My game", 3) }
 const narrowQuery = '(max-width: 559px), (max-width: 800px) and (orientation: portrait)'
 
 const { theme } = useData()
-const files = ref({ 'main.rook': '' })
-const active = ref('main.rook')
+const files = ref({ 'main.rk': '' })
+const active = ref('main.rk')
 const title = ref('')
 const example = ref('')
 const origin = ref('')
@@ -282,7 +282,7 @@ function show(next, details) {
   origin.value = details.origin || example.value
   program.value = details.program || ''
   editor.reset()
-  active.value = details.file || 'main.rook'
+  active.value = details.file || 'main.rk'
   editor.open(active.value, next[active.value])
   drawer.value = false
   check()
@@ -291,17 +291,17 @@ function show(next, details) {
 async function openExample(id) {
   const next = {}
   if (id in samples) {
-    next['main.rook'] = await sampleFiles[`../../samples/${id}.rook`]()
+    next['main.rk'] = await sampleFiles[`../../samples/${id}.rk`]()
     const shader = sampleFiles[`../../samples/${id}.rksl`]
     if (shader) next[id + '.rksl'] = await shader()
   } else {
     const folder = `../../playground/programs/${id}/`
-    next['main.rook'] = ''
+    next['main.rk'] = ''
     for (const path of Object.keys(programFiles).sort()) {
       if (path.startsWith(folder)) next[path.slice(folder.length)] = await programFiles[path]()
     }
   }
-  show(next, { title: (shaderPrograms[id] || samples[id]).title, example: id, file: id in shaderPrograms ? Object.keys(next).find(isShader) : 'main.rook' })
+  show(next, { title: (shaderPrograms[id] || samples[id]).title, example: id, file: id in shaderPrograms ? Object.keys(next).find(isShader) : 'main.rk' })
 }
 async function pickExample(id) {
   await openExample(id)
@@ -319,7 +319,7 @@ function newProgram() {
   const taken = programs.value.map(entry => entry.name)
   let name = 'My program'
   for (let n = 2; taken.includes(name); n++) name = 'My program ' + n
-  programs.value.unshift({ id, name, files: { 'main.rook': starter } })
+  programs.value.unshift({ id, name, files: { 'main.rk': starter } })
   openProgram(id)
 }
 function rename(entry) {
@@ -346,10 +346,10 @@ function openFile(name) {
   editor.mark(problems.value)
 }
 function addFile() {
-  const name = prompt('Name of the new file, such as glow.rksl or enemy.rook')?.trim()
+  const name = prompt('Name of the new file, such as glow.rksl or enemy.rk')?.trim()
   if (!name) return
   if (!validName(name) || name in files.value) {
-    notice.value = 'Choose a new name that ends with .rksl or .rook'
+    notice.value = 'Choose a new name that ends with .rksl or .rk'
     return
   }
   const word = name.split('/').pop().split('.')[0].replace(/[^A-Za-z0-9]/g, '').replace(/^[^A-Za-z]*(.?)/, (_, c) => (c || 'N').toUpperCase())
@@ -360,7 +360,7 @@ function addFile() {
 }
 function removeFile(name) {
   if (!confirm('Remove ' + name + '?')) return
-  if (name === active.value) openFile('main.rook')
+  if (name === active.value) openFile('main.rk')
   delete files.value[name]
   editor.forget(name)
   changed()
@@ -616,7 +616,7 @@ onBeforeUnmount(() => {
             <div class="pg-tabs" role="tablist" aria-label="Files">
               <span v-for="(_, name) in files" :key="name" class="pg-tab" :class="{ on: name === active }" role="presentation">
                 <button type="button" role="tab" :aria-selected="name === active" :class="{ bad: problems.some(p => p.error && p.file === name) }" @click="openFile(name)">{{ name }}</button>
-                <button v-if="name !== 'main.rook'" type="button" class="pg-small" :aria-label="'Remove ' + name" :title="'Remove ' + name" @click="removeFile(name)"><Icon name="x" /></button>
+                <button v-if="name !== 'main.rk'" type="button" class="pg-small" :aria-label="'Remove ' + name" :title="'Remove ' + name" @click="removeFile(name)"><Icon name="x" /></button>
               </span>
               <button type="button" class="pg-small" aria-label="Add a file" title="Add a file" @click="addFile"><Icon name="plus" /></button>
             </div>
@@ -679,7 +679,7 @@ onBeforeUnmount(() => {
               <p v-if="!problems.length">No problems.</p>
             </div>
             <div v-show="results && tab === 'assets'" class="pg-assets" tabindex="0">
-              <p>Use these names in your code, such as <code>texture("ship.png")</code>.</p>
+              <p>Use these names in your code, such as <code>texture("sprites.png")</code>.</p>
               <label class="pg-file">Add your own files <input type="file" multiple @change="addAssets"></label>
               <p v-if="own.size">Your files stay on this page and are gone after you close it.</p>
               <ul>

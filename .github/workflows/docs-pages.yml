@@ -6,7 +6,7 @@ on:
     paths:
       - 'website/**'
       - 'tools/install.*'
-      - 'lib/**/*.rook'
+      - 'lib/**/*.rk'
       - 'docs/**'
       - 'SDK.md'
       - '.github/workflows/docs-pages.yml'
@@ -14,7 +14,7 @@ on:
     paths:
       - 'website/**'
       - 'tools/install.*'
-      - 'lib/**/*.rook'
+      - 'lib/**/*.rk'
       - 'docs/**'
       - 'SDK.md'
       - '.github/workflows/docs-pages.yml'

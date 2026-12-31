@@ -20,13 +20,13 @@ Castrel's original source and documentation use the [MIT license](LICENSE). Pres
 
 | Component | Responsibility |
 | --- | --- |
-| [lib/game.rook](lib/game.rook) | Game loop, lifecycle, 2D scene graph, geometry, transforms, sprites, and tiles |
+| [lib/game.rk](lib/game.rk) | Game loop, lifecycle, 2D scene graph, geometry, transforms, sprites, and tiles |
 | [lib/game](lib/game) | Input, animation, assets, audio, cameras, events, graphics, math, particles, saves, states, tasks, text, tiles, and UI |
-| [lib/three.rook](lib/three.rook) and [lib/three](lib/three) | 3D models, scene graphs, cameras, lights, PBR, particles, environments, and post-processing |
+| [lib/three.rk](lib/three.rk) and [lib/three](lib/three) | 3D models, scene graphs, cameras, lights, PBR, particles, environments, and post-processing |
 | [src/runtime](src/runtime) | SDL3 input, simulation pacing, audio mixing, asynchronous asset decoding, fonts, persistence, and Rook extensions |
 | [src/graphics](src/graphics) | Software canvas, OpenGL 3.3 pipeline, indexed geometry, scene batching, glTF import, shaders, and render targets |
 | [src/runtime/raster.hpp](src/runtime/raster.hpp) | Triangle clipping, software rasterization, and depth testing |
-| [templates/game.rook](templates/game.rook) | Starter program for `rook new --game` |
+| [templates/game.rk](templates/game.rk) | Starter program for `rook new --game` |
 
 ## Dependencies
 

@@ -47,7 +47,7 @@ test "input" {
 
 test "images, text and shaders" {
     window(64, 64, "Platforms", 1)
-    let picture = texture("city.png")
+    let picture = texture("hills.png")
     let font = fonts.load("DejaVuSans.ttf", 16)
     assert(gfx.imageWidth(picture) > 0 && font.width("Halo") > 10, "sizes")
     // Desktop tests draw without a GPU.

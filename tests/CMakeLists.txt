@@ -24,6 +24,12 @@ if(video STREQUAL "x11")
 endif()
 message(STATUS "Castrel graphics tests use SDL video driver: ${video}")
 
+set(mesa "LIBGL_ALWAYS_SOFTWARE=1")
+if(video STREQUAL "offscreen" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # SDL picks an EGL device. Mesa refuses that device with LIBGL_ALWAYS_SOFTWARE=1.
+    set(mesa "LIBGL_ALWAYS_SOFTWARE=0;GALLIUM_DRIVER=llvmpipe")
+endif()
+
 function(retain_mesa name)
     if(CASTREL_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Retain Mesa's EGL globals until LeakSanitizer inspects them. SDL
@@ -41,7 +47,7 @@ function(add_graphics_test name file)
     add_test(NAME ${name} COMMAND ${display_command} ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/${file} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${ARGN})
     set_tests_properties(${name} PROPERTIES TIMEOUT 600 RESOURCE_LOCK castrel_gl
-        ENVIRONMENT "SDL_VIDEO_DRIVER=${video};SDL_AUDIO_DRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+        ENVIRONMENT "SDL_VIDEO_DRIVER=${video};SDL_AUDIO_DRIVER=dummy;${mesa};LP_NUM_THREADS=2")
     retain_mesa(${name})
 endfunction()
 add_graphics_test(opengl opengl.py)
@@ -85,7 +91,7 @@ target_include_directories(viewport_tests PRIVATE ../src/graphics ../src/runtime
 target_link_libraries(viewport_tests PRIVATE CastrelEngine::castrel_platform SDL3::SDL3 OpenGL::GL)
 add_test(NAME viewport COMMAND ${display_command} $<TARGET_FILE:viewport_tests>)
 set_tests_properties(viewport PROPERTIES TIMEOUT 60 RESOURCE_LOCK castrel_gl
-    ENVIRONMENT "SDL_VIDEO_DRIVER=${video};LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+    ENVIRONMENT "SDL_VIDEO_DRIVER=${video};${mesa};LP_NUM_THREADS=2")
 retain_mesa(viewport)
 
 add_executable(asset_tests assets.cpp)
@@ -133,9 +139,10 @@ foreach(suite template game graphics display input_api audio asset_watch page_pa
 endforeach()
 # This one also draws with OpenGL.
 set_property(TEST panel PROPERTY RESOURCE_LOCK castrel_gl)
+set_property(TEST panel APPEND PROPERTY ENVIRONMENT "${mesa}")
 retain_mesa(panel)
 
-foreach(name events tasks operators lifecycle save motion api_expansion typing shader_problems)
+foreach(name events tasks operators lifecycle tree save motion api_expansion typing shader_problems)
     add_test(NAME syntax_${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cases.py
         $<TARGET_FILE:rook> $<TARGET_FILE:castlevm> ${name})
     set_tests_properties(syntax_${name} PROPERTIES TIMEOUT 180)

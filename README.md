@@ -100,9 +100,9 @@ rook test demo
 rook run demo --watch
 ```
 
-Move the purple square with **Left** and **Right**. Change the movement speed in `demo/src/main.rook` and save. The development runner applies compatible code changes at a frame boundary. Press **Esc** to close the game.
+Move the purple square with **Left** and **Right**. Change the movement speed in `demo/src/main.rk` and save. The development runner applies compatible code changes at a frame boundary. Press **Esc** to close the game.
 
-The [starter project](templates/game.rook) includes input, rendering, and a test for the screen edges. To create a native executable with its assets, run `rook bundle demo -o dist/demo` and start `dist/demo/demo`.
+The [starter project](templates/game.rk) includes input, rendering, and a test for the screen edges. To create a native executable with its assets, run `rook bundle demo -o dist/demo` and start `dist/demo/demo`.
 
 Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` with a matching compiler and linker. Compare frame times with the same recorded input before choosing release flags. Reserve `--cpu-native` for machines with the CPU features of the build host.
 
@@ -117,7 +117,7 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Lentera](examples/lentera) | `rook run examples/lentera` | 2D light with soft shadows, water, mist and heat, tuned for cheap phones |
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Bridge](examples/bridge) | `rook run examples/bridge --target android` | Java code of a game that shares text and shows a notification |
-| [GPU Scene](examples/gpu-scene.rook) | `rook run examples/gpu-scene.rook --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
+| [GPU Scene](examples/gpu-scene.rk) | `rook run examples/gpu-scene.rk --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 | [glTF fixtures](tests/gltf.py) | `ctest --test-dir build -R gltf_api` | Static glTF 2.0 and GLB import on both renderers and all language targets |
 
 Drag with the primary mouse button to look around. **Space** pauses automatic orbit. **F** enables OpenGL post-processing.

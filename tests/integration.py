@@ -18,7 +18,8 @@ from PIL.PngImagePlugin import PngInfo
 
 suite, rook, vm = sys.argv[1:]
 repo = Path(__file__).resolve().parents[1]
-game_dir = repo / "examples/platformer"
+game_dir = repo / "examples/chess"
+shared = repo / "examples/shared"
 
 
 def run(*args, code=0, stdin=None):
@@ -30,7 +31,7 @@ def run(*args, code=0, stdin=None):
 
 
 def source(text):
-    path = Path("test.rook")
+    path = Path("test.rk")
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -41,8 +42,7 @@ def template():
     run(rook, "run", "sample", "--frames", "4", "--screenshot", "window.png")
     run(rook, "run", "sample", "--headless", "--screenshot", "offline.png")
     assert Path("window.png").read_bytes() == Path("offline.png").read_bytes()
-    assert "Castrel Engine" in Path("sample/src/main.rook").read_text()
-    assert "3 passed, 0 failed" in run(rook, "test", repo / "examples/runner").stdout
+    assert "Castrel Engine" in Path("sample/src/main.rk").read_text()
     path = source("""
 test "first" { window(8, 8, "first", 1); present(); assert(frame() == 1, "tick") }
 test "second" { window(8, 8, "second", 1); assert(frame() == 0, "fresh VM") }
@@ -61,15 +61,15 @@ def page_package():
     os.chdir("panels")
 
     def passes(name, count):
-        assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rook").stdout, name
+        assert f"{count} passed, 0 failed" in run(rook, "test", f"tests/{name}.rk").stdout, name
 
     counts = {"panels": 3, "typed": 4, "rules": 5, "live": 4, "bind": 3, "parts": 5}
     in_parallel([(passes, name, count) for name, count in counts.items()])
-    done = subprocess.run([rook, "test", "tests/design.rook"], cwd=repo / "examples/panels", capture_output=True, text=True)
+    done = subprocess.run([rook, "test", "tests/design.rk"], cwd=repo / "examples/panels", capture_output=True, text=True)
     assert "10 passed, 0 failed" in done.stdout, done.stderr
     page = Path("assets/settings.ui")
     page.write_text(page.read_text().replace('id="music" value', 'id="music" valeu'))
-    message = run(rook, "test", "tests/typed.rook", code=1).stderr
+    message = run(rook, "test", "tests/typed.rk", code=1).stderr
     assert "settings.ui:6:28: error: <slider> has no valeu" in message, message
 
 
@@ -125,24 +125,24 @@ fn main() {
     for cmd in ((rook, "run", path), (vm, "input.rbc"), ("./input-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
     assert run("./input-app", *flags, "--limit", 500000).stdout == "ok\n"
-    touch = repo / "tests/cases/touch.rook"
+    touch = repo / "tests/cases/touch.rk"
     run(rook, "build", touch, "-o", "touch.rbc")
     run(rook, "build", touch, "--native", "-o", "touch-app")
     for name in ("scroll_drag", "hover", "keyboard", "correction", "code", "code_touch", "code_tools", "code_keys", "controls", "lists"):
         case = repo / "tests/cases" / name
-        assert run(rook, "run", case.with_suffix(".rook"), "--headless",
+        assert run(rook, "run", case.with_suffix(".rk"), "--headless",
                    "--input", case.with_suffix(".input")).stdout == "ok\n"
-    assert run(rook, "run", repo / "tests/cases/document.rook", "--headless").stdout == "ok\n"
+    assert run(rook, "run", repo / "tests/cases/document.rk", "--headless").stdout == "ok\n"
     case = repo / "tests/cases/parts"
-    run(rook, "build", case.with_suffix(".rook"), "--native", "-o", "parts-app")
-    for cmd in ((rook, "run", case.with_suffix(".rook")), ("./parts-app",)):
-        assert run(*cmd, "--headless", "--assets", repo / "examples/shared",
+    run(rook, "build", case.with_suffix(".rk"), "--native", "-o", "parts-app")
+    for cmd in ((rook, "run", case.with_suffix(".rk")), ("./parts-app",)):
+        assert run(*cmd, "--headless", "--assets", shared,
                    "--input", case.with_suffix(".input")).stdout == "ok\n"
     case = repo / "tests/cases/leaving"
-    left = run(rook, "run", case.with_suffix(".rook"), "--headless", "--frames", 200, "--assets", repo / "tests/cases",
+    left = run(rook, "run", case.with_suffix(".rk"), "--headless", "--frames", 200, "--assets", repo / "tests/cases",
                "--input", case.with_suffix(".input")).stdout.splitlines()
     assert left == ["escape 0 true", "escape 1 false", "resumed", "escape 1 false", "left 1"], left
-    Path("names.rook").write_text("""import game
+    Path("names.rk").write_text("""import game
 import game.input as input
 fn main() {
     let actions = input.InputMap()
@@ -153,13 +153,13 @@ fn main() {
     for i in 0..2 { if actions.down("jump") || actions.axis("move") != 0 { print("no") } }
 }
 """)
-    said = run(rook, "run", "names.rook", "--headless").stderr
+    said = run(rook, "run", "names.rk", "--headless").stderr
     assert said.count("no key is named") == 1 and '"spcae"' in said, said
 
     flags = ["--headless", "--input", repo / "tests/cases/touch.input"]
     for cmd in ((rook, "run", touch), (vm, "touch.rbc"), ("./touch-app",)):
         assert run(*cmd, *flags).stdout == "ok\n"
-    motion = Path("motion.rook")
+    motion = Path("motion.rk")
     motion.write_text("""import game
 import game.motion as motion
 fn main() {
@@ -178,7 +178,7 @@ fn main() {
         Path("bad-tilt.input").write_text(f"0 {bad}\n")
         error = run(rook, "run", motion, "--headless", "--input", "bad-tilt.input", code=1).stderr
         assert "replay" in error, error
-    device = Path("device.rook")
+    device = Path("device.rk")
     device.write_text("""import game
 import game.input as input
 import game.quality as quality
@@ -207,11 +207,11 @@ fn main() {
     printed = run(rook, "run", device, "--headless", "--input", "device.input").stdout
     assert printed.strip() == {"win32": "windows", "cygwin": "windows"}.get(sys.platform, "linux")
     for url in ("file:///etc/passwd", "javascript:1", "https://a b", 'https://a"b'):
-        Path("url.rook").write_text(f"""import game.system as system
+        Path("url.rk").write_text(f"""import game.system as system
 fn main() {{ system.openUrl({json.dumps(url)}) }}
 """)
-        assert "openUrl" in run(rook, "run", "url.rook", "--headless", code=1).stderr, url
-    bridge = Path("bridge.rook")
+        assert "openUrl" in run(rook, "run", "url.rk", "--headless", code=1).stderr, url
+    bridge = Path("bridge.rk")
     bridge.write_text("""import game
 import game.android as android
 fn main() {
@@ -250,7 +250,7 @@ fn main() {
 }''')
     assert run(rook, "run", path, "--frames", 2).stdout == "ok\n"
     flags = ["--headless", "--frames", "6", "--input", "controls.input"]
-    lifecycle = (repo / "tests/cases/lifecycle.rook").read_text()
+    lifecycle = (repo / "tests/cases/lifecycle.rk").read_text()
     path = source(lifecycle.replace("e32x16uvld", "e32x16uvpv80x60vruvuvld"))
     Path("lifecycle.input").write_text("1 focus=lost\n2 resize=80,60\n3 focus=gained\n")
     assert run(rook, "run", path, "--headless", "--frames", 5,
@@ -259,7 +259,7 @@ fn main() {
     assert "invalid replay" in run(vm, "input.rbc", *flags, code=1).stderr
     path = source('extern fn castrelCursor(s: String)\nfn main() { window(8,8,"",1); castrelCursor("bad") }')
     assert "invalid arguments" in run(rook, "run", path, "--headless", code=1).stderr
-    path = repo / "tests/cases/expand.rook"
+    path = repo / "tests/cases/expand.rk"
     Path("expand.input").write_text("0\n2 resize=2400,1080\n4 resize=1080,2400\n6 resize=640,360\n")
     run(rook, "build", path, "--native", "-o", "expand-app")
     shots = []
@@ -267,7 +267,7 @@ fn main() {
         for frames in (2, 3, 8):
             shots.append(f"expand{len(shots)}.png")
             run(*cmd, "--headless", "--frames", frames, "--input", "expand.input",
-                "--assets", game_dir / "assets", "--screenshot", shots[-1])
+                "--assets", shared, "--screenshot", shots[-1])
     assert [Path(p).read_bytes()[16:24] for p in shots] == [
         struct.pack(">II", w, h) for w, h in ((640, 360), (800, 360), (640, 360))] * 2
     assert Path(shots[0]).read_bytes() == Path(shots[3]).read_bytes()
@@ -280,7 +280,7 @@ fn main() {
 
 
 def display():
-    path = repo / "tests/cases/display.rook"
+    path = repo / "tests/cases/display.rk"
     run(rook, "build", path, "--native", "-o", "display-app")
     run(rook, "build", path, "-o", "display.rbc")
     shot = Path("shot é.png")
@@ -299,8 +299,8 @@ def display():
 
 
 def audio():
-    path = repo / "tests/cases/audio.rook"
-    shutil.copy(game_dir / "assets/chime.wav", "chime.wav")
+    path = repo / "tests/cases/audio.rk"
+    shutil.copy(shared / "chime.wav", "chime.wav")
     run("oggenc", "--quiet", "chime.wav", "-o", "tune.ogg")
     run(rook, "build", path, "-o", "audio.rbc")
     run(rook, "build", "audio.rbc", "--native", "-o", "player")
@@ -367,9 +367,9 @@ fn main() {
 def tables():
     Path("game/assets").mkdir(parents=True)
     Path("game/src").mkdir()
-    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rk", "dependencies": {}}')
     data = Path("game/assets/items.json")
-    code = Path("game/src/main.rook")
+    code = Path("game/src/main.rk")
     declarations = """import core
 import fs
 import game
@@ -484,7 +484,7 @@ def generated():
     data = Path("game/assets/bestiary.cdb")
     sheets = json.loads(data.read_text())
     creatures = sheets["sheets"][0]["lines"]
-    code = Path("game/src/main.rook")
+    code = Path("game/src/main.rk")
     code.write_text(code.read_text() + """
 class Watching extends Bestiary {
     private var seen: String = ""
@@ -551,9 +551,9 @@ class Watching extends Bestiary {
 def page_watch():
     Path("game/assets").mkdir(parents=True)
     shutil.copytree(repo / "examples/panels/src", "game/src")
-    os.rename("game/src/lib.rook", "game/src/panels.rook")
-    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
-    Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui")\n')
+    os.rename("game/src/lib.rk", "game/src/panels.rk")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rk", "dependencies": {}}')
+    Path("game/src/menu.rk").write_text('import panels as panels\n\n@generate panels.page("menu.ui")\n')
     first = '<column>\n  <slider id="music" value="0.7"/>\n</column>\n'
     code = """import fs
 import game
@@ -592,7 +592,7 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
         until(lambda: Path("seen").exists() and Path("seen").read_text() == text)
 
     put("game/assets/menu.ui", first)
-    put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", "${menu.musicSlider(this.page).value}")'))
+    put("game/src/main.rk", code.replace("SHOW", 'fs.writeText("seen", "${menu.musicSlider(this.page).value}")'))
     with open("log", "w") as log:
         game = subprocess.Popen([rook, "run", "game", "--offline", "--watch", "--headless", "--frames", "1000000000"],
                                 stdout=log, stderr=log)
@@ -601,13 +601,13 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
             # A new ID works without a restart, and the page keeps its values.
             second = first.replace("</column>", '  <checkbox id="shake" value="true">Shake</checkbox>\n</column>')
             put("game/assets/menu.ui", second)
-            put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", '
+            put("game/src/main.rk", code.replace("SHOW", 'fs.writeText("seen", '
                 '"${menu.musicSlider(this.page).value} ${menu.shakeCheckbox(this.page).checked}")'))
             shown("0.25 true")
             put("game/assets/menu.ui", second.replace("checkbox", "checkbx"))
             until(lambda: "menu.ui:3:3: error: unknown element <checkbx>" in Path("log").read_text())
             put("game/assets/menu.ui", second)
-            put("game/src/main.rook", code.replace("SHOW", 'if menu.shakeCheckbox(this.page).checked '
+            put("game/src/main.rk", code.replace("SHOW", 'if menu.shakeCheckbox(this.page).checked '
                 '{ print("done"); quit() }'))
             assert game.wait(60) == 0
         finally:
@@ -620,8 +620,8 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
 def page_inspect():
     Path("game/assets").mkdir(parents=True)
     shutil.copytree(repo / "examples/panels/src", "game/src")
-    os.rename("game/src/lib.rook", "game/src/panels.rook")
-    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
+    os.rename("game/src/lib.rk", "game/src/panels.rk")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rk", "dependencies": {}}')
     code = """import fs
 import game
 import game.ui as ui
@@ -647,8 +647,8 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     Path("game/assets/menu.style").write_text("button { fill: #ff0000; height: 30 }\n.menu > .big:hover { height: 40 }\n.unheard { height: 1 }\n.set { height: 2 }\nslider { height: 3 }\n"
         ".menu { padding: 10; fill: #203040; font: \"inter.ttf\" 13 }\n")
     shutil.copy(repo / "examples/skins/assets/inter.ttf", "game/assets/inter.ttf")
-    Path("game/src/menu.rook").write_text('import panels as panels\n\n@generate panels.page("menu.ui", "menu.style")\n')
-    Path("game/src/main.rook").write_text(code.replace("SHOW", """if this.steps == 9 { print(this.page.inspected()); quit() }
+    Path("game/src/menu.rk").write_text('import panels as panels\n\n@generate panels.page("menu.ui", "menu.style")\n')
+    Path("game/src/main.rk").write_text(code.replace("SHOW", """if this.steps == 9 { print(this.page.inspected()); quit() }
         menu.playClass(this.page, menu.classSet(), false)"""))
     Path("input").write_text("2 mouse=20,10\n4 mouse=20,10 f12\n5 mouse=20,10\n")
     checked = run(rook, "check", "game").stderr.replace("\\", "/")
@@ -670,7 +670,7 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
     color = Image.open("menu.png").convert("RGB").getpixel((4, 4))
     assert color == (0x20, 0x30, 0x40), color
     Path("game/assets/menu.ui").write_text('<desk><window id="play" class="menu" x="0" y="0" width="200" height="100"><meter label="Life"/></window></desk>')
-    Path("game/src/main.rook").write_text(code.replace("SHOW", 'assert(menu.playWindow(this.page).title == "", "")'))
+    Path("game/src/main.rk").write_text(code.replace("SHOW", 'assert(menu.playWindow(this.page).title == "", "")'))
     run(rook, "run", "game", "--offline", "--headless", "--frames", "4", "--screenshot", "menu.png")
     image = Image.open("menu.png").convert("RGB")
     assert image.getpixel((100, 80)) == (0x20, 0x30, 0x40), image.getpixel((100, 80))
@@ -680,9 +680,9 @@ fn main() { run(Menu(), 200, 100, "Menu", 1) }
 def ui_parts():
     def part(name):
         case = repo / "tests/cases" / name
-        run(rook, "build", case.with_suffix(".rook"), "--native", "-o", name)
-        for cmd in ((rook, "run", case.with_suffix(".rook")), (f"./{name}",)):
-            assert run(*cmd, "--headless", "--assets", repo / "examples/shared",
+        run(rook, "build", case.with_suffix(".rk"), "--native", "-o", name)
+        for cmd in ((rook, "run", case.with_suffix(".rk")), (f"./{name}",)):
+            assert run(*cmd, "--headless", "--assets", shared,
                        "--input", case.with_suffix(".input")).stdout == "ok\n"
     in_parallel([(part, "windows"), (part, "fields"), (part, "play")])
 
@@ -690,9 +690,9 @@ def ui_parts():
 def page_project():
     Path("game/assets").mkdir(parents=True)
     shutil.copytree(repo / "examples/panels/src", "game/src")
-    os.rename("game/src/lib.rook", "game/src/panels.rook")
-    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rook", "dependencies": {}}')
-    Path("game/src/hud.rook").write_text('import panels as panels\n\n@generate panels.page("hud.ui", "hud.style", "parts.ui")\n')
+    os.rename("game/src/lib.rk", "game/src/panels.rk")
+    Path("game/rook.json").write_text('{"name": "game", "entry": "src/main.rk", "dependencies": {}}')
+    Path("game/src/hud.rk").write_text('import panels as panels\n\n@generate panels.page("hud.ui", "hud.style", "parts.ui")\n')
     page = '<column>\n  <label id="health" class="{game.mood()}">Health {game.health}</label>\n%s</column>\n'
     parts = '<template name="stat" title="String" amount="Int">\n  <row><label id="line">{title}: {amount}</label></row>\n</template>\n'
     sheet = "$low: #ff0000;\n.sad { color: $low }\n.fine { color: #00ff00 }\n"
@@ -726,7 +726,7 @@ class Game extends App {
 fn main() { run(Game(), 300, 200, "HUD", 1) }
 """
     show = 'fs.writeText("seen", "${hud.healthLabel(this.page).value} ${this.page.problem}")'
-    put("game/src/main.rook", code.replace("SHOW", show))
+    put("game/src/main.rk", code.replace("SHOW", show))
     return page, parts, code, put
 
 
@@ -739,7 +739,7 @@ def page_errors():
         text = Path(own, path).read_text()
         assert old in text, old
         Path(own, path).write_text(text.replace(old, new))
-        result = run(rook, "check", own + "/game/src/main.rook", "--offline", code=1).stderr.replace("\\", "/")
+        result = run(rook, "check", own + "/game/src/main.rk", "--offline", code=1).stderr.replace("\\", "/")
         assert message in result, (message, result)
 
     extra = page % '  <stat id="gold" title="Gold" amount="{game.health * 2}"/>\n'
@@ -779,7 +779,7 @@ def page_data():
             put("game/assets/hud.ui", (page % "").replace("{game.health}", "{game.health * 3}!"))
             until(lambda: seen() == "Health 21! ")
             put("game/assets/hud.ui", extra)
-            put("game/src/main.rook", code.replace("SHOW", 'fs.writeText("seen", hud.goldLineLabel(this.page).value)'))
+            put("game/src/main.rk", code.replace("SHOW", 'fs.writeText("seen", hud.goldLineLabel(this.page).value)'))
             until(lambda: seen() == "Gold: 14")
             put("game/assets/hud.ui", extra.replace("health * 2", "helth * 2"))
             until(lambda: "hud.ui:3:" in Path("log").read_text())
@@ -788,7 +788,7 @@ def page_data():
             until(lambda: seen() == "Gold: 35")
             put("game/assets/parts.ui", parts.replace("{title}: ", "{title} = "))
             until(lambda: seen() == "Gold = 35")
-            put("game/src/main.rook", code.replace("SHOW", 'if this.steps > 100 { print("done"); quit() }'))
+            put("game/src/main.rk", code.replace("SHOW", 'if this.steps > 100 { print("done"); quit() }'))
             assert game.wait(60) == 0
         finally:
             game.kill()
@@ -810,8 +810,8 @@ def packs():
     Path("demo/src").mkdir(parents=True)
     assets = Path("demo/assets")
     (assets / "sub").mkdir(parents=True)
-    Path("demo/rook.json").write_text('{"name": "demo", "entry": "src/main.rook", "dependencies": {}}')
-    Path("demo/src/main.rook").write_text("""import game
+    Path("demo/rook.json").write_text('{"name": "demo", "entry": "src/main.rk", "dependencies": {}}')
+    Path("demo/src/main.rk").write_text("""import game
 import game.assets as assets
 import game.audio as audio
 import game.graphics as gfx
@@ -828,7 +828,7 @@ fn main() {
     for name, text in (("a.txt", "one"), ("sub/b.txt", "same"), ("c.txt", "same")):
         (assets / name).write_text(text)
     Image.new("RGBA", (3, 1)).save(assets / "tile.png")
-    shutil.copy(repo / "examples/shared/theme.wav", assets / "song.wav")
+    shutil.copy(shared / "theme.wav", assets / "song.wav")
     (assets / "look.rksl").write_text(
         "shader Look { fragment fn main(input: SpriteInput) -> Vec4 { return input.color } }")
     flags = ["--headless", "--frames", 2]
@@ -1015,7 +1015,7 @@ fn main() {
     # It does not disturb what the game had set and drawn.
     for renderer in ("software", "gl") if sys.platform == "linux" else ("software",):
         if renderer == "gl":
-            os.environ |= {"SDL_VIDEO_DRIVER": os.environ["CASTREL_TEST_DRIVER"], "LIBGL_ALWAYS_SOFTWARE": "1"}
+            os.environ["SDL_VIDEO_DRIVER"] = os.environ["CASTREL_TEST_DRIVER"]
         shots = []
         for steps in (["2 f1", "3 mouse=200,20 mouse1", "4"], ["2"]):
             play(steps, 10, extra=("--renderer", renderer, "--screenshot", "p.png"))
@@ -1052,7 +1052,7 @@ def convert():
     Path("demo/src").mkdir(parents=True)
     assets = Path("demo/assets")
     (assets / "sfx").mkdir(parents=True)
-    Path("demo/src/main.rook").write_text("""import game
+    Path("demo/src/main.rk").write_text("""import game
 import game.audio as audio
 import game.assets as assets
 fn main() {
@@ -1076,7 +1076,7 @@ fn main() {
 
     def manifest(settings):
         Path("demo/rook.json").write_text(json.dumps(
-            {"name": "demo", "entry": "src/main.rook", "dependencies": {}, "assets": settings}))
+            {"name": "demo", "entry": "src/main.rk", "dependencies": {}, "assets": settings}))
 
     def tone(path, channels, rate, frames):
         data = b"".join(struct.pack("<h", int(12000 * math.sin(i * (c + 1) * 0.05)))
@@ -1162,43 +1162,11 @@ fn main() {
 
 
 def game():
-    def play(*args):
-        # Every run starts without a saved record.
-        os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(dir=Path.cwd())
-        return run(*args)
-
-    replay = game_dir / "perfect.input"
-    flags = ["--headless", "--frames", "550", "--input", replay, "--screenshot"]
-    expected = "Platformer cleared\n"
-    assert play(rook, "run", game_dir, *flags, "vm.png").stdout == expected
-    run(rook, "build", game_dir, "-o", "demo.rbc")
-    assert play(vm, "demo.rbc", "--assets", game_dir / "assets", *flags, "rbc.png").stdout == expected
-    run(rook, "bundle", game_dir, "-o", "release")
-    if sys.platform == "linux" and "libSDL3.so" in run("ldd", rook).stdout:
-        libraries = run("ldd", "release/platformer").stdout
-        assert re.search(r"libSDL3\S* => .*/release/lib/", libraries), libraries
-    assert play("release/platformer", *flags, "aot.png").stdout == expected
-    image = Path("vm.png").read_bytes()
-    assert image.startswith(b"\x89PNG") and len(image) > 5000
-    assert image == Path("aot.png").read_bytes() == Path("rbc.png").read_bytes()
-    play("release/platformer", "--frames", "4", "--input", replay, "--screenshot", "start.png")
-    assert image != Path("start.png").read_bytes()
-    Path("pause.input").write_text("0 enter\n1\n3 p\n4\n8 p\n9\n10 r\n")
-    for n in (4, 10, 14):
-        options = ["--headless", "--frames", n, "--input", "pause.input", "--screenshot"]
-        run(rook, "run", game_dir, *options, f"state{n}.png")
-        run("release/platformer", *options, "aot.png")
-        assert Path("aot.png").read_bytes() == Path(f"state{n}.png").read_bytes()
-    assert Path("state4.png").read_bytes() != Path("state10.png").read_bytes()
-    touch = ["--headless", "--input", game_dir / "touch.input", "--screenshot"]
-    assert play(rook, "run", game_dir, "--frames", 550, *touch, "touch.png").stdout == expected
-    assert play("release/platformer", "--frames", 550, *touch, "aot.png").stdout == expected
-    assert Path("touch.png").read_bytes() == Path("aot.png").read_bytes()
     # A real SDL audio callback and video surface via the dummy drivers.
     path = source('fn main() { window(16,16,"test",1); tone(220,0.05); play(sound("chime.wav"),0.2); present() }')
-    run(rook, "run", path, "--assets", game_dir / "assets", "--frames", 1)
+    run(rook, "run", path, "--assets", shared, "--frames", 1)
     path = source('fn main() { window(16,16,"test",1); texture("../rook.json") }')
-    assert "asset unavailable" in run(rook, "run", path, "--assets", game_dir / "assets", "--headless", code=1).stderr
+    assert "asset unavailable" in run(rook, "run", path, "--assets", shared, "--headless", code=1).stderr
     Path("broken").mkdir()
     Path("broken/bad.png").write_text("no picture")
     path = source('import game.assets as assets\nfn main() { window(8, 8, "", 1)\nlet files = assets.AssetManager()\n'
@@ -1208,47 +1176,31 @@ def game():
     assert result.stdout == "false\n" and result.stderr.count("cannot load bad.png: ") == 1, result.stderr
 
 
-def runner():
-    project = repo / "examples/runner"
-    perfect = project / "perfect.input"
+def bundles():
+    project = game_dir
     shutil.copytree(project / "assets", "assets")
-    run(rook, "build", project, "-o", "out/runner.rbc")
-    bad = run(rook, "bundle", "out/runner.rbc", "-o", "assets/nested", code=1)
+    run(rook, "build", project, "-o", "out/chess.rbc")
+    bad = run(rook, "bundle", "out/chess.rbc", "-o", "assets/nested", code=1)
     assert "outside assets" in bad.stderr
-    run(rook, "bundle", "out/runner.rbc", "-o", "game")
+    run(rook, "bundle", "out/chess.rbc", "-o", "game")
     assert Path("game/game.pak").is_file() and not Path("game/assets").exists()
-    run(rook, "bundle", "out/runner.rbc", "-o", "loose", "--loose")
-    assert Path("loose/assets/horizon.png").read_bytes() == Path("assets/horizon.png").read_bytes()
-    commands = ((rook, "run", project), (vm, "out/runner.rbc"), ("game/runner",))
-    Path("idle.input").write_text("0 space\n1\n")
-    Path("pause.input").write_text("0 space\n1\n3 p\n4\n42 p\n43\n")
-
-    def replay(command, frames, controls, expected=""):
-        output = run(*command, "--headless", "--frames", frames, "--input", controls,
-                     "--screenshot", "result.png")
-        assert output.stdout == expected, output.stdout
-        return Path("result.png").read_bytes()
-
-    for n, keys, msg in (
-        (315, perfect, ""),
-        (820, perfect, "Runner clear\n"),
-        (660, "idle.input", "Runner down\n"),
-    ):
-        images = [replay(command, n, keys, msg) for command in commands]
-        assert len(images[0]) > 5000 and images[0] == images[1] == images[2]
-    assert replay(commands[0], 10, "pause.input") == replay(commands[2], 40, "pause.input")
-    assert replay(commands[2], 80, "pause.input") == replay(commands[0], 41, "idle.input")
+    run(rook, "bundle", "out/chess.rbc", "-o", "loose", "--loose")
+    assert Path("loose/assets/DejaVuSans.ttf").read_bytes() == Path("assets/DejaVuSans.ttf").read_bytes()
+    commands = ((rook, "run", project), (vm, "out/chess.rbc"), ("game/chess",))
+    # Move a pawn of each side, by a drag and by two taps.
+    Path("play.input").write_text("2 mouse=258,248 mouse1\n8 mouse=258,176 mouse1\n12 mouse=258,176\n"
+                                  "20 touch0=258,68\n22\n30 touch0=258,140\n32\n")
+    images = []
+    for command in commands:
+        for frames in (4, 60):
+            run(*command, "--headless", "--frames", frames, "--input", "play.input",
+                "--screenshot", f"{len(images)}.png")
+            images.append(Path(f"{len(images)}.png").read_bytes())
+    assert images[0] == images[2] == images[4] and images[1] == images[3] == images[5]
+    assert len(images[0]) > 5000 and images[0] != images[1]
 
 
 def graphics():
-    scene = repo / "examples/towers.rook"
-    run(rook, "build", scene, "--native", "-o", "towers")
-    for frames in (1, 8):
-        flags = ["--headless", "--frames", frames, "--screenshot"]
-        run(rook, "run", scene, *flags, f"view{frames}.png")
-        run("./towers", *flags, "native.png")
-        assert Path(f"view{frames}.png").read_bytes() == Path("native.png").read_bytes()
-    assert Path("view1.png").read_bytes() != Path("view8.png").read_bytes()
     near = "triangle3D(-1,-1,2, 0,1,2, 1,-1,2, 20, 0xff0000)"
     far = "triangle3D(-2,-2,4, 0,2,4, 2,-2,4, 20, 0x00ff00)"
     crossing = "triangle3D(-1,-1,2, 0,1,-1, 1,-1,2, 20, 0x0000ff)"
@@ -1271,7 +1223,7 @@ def graphics():
             (15, 15), (15, 16), (16, 15)}
     assert render(11, "triangle3D(-0.4,0.4,1, 0.4,0.4,1, -0.4,-0.4,1, 1, 0xffffff)") == render(12, "clear(0)")
 
-    indexed = repo / "examples/gpu-scene.rook"
+    indexed = repo / "examples/gpu-scene.rk"
     assets = repo / "examples/gpu-scene/assets"
     run(rook, "build", indexed, "-o", "indexed.rbc")
     run(rook, "build", indexed, "--native", "-o", "indexed")

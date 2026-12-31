@@ -6,8 +6,8 @@ A runtime error stops the game and prints the message with the path that led to 
 
 ```text
 runtime error: index 3 out of bounds for length 1
-  at Level.draw (src/level.rook:42:19)
-  at Demo.draw (src/main.rook:12:14)
+  at Level.draw (src/level.rk:42:19)
+  at Demo.draw (src/main.rk:12:14)
 ```
 
 On Android and the web, the same text appears in a dialog on screen. [Troubleshooting](/guide/troubleshooting) lists common messages.
@@ -210,4 +210,4 @@ fn main() { run(Guide(), 640, 360, "Guides", 2) }
 
 ## Errors while you type
 
-`rook lsp` is a language server. Any editor that supports the Language Server Protocol can use it for errors, completion, hover text and go to definition. Register the command `rook lsp` for `.rook` files and start it in the project folder.
+`rook lsp` is a language server. Any editor that supports the Language Server Protocol can use it for errors, completion, hover text and go to definition. Register the command `rook lsp` for `.rk` files and start it in the project folder.

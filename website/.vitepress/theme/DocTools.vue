@@ -26,7 +26,7 @@ async function openCode(event) {
   const button = event.target.closest?.('.open-code')
   if (!button) return
   const code = button.parentElement.querySelector('pre.shiki code').innerText.replace(/\n+$/, '') + '\n'
-  router.go(withBase('/playground.html') + '#code=' + await encode({ 'main.rook': code }))
+  router.go(withBase('/playground.html') + '#code=' + await encode({ 'main.rk': code }))
 }
 onMounted(() => document.addEventListener('click', openCode))
 onBeforeUnmount(() => document.removeEventListener('click', openCode))

@@ -1,6 +1,6 @@
 {
   "name": "physics",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "dependencies": {
     "box2d": "github:Fanorisky/rook-box2d@ebc3e3ac8e309f955c64e27b38fe76469a9afab9",
     "mathx": "github:Fanorisky/rook-mathx@b5870e33729d8dee7467cbd4fa9e20523e7cf03a",

@@ -53,12 +53,8 @@ mkdir -p "$prefix/share/licenses/RookLang" "$prefix/share/licenses/CastleVM"
 cp "$source_tree/deps/RookLang/LICENSE" "$prefix/share/licenses/RookLang/"
 cp "$source_tree/deps/RookLang/deps/CastleVM/LICENSE" "$prefix/share/licenses/CastleVM/"
 
-for project in platformer runner towers.rook form gltf-scene; do
-    game=${project%.rook}
-    if [[ "$project" == "gltf-scene" ]]; then
-        game=island
-    fi
-    ROOK_HOME="$prefix" "$prefix/bin/rook" bundle "$prefix/examples/$project" -o "$prefix/games/$game"
+for game in chess gust lentera mercusuar; do
+    ROOK_HOME="$prefix" "$prefix/bin/rook" bundle "$prefix/examples/$game" -o "$prefix/games/$game"
     strip "$prefix/games/$game/$game"
     # The SDK takes these libraries from the system, as THIRD_PARTY_NOTICES.md says.
     rm -rf "$prefix/games/$game/lib"

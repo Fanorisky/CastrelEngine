@@ -23,6 +23,26 @@ fn main() {
     assert(output == "xy" && z.value == 1.25, "carry time past callbacks")
     timeline.update(1)
     assert(timeline.done() && z.value == 0 && output == "xy", "completion")
+    let queue = motion.Sequence()
+    let first = motion.Tween(0, 1, 1)
+    let next = motion.Tween(1, 2, 1)
+    first.completed.once(fn(value: Float) {
+        queue.clear()
+        queue.add(next)
+    })
+    queue.add(first)
+    queue.update(1.5)
+    assert(!queue.done() && next.value == 1, "start the replacement next time")
+    queue.update(1)
+    assert(queue.done() && next.done() && next.value == 2, "replacement finished")
+    first.reset()
+    next.reset()
+    let more = motion.Sequence()
+    first.completed.connect(fn(value: Float) { more.add(next) })
+    more.add(first)
+    more.update(1.5)
+    assert(!more.done() && next.value == 1.5, "carry time to an appended tween")
+
     let fx = particles.Emitter2D(42)
     fx.rate = 10
     fx.lifetime = 1

@@ -17,7 +17,7 @@ def execute(job):
     page, line, code, folder = job
     home = folder / f"{page.stem}-{line}"
     home.mkdir()
-    source = home / "main.rook"
+    source = home / "main.rk"
     # Saves on Windows ignore XDG_DATA_HOME, so keep them apart from real games.
     code = re.sub(r'\b(SaveData|Preferences|directory)\("', rf'\1("guide-test-{page.stem}-{line}-', code)
     source.write_text(code, encoding="utf-8")
@@ -39,7 +39,7 @@ def execute(job):
 with tempfile.TemporaryDirectory(prefix="castrel guides ") as tmp:
     folder = Path(tmp)
     (folder / "assets").mkdir()
-    for asset in repo.glob("examples/*/assets/*"):
+    for asset in [*repo.glob("examples/*/assets/*"), *repo.glob("examples/shared/*")]:
         (folder / "assets" / asset.name).write_bytes(asset.read_bytes())
     jobs = []
     for page in sorted((repo / "website/guide").glob("*.md")):

@@ -5,12 +5,14 @@ A game is a folder with a manifest, Rook source and asset files.
 ```text
 demo/
   rook.json        name, entry file, dependencies, platform settings
-  src/main.rook    the program, with fn main()
+  src/main.rk      the program, with fn main()
   assets/          images, sounds, fonts and models
   out/             build results, ignored by Git
 ```
 
-`rook new demo --game` creates everything except `assets`, which you add when you need it. A single `.rook` file also runs without a manifest, for example `rook run ball.rook`.
+`rook new demo --game` creates everything except `assets`, which you add when you need it. A single `.rk` file also runs without a manifest, for example `rook run ball.rk`.
+
+Older games with `.rook` files still work. If you rename the entry file, update `entry` in `rook.json` too. Imports prefer `.rk` when both names exist in one folder.
 
 ## The manifest
 
@@ -18,7 +20,7 @@ demo/
 {
   "name": "demo",
   "version": "1.0.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "dependencies": {},
   "platforms": {
     "android": { "label": "Demo", "icon": "icon.png" },
@@ -39,7 +41,7 @@ The icons are optional. If you name one, put that PNG in the project folder.
 
 ## Split code into files
 
-Put `player.rook` next to `main.rook` and import it by name. Its public classes and functions are then available directly.
+Put `player.rk` next to `main.rk` and import it by name. Its public classes and functions are then available directly.
 
 ```text
 import game

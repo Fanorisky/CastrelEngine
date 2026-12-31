@@ -20,7 +20,7 @@ Name the files and folders in `rook.json`:
 ```json
 {
   "name": "demo",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "assets": { "compress": ["models/", "ground.png"], "keep": ["models/sign.png"] }
 }
 ```

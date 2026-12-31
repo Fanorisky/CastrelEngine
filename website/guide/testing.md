@@ -35,9 +35,9 @@ rook test demo --filter health
 A failed test names the line and the message.
 
 ```text
-FAIL src/main.rook:8 health never drops below zero
+FAIL src/main.rk:8 health never drops below zero
 runtime error: assertion failed: clamped
-  at $file0::$test0 (src/main.rook:11:5)
+  at $file0::$test0 (src/main.rk:11:5)
 ```
 
 Keep rules in classes that do not draw, as `Hero` does here. They are then easy to test. Each test starts fresh and stops after 10 million instructions, which `--limit` can change.
@@ -81,6 +81,10 @@ rook run demo --headless --frames 80 --input jump.input --screenshot jump.png
 ```
 
 The same file always gives the same result, as long as your random numbers come from a [seeded stream](/guide/math) and not from the clock. Replays can therefore guard a whole level. Print a line when the level is complete and check for it.
+
+```sh
+rook run demo --headless --frames 900 --input level.input | grep "level complete"
+```
 
 ## Touch and other input
 

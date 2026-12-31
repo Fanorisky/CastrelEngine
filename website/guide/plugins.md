@@ -16,7 +16,7 @@ cd marbles
 rook add registry:box2d@1.0.0
 ```
 
-Replace `src/main.rook` with this program.
+Replace `src/main.rk` with this program.
 
 ```text
 import game

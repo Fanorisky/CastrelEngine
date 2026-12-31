@@ -1,6 +1,6 @@
 {
   "name": "gamebase",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "dependencies": {
     "locale": "github:Fanorisky/rook-locale@a0a61409ea0231d29a85d48d3af3db79fba60046",
     "tilemaps": "github:Fanorisky/rook-tilemaps@8edf3b4034ded51e96bade3499d9ed2827eab670"

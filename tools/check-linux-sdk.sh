@@ -54,26 +54,15 @@ rook --version
 castlevm --version
 rkslc --version
 
-play() {
-    local expected=$1
-    shift
-    local actual
-    actual=$("$@")
-    [[ $actual == "$expected" ]] || fail "$* printed: $actual"
-}
-runner=(--headless --frames 820 --input "$sdk/examples/runner/perfect.input")
-clear='Runner clear'
-rook build "$sdk/examples/runner" -o runner.rbc
-play "$clear" castlevm runner.rbc "${runner[@]}" --assets "$sdk/examples/runner/assets" --screenshot vm.png
-play "$clear" "$sdk/games/runner/runner" "${runner[@]}" --screenshot game.png
-cmp vm.png game.png
-play 'Platformer cleared' "$sdk/games/platformer/platformer" --headless --frames 550 \
-    --input "$sdk/examples/platformer/perfect.input"
-for game in towers form island; do
+rook test "$sdk/examples/chess/tests/chess.rk" --limit 2000000000
+rook build "$sdk/examples/chess" -o chess.rbc
+castlevm chess.rbc --headless --frames 8 --assets "$sdk/examples/chess/assets" --screenshot vm.png
+for game in chess gust lentera mercusuar; do
     "$sdk/games/$game/$game" --headless --frames 8 --screenshot "$game.png"
     test -s "$game.png"
 done
-"$sdk/games/island/island" --renderer gl --frames 8 --screenshot gl.png
+cmp vm.png chess.png
+"$sdk/games/mercusuar/mercusuar" --renderer gl --frames 8 --screenshot gl.png
 test -s gl.png
 
 for shader in "$sdk"/examples/shaders/assets/*.rksl; do rkslc "$shader"; done
@@ -95,13 +84,14 @@ if [[ $native == --native ]]; then
     ./sample-native --headless --frames 4 --screenshot native.png
     cmp sample.png native.png
     check_binary "$temp/sample-native"
-    rook bundle "$sdk/examples/runner" -o bundle
-    play "$clear" bundle/runner "${runner[@]}"
+    rook bundle "$sdk/examples/chess" -o bundle
+    bundle/chess --headless --frames 8 --screenshot bundle.png
+    cmp vm.png bundle.png
     cmake -S "$sdk/examples/host" -B host -DCMAKE_PREFIX_PATH="$sdk"
     cmake --build host
-    rook build "$sdk/examples/towers.rook" -o towers.rbc
-    castlevm towers.rbc --headless --frames 8 --screenshot towers-vm.png
-    host/render towers.rbc host.png
-    cmp towers-vm.png host.png
+    rook build "$sdk/tests/cases/particles3d.rk" -o shapes.rbc
+    castlevm shapes.rbc --headless --frames 8 --screenshot shapes-vm.png
+    host/render shapes.rbc host.png
+    cmp shapes-vm.png host.png
 fi
 echo "SDK checks passed on $(. /etc/os-release && echo "$PRETTY_NAME")${native:+ with native builds}"

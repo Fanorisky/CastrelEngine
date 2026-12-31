@@ -120,8 +120,8 @@ fn main() {
 
 def lamps():
     """Lights behave the same anywhere in the list, and a panel gives the light of many small ones."""
-    Path("lamps.rook").write_text(LAMPS)
-    lines = [float(v) for v in run(rook, "run", "lamps.rook", "--headless", "--renderer", "gl").stdout.split()]
+    Path("lamps.rk").write_text(LAMPS)
+    lines = [float(v) for v in run(rook, "run", "lamps.rk", "--headless", "--renderer", "gl").stdout.split()]
     length = math.hypot(.5, 1)
     ahead, up = (.5 / length, -1 / length), (1 / length, .5 / length)
     albedo = (186 / 255) ** 2.2
@@ -296,8 +296,8 @@ fn near(a: Float, b: Float, where: String) { assert(abs(a - b) < 0.001, "${where
 
 
 def level():
-    Path("level.rook").write_text(LEVEL)
-    run(rook, "run", "level.rook", "--headless", "--renderer", "gl")
+    Path("level.rk").write_text(LEVEL)
+    run(rook, "run", "level.rk", "--headless", "--renderer", "gl")
 
 
 def world():
@@ -397,7 +397,7 @@ def world():
         ("let b=mesh.Builder(); b.vertex(0,0,0); b.triangle(0,1,2); b.build()", "index out of range"),
         ("let w=scene.World(); w.camera.orthographicHeight=-2; w.draw()", "orthographic height"),
     ]:
-        source = Path("invalid.rook")
+        source = Path("invalid.rk")
         source.write_text("import three\nimport three.scene as scene\nimport three.mesh as mesh\n"
                           'fn main() { window(8, 8, "", 1)\n' + calls + "\n}\n")
         message = run(rook, "run", source, "--headless", status=1).stderr

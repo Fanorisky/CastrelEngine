@@ -275,6 +275,7 @@ class Device {
         };
         std::array<Copy, 3> copies;
         size_t next = 0;
+        Stage();
         ~Stage();
     };
     std::optional<Stage> staged;

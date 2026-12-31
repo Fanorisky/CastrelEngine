@@ -84,7 +84,7 @@ for j in range(d):
     for i in range(w):
         land[j, i] = m.ground(-32 + (i + .5) / 4, 26 - (j + .5) / 4) > .15
 away = gaussian_filter(distance_transform_edt(~land) / 4, 1)
-rules = (Path(__file__).parent.parent / 'src/night.rook').read_text()
+rules = (Path(__file__).parent.parent / 'src/night.rk').read_text()
 px, pz = np.meshgrid(-32 + (np.arange(w) + .5) / 4, -26 + (np.arange(d) + .5) / 4)
 for x, z, radius in re.findall(r'Rock\(([-\d.]+), ([-\d.]+), ([-\d.]+), "', rules):
     away = np.minimum(away, np.maximum(np.hypot(px - float(x), pz - float(z)) - float(radius) * .8, 0))

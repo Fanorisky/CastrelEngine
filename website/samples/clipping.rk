@@ -10,7 +10,7 @@ class Scope extends App {
     override fn init() {
         gfx.sharp()
         gfx.antialias()
-        this.city = texture("city.png")
+        this.city = texture("hills.png")
     }
 
     override fn update(dt: Float) {

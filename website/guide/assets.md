@@ -17,6 +17,7 @@ The programs in this documentation use files from the example games. To run them
 
 | File | Folder |
 | --- | --- |
+| `sprites.png`, `tiles.png`, `sky.png`, `hills.png`, `chime.wav`, `theme.wav`, `DejaVuSans.ttf`, `hamlet.glb`, `evening.png` | `examples/shared` |
 | `cube.obj` | `examples/gpu-scene/assets` |
 | `hero.glb` | `examples/spritebake/assets` |
 
@@ -55,7 +56,7 @@ fn main() { run(Game(), 320, 180, "Assets", 3) }
 `rook check` finds wrong names before the game runs, and so do `build`, `bundle` and `test`:
 
 ```text
-src/main.rook:9:29: error: asset "sprite.png" does not exist. Did you mean "sprites.png"?
+src/main.rk:9:29: error: asset "sprite.png" does not exist. Did you mean "sprites.png"?
 ```
 
 It also reports `Sprites.png` for a file named `sprites.png`, which works on Windows and fails on Android. `rook run` prints a warning instead and starts anyway. Names that the game puts together while it runs, such as `"level${n}.json"`, are not checked. A missing file then stops the game with `asset unavailable` and the folder that was searched.
@@ -74,7 +75,7 @@ class Loading extends App {
     var pictures: [assets.Texture2D] = []
 
     override fn init() {
-        for name in ["sky.png", "city.png", "tiles.png"] {
+        for name in ["sky.png", "hills.png", "tiles.png"] {
             this.wanted.push(this.files.preload(assets.TEXTURE, name))
         }
     }
@@ -121,7 +122,7 @@ fn main() {
     let level = assets.AssetManager()
     menu.texture("sky.png")
     level.texture("sky.png")
-    level.texture("city.png")
+    level.texture("hills.png")
     assert(assets.cached() == 2, "sky is shared")
     level.clear()
     assert(assets.cached() == 1, "the menu keeps sky")

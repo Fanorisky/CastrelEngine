@@ -18,7 +18,7 @@ def run(*args, status=0):
 
 with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
     os.environ["XDG_DATA_HOME"] = tmp
-    path = cases / (name + ".rook")
+    path = cases / (name + ".rk")
     rbc = Path(tmp) / "sample.rbc"
     executable = Path(tmp) / "sample"
     run(rook, "build", path, "-o", rbc)
@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
         result = run(*command, "--limit", "5000000", "--headless")
         if result.stdout != "ok\n":
             raise AssertionError(f"{command} emitted {result.stdout!r}")
+    if run(vm, rbc, "--headless").stdout != "ok\n":
+        raise AssertionError("default VM result differs from the checked paths")
     if run(executable, "--headless").stdout != "ok\n":
         raise AssertionError("optimized native result differs from the checked paths")
 
@@ -34,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="rook-case-") as tmp:
         base = Path(tmp) / "Castrel/demo"
         assert sorted(p.name for p in base.iterdir()) == ["preferences.json", "slot_1.json"]
         (base / "slot_1.json").write_text("{ broken")
-        check = Path(tmp) / "damaged.rook"
+        check = Path(tmp) / "damaged.rk"
         check.write_text('import game.save as save\nfn main() { window(4,4,"",1)\n'
                          'print(save.directory("demo")) }')
         assert run(rook, "run", check, "--headless").stdout == f"{base}/\n"

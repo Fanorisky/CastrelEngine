@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { samples } from '../.vitepress/theme/games.mjs'
 
 export default {
-  watch: ['./*.rook', './*.rksl'],
+  watch: ['./*.rk', './*.rksl'],
   paths() {
     return Object.entries(samples).map(([id, sample]) => {
-      const source = new URL(id + '.rook', import.meta.url)
+      const source = new URL(id + '.rk', import.meta.url)
       const shader = new URL(id + '.rksl', import.meta.url)
       let content = '```rook\n' + readFileSync(source, 'utf8') + '```'
       if (existsSync(shader)) {

@@ -33,7 +33,7 @@ def capture(command, frames=1, renderer="gl", extra=()):
 
 
 def sample(calls):
-    path = Path("sample.rook")
+    path = Path("sample.rk")
     path.write_text('fn main() { window(64, 48, "test", 2); clear(0x112233); ' +
                     calls + '; present() }\n')
     return rook, "run", path
@@ -49,7 +49,7 @@ def canvas():
     assert stats["draws"] == 1 and stats["triangles"] > 20
     raw = run(*basic, "--renderer", "gl", "--frames", 1, "--render-stats")
     assert "readbacks=0" in raw.stderr
-    offscreen = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", LIBGL_ALWAYS_SOFTWARE="1")
+    offscreen = dict(os.environ, SDL_VIDEO_DRIVER="offscreen")
     run(*basic, "--renderer", "gl", "--headless", "--screenshot", "egl.png", env=offscreen)
     assert Path("egl.png").read_bytes() == screen
     dummy = dict(os.environ, SDL_VIDEO_DRIVER="dummy")
@@ -75,34 +75,25 @@ def canvas():
 
 
 def display():
-    result = run(rook, "run", repo / "tests/cases/display.rook", "--renderer", "gl",
+    result = run(rook, "run", repo / "tests/cases/display.rk", "--renderer", "gl",
                  "--screenshot", "exit.png")
     assert result.stdout == "window\n"
     assert Path("shot é.png").read_bytes() == Path("exit.png").read_bytes()
 
 
 def legacy():
-    for name, frames in [("towers", 3), ("runner", 14), ("platformer", 16)]:
-        path = repo / "examples" / name
-        options = []
-        if name == "towers":
-            path = path.with_suffix(".rook")
-        else:
-            options = ["--assets", path / "assets", "--input", path / "perfect.input"]
-        run(rook, "build", path, "-o", "legacy.rbc")
-        run(rook, "build", "legacy.rbc", "--native", "-o", "legacy")
-        image, stats = capture((rook, "run", path), frames, extra=options)
-        assert image == capture((vm, "legacy.rbc"), frames, extra=options)[0]
-        assert image == capture(("./legacy",), frames, extra=options)[0]
-        assert len(image) > 1000
-        if name == "towers":
-            assert stats["draws"] <= 3 * frames and stats["triangles"] >= 1000 * frames
-        else:
-            assert stats["uploads"] > 0
+    path = repo / "examples/chess"
+    options = ["--assets", path / "assets"]
+    run(rook, "build", path, "-o", "legacy.rbc")
+    run(rook, "build", "legacy.rbc", "--native", "-o", "legacy")
+    image, stats = capture((rook, "run", path), 3, extra=options)
+    assert image == capture((vm, "legacy.rbc"), 3, extra=options)[0]
+    assert image == capture(("./legacy",), 3, extra=options)[0]
+    assert len(image) > 1000 and stats["uploads"] > 0
 
 
 def indexed_scene():
-    source = repo / "examples/gpu-scene.rook"
+    source = repo / "examples/gpu-scene.rk"
     assets = repo / "examples/gpu-scene/assets"
     run(rook, "build", source, "-o", "gallery.rbc")
     run(rook, "build", source, "--native", "-o", "gallery")
@@ -118,7 +109,7 @@ def indexed_scene():
 
 
 def tile_maps():
-    source = Path("tiles.rook")
+    source = Path("tiles.rk")
     source.write_text("""import game
 import game.tiles as tiles
 fn main() {

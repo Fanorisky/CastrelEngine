@@ -184,7 +184,7 @@ A test can set uniforms, options, instance values and `engine.time` with `=`. A 
 
 ## Checked names
 
-`rkslc bind flash.rksl --assets . -o src/shaders.rook` writes a Rook class for each shader. The Rook compiler then finds wrong names and types.
+`rkslc bind flash.rksl --assets . -o src/shaders.rk` writes a Rook class for each shader. The Rook compiler then finds wrong names and types.
 
 ```rook ignore
 import shaders

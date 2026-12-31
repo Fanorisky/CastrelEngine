@@ -24,7 +24,7 @@ def run(*args, status=0):
 
 
 def compare(name, assets, extra=(), frames=1, entry=None):
-    source = entry or repo / "tests/cases" / f"{name}.rook"
+    source = entry or repo / "tests/cases" / f"{name}.rk"
     rbc = Path.cwd() / f"{name}.rbc"
     binary = Path.cwd() / name
     run(rook, "build", source, "-o", rbc)
@@ -65,7 +65,7 @@ def canvas():
         ("gfx.polygon([Vec2(),Vec2(),Vec2()], gfx.Color())", "degenerate"),
         ("let a = Node2D(); let b = Node2D(); a.addChild(b); b.addChild(a)", "cycle"),
     ):
-        path = Path("invalid.rook")
+        path = Path("invalid.rk")
         path.write_text('import game\nimport game.graphics as gfx\nfn main() { window(4,4,"",1); '
                         + calls + ' }\n')
         assert expected in run(rook, "run", path, "--headless", status=1).stderr
@@ -74,8 +74,8 @@ def canvas():
 def batches():
     """A batch draws the same pixels as its parts, with fewer calls."""
     assets = repo / "examples/shared"
-    source = repo / "tests/cases/batches.rook"
-    parts = Path("parts.rook")
+    source = repo / "tests/cases/batches.rk"
+    parts = Path("parts.rk")
     parts.write_text(source.read_text().replace("BATCHED = true", "BATCHED = false"))
     expected = {renderer: image for renderer, image, _ in compare("parts", assets, entry=parts)}
     for renderer, image, _ in compare("batches", assets):
@@ -86,7 +86,7 @@ def batches():
         ("batch.add(0, 0, 7)", "sprite without a region"),
         ("batch.add(2e7, 0)", "canvas coordinate outside range"),
     ):
-        path = Path("invalid.rook")
+        path = Path("invalid.rk")
         path.write_text("import game\nimport game.sprites as sprites\nfn main() {\n"
                         '    window(4, 4, "", 1)\n'
                         '    let batch = sprites.SpriteBatch(texture("sprites.png"))\n'
@@ -184,9 +184,9 @@ def letters():
             ('rich.RichText(text.load("test.ttf", 9), "<#12>a").draw(0, 0)', "expected a color"),
             ('text.bitmap("test.ttf")', "needs a .fnt"), ('text.load("bad.fnt", 9)', "outside its image")):
         (folder / "bad.fnt").write_text((folder / "tiny.fnt").read_text().replace("x=8", "x=14"))
-        Path("bad.rook").write_text("import game\nimport game.richtext as rich\nimport game.text as text\n"
+        Path("bad.rk").write_text("import game\nimport game.richtext as rich\nimport game.text as text\n"
                                     'fn main() { window(32, 32, "bad", 1); ' + body + " }")
-        assert message in run(rook, "run", "bad.rook", "--headless", "--assets", folder, status=1).stderr, message
+        assert message in run(rook, "run", "bad.rk", "--headless", "--assets", folder, status=1).stderr, message
 
 
 def filters():
@@ -241,10 +241,10 @@ def filters():
             ("filters.begin([filters.blur(3)]); present()", "finish the filter"),
             ("filters.begin([filters.displace(99, 3, 3)])", "invalid texture"),
             ("filters.begin([filters.matrix([1])])", "20 numbers")):
-        Path("bad.rook").write_text("import game\nimport game.filters as filters\nimport game.graphics as gfx\n"
+        Path("bad.rk").write_text("import game\nimport game.filters as filters\nimport game.graphics as gfx\n"
                                     'fn main() { window(32, 32, "bad", 1); ' + body + " }")
         for renderer in ("software", "gl"):
-            assert message in run(rook, "run", "bad.rook", "--headless", "--renderer", renderer,
+            assert message in run(rook, "run", "bad.rk", "--headless", "--renderer", renderer,
                                   status=1).stderr, message
 
 
@@ -307,14 +307,14 @@ def sharp():
             'line(3, 38, 56, 30, 0xff2200); text("a", 40, 8, 0xffffff, 1); present()')
     pictures = []
     for setup in ("", "gfx.sharp(); gfx.antialias(8); gfx.sharp(1); gfx.antialias(1);"):
-        Path("off.rook").write_text("import game\nimport game.graphics as gfx\nfn main() { " +
+        Path("off.rk").write_text("import game\nimport game.graphics as gfx\nfn main() { " +
                                     body.replace("SETUP", setup).replace("; ", "\n") + " }\n")
-        run(rook, "run", "off.rook", "--headless", "--renderer", "gl", "--frames", 1,
+        run(rook, "run", "off.rk", "--headless", "--renderer", "gl", "--frames", 1,
             "--screenshot", "off.png")
         pictures.append(Path("off.png").read_bytes())
     assert pictures[0] == pictures[1]
     # A canvas as large as the window puts letters on whole pixels, so the same letter always looks the same.
-    Path("letters.rook").write_text("""import game
+    Path("letters.rk").write_text("""import game
 import game.graphics as gfx
 import game.text as fonts
 fn main() {
@@ -329,7 +329,7 @@ fn main() {
 }
 """)
     shutil.copy(repo / "examples/editor/assets/jetbrains-mono.ttf", "font.ttf")
-    run(rook, "run", "letters.rook", "--headless", "--renderer", "gl", "--frames", 1, "--assets", ".",
+    run(rook, "run", "letters.rk", "--headless", "--renderer", "gl", "--frames", 1, "--assets", ".",
         "--screenshot", "letters.png")
     image = Image.open("letters.png").convert("L")
     looks = set()

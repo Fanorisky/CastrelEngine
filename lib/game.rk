@@ -27,6 +27,7 @@ class Box {
     var h: Float
 
     fn overlaps(b: Box) -> Bool {
+        if this.w <= 0 || this.h <= 0 || b.w <= 0 || b.h <= 0 { return false }
         return this.x < b.x + b.w && this.x + this.w > b.x &&
                this.y < b.y + b.h && this.y + this.h > b.y
     }
@@ -104,6 +105,7 @@ class TileMap {
     }
 
     fn collides(b: Box) -> Bool {
+        if b.w <= 0 || b.h <= 0 { return false }
         let left = int(floor(b.x / this.size))
         let top = int(floor(b.y / this.size))
         let right = int(ceil((b.x + b.w) / this.size))
@@ -196,6 +198,11 @@ class Transform2D {
     fn push() { castrelPush(this.a, this.b, this.c, this.d, this.tx, this.ty) }
 }
 
+// One frame can have several updates. A moved child still belongs to the same step.
+private class TreeStep {
+    var running: Bool = false
+}
+
 class Node2D {
     var position: Vec2 = Vec2()
     var rotation: Float = 0
@@ -214,6 +221,7 @@ class Node2D {
     var sortByY: Bool = false
     private var parent: [Node2D] = []
     private var children: [Node2D] = []
+    private var step: TreeStep = TreeStep()
 
     fn localTransform() -> Transform2D {
         let c = cos(this.rotation)
@@ -265,12 +273,17 @@ class Node2D {
     fn draw() {}
     // The height that sortByY of the parent compares.
     fn sortHeight() -> Float { return this.position.y }
-    // The children in the order in which they draw.
-    fn treeOrder() -> [Node2D] { return this.childrenToDraw() }
-    private fn childrenToDraw() -> [Node2D] {
+    // A copy of the children in the order in which they draw.
+    fn treeOrder() -> [Node2D] { return this.childrenToDraw(true) }
+    private fn childrenToDraw(copy: Bool = false) -> [Node2D] {
         var sorted = this.sortByY
         if !sorted { for item in this.children { if item.drawLayer != 0 { sorted = true; break } } }
-        if !sorted { return this.children }
+        if !sorted {
+            if !copy { return this.children }
+            let order: [Node2D] = []
+            for child in this.children { order.push(child) }
+            return order
+        }
         let layers: [Int] = []
         let heights: [Float] = []
         for item in this.children {
@@ -283,10 +296,15 @@ class Node2D {
     }
     fn updateTree(dt: Float) {
         if !this.active { return }
+        let root = !this.step.running
+        if root { this.step = TreeStep(true) }
         this.update(dt)
-        for item in this.children {
-            if item.attached() && item.parent[0] == this { item.updateTree(dt) }
+        for child in this.children {
+            if !child.attached() || child.parent[0] != this || child.step == this.step { continue }
+            child.step = this.step
+            child.updateTree(dt)
         }
+        if root { this.step.running = false }
     }
     fn drawTree() {
         if !this.visible { return }

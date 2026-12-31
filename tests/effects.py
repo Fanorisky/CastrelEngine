@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-effects-") as directory:
         ("gl", "target.dispose(); target.begin()", "invalid render target"),
         ("gl", "let fx=effects.PostProcess(); fx.bloom=-1; fx.apply()", "invalid post-processing"),
     ]:
-        source = Path("invalid.rook")
+        source = Path("invalid.rk")
         source.write_text('import three.effects as effects\nfn main() { window(8,8,"",1)\n'
                           'let target = effects.RenderTarget(4,4)\n' + code + '\n}\n')
         error = run(rook, "run", source, "--headless", "--renderer", mode, status=1).stderr
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-effects-") as directory:
     }
 }
 """)
-    Path("target_image.rook").write_text("""import game
+    Path("target_image.rk").write_text("""import game
 import game.graphics as gfx
 import game.shader as shader
 import three.effects as effects
@@ -68,7 +68,7 @@ fn main() {
 """)
     for lost in ("", "2"):
         os.environ["CASTREL_LOSE_CONTEXT"] = lost
-        run(rook, "run", "target_image.rook", "--headless", "--renderer", "gl", "--assets", ".",
+        run(rook, "run", "target_image.rk", "--headless", "--renderer", "gl", "--assets", ".",
             "--frames", 4, "--screenshot", "image.png")
         with Image.open("image.png") as picture:
             pixels = picture.convert("RGB")
@@ -77,7 +77,7 @@ fn main() {
     os.environ["CASTREL_LOSE_CONTEXT"] = ""
 
     # Targets and filters are created again when Android replaces the context.
-    source = Path("lost.rook")
+    source = Path("lost.rk")
     source.write_text("""import game
 import three
 import three.mesh as mesh

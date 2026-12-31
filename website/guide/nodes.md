@@ -63,9 +63,10 @@ Inside `draw`, the point (0, 0) is the node's own position. The lower arm sits a
 | `removeChild(node)`, `detach()` | Take a node out of the tree |
 | `childCount()`, `childAt(i)`, `parentNode()` | Walk the tree |
 | `toWorld(point)`, `toLocal(point)` | Convert from the node's coordinates to the world's, and back |
+| `treeOrder()` | A copy of the children in draw order. The nodes themselves are shared |
 | `dispose()` | Detach the node and dispose its children |
 
-Nodes may add or remove children during `updateTree`. A child that a node adds to itself in `update` is updated in the same step.
+Nodes may add or remove children during `updateTree`. A child that a node adds to itself in `update` is updated in the same step. Moving a child to another parent during that step never updates it twice.
 
 ## Fade and sort
 

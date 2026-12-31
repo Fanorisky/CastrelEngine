@@ -46,7 +46,7 @@ As on a computer, some changes need a restart, such as a new class or function. 
 {
   "name": "demo",
   "version": "1.2.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "android": {
       "id": "com.example.demo",

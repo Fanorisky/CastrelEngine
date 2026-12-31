@@ -12,8 +12,8 @@ rook run examples/mercusuar
 
 | File | Look here for |
 | --- | --- |
-| `night.rook` | The rules of the game without any drawing, and a test that plays a whole night |
-| `view.rook` | A 3D scene with its own shaders, a sky, rain and bloom |
+| `night.rk` | The rules of the game without any drawing, and a test that plays a whole night |
+| `view.rk` | A 3D scene with its own shaders, a sky, rain and bloom |
 | `assets/sea.rksl` | Waves, moonlight, foam and the wake of ships |
 | `art/` | The Python scripts that model everything and bake paint and light into the corners of the triangles |
 
@@ -29,9 +29,9 @@ rook run examples/lentera
 
 | File | Look here for |
 | --- | --- |
-| `cave.rook` | A level that is made by code and checked by a test |
-| `lantern.rook`, `hero.rook` | A lamp on a swinging chain, and a character that jumps well |
-| `view.rook` | Every pass of the picture, and effects that switch off one by one |
+| `cave.rk` | A level that is made by code and checked by a test |
+| `lantern.rk`, `hero.rk` | A lamp on a swinging chain, and a character that jumps well |
+| `view.rk` | Every pass of the picture, and effects that switch off one by one |
 | `assets/visible.rksl` | Soft shadows from a distance field |
 
 Press **Esc** to switch the effects off one by one and see what each one costs. Press **F1** or tap with three fingers to [change the jump, the gravity and the reach of the lamp](/guide/debugging#tune-values-while-you-play). [Light and shadow in 2D](/guide/lighting-2d) explains the technique. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/lentera).
@@ -54,7 +54,7 @@ Not a game but a tool. It draws the animations of a 3D model as pixel art and pa
 rook run examples/spritebake --renderer gl -- examples/spritebake/assets/hero.glb -o hero --once slash
 ```
 
-`bake.rook` is a library that other tools can use, and `main.rook` the command. [Passes and pixels](/guide/passes) explains the parts of the engine behind it. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/spritebake).
+`bake.rk` is a library that other tools can use, and `main.rk` the command. [Passes and pixels](/guide/passes) explains the parts of the engine behind it. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/spritebake).
 
 ## Shader Gallery
 

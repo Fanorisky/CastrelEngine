@@ -7,7 +7,7 @@ const site = path.resolve(import.meta.dirname, '..')
 const files = new Set(await readdir(path.join(site, 'samples')))
 const packs = {}
 for (const id of (await readdir(path.join(work, 'packs'))).sort()) {
-  const source = files.has(id + '.rook') && await readFile(path.join(site, 'samples', id + '.rook'))
+  const source = files.has(id + '.rk') && await readFile(path.join(site, 'samples', id + '.rk'))
   const shader = files.has(id + '.rksl') && await readFile(path.join(site, 'samples', id + '.rksl'))
   const folder = path.join(work, 'packs', id, 'assets')
   // The playground takes the files that a program names from these packs.

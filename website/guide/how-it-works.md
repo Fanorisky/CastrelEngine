@@ -5,7 +5,7 @@ You can make games without reading this page. It helps when you want to know wha
 ## From source to screen
 
 ```text
-main.rook ──> compiler ──> bytecode ──> CastleVM ──> your update() and draw()
+main.rk ──> compiler ──> bytecode ──> CastleVM ──> your update() and draw()
                  │                         │
                  │                         ├─ x86-64, ARM64: machine code, made while the game runs
                  │                         ├─ browser: WebAssembly, made when the page opens

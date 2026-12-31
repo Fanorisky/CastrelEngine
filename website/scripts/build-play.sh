@@ -28,7 +28,10 @@ pack() {
     local dir="$work/packs/$id"
     rm -rf "$dir"
     mkdir -p "$dir/assets"
-    "$ROOK_BIN" build "$source" -o "$dir/game.rbc"
+    # A bundle keeps the checkout paths out of the public bytecode.
+    "$ROOK_BIN" bundle "$source" --bytecode --loose -o "$dir/bundle"
+    mv "$dir/bundle/game.rbc" "$dir/game.rbc"
+    rm -r "$dir/bundle"
     if (( $# )); then cp -R "$@" "$dir/assets/"; fi
     printf '%s' "$title" > "$dir/title"
     node "$engine/web/pack.mjs" "$dir/game.rbc" "$dir/assets" "$out/$id.data"
@@ -36,7 +39,7 @@ pack() {
 games="$engine/examples"
 pack platformer "Platformer" "$games/platformer" "$games/platformer/assets/."
 pack runner "Runner" "$games/runner" "$games/runner/assets/."
-pack towers "Towers" "$games/towers.rook"
+pack towers "Towers" "$games/towers.rk"
 pack island "Island" "$games/gltf-scene" "$games/gltf-scene/assets/."
 pack form "Form" "$games/form" "$games/form/assets/."
 pack lentera "Lentera" "$games/lentera" "$games/lentera/assets/."
@@ -58,8 +61,8 @@ borrow() {
     fi
     head -1 <<< "$found"
 }
-for source in "$site"/samples/*.rook; do
-    id=$(basename "$source" .rook)
+for source in "$site"/samples/*.rk; do
+    id=$(basename "$source" .rk)
     assets=()
     # Samples borrow the asset files of the example games.
     for name in $(grep -oE '"[A-Za-z0-9_-]+\.(png|wav|ttf|glb|hdr)"' "$source" | tr -d '"' | sort -u); do

@@ -87,7 +87,7 @@ fn main() {
 - `ray.pointer(camera)` is the ray under the pointer, and `ray.through(camera, x, y)` the one through any place on the canvas.
 - `ray.onCanvas(camera, place)` goes the other way, for names above characters. Its `z` is negative behind the camera.
 - `node(object)` tests a single object.
-- `sphere`, `box`, `capsule` and `plane` test simple shapes that are not part of a scene. They are the fastest.
+- `sphere`, `box`, `capsule` and `plane` test simple shapes that are not part of a scene. From inside a sphere or capsule, the ray hits the surface on the way out. From inside a box, it hits at distance zero.
 
 Rays follow the exact triangles. A mesh prepares for that with its first ray and answers quickly from then on. Models with bones are tested in their current pose, which takes longer.
 

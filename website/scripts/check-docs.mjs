@@ -199,7 +199,7 @@ async function programs() {
     await ask('assets', { names: [...new Set(Object.values(packs).flatMap(pack => pack.assets))] })
     const wrong = []
     for (const [name, code] of all) {
-      const { problems } = await ask('check', { files: { 'main.rook': code } })
+      const { problems } = await ask('check', { files: { 'main.rk': code } })
       if (problems.length) wrong.push([name, code.split('\n')[0], problems[0]])
     }
     return wrong

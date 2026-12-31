@@ -1462,6 +1462,7 @@ void Device::present(bool visible, rook::Scaling mode) {
     checkFrame("presenting the canvas");
 }
 
+Device::Stage::Stage() = default;
 Device::Stage::~Stage() {
     for (auto& copy : copies)
         if (copy.done && !LostNames::dropping()) glDeleteSync(copy.done);

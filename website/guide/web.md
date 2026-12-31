@@ -27,7 +27,7 @@ Open the printed address on a phone in the same network. Other options after `--
 ```json
 {
   "name": "demo",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "web": { "title": "My Game", "icon": "icon.png" }
   }

@@ -3,7 +3,7 @@ import game.shader as shader
 
 fn main() {
     window(320, 180, "Dissolve", 3)
-    let ship = texture("ship.png")
+    let fox = texture("sprites.png")
     let dissolve = shader.load("dissolve.rksl")
     var time: Float = 0
     while running() {
@@ -13,7 +13,7 @@ fn main() {
         dissolve.setFloat("amount", amount)
         clear(0x171633)
         dissolve.use()
-        blit(ship, 0, 0, 56, 24, 48, 42, 4, false)
+        blit(fox, 0, 0, 24, 24, 88, 18, 6, false)
         shader.reset()
         present()
     }

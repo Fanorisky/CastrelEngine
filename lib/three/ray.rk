@@ -94,28 +94,56 @@ class Ray {
         if d[side] < 0 { n[side] = 1 }
         return hitAt(this, first, Vec3(n[0], n[1], n[2]))
     }
-    // A pill: every place within the radius around the line between two points.
+    // Only the half of the sphere beyond the end of the segment is on the surface.
+    private fn capDistance(center: Vec3, outward: Vec3, radius: Float) -> Float {
+        let away = this.origin - center
+        let b = away.dot(this.direction)
+        let root = b * b - (away.dot(away) - radius * radius)
+        if root < 0 { return -1 }
+        let delta = sqrt(root)
+        let projection = away.dot(outward)
+        let along = this.direction.dot(outward)
+        let near = -b - delta
+        if near >= 0 && projection + near * along >= 0 { return near }
+        let far = -b + delta
+        if far >= 0 && projection + far * along >= 0 { return far }
+        return -1
+    }
+    // From inside the capsule, the ray meets the surface on its way out.
     fn capsule(from: Vec3, to: Vec3, radius: Float) -> Hit {
         let axis = to - from
         let away = this.origin - from
         let size = axis.dot(axis)
+        if size == 0 { return this.sphere(from, radius) }
         let along = axis.dot(this.direction)
         let start = axis.dot(away)
         let a = size - along * along
         let b = size * away.dot(this.direction) - start * along
         let c = size * (away.dot(away) - radius * radius) - start * start
         let root = b * b - a * c
-        if a > 1e-12 && root >= 0 {
-            let distance = (-b - sqrt(root)) / a
+        if c == 0 && start >= 0 && start <= size {
+            return hitAt(this, 0, (away - axis * (start / size)).unit())
+        }
+        if a > 1e-12 * size && root >= 0 {
+            let delta = sqrt(root)
+            var distance = (-b - delta) / a
+            if distance < 0 {
+                // Take the far root only from inside. Otherwise we enter through an end first.
+                let offset = away - axis * clamp(start / size, 0, 1)
+                if offset.dot(offset) <= radius * radius { distance = (-b + delta) / a }
+            }
             let place = start + distance * along
-            if distance >= 0 && place > 0 && place < size {
+            if distance >= 0 && place >= 0 && place <= size {
                 return hitAt(this, distance, (this.at(distance) - from - axis * (place / size)).unit())
             }
         }
-        let first = this.sphere(from, radius)
-        let second = this.sphere(to, radius)
-        if !first.found || second.found && second.distance < first.distance { return second }
-        return first
+        let first = this.capDistance(from, -axis, radius)
+        let second = this.capDistance(to, axis, radius)
+        if second >= 0 && (first < 0 || second < first) {
+            return hitAt(this, second, (this.at(second) - to).unit())
+        }
+        if first >= 0 { return hitAt(this, first, (this.at(first) - from).unit()) }
+        return Hit()
     }
     // The mesh of a node, without its children.
     fn node(node: scene.Node3D, limit: Float = FAR) -> Hit { return this.placed(node, node.globalTransform(), limit) }

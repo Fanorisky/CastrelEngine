@@ -48,7 +48,7 @@ A folder named `assets` beside the program lies on top of `game.pak`. Put a chan
 ```json
 {
   "name": "demo",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "assets": { "ogg": true, "png": true, "keep": ["sfx/", "title.png"] }
 }
 ```

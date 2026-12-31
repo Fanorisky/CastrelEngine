@@ -16,7 +16,7 @@ A page can read the data of your game by itself. You write an expression where a
 </column>
 ```
 
-`src/hud.rook`:
+`src/hud.rk`:
 
 ```text
 import panels as panels

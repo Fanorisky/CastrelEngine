@@ -126,7 +126,7 @@ export async function project(title, files, own) {
   const encoder = new TextEncoder()
   let name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'game'
   if (/^\d/.test(name)) name = 'game_' + name
-  const manifest = { name, entry: 'src/main.rook', dependencies: {} }
+  const manifest = { name, entry: 'src/main.rk', dependencies: {} }
   const parts = [['.gitignore', encoder.encode('/out/\n')], ['rook.json', encoder.encode(JSON.stringify(manifest, null, 2) + '\n')]]
   for (const [file, text] of Object.entries(files)) parts.push([(file.endsWith('.rksl') ? 'assets/' : 'src/') + file, encoder.encode(text)])
   for (const [file, bytes] of await used(files, own)) parts.push(['assets/' + file, bytes])
@@ -144,13 +144,26 @@ export async function encode(files) {
   return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
-export const validName = name => /^[\w-]+(\/[\w-]+)*\.(rook|rksl)$/.test(name)
+export const isCode = name => name.endsWith('.rk') || name.endsWith('.rook')
+export const validName = name => /^[\w-]+(\/[\w-]+)*\.(rk|rook|rksl)$/.test(name)
+
+// Older projects and shared links use .rook. Keep both files if the new name is taken.
+function upgrade(files) {
+  if (!files) return
+  for (const name of Object.keys(files)) {
+    const next = name.replace(/\.rook$/, '.rk')
+    if (Object.hasOwn(files, next)) continue
+    files[next] = files[name]
+    delete files[name]
+  }
+}
 
 export async function decode(text) {
   const bytes = Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
   const files = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))))
+  upgrade(files)
   const entries = Object.entries(files)
-  if (typeof files['main.rook'] !== 'string' || entries.some(([name, source]) => !validName(name) || typeof source !== 'string')) {
+  if (typeof files['main.rk'] !== 'string' || entries.some(([name, source]) => !validName(name) || typeof source !== 'string')) {
     throw new Error('Not a program')
   }
   return files
@@ -161,12 +174,16 @@ const storage = 'castrel-playground-programs'
 export function loadPrograms() {
   try {
     const saved = JSON.parse(localStorage.getItem(storage))
-    if (Array.isArray(saved?.programs)) return saved
+    if (Array.isArray(saved?.programs)) {
+      for (const program of saved.programs) upgrade(program.files)
+      return saved
+    }
   } catch {}
   const programs = []
   try {
     const old = JSON.parse(localStorage.getItem('castrel-playground'))
-    if (typeof old?.['main.rook'] === 'string') programs.push({ id: 'p1', name: 'My program', files: old })
+    upgrade(old)
+    if (typeof old?.['main.rk'] === 'string') programs.push({ id: 'p1', name: 'My program', files: old })
   } catch {}
   return { programs, last: programs[0]?.id || '' }
 }

@@ -246,7 +246,7 @@ def compiler():
     run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 3)
     assert "more than 2" in run(rkslc, "cost", shaders / "blur.rksl", "--max-samples", 2, status=1).stderr
 
-    bound = Path("bound.rook")
+    bound = Path("bound.rk")
     bind = (rkslc, "bind", *sorted(shaders.glob("*.rksl")), "--assets", shaders, "-o", bound)
     run(*bind)
     run(*bind, "--check")
@@ -390,7 +390,7 @@ def staged():
 
 
 def sprites(assets):
-    source = repo / "tests/cases/shader.rook"
+    source = repo / "tests/cases/shader.rk"
     run(rook, "build", source, "-o", "shader.rbc")
     run(rook, "build", "shader.rbc", "--native", "-o", "shader")
     images = [frame(command, "gl", assets) for command in
@@ -420,7 +420,7 @@ def sprites(assets):
 
 
 def surfaces(assets):
-    source = repo / "tests/cases/surface_shader.rook"
+    source = repo / "tests/cases/surface_shader.rk"
     command = rook, "run", source
 
     def draw(mode, renderer="gl", **env):
@@ -446,7 +446,7 @@ def surfaces(assets):
 
 
 def stacks(assets):
-    source = repo / "tests/cases/shader_stack.rook"
+    source = repo / "tests/cases/shader_stack.rk"
 
     def draw(mode, renderer="gl", **env):
         return frame((rook, "run", source), renderer, assets, "--", mode, **env)
@@ -483,7 +483,7 @@ def stacks(assets):
 
 
 def kernels(assets):
-    source = repo / "tests/cases/shader_kernel.rook"
+    source = repo / "tests/cases/shader_kernel.rk"
 
     def values(renderer, **env):
         lines = run(rook, "run", source, "--headless", "--renderer", renderer, "--assets", assets, "--",
@@ -508,7 +508,7 @@ def kernels(assets):
 
 
 def compute(assets):
-    source = repo / "tests/cases/shader_compute.rook"
+    source = repo / "tests/cases/shader_compute.rk"
 
     def results(renderer, mode="on", frames=3, **env):
         Path("frame.png").unlink(missing_ok=True)
@@ -579,7 +579,7 @@ def folding(assets):
     code = run(rkslc, assets / "folding.rksl", "--emit", "glsl330", "fragment").stdout
     assert len(re.findall(r"l3_y = \(?-?[\d.e-]+\)?;", code)) > 55, "constants are calculated early"
     Image.new("RGB", (1, 1), (255, 255, 255)).save(assets / "one.png")
-    source = Path("folding.rook")
+    source = Path("folding.rk")
     source.write_text("""import game
 import game.graphics as gfx
 import game.shader as shader
@@ -602,7 +602,7 @@ fn main() {
 
 
 def misuse(assets):
-    path = Path("misuse.rook")
+    path = Path("misuse.rk")
     for code, message in [
         ('shader.load("missing.rksl")', "asset unavailable"),
         ('shader.load("broken.rksl")', "broken.rksl:1:1: expected 'shader'"),
@@ -660,7 +660,7 @@ def misuse(assets):
 
 
 def reload(assets):
-    source = Path("reload.rook")
+    source = Path("reload.rk")
     source.write_text("""import game
 import game.shader as shader
 import game.graphics as gfx

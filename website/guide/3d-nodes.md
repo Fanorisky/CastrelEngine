@@ -73,7 +73,7 @@ fn main() { run(Yard(), 640, 360, "Robots", 2) }
 
 The empty node `arm` is the shoulder. The hand hangs off it, so turning the shoulder swings the hand.
 
-A class that extends `Node3D` can override `update(dt)` with its own behavior. `world.update(dt)` calls it for every active node.
+A class that extends `Node3D` can override `update(dt)` with its own behavior. `world.update(dt)` calls it for every active node. If a node changes parents during the update, it still runs only once.
 
 ## Add and remove
 

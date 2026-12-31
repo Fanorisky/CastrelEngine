@@ -13,7 +13,7 @@ import {
   keymap, lineNumbers, rectangularSelection
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
-import { ask } from './playground.mjs'
+import { ask, isCode } from './playground.mjs'
 
 const common = 'as extends implements struct enum interface trait fn const let var return if else for in while match break continue true false test extends'
 const words = {
@@ -96,7 +96,7 @@ function completion(file) {
     if (!context.explicit && !inside && !dot && word.from === context.pos) return null
     if (!inside && /\d$/.test(before.slice(0, word.from - line.from + 1)) && !dot) return null
     const known = new Map()
-    if (name.endsWith('.rook')) {
+    if (isCode(name)) {
       const items = await ask('language', { method: 'completion', name, text: context.state.doc.toString(), position: place(context.state, context.pos) }).catch(() => null)
       if (context.aborted || !items) return null
       // Other texts than file and key names get the list of all names.
@@ -121,7 +121,7 @@ function completion(file) {
 
 function hover(file) {
   return hoverTooltip(async (view, at) => {
-    if (!file().endsWith('.rook')) return null
+    if (!isCode(file())) return null
     const word = view.state.wordAt(at)
     if (!word) return null
     const found = await ask('language', { method: 'hover', name: file(), text: view.state.doc.toString(), position: place(view.state, at) }).catch(() => null)
@@ -147,7 +147,7 @@ export function createEditor(parent, handlers) {
   let wraps = false
 
   async function format(view) {
-    if (!name.endsWith('.rook')) return true
+    if (!isCode(name)) return true
     const text = view.state.doc.toString()
     const edits = await ask('language', { method: 'formatting', name, text, position: { line: 0, character: 0 } }).catch(() => null)
     if (!edits?.length || view.state.doc.toString() !== text) return true
@@ -161,7 +161,7 @@ export function createEditor(parent, handlers) {
     return true
   }
   async function define(view) {
-    if (!name.endsWith('.rook')) return true
+    if (!isCode(name)) return true
     const found = await ask('language', { method: 'definition', name, text: view.state.doc.toString(), position: place(view.state, view.state.selection.main.head) }).catch(() => null)
     const target = /^file:\/\/\/work\/(.+)$/.exec(found?.uri || '')
     if (target) handlers.define(target[1], found.range.start.line + 1, found.range.start.character + 1)
@@ -192,7 +192,7 @@ export function createEditor(parent, handlers) {
     EditorView.theme({}, { dark: true })
   ]
   const fresh = (id, text) => EditorState.create({ doc: text, extensions: extensions(id.endsWith('.rksl') ? 'rksl' : 'rook') })
-  const view = new EditorView({ parent, state: fresh('main.rook', '') })
+  const view = new EditorView({ parent, state: fresh('main.rk', '') })
   parent.view = view
 
   return {

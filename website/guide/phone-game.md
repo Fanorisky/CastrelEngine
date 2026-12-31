@@ -8,7 +8,7 @@ This page builds a whole phone game: a marble that you tilt over a table to coll
 rook new marbles --game
 ```
 
-Put the rules into a class that draws nothing. It is easy to test, and the screen can change later without breaking it. Replace `marbles/src/main.rook` with this program. The rest of the page explains it.
+Put the rules into a class that draws nothing. It is easy to test, and the screen can change later without breaking it. Replace `marbles/src/main.rk` with this program. The rest of the page explains it.
 
 ```rook
 import game
@@ -222,7 +222,7 @@ Draw a square PNG with 512 pixels, save it as `icon.png` next to `rook.json`, an
 {
   "name": "marbles",
   "version": "1.0.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "android": {
       "id": "com.example.marbles",

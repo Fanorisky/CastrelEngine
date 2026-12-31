@@ -2,7 +2,7 @@
   "name": "castrel_frame",
   "type": "library",
   "version": "1.0.0",
-  "entry": "src/lib.rook",
+  "entry": "src/lib.rk",
   "rook": ">=0.2.0",
   "description": "Game-thread presentation index and fixed timestep",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "skins",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "dependencies": { "panels": "^1.2.0" },
   "assets": { "png": true },
   "platforms": {

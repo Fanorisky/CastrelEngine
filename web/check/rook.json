@@ -1,4 +1,4 @@
 {
   "name": "check",
-  "entry": "src/main.rook"
+  "entry": "src/main.rk"
 }

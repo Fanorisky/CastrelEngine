@@ -15,8 +15,8 @@ class Viewer extends App {
     var last: Vec2 = Vec2()
 
     override fn init() {
-        this.model = this.world.addChild(mesh.load("island.glb"))
-        this.sky.skybox(texture("dusk.png"))
+        this.model = this.world.addChild(mesh.load("hamlet.glb"))
+        this.sky.skybox(texture("evening.png"))
         this.sky.fog = 0
         this.sky.sun = Vec3(-0.5, 0.7, -0.6)
         this.sky.light = 0xffd9b8

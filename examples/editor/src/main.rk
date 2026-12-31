@@ -102,12 +102,12 @@ class Editor extends App {
         this.root.theme.useFont(fonts.load("jetbrains-mono.ttf", 12))
         this.storage = [save.SaveData("castrel-editor", "files")]
         this.storage[0].load()
-        let ship = assets.TextFile("ship.rook.txt").read()
+        let ship = assets.TextFile("ship.rk.txt").read()
         let lines = strings.split(strings.trimEnd(ship) + "\n", "\n")
         let long: [String] = []
         while long.length < 5000 { for line in lines { if long.length < 5000 { long.push(line) } } }
-        this.open("long.rook", strings.join(long, "\n"))
-        this.open("ship.rook", ship)
+        this.open("long.rk", strings.join(long, "\n"))
+        this.open("ship.rk", ship)
         this.open("data.json", "{\n  \"name\": \"editor\",\n  \"lines\": [1, 2.5, true],\n  \"empty\": null\n}\n")
         this.root.add(this.area)
         this.area.changed.connect(fn(document: code.Document) { this.note = ""; this.complete(document) })

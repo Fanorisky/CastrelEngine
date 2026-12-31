@@ -101,7 +101,7 @@ rook add registry:cdb@1.0.0
 ```
 
 ```rook ignore
-// src/data.rook
+// src/data.rk
 import cdb
 
 @generate cdb.types("bestiary.cdb")
@@ -110,7 +110,7 @@ import cdb
 Rook reads the file while it compiles and declares a struct for each sheet, an enum for each list of choices and a constant for each ID. Print the result with `rook expand`.
 
 ```rook ignore
-// src/main.rook
+// src/main.rk
 import core
 import data
 import game

@@ -65,7 +65,7 @@ def decode(files):
     """Decode every file in one run and return its size and pixels or the problem."""
     for i, data in enumerate(files):
         Path(f"assets/{i}.aseprite").write_bytes(data)
-    Path("main.rook").write_text(f'''import core
+    Path("main.rk").write_text(f'''import core
 import encoding
 import fs
 import game
@@ -79,7 +79,7 @@ fn main() {{
         }}
     }}
 }}''')
-    result = subprocess.run([rook, "run", "main.rook", "--headless", "--limit", "1000000000"], text=True,
+    result = subprocess.run([rook, "run", "main.rk", "--headless", "--limit", "1000000000"], text=True,
                             capture_output=True, timeout=100)
     assert result.returncode == 0, result.stderr[-2000:]
     replies = []

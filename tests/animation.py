@@ -252,7 +252,7 @@ def close(actual, expected, where):
 def poses(work):
     times = [("bend", t) for t in (0, .1, .25, .5, .6, 1, 7)] + [("hop", t) for t in (0, .2, .4, 1, 1.2, 1.5, 2)]
     code = "\n    ".join(f'rig.setPose("{clip}", {float(t)})\n    show(rig)' for clip, t in times)
-    source = work / "pose.rook"
+    source = work / "pose.rk"
     source.write_text(POSE.replace("TIMES", code))
     outputs = []
     run(rook, "build", source, "-o", work / "pose.rbc")
@@ -330,7 +330,7 @@ fn main() {
 
 
 def passes(work):
-    source = work / "passes.rook"
+    source = work / "passes.rk"
     source.write_text(PASSES)
     run(rook, "build", source, "-o", work / "passes.rbc")
     run(rook, "build", source, "--native", "-o", work / "passes")
@@ -424,7 +424,7 @@ fn main() {
 
 
 def nearest(work):
-    source = work / "nearest.rook"
+    source = work / "nearest.rk"
     source.write_text(NEAREST)
     run(rook, "run", source, "--headless", "--renderer", "gl")
 
@@ -466,7 +466,7 @@ def reload(work):
     (work / "assets/next.glb").write_bytes(struct.pack("<5I", 0x46546C67, 2, 20 + len(text) + len(rest),
                                                        len(text), 0x4E4F534A) + text + rest)
     (work / "assets/changing.glb").write_bytes(data)
-    source = work / "reload.rook"
+    source = work / "reload.rk"
     source.write_text(RELOAD)
     run(rook, "run", source, "--headless")
 
@@ -477,7 +477,7 @@ def rejects(work):
     def fails(message, code="", **changes):
         glb.save(work / "assets/other.glb", **{k: v for k, v in {**doc, **changes}.items()
                                                if k not in ("asset", "buffers", "bufferViews", "accessors")})
-        source = work / "bad.rook"
+        source = work / "bad.rk"
         source.write_text('import three\nimport three.animation as animation\nfn main() {\nwindow(8, 8, "", 1)\n'
                           'let file = Mesh3DModel()\nfile.load("other.glb")\nlet rig = animation.Rig(file)\n'
                           + code + "\n}\n")
@@ -755,7 +755,7 @@ fn main() {
 def moves(work):
     shaped(work / "assets/shaped.glb")
     for renderer in ("software", "gl"):
-        source = work / "moves.rook"
+        source = work / "moves.rk"
         source.write_text(MOVES.replace("GL", "true" if renderer == "gl" else "false"))
         run(rook, "run", source, "--headless", "--renderer", renderer, "--assets", work / "assets")
 
@@ -763,7 +763,7 @@ def moves(work):
 def damaged(work):
     """Damaged files give an error or a model, but never a crash."""
     files = [(work / "assets" / name).read_bytes() for name in ("rig.glb", "shaped.glb")]
-    source = work / "damaged.rook"
+    source = work / "damaged.rk"
     source.write_text("""import core
 import env
 import fs

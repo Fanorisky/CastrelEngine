@@ -60,12 +60,12 @@ def check(condition, message):
 
 with tempfile.TemporaryDirectory() as folder:
     base = Path(folder)
-    (base / "main.rook").write_text(SOURCE)
+    (base / "main.rk").write_text(SOURCE)
 
     def run(*args, frames=60, own=(), **env):
         values = {key: value for key, value in os.environ.items() if not key.startswith("CASTREL_")}
         result = subprocess.run(
-            [rook, "run", "main.rook", "--renderer", "gl", "--frames", str(frames), *args, "--", *own],
+            [rook, "run", "main.rk", "--renderer", "gl", "--frames", str(frames), *args, "--", *own],
             cwd=base, env=values | env, capture_output=True, text=True, timeout=120)
         check(result.returncode == 0, result.stdout + result.stderr)
         return result

@@ -62,6 +62,6 @@ Browse the [package list](https://fanorisky.github.io/RookLang/packages.html) fr
 rook new effects --lib
 ```
 
-This creates a library with `src/lib.rook`. Another project uses it with `rook add ../effects`. Push it to GitHub to share it with everyone. Packages with C or C++ code are called [plugins](/guide/plugins).
+This creates a library with `src/lib.rk`. Another project uses it with `rook add ../effects`. Push it to GitHub to share it with everyone. Packages with C or C++ code are called [plugins](/guide/plugins).
 
 A library can also write code for its users while their game compiles, as `sync` and `cdb` do. The Rook guide to [generated code](https://fanorisky.github.io/RookLang/documentation/generators.html) shows how.

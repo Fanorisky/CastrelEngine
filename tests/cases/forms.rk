@@ -126,13 +126,28 @@ fn main() {
     b.left.connect(fn(at: Vec2) { log.text += "b" })
     b.clicked.connect(fn(at: Vec2) { log.text += "?" })
 
+    let cancel = pointing.Pointer2D(world)
+    let dragging = cancel.watch(above, ring)
+    dragging.dragStarted.once(fn(at: Vec2) { cancel.forget(above) })
+    dragging.dragMoved.connect(fn(at: Vec2) { assert(false, "moved after forget") })
+    dragging.dropped.connect(fn(at: Vec2) { assert(false, "dropped after forget") })
+
     let root = ui.Root()
     root.place(0, 0, 200, 120)
     let area = ui.TextArea(100, 4, 86, 44)
     root.add(area)
     for tick in 0..40 {
         root.update()
+        cancel.update()
         pointer.update()
+        if tick == 5 {
+            cancel.hovered().clear()
+            assert(cancel.hovered().length == 1 && dragging.held, "grabbed")
+        }
+        if tick == 6 || tick == 8 {
+            assert(cancel.hovered().length == 0 && !dragging.hovered && !dragging.held && !dragging.dragging,
+                   "forget from dragStarted")
+        }
         if tick == 5 { assert(log.text == "BbA!", "hover and click: ${log.text}") }
         if tick == 8 {
             assert(log.text == "BbA!.", "drag: ${log.text}")

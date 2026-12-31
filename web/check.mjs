@@ -16,7 +16,7 @@ const option = (name) => {
 const rook = option('rook');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'castrel-web-check-'));
-const peer = spawn(rook, ['run', path.join(root, 'web/check/server.rook')],
+const peer = spawn(rook, ['run', path.join(root, 'web/check/server.rk')],
   { stdio: ['ignore', 'pipe', 'inherit'] });
 let server, browser;
 try {

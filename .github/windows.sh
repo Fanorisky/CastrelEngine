@@ -16,15 +16,14 @@ cmake --build build -j "$(nproc)"
 test "$(./build/rook.exe host-target)" = "x86_64-windows-gnu"
 export SDL_VIDEO_DRIVER=dummy
 export SDL_AUDIO_DRIVER=dummy
-./build/rook.exe run examples/runner --headless --frames 820 \
-  --input examples/runner/perfect.input --screenshot build/runner.png
-./build/rook.exe build examples/runner -o build/runner.rbc
-./build/castlevm.exe build/runner.rbc --headless --frames 820 \
-  --assets examples/runner/assets --input examples/runner/perfect.input \
-  --screenshot build/runner-vm.png
-./build/rook.exe bundle examples/runner -o build/runner-native
-./build/runner-native/runner --headless --frames 820 \
-  --input examples/runner/perfect.input --screenshot build/runner-native.png
+./build/rook.exe run examples/chess --headless --frames 60 --screenshot build/chess.png
+./build/rook.exe build examples/chess -o build/chess.rbc
+./build/castlevm.exe build/chess.rbc --headless --frames 60 \
+  --assets examples/chess/assets --screenshot build/chess-vm.png
+./build/rook.exe bundle examples/chess -o build/chess-native
+./build/chess-native/chess --headless --frames 60 --screenshot build/chess-native.png
+cmp build/chess.png build/chess-vm.png
+cmp build/chess.png build/chess-native.png
 
 # Save files under a user folder whose name has letters outside ASCII. SDL asks
 # Windows for the folder, so change the registry value and not just APPDATA.
@@ -36,7 +35,7 @@ MSYS2_ARG_CONV_EXCL='*' reg.exe export "$shell_folders" "$saved" /y
 trap 'MSYS2_ARG_CONV_EXCL="*" reg.exe import "$saved"; rm -rf "$work"' EXIT
 MSYS2_ARG_CONV_EXCL='*' reg.exe add "$shell_folders" /v AppData /t REG_EXPAND_SZ \
   /d "$(cygpath -w "$data")" /f
-test "$(./build/rook.exe run tests/cases/save.rook --headless | tr -d '\r')" = ok
+test "$(./build/rook.exe run tests/cases/save.rk --headless | tr -d '\r')" = ok
 ls "$data/Castrel/demo"
 test -s "$data/Castrel/demo/slot_1.json"
 test -s "$data/Castrel/demo/preferences.json"
@@ -44,11 +43,11 @@ test "$(find "$data/Castrel/demo" -type f | wc -l)" = 2
 
 # Run a game with every type of asset from a folder like that.
 mkdir -p "$work/folders/src" "$work/folders/assets"
-echo '{"name": "folders", "version": "1.0.0", "entry": "src/main.rook"}' > "$work/folders/rook.json"
-cp tests/cases/folders.rook "$work/folders/src/main.rook"
+echo '{"name": "folders", "version": "1.0.0", "entry": "src/main.rk"}' > "$work/folders/rook.json"
+cp tests/cases/folders.rk "$work/folders/src/main.rk"
 cp examples/shared/{tiles.png,chime.wav} examples/gpu-scene/assets/cube.obj "$work/folders/assets"
 cp examples/shared/DejaVuSans.ttf "$work/folders/assets/font.ttf"
-cp examples/shared/island.glb "$work/folders/assets/scene.glb"
+cp examples/shared/hamlet.glb "$work/folders/assets/scene.glb"
 cp tests/cases/tone.ogg "$work/folders/assets/nada é.ogg"
 echo '{}' > "$work/folders/assets/data.json"
 ./build/rook.exe bundle "$work/folders" -o "$work/bundle"

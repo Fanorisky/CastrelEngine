@@ -25,7 +25,7 @@ Describe the app in `rook.json`. Every field is optional.
 {
   "name": "my_game",
   "version": "1.2.0",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "android": {
       "id": "com.example.mygame",
@@ -128,7 +128,9 @@ source tarball includes both dependency trees. Android reads CastleVM from
 `deps/RookLang/deps/CastleVM` just like the desktop compiler. To override
 the build, set `ROOK_COMPILER` and `CASTLEVM_SOURCE_ROOT` to matching versions.
 
-Use `arm64-android` with `arm64-v8a` for an ARM device or `x64-android` with `x86_64` for a native x86-64 emulator.
+Build the default Chess APK from the repository root. Use
+`arm64-android` with `arm64-v8a` for an ARM device or `x64-android` with
+`x86_64` for a native x86-64 emulator.
 
 ```sh
 export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
@@ -144,7 +146,15 @@ export CASTREL_ANDROID_ABI=arm64-v8a
 
 To build another project, pass its directory as the first argument.
 
-Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies) and ship the applicable notices.
+```sh
+./android/build.sh examples/lentera
+```
+
+The default APK is staged at
+`/tmp/castrel-android-build/castrel-chess-arm64-v8a.apk`.
+Set `CASTREL_ANDROID_BUILD_DIR` to choose another directory. Before distributing
+an APK, review the [Android third-party notices](../THIRD_PARTY_NOTICES.md#webwasm-and-android-target-build-dependencies)
+and ship the applicable notices.
 
 The script uses NDK `30.0.16248370` when it is installed. Otherwise it prints a
 warning and uses the newest one. Set `CASTREL_NDK_VERSION` to choose a version.
@@ -161,14 +171,16 @@ run this in a separate terminal with `ANDROID_SDK_ROOT` set.
   -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save
 ```
 
-Wait for the launcher to become responsive. Use the serial shown by `adb devices` for the intended emulator.
+Wait for the launcher to become responsive. Install the game and acknowledge
+Android's first full-screen prompt if it appears. Use the serial shown by
+`adb devices` for the intended emulator.
 
 ```sh
 export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
 export ANDROID_SERIAL=emulator-5554
+adb install -r "${CASTREL_ANDROID_BUILD_DIR:-/tmp/castrel-android-build}/castrel-chess-${CASTREL_ANDROID_ABI:-arm64-v8a}.apk"
+adb shell am start -n org.castrel.chess/org.libsdl.app.SDLActivity
 ```
 
-The `android` workflow runs the same check on an x86_64 emulator with an APK built by
+The `android` workflow starts the same game on an x86_64 emulator with an APK built by
 `rook run --target android`.
-
-It checks that a tap changes the palette, opens Home, returns to the same process and verifies that the selected palette and moving preview survive. It checks another tap after the final resume. PNG captures and the app's SDL log go to `--out`. Startup dialogs or an unresponsive system can interrupt the test. Inspect the emulator and run the test again when stable. Increase `--timeout` for slower emulators.

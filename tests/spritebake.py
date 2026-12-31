@@ -86,10 +86,10 @@ with tempfile.TemporaryDirectory(prefix="castrel-bake-") as temp:
     (work / "game/assets").mkdir()
     for name in ("hero.png", "hero.json"):
         shutil.copy(name, "game/assets")
-    Path("game/rook.json").write_text(json.dumps({"name": "sheet", "entry": "src/main.rook", "dependencies": {
+    Path("game/rook.json").write_text(json.dumps({"name": "sheet", "entry": "src/main.rk", "dependencies": {
         "sheets": os.path.relpath(sheets, work / "game")}}))
-    Path("game/src/data.rook").write_text('import sheets\n@generate sheets.json("hero.json")\n')
-    Path("game/src/main.rook").write_text(GAME)
+    Path("game/src/data.rk").write_text('import sheets\n@generate sheets.json("hero.json")\n')
+    Path("game/src/main.rk").write_text(GAME)
     printed = run(rook, "run", "game", "--headless", "--renderer", "software", "--screenshot", "shot.png").stdout.split()
     assert printed[:3] == ["8", "true", "false"], printed
     tag = next(tag for tag in sheet["meta"]["frameTags"] if tag["name"] == "walk_right")

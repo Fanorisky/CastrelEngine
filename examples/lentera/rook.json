@@ -1,6 +1,6 @@
 {
   "name": "lentera",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "android": {
       "label": "Lentera",

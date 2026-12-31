@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- New projects and examples use `.rk`. Existing `.rook` files still work. When both names exist in one folder, imports prefer `.rk`.
+- A node that changes parents during an update no longer runs twice in the same step. This applies to both 2D and 3D.
+- Changing the array from `Node2D.treeOrder()` leaves the children attached.
+- Rays starting inside a capsule hit the surface on the way out. Empty boxes no longer collide with tiles or other boxes.
+- `Pointer2D.forget` clears the target's hover and drag state. A tween can replace its sequence from a callback without skipping the first new tween.
+- Fixed the OpenGL build with Clang 19 and the browser compiler build with Rook 0.5.
+
 ## 0.5.0
 
 ### Interfaces

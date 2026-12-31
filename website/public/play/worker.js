@@ -38,7 +38,7 @@ function place({ FS }, files) {
   FS.chdir('/work/assets')
 }
 
-const located = text => /^(?:\/work\/(?:assets\/)?)?([\w/-]+\.(?:rook|rksl)):(\d+):(\d+): (?:error: )?([^]*)$/.exec(text)
+const located = text => /^(?:\/work\/(?:assets\/)?)?([\w/-]+\.(?:rk|rook|rksl)):(\d+):(\d+): (?:error: )?([^]*)$/.exec(text)
 
 function lines(text) {
   return text.split('\n').filter(Boolean).map(line => {
@@ -92,7 +92,7 @@ const jobs = {
   adopted(compiler, { version }) { compiler.adopted(version) },
   run(compiler, { files, version }) {
     place(compiler, files)
-    const text = compiler.build('/work/main.rook', '/work/game.rbc', version, true)
+    const text = compiler.build('/work/main.rk', '/work/game.rbc', version, true)
     if (!text) return { game: compiler.FS.readFile('/work/game.rbc') }
     const problems = check(compiler, files)
     return { problems: problems.some(p => p.error) ? problems : lines(text) }
@@ -102,7 +102,7 @@ const jobs = {
     place(compiler, files)
     const problems = check(compiler, files)
     if (!version) return { problems }
-    const text = compiler.build('/work/main.rook', '/work/game.rbc', version, false)
+    const text = compiler.build('/work/main.rk', '/work/game.rbc', version, false)
     if (text.startsWith('restart: ')) return { problems, restart: text.slice(9) }
     return { problems, game: text ? undefined : compiler.FS.readFile('/work/game.rbc') }
   },

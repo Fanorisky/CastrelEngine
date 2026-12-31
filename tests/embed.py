@@ -168,7 +168,7 @@ def games():
     for process in Path("/proc").glob("[0-9]*"):
         try:
             words = (process / "cmdline").read_bytes().split(b"\0")
-            if b"demo.rook" in words and b"host.rook" not in words and (process / "cwd").resolve() == Path.cwd():
+            if b"demo.rk" in words and b"host.rk" not in words and (process / "cwd").resolve() == Path.cwd():
                 found.append(process.name)
         except OSError:
             pass
@@ -189,12 +189,12 @@ def same(left, right):
 
 def show(renderer, mode, end, scale):
     # Run alone in a window, for the picture that the tab has to match.
-    alone = [rook, "run", "demo.rook", "--renderer", renderer, "--", mode, "alone.png", scale]
+    alone = [rook, "run", "demo.rk", "--renderer", renderer, "--", mode, "alone.png", scale]
     if mode == "window" and renderer == "gl":
         subprocess.run(alone, check=True, timeout=60, capture_output=True)
     Path("host.input").write_text(replay())
-    command = [rook, "run", "host.rook", "--renderer", renderer, "--input", "host.input", "--",
-               rook, "demo.rook", renderer, mode, end, scale]
+    command = [rook, "run", "host.rk", "--renderer", renderer, "--input", "host.input", "--",
+               rook, "demo.rk", renderer, mode, end, scale]
     host = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if end == "die":
         text = ""
@@ -227,8 +227,8 @@ def show(renderer, mode, end, scale):
 def alone(case):
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder).resolve()
-        (folder / "demo.rook").write_text(GAME)
-        (folder / "host.rook").write_text(HOST)
+        (folder / "demo.rk").write_text(GAME)
+        (folder / "host.rk").write_text(HOST)
         return subprocess.run([sys.executable, Path(__file__).resolve(), rook, vm, *case], cwd=folder, capture_output=True, text=True)
 
 

@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-gltf-") as temp:
     work = Path(temp)
     assets = work / "assets"
     fixture(assets)
-    base = (repo / "tests/cases/gltf.rook").read_text()
+    base = (repo / "tests/cases/gltf.rk").read_text()
     # Keep relative paths anchored to the glTF file, including when the model lives in a subdirectory.
     nested = assets / "models"
     nested.mkdir()
@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-gltf-") as temp:
     (nested / "model.gltf").write_text(json.dumps(doc))
     reference = {}
     for extension in ("glb", "gltf", "nested"):
-        source = work / f"gltf-{extension}.rook"
+        source = work / f"gltf-{extension}.rk"
         name = "models/model.gltf" if extension == "nested" else f"model.{extension}"
         source.write_text(base.replace("model.glb", name), encoding="utf-8")
         rbc, binary = work / "scene.rbc", work / "scene"
@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="castrel-gltf-") as temp:
                 assert pixels == expected == reference.setdefault(renderer, pixels), (extension, renderer, command)
 
     def reject(part, expected):
-        invalid = work / "invalid.rook"
+        invalid = work / "invalid.rk"
         invalid.write_text('fn main() { window(4,4,"",1); meshLoad("models/invalid.gltf") }')
         (nested / "invalid.gltf").write_text(json.dumps(part))
         error = run(rook, "run", invalid, "--headless", "--assets", assets, status=1).stderr

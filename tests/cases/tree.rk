@@ -1,0 +1,68 @@
+import game
+import three.scene as scene
+
+class Player extends Node2D {
+    var destination = Node2D()
+    var walks = 0
+    override fn updateTree(dt: Float) {
+        this.walks += 1
+        super.updateTree(dt)
+    }
+    override fn update(dt: Float) {
+        this.position.x += 60 * dt
+        this.destination.addChild(this)
+    }
+}
+
+class Spawn extends Node2D {
+    var player = Player()
+    override fn update(dt: Float) {
+        if !this.player.attached() { this.addChild(this.player) }
+    }
+}
+
+class Runner extends scene.Node3D {
+    var destination = scene.Node3D()
+    override fn update(dt: Float) {
+        this.position.x += 60 * dt
+        this.destination.addChild(this)
+    }
+}
+
+fn main() {
+    window(32, 32, "tree", 1)
+    for first in [true, false] {
+        let root = Node2D()
+        let spawn = Spawn()
+        let player = spawn.player
+        if first { root.addChild(spawn) }
+        root.addChild(player.destination)
+        if !first { root.addChild(spawn) }
+
+        root.updateTree(1.0 / 60)
+        assert(player.walks == 1 && player.position.x == 1, "spawn and move once")
+        root.updateTree(1.0 / 60)
+        assert(player.walks == 2 && player.position.x == 2, "another step before present")
+        player.destination.active = false
+        root.updateTree(1.0 / 60)
+        assert(player.walks == 2, "inactive parent")
+        player.destination.sortByY = first
+        player.destination.treeOrder().clear()
+        player.destination.addChild(player)
+        assert(player.destination.childCount() == 1 && player.parentNode() == player.destination,
+               "the draw order is a copy")
+
+        let world = scene.Node3D()
+        let source = scene.Node3D()
+        let runner = Runner()
+        if first { world.addChild(source) }
+        world.addChild(runner.destination)
+        if !first { world.addChild(source) }
+        source.addChild(runner)
+        world.updateTree(1.0 / 60)
+        assert(runner.position.x == 1, "changing parents in 3D")
+        world.updateTree(1.0 / 60)
+        assert(runner.position.x == 2, "next 3D step")
+    }
+    print("ok")
+}

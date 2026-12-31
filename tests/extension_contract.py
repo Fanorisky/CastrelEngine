@@ -83,7 +83,7 @@ def split_parameters(parameters: str) -> list[str]:
 
 def rook_externals(rook_lib: Path) -> dict[str, tuple[str, str, dict[str, str], str]]:
     declarations: dict[str, tuple[str, str, dict[str, str], str]] = {}
-    for path in sorted(rook_lib.rglob("*.rook")):
+    for path in sorted(rook_lib.rglob("*.rk")):
         source = path.read_text(encoding="utf-8")
         # The public library declarations are line comments only. Removing
         # them keeps a commented example from being treated as an ABI entry.

@@ -22,7 +22,7 @@ fn main() {
 }
 ```
 
-`Box(x, y, w, h)` starts at its top-left corner. Boxes that only share an edge do not overlap, so a player can stand exactly on a floor.
+`Box(x, y, w, h)` starts at its top-left corner. Boxes that only share an edge do not overlap, so a player can stand exactly on a floor. A box with zero or negative width or height overlaps nothing, even inside a solid tile.
 
 Make the box a little smaller than the picture. Hits then feel fair.
 

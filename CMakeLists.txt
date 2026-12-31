@@ -95,7 +95,7 @@ set(ROOK_PRODUCT_TITLE "Castrel Engine")
 set(ROOK_PRODUCT_VERSION ${PROJECT_VERSION})
 set(ROOK_PRODUCT_SITE "https://fanorisky.github.io/CastrelEngine/guide/installation.html")
 set(ROOK_INSTALLER "${PROJECT_SOURCE_DIR}/tools/install")
-set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rook")
+set(ROOK_GAME_TEMPLATE "${PROJECT_SOURCE_DIR}/templates/game.rk")
 if(WIN32)
     set(ROOK_EXTRA_NATIVE_FLAGS -lSDL3 -lpng16 -lz -lopengl32 ${audio_libraries} -ljpeg -lfreetype
         -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32
@@ -121,8 +121,8 @@ install(TARGETS castrel_platform EXPORT CastrelEngineTargets)
 install(EXPORT CastrelEngineTargets NAMESPACE CastrelEngine:: DESTINATION "${castrel_cmake_dir}")
 install(FILES "${PROJECT_BINARY_DIR}/CastrelEngineConfig.cmake"
               "${PROJECT_BINARY_DIR}/CastrelEngineConfigVersion.cmake" DESTINATION "${castrel_cmake_dir}")
-install(DIRECTORY lib/ DESTINATION "${CMAKE_INSTALL_DATADIR}/rook" FILES_MATCHING PATTERN "*.rook")
-install(FILES templates/game.rook DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-templates")
+install(DIRECTORY lib/ DESTINATION "${CMAKE_INSTALL_DATADIR}/rook" FILES_MATCHING PATTERN "*.rk" PATTERN "*.rook")
+install(FILES templates/game.rk DESTINATION "${CMAKE_INSTALL_DATADIR}/rook-templates")
 install(FILES extensions/frame/native/castrel/frame.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/castrel")
 install(DIRECTORY extensions/frame DESTINATION extensions)
 

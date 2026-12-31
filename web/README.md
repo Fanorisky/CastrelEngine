@@ -27,7 +27,7 @@ Both settings in `rook.json` are optional.
 ```json
 {
   "name": "my_game",
-  "entry": "src/main.rook",
+  "entry": "src/main.rk",
   "platforms": {
     "web": { "title": "My Game", "icon": "icon.png" }
   }
@@ -49,7 +49,7 @@ environment variable of the same name to use it directly.
 
 ## Tools for building from source
 
-- Native `rook` compiler (from a desktop CastrelEngine build) to compile `.rook` projects into `.rbc` bytecode.
+- Native `rook` compiler (from a desktop CastrelEngine build) to compile `.rk` projects into `.rbc` bytecode.
 - Emscripten SDK (`emcmake`, `emcc`, `em++`) with ports `sdl3`, `libpng`, `libjpeg`, `freetype`, `zlib`, `ogg`, `vorbis`.
   `source tools/emsdk.sh DIRECTORY` installs the tested version.
 - `nlohmann/json` headers (e.g. `/usr/include/nlohmann/json.hpp`).
@@ -65,8 +65,11 @@ For a custom build set `ROOK_BIN` and `CASTLEVM_DIR` to matching versions.
 ## Build from source
 
 ```bash
+# Default: builds examples/chess into /tmp/castrel-web-build/dist/
 ./web/build.sh
 
+# Or build any other Castrel Rook game (e.g., examples/lentera):
+./web/build.sh examples/lentera
 ```
 
 The build runs in `/tmp/castrel-web-build` (override with `BUILD_DIR=...`) and emits a self-contained web bundle in `$BUILD_DIR/dist/`:
@@ -107,7 +110,11 @@ python3 -m http.server 8080 --directory /tmp/castrel-web-build/dist
 
 ## Headless Browser Verification
 
-`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after real keyboard input (`Enter`, `ArrowRight`, `Space`), verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot. `--compat` tests the build for older browsers and `--phone` an emulated phone screen.
+```bash
+node ./web/verify.mjs --dist /tmp/castrel-web-build/dist --screenshot /tmp/castrel-web-build/game.png
+```
+
+`verify.mjs` serves the bundle locally, launches headless Chromium with WebGL2 enabled, asserts zero `console.error` / `pageerror` events, checks that the WebGL2 renderer and game loop are actively ticking, reads back WebGL2 framebuffer pixels before and after a real key press, verifies non-blank multi-color rendering and visual response to input, and captures a full-window screenshot. `--compat` tests the build for older browsers and `--phone` an emulated phone screen.
 
 To check the number of updates per draw, build the probe with the SDK under test. Use Chromium
 with JSPI support so the test can check both web runtimes. It supplies display timestamps

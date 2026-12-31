@@ -99,4 +99,4 @@ fn main() { run(Intro(), 320, 180, "Intro", 3) }
 
 Update the timeline only. It updates its tweens itself.
 
-`Sequence` and `Parallel` are simpler. They play a list of tweens in a row or at once, without pauses and callbacks. For sequences with conditions and loops, write a [coroutine](/guide/timers#write-a-sequence).
+`Sequence` and `Parallel` are simpler. They play a list of tweens in a row or at once, without separate pauses or callback stages. If a tween callback clears a `Sequence` and adds new tweens, they start on the next update. For sequences with conditions and loops, write a [coroutine](/guide/timers#write-a-sequence).

@@ -62,7 +62,7 @@ def check_links(doc, text):
 
 
 def execute_example(doc, line, code, folder):
-    source = folder / f"{doc.stem}-{line}.rook"
+    source = folder / f"{doc.stem}-{line}.rk"
     source.write_text(code, encoding="utf-8")
     if re.search(r"^fn main\(", code, re.M):
         args = ["run", source, "--headless"]
