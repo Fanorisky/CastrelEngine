@@ -755,6 +755,10 @@ void Device::beginUI(int w, int h, bool window) {
     worldHeight = high;
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, canvasName());
     state.toggle(GL_SCISSOR_TEST, false);
+#ifdef __EMSCRIPTEN__
+    // Chromium can defer the implicit clear of a discarded back buffer until the first UI draw.
+    if (direct) glClear(GL_COLOR_BUFFER_BIT);
+#endif
     const bool smoothWorld = wide != width || high != height;
     glBlitFramebuffer(0, 0, wide, high, 0, 0, w, h, GL_COLOR_BUFFER_BIT,
                       smoothWorld ? GL_LINEAR : GL_NEAREST);

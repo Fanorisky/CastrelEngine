@@ -64,6 +64,18 @@ try {
       assert.equal(calls.allocations, 0, 'reuse buffers between frames')
       assert.equal(calls.readPixels, 0, 'leave UI pixels on the GPU')
       assert.equal(calls.width, 0, 'analytic curves work without multisampling')
+      // Read once in the test, before the browser discards the drawing buffer.
+      const background = await page.evaluate(() => new Promise(resolve => {
+        const report = Module.onCastrelFrame
+        Module.onCastrelFrame = info => {
+          Module.onCastrelFrame = report
+          report(info)
+          const pixel = document.createElement('canvas').getContext('2d')
+          pixel.drawImage(Module.canvas, 4, 4, 1, 1, 0, 0, 1, 1)
+          resolve(Array.from(pixel.getImageData(0, 0, 1, 1).data))
+        }
+      }))
+      assert.deepEqual(background, [24, 32, 51, 255], 'keep the world under the UI')
     }
     if (game === 'passes') assert.equal(calls.readPixels, 0, 'color the passes on the GPU')
     if (game === 'decals') assert.equal(calls.getError, 0, 'avoid blocking mesh upload checks')
