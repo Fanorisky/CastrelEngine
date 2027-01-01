@@ -6,6 +6,7 @@
 - `gfx.smoothUI(true)` also gives icons and other small paths the fine edges of letters.
 - Added a guide and a live sample that compare `gfx.sharp`, `gfx.antialias` and `uiSharpness`.
 - An APK can carry the Rook compiler with `"compiler": true` under `platforms.android`. An editor in it can check, run and debug projects on the phone.
+- The Android permission `WRITE_EXTERNAL_STORAGE` also reaches the shared files of Android 10.
 - Buttons and other controls of `game.ui` react to a finger when it goes up, so sliding away cancels the press. The mouse still clicks at once.
 - `game.embed` works on Android, including shared textures. The fingers on the picture arrive in the game.
 

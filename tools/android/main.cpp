@@ -796,6 +796,10 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
         throw std::runtime_error("a package with the compiler is an .apk without Gradle");
     // Android starts programs only from files on the disk.
     if (config.compiler) replace(manifest, "<application", "<application android:extractNativeLibs=\"true\"");
+    // Android 10 hides shared files from programs without this. Later versions ignore it.
+    for (auto& item : config.permissions)
+        if (item == "android.permission.WRITE_EXTERNAL_STORAGE")
+            replace(manifest, "<application", "<application android:requestLegacyExternalStorage=\"true\"");
     // Gradle takes the name from its own settings.
     if (!gradle) replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
     replace(manifest, "org.libsdl.app.SDLActivity", config.activity());

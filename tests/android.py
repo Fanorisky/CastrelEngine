@@ -260,7 +260,7 @@ def main(root):
     # Every setting.
     config = {"id": "com.example.demo", "label": "Tom & Jerry's", "versionName": "2.0",
               "versionCode": 7, "orientation": "portrait", "icon": "icon.png",
-              "permissions": ["INTERNET", "com.example.CUSTOM"], "abis": ["arm64-v8a"]}
+              "permissions": ["INTERNET", "WRITE_EXTERNAL_STORAGE", "com.example.CUSTOM"], "abis": ["arm64-v8a"]}
     release = {"CASTREL_ANDROID_KEYSTORE": str(root / "my.keystore"),
                "CASTREL_ANDROID_KEYSTORE_PASSWORD": "s3cret", "CASTREL_ANDROID_KEY_ALIAS": "me"}
     assert "keystore not found" in run("build", config, code=1, env=release, release=True)
@@ -282,6 +282,7 @@ def main(root):
         manifest = apk.read("AndroidManifest.xml").decode()
         assert 'package="com.example.demo"' in manifest and "sensorPortrait" in manifest
         assert "android.permission.INTERNET" in manifest and "com.example.CUSTOM" in manifest
+        assert 'requestLegacyExternalStorage="true"' in manifest
         assert "Tom &amp; Jerry\\'s" in apk.read("res/values/strings.xml").decode()
         assert apk.read("res/mipmap-xxxhdpi/ic_launcher.png") == PNG
         assert "res/mipmap-hdpi/ic_launcher.png" not in apk.namelist()
