@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 
 namespace castrel {
@@ -374,6 +375,107 @@ bool inPath(std::span<const double> commands, Point2 at) {
     }
     return result;
 }
+bool Canvas::stamp(std::span<const double> commands, double thickness, std::span<const Point2> points,
+                   uint32_t rgb, double alpha) {
+    constexpr int largest = 128, side = 512, places = 4;
+    constexpr size_t most = 8;
+    const auto& t = state.transform;
+    if (!gpu || !uiPixels || !curves || state.shader || t.b || t.c) return false;
+    const double across = double(gpu->wide) / gpu->width, down = double(gpu->high) / gpu->height;
+    // Shapes may start at a quarter of a pixel, so that a moving one needs few pictures.
+    const auto split = [](double at, double& rest) {
+        const double quarter = std::round(at * places);
+        const double whole = std::floor(quarter / places);
+        rest = quarter / places - whole;
+        return whole;
+    };
+    double restX = 0, restY = 0;
+    const double wholeX = split((t.x - cameraX) * across, restX),
+                 wholeY = split((t.y - cameraY) * down, restY);
+    std::vector<double> key(commands.begin(), commands.end());
+    key.insert(key.end(), {thickness, t.a * across, t.d * down, restX, restY});
+    auto known = stamps.find(key);
+    if (known == stamps.end()) {
+        std::vector<Point2> fine;
+        fine.reserve(points.size());
+        double left = 1e30, top = 1e30, right = -1e30, bottom = -1e30;
+        for (const auto p : points) {
+            const Point2 at{p.x * t.a * across + restX, p.y * t.d * down + restY};
+            left = std::min(left, at.x), right = std::max(right, at.x);
+            top = std::min(top, at.y), bottom = std::max(bottom, at.y);
+            fine.push_back(at);
+        }
+        left = std::floor(left), top = std::floor(top);
+        if (!(right - left <= largest && bottom - top <= largest)) return false;
+        const int w = std::max(1, int(std::ceil(right - left))), h = std::max(1, int(std::ceil(bottom - top)));
+        const int grain = std::max(w, h) <= 48 ? 16 : 8;
+        // Pieces that overlap count once.
+        std::vector<uint8_t> inside(size_t(w * grain) * size_t(h * grain));
+        for (size_t i = 0; i + 2 < fine.size(); i += 3) {
+            const auto *corners = &fine[i];
+            const double low = std::min({corners[0].y, corners[1].y, corners[2].y}),
+                         high = std::max({corners[0].y, corners[1].y, corners[2].y});
+            const int first = std::max(0, int(std::ceil((low - top) * grain - 0.5))),
+                      last = std::min(h * grain, int(std::ceil((high - top) * grain - 0.5)));
+            for (int row = first; row < last; ++row) {
+                const double y = top + (row + 0.5) / grain;
+                double from = 1e30, to = -1e30;
+                for (size_t j = 0; j < 3; ++j) {
+                    const auto a = corners[j], b = corners[(j + 1) % 3];
+                    if ((a.y > y) == (b.y > y)) continue;
+                    const double x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+                    from = std::min(from, x), to = std::max(to, x);
+                }
+                const int begin = std::max(0, int(std::ceil((from - left) * grain - 0.5))),
+                          end = std::min(w * grain, int(std::ceil((to - left) * grain - 0.5)));
+                if (begin < end) std::fill_n(&inside[size_t(row) * size_t(w * grain) + size_t(begin)], end - begin, uint8_t(1));
+            }
+        }
+        const auto fits = [&](Sheet& sheet) {
+            if (sheet.x + w + 1 > side) sheet.x = 1, sheet.y += sheet.row + 1, sheet.row = 0;
+            return sheet.y + h + 1 <= side;
+        };
+        if (sheets.empty() || !fits(sheets.back())) {
+            if (sheets.size() == most) {
+                for (const auto& sheet : sheets)
+                    release(sheet.image);
+                sheets.clear();
+                stamps.clear();
+            }
+            Sheet sheet;
+            sheet.picture.width = sheet.picture.height = side;
+            sheet.picture.pixels.resize(size_t(side) * side * 4);
+            sheet.image = upload(sheet.picture);
+            sheets.push_back(std::move(sheet));
+        }
+        auto& sheet = sheets.back();
+        const SDL_Rect place{sheet.x, sheet.y, w, h};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                int covered = 0;
+                for (int row = 0; row < grain; ++row) {
+                    const auto* from = &inside[size_t(y * grain + row) * size_t(w * grain) + size_t(x * grain)];
+                    covered += std::accumulate(from, from + grain, 0);
+                }
+                auto* out = &sheet.picture.pixels[(size_t(place.y + y) * side + size_t(place.x + x)) * 4];
+                out[0] = out[1] = out[2] = 255;
+                out[3] = uint8_t((covered * 255 + grain * grain / 2) / (grain * grain));
+            }
+        sheet.x += w + 1;
+        sheet.row = std::max(sheet.row, h);
+        update(sheet.image, sheet.picture, place);
+        known = stamps.emplace(std::move(key), Stamp{sheets.size() - 1, place, int(left), int(top)}).first;
+    }
+    const auto& found = known->second;
+    const auto own = std::exchange(state.transform, {});
+    const double x = std::exchange(cameraX, 0), y = std::exchange(cameraY, 0);
+    sprite(sheets[found.page].image, found.place, (wholeX + found.left) / across, (wholeY + found.top) / down,
+           found.place.w / across, found.place.h / down, 0, 0, 0, false, false, rgb, alpha, true);
+    state.transform = own;
+    cameraX = x;
+    cameraY = y;
+    return true;
+}
 void Canvas::path(std::span<const double> commands, double thickness, uint32_t rgb, double alpha,
                   std::span<const double> paint) {
     const auto& t = state.transform;
@@ -386,6 +488,7 @@ void Canvas::path(std::span<const double> commands, double thickness, uint32_t r
     else
         inside(outlines, points);
     if (points.empty()) return;
+    if (paint.empty() && stamp(commands, thickness, points, rgb, alpha)) return;
     const auto ink = tint(rgb, alpha);
     buffer.clear();
     if (paint.empty()) {

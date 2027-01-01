@@ -58,6 +58,11 @@ def ui_pixels():
             # A hairline survives rounding. Turning alignment off leaves it between pixels.
             assert [x for x in range(160, 230) if image.getpixel((x, 160)) == (0, 255, 255)] == [181]
             assert any(17 < v < 255 for v, _, _ in image.crop((18, 132, 78, 192)).getdata())
+            # Small paths have as many shades as letters, and overlaps count once.
+            cross = list(image.crop((252, 132, 324, 204)).getdata())
+            assert all(abs(r + b - 255) <= 2 and g < 2 for r, g, b in cross)
+            assert len({r for r, _, _ in cross}) > 20
+            assert image.getpixel((288, 162)) == (255, 0, 0)
             assert stats["readbacks"] == 1
             os.environ["CASTREL_LOSE_CONTEXT"] = "5"
             try:

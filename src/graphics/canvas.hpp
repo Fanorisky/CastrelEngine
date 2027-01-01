@@ -1,6 +1,7 @@
 #pragma once
 #include "blocks.hpp"
 #include "layers.hpp"
+#include <map>
 #include <optional>
 #include <cmath>
 #include <memory>
@@ -68,6 +69,21 @@ class Canvas {
     float edgeOfLetters = 0;
     uint64_t gradientClock = 0;
     int64_t gradient(bool round, std::span<const double> stops);
+    // Small shapes of smooth interfaces, drawn once with fine edges and kept like letters.
+    struct Stamp {
+        size_t page = 0;
+        SDL_Rect place{};
+        int left = 0, top = 0;
+    };
+    struct Sheet {
+        Bitmap picture;
+        int64_t image = 0;
+        int x = 1, y = 1, row = 0;
+    };
+    std::vector<Sheet> sheets;
+    std::map<std::vector<double>, Stamp> stamps;
+    bool stamp(std::span<const double> commands, double thickness, std::span<const Point2> points,
+               uint32_t rgb, double alpha);
     // What fills a shape: texture coordinates for each place, and where to look them up.
     struct Fill {
         int kind;

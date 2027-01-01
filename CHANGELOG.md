@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added Chess, a game for two players on one screen with complete rules. It also runs on the website.
+- `gfx.smoothUI(true)` also gives icons and other small paths the fine edges of letters.
 - Added a guide and a live sample that compare `gfx.sharp`, `gfx.antialias` and `uiSharpness`.
 
 ## 0.6.0
@@ -241,6 +242,7 @@
   to type. Released games ignore both.
 - `rook run --target android` no longer says that the game was closed when a slow phone misses one
   question about it.
+- Lentera has values to tune.
 - `"assets": { "ogg": true, "png": true }` in `rook.json` stores sounds as Ogg Vorbis and compresses
   pictures without loss in releases. File names stay the same, and `keep` lists exceptions.
 - Releases end with a report of the largest assets and of assets that no code names.
@@ -258,7 +260,9 @@
 - Gust is a new painted 2D example game: draw the wind and carry a seed across a dry valley.
 - Mercusuar is a new 3D example game: guide ships through a storm with the lamp of a lighthouse.
 - Swarm circles the pointer in color and draws light trails in browsers.
-- The website has new guides for phone games, Google Play, Java and Kotlin, networking, multiplayer, languages, level editors, pathfinding and 2D light, plus recipes and references for all commands and `rook.json`.
+- The website has new guides for phone games, Google Play, Java and Kotlin, networking,
+  multiplayer, languages, level editors, pathfinding and 2D light, plus recipes and references
+  for all commands and `rook.json`. Lentera and Swarm run in the browser.
 - Ask where a game runs with `system.platform()`, `system.mobile()` and `system.languages()`, and
   what the player holds with `input.lastDevice()`.
 - `system.openUrl()` shows a web page, and `input.rumble()` shakes a gamepad.
@@ -339,7 +343,7 @@
 - Let the page run while a browser game waits with `await` outside its game loop.
 - Read text files with `assets.readText`, and replace all cells of a `TileLayer`
   with `load`.
-- It uses the new packages `tilemaps`, `grid`, `locale` and `netplay`.
+- Add the packages `tilemaps`, `grid`, `locale` and `netplay`.
 - Use Rook 0.2.3 with hash maps, sets, sorting, and modules for text, math, dates,
   encoding and digests.
 
@@ -379,7 +383,8 @@
 - Save games on Windows when the user folder has letters outside the system code
   page, such as `C:\Users\José`.
 - Load sounds and music on Windows from folders and files with such letters.
-- Add the `"expand"` scale mode, which grows the canvas to fill a window of any shape.
+- Add the `"expand"` scale mode, which grows the canvas to fill a window of any
+  shape.
 - Draw UI text at whole pixels. Labels inside buttons, tabs and text fields could
   lose a row of pixels.
 - Stop `Emitter3D` from failing when a particle shrinks almost to zero.
@@ -427,9 +432,8 @@
 - Keep the asset API compatible with the new `async` keyword.
 - Exercise OpenGL through EGL on CI and check GitHub private reporting before releases.
 - Include public constructors in the API reference and support qualified searches.
-- Reset held input and frame timing through SDL lifecycle callbacks.
-
-- Three quarters of the panorama used to be black.
+- Reset held input and frame timing through SDL lifecycle callbacks. Restore the
+  Android presentation surface on resume and test it on an emulator.
 
 ## 0.1.1
 
@@ -460,7 +464,7 @@ Version 0.1.1 expands Castrel's Rook game API across input, lifecycle, 2D, UI, a
 - Reduce the software 3D rasterizer's per-pixel edge work while preserving exact baseline PNG output. Measure native and VM game replays against identical seeded frame inputs.
 - Upload changed font glyph regions instead of the full atlas on every text edit.
 - Reuse CastleVM frame storage for nested game calls.
-- Preserve upstream source pins and include the DejaVu font license with the two demos that ship the font.
+- Preserve upstream source pins and include the DejaVu font license with the demos that ship the font.
 
 ## 0.1.0
 
@@ -478,5 +482,4 @@ Castrel Engine provides a Linux game SDK with a Rook compiler, a game-enabled Ca
 
 - Create a game with `rook new demo --game`, test it in isolation, and package a native executable with assets.
 - Replay recorded input without a display and export the final canvas as a PNG.
-- The SDK includes native builds of all three.
 - Render a scene from a [C++ application](examples/host) using the installed CMake packages.

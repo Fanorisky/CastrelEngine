@@ -46,6 +46,11 @@ class Overlay extends Scene {
         gfx.smoothUI(true)
         gfx.disk(16, 54, 10, gfx.Color(0xffffff))
         gfx.rectangle(60.25, 50, 0.05, 15, gfx.Color(0x00ffff))
+        // Two strokes that cross, moved and enlarged, in red over blue.
+        gfx.rectangle(84, 44, 24, 24, gfx.Color(0x0000ff))
+        gfx.transform(86, 46, 0, 2, 2)
+        gfx.Path().moveTo(1, 1).lineTo(9, 6.3).moveTo(9, 1).lineTo(1, 6.3).stroke(1, gfx.Color(0xff0000))
+        gfx.pop()
         gfx.snapUI(false)
         gfx.rectangle(70.25, 50, 0.05, 15, gfx.Color(0x00ffff))
     }

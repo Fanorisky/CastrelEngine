@@ -83,7 +83,7 @@ Both parts are needed: `uiSharpness` gives `drawUI()` its own resolution, and ha
 
 A separate UI is at least as large as the logical canvas and the rendered world. Software uses the canvas for both. For small letters, load a font file. Enlarging the built-in pixel font preserves its blocks.
 
-Finish render targets, filters and transforms before entering a separate UI. Castrel aligns static text, icons, rectangles and straight horizontal or vertical lines to physical pixels. Transforms can still move between pixels. For animation that changes the coordinates directly, call `gfx.snapUI(false)` before drawing it. Turn it back on with `gfx.snapUI(true)`. `gfx.smoothUI(true)` smooths upright rounded rectangles and disks without MSAA. It can cost more on small canvases. Each separate UI frame starts with alignment on and smooth curves off.
+Finish render targets, filters and transforms before entering a separate UI. Castrel aligns static text, icons, rectangles and straight horizontal or vertical lines to physical pixels. Transforms can still move between pixels. For animation that changes the coordinates directly, call `gfx.snapUI(false)` before drawing it. Turn it back on with `gfx.snapUI(true)`. `gfx.smoothUI(true)` smooths upright rounded rectangles, disks and small paths without MSAA. Use it for icons. A filled or stroked [path](/guide/drawing) up to 128 screen pixels wide gets edges as fine as letters, unless it is rotated or has a gradient. Castrel draws it once and keeps the picture. It can cost more on small canvases. Each separate UI frame starts with alignment on and smooth curves off.
 
 ## Reusing layout and painted panels
 

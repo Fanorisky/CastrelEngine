@@ -113,6 +113,7 @@ fn antialias(samples: Int = 4) { castrelSharpen(0, samples) }
 fn sharpness() -> Float { return castrelSharpness() }
 // Inside a separate UI. Reset to true and false respectively on each new frame.
 fn snapUI(enabled: Bool) { castrelSnapUI(enabled) }
+// Fine edges for upright rounded boxes, disks and paths up to 128 pixels wide, such as icons.
 fn smoothUI(enabled: Bool) { castrelSmoothUI(enabled) }
 fn rectangle(x: Float, y: Float, w: Float, h: Float, color: Color) {
     castrelRect(x, y, w, h, 0, color.rgb, color.alpha)
