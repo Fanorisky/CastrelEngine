@@ -18,6 +18,9 @@
 </p>
 
 <p align="center">
+  <a href="examples/lentera"><img src="docs/media/lentera.webp" width="31%" alt="A small figure with a glowing lantern in a dark cave"></a>
+  <a href="examples/gust"><img src="docs/media/gust.webp" width="31%" alt="A dandelion seed above painted hills"></a>
+  <a href="examples/mercusuar"><img src="docs/media/mercusuar.webp" width="31%" alt="A lighthouse that sweeps its beam over a bay at night"></a>
 </p>
 
 Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, input, UI, audio, assets, and save data. Develop in Rook source or CastleVM bytecode, then make optimized native builds with the same game API. It draws with OpenGL or in software, also without a display.
@@ -68,9 +71,10 @@ cd CastrelEngine
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 2
 export PATH="$PWD/build:$PATH"
+rook run examples/lentera
 ```
 
-Press **Enter** to start. Use **Left** and **Right** to move, then press **Space** to jump. On a machine without a display, use the [headless replay](#run-a-headless-replay).
+Use the arrow keys to move and **Space** to jump. On a machine without a display, use the [headless replay](#run-a-headless-replay).
 
 After pulling updates, run `git submodule update --init --recursive` and rebuild with `cmake --build build -j 2`.
 
@@ -83,7 +87,7 @@ web runtime builds browser games with `rook build --target web`. See
 
 ## Windows
 
-Use the UCRT64 terminal in MSYS2. Follow the [Windows setup instructions](https://fanorisky.github.io/CastrelEngine/guide/installation.html#windows-source-build) to install the compiler, libraries and nlohmann/json headers.
+Use the UCRT64 terminal in MSYS2. Follow the [Windows setup instructions](https://fanorisky.github.io/CastrelEngine/guide/installation.html#windows-source-build) to install the compiler, libraries and nlohmann/json headers. In the same terminal, build Castrel and render a picture of Chess.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
@@ -92,6 +96,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
 cmake --build build -j 2
 export PATH="$PWD/build:$PATH"
+rook run examples/chess --headless --frames 4 --screenshot build/chess.png
 ```
 
 ## Create a game
@@ -117,24 +122,28 @@ Native builds default to `-O2`. Try `rook bundle demo -O3 --lto -o dist/tuned` w
 | [Gust](examples/gust) | `rook run examples/gust` | A painted 2D game with wind drawn by finger and thousands of grass blades |
 | [Mercusuar](examples/mercusuar) | `rook run examples/mercusuar` | A 3D lighthouse game with baked light, a stormy sea and a beam in the mist |
 | [Lentera](examples/lentera) | `rook run examples/lentera` | 2D light with soft shadows, water, mist and heat, tuned for cheap phones |
+| [Chess](examples/chess) | `rook run examples/chess` | Chess for two on one screen, with complete rules checked against known move counts |
 | [Pinfall](docs/plugins.md) | `rook run examples/physics --offline --frozen --trust-plugins` | Box2D simulation, SQLite transactions and mathx with a versioned frame adapter |
 | [Bridge](examples/bridge) | `rook run examples/bridge --target android` | Java code of a game that shares text and shows a notification |
 | [GPU Scene](examples/gpu-scene.rk) | `rook run examples/gpu-scene.rk --assets examples/gpu-scene/assets` | OBJ loading, scene lighting, and instanced mesh rendering |
 | [glTF fixtures](tests/gltf.py) | `ctest --test-dir build -R gltf_api` | Static glTF 2.0 and GLB import on both renderers and all language targets |
 
-Drag with the primary mouse button to look around. **Space** pauses automatic orbit. **F** enables OpenGL post-processing.
-
 ## Choose a renderer
 
-Windowed games try OpenGL automatically. Headless runs default to the software renderer, which is helpful for repeatable captures. The 3D software preview supports depth, textures, lighting, and fog. GPU post-processing, shadow maps, and extra PBR texture maps require OpenGL. See the [renderer guide](docs/game.md#renderer-selection) for offscreen OpenGL setup.
+Run `rook run examples/mercusuar --renderer gl --render-stats` to request OpenGL 3.3 Core and print the driver and draw counts. Windowed games try OpenGL automatically. Headless runs default to the software renderer, which is helpful for repeatable captures. The 3D software preview supports depth, textures, lighting, and fog. GPU post-processing, shadow maps, and extra PBR texture maps require OpenGL. See the [renderer guide](docs/game.md#renderer-selection) for offscreen OpenGL setup.
 
 ## Run a headless replay
+
+```sh
+rook run examples/lentera --headless --renderer gl --frames 300 \
+  --input examples/lentera/clear.input --screenshot build/lentera.png
+```
 
 The PNG contains the final frame at the logical resolution.
 
 ## Test and integrate
 
-Run `ctest --test-dir build --output-on-failure -j 2` to test the runtime and compare source, bytecode, optimized native, and checked native executions. Graphics suites capture both software and OpenGL output. They run with virtual displays or headless drivers, without a physical display or speakers. See the [measured game replay results](docs/performance.md) for the 0.1.0 and 0.1.1 comparison.
+Run `ctest --test-dir build --output-on-failure -j 2` to test the runtime and compare source, bytecode, optimized native, and checked native executions. Graphics suites capture both software and OpenGL output. They run with virtual displays or headless drivers, without a physical display or speakers. See the [performance measurements](docs/performance.md) for times per frame.
 
 For embedding, the [C++ host](examples/host) renders bytecode using the installed SDK. See the [development guide](CONTRIBUTING.md) for dependency pins, sanitizers, and packaging.
 

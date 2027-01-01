@@ -1,0 +1,376 @@
+import game
+import game.graphics as gfx
+import game.text as type
+import board
+
+const LIGHT = 0xe9dcc3
+const DARK = 0x8a6248
+const INK = 0xf3ead9
+const DIM = 0xa99c8a
+const GROUND = 0x1d1815
+const CARD = 0x2b2420
+const ACCENT = 0xe2a33c
+const HELD = 0x6fa35a
+const HINT = 0x2f4a25
+
+const NEW_GAME = 1
+const UNDO = 2
+const TURN = 3
+const PROMOTE = 4
+
+class Region {
+    var box: Box
+    var action: Int
+    var value: Int
+    constructor(box: Box, action: Int, value: Int) {
+        this.box = box
+        this.action = action
+        this.value = value
+    }
+}
+
+// Two people on one screen, taking turns.
+class Chess extends App {
+    var board: Board = Board()
+    var result: Int = ONGOING
+    var record: [Int] = []
+    var names: [String] = []
+    var legal: [Int] = []
+    var held: Int = -1
+    var dragging: Bool = false
+    var promotions: [Int] = []
+    // the board turns to face the player whose move it is
+    var turning: Bool = false
+    var slide: Float = 1
+    // the buttons of the last drawn frame
+    var regions: [Region] = []
+    var boardX: Float = 0
+    var boardY: Float = 0
+    var tile: Float = 50
+    var pieces: type.Font = type.Font(0, 12)
+    var small: type.Font = type.Font(0, 12)
+    var body: type.Font = type.Font(0, 12)
+    var title: type.Font = type.Font(0, 12)
+
+    override fn init() {
+        gfx.scaleMode("expand")
+        this.pieces = type.scalable("DejaVuSans.ttf", 44)
+        this.small = type.scalable("DejaVuSans.ttf", 11)
+        this.body = type.scalable("DejaVuSans.ttf", 12)
+        this.title = type.scalable("DejaVuSans.ttf", 19)
+        this.restart()
+    }
+
+    fn restart() {
+        this.board.reset()
+        this.record.clear()
+        this.names.clear()
+        this.settle()
+    }
+
+    fn settle() {
+        this.held = -1
+        this.dragging = false
+        this.promotions.clear()
+        this.slide = 1
+        this.legal = this.board.legalMoves()
+        this.result = this.board.result()
+    }
+
+    fn commit(move: Int) {
+        this.names.push(this.board.name(move))
+        this.record.push(move)
+        this.board.make(move)
+        this.settle()
+        this.slide = 0
+    }
+
+    fn takeBack() {
+        if this.record.length == 0 { return }
+        this.board.unmake()
+        _ = this.record.pop()
+        _ = this.names.pop()
+        this.settle()
+    }
+
+    fn act(region: Region) {
+        if region.action == NEW_GAME { this.restart() }
+        else if region.action == UNDO { this.takeBack() }
+        else if region.action == TURN { this.turning = !this.turning }
+        else if region.action == PROMOTE { this.commit(region.value) }
+    }
+
+    fn blackBelow() -> Bool { return this.turning && this.board.side < 0 }
+
+    fn squareAt(x: Float, y: Float) -> Int {
+        let col = int(floor((x - this.boardX) / this.tile))
+        let row = int(floor((y - this.boardY) / this.tile))
+        if col < 0 || col > 7 || row < 0 || row > 7 { return -1 }
+        if this.blackBelow() { return 63 - row * 8 - col }
+        return row * 8 + col
+    }
+
+    fn corner(square: Int) -> Vec2 {
+        var at = square
+        if this.blackBelow() { at = 63 - square }
+        return Vec2(this.boardX + at % 8 * this.tile, this.boardY + at / 8 * this.tile)
+    }
+
+    fn tryMove(from: Int, to: Int) -> Bool {
+        var found: [Int] = []
+        for move in this.legal { if moveFrom(move) == from && moveTo(move) == to { found.push(move) } }
+        if found.length == 0 { return false }
+        if found.length == 1 { this.commit(found[0]) } else { this.promotions = found }
+        return true
+    }
+
+    // A tap selects and a second tap moves. Dragging does both at once.
+    fn touchBoard() {
+        let here = this.squareAt(mouseX(), mouseY())
+        if pressed("pointer") && here >= 0 {
+            if this.held >= 0 && this.held != here && this.tryMove(this.held, here) { return }
+            this.held = -1
+            if this.board.squares[here] * this.board.side > 0 {
+                this.held = here
+                this.dragging = true
+            }
+        }
+        if this.dragging && !down("pointer") {
+            this.dragging = false
+            if here >= 0 && here != this.held {
+                if this.tryMove(this.held, here) { this.slide = 1 } else { this.held = -1 }
+            }
+        }
+    }
+
+    override fn update(dt: Float) {
+        this.slide = min(1, this.slide + dt * 6)
+        if pressed("pointer") {
+            for region in this.regions {
+                if region.box.contains(mouseX(), mouseY()) {
+                    this.act(region)
+                    return
+                }
+            }
+            if this.promotions.length > 0 {
+                this.promotions.clear()
+                this.held = -1
+                return
+            }
+        }
+        if pressed("n") { this.restart() }
+        if pressed("u") { this.takeBack() }
+        if pressed("t") { this.turning = !this.turning }
+        if this.result == ONGOING && this.promotions.length == 0 { this.touchBoard() }
+    }
+
+    fn glyph(piece: Int, x: Float, y: Float, size: Float) {
+        let letter = substring("♟♞♝♜♛♚", int(abs(piece)) - 1, 1)
+        let font = this.pieces
+        font.pixels = int(size)
+        font.outline = max(1, size / 24)
+        var fill = 0xfff8ea
+        font.outlineColor = gfx.Color(0x3a2a20)
+        if piece < 0 {
+            fill = 0x2c211c
+            font.outlineColor = gfx.Color(0xd9c4a6)
+        }
+        font.draw(letter, x - font.width(letter) / 2, y - size * 0.6, gfx.Color(fill))
+    }
+
+    fn drawSquares(last: Int) {
+        for square in 0..64 {
+            let at = this.corner(square)
+            let pale = (square / 8 + square % 8) % 2 == 0
+            var color = gfx.Color(DARK)
+            var ink = gfx.Color(LIGHT, 0.75)
+            if pale {
+                color = gfx.Color(LIGHT)
+                ink = gfx.Color(DARK, 0.9)
+            }
+            if last >= 0 && (square == moveFrom(last) || square == moveTo(last)) { color = color.mix(gfx.Color(ACCENT), 0.55) }
+            if square == this.held { color = color.mix(gfx.Color(HELD), 0.65) }
+            gfx.rectangle(at.x, at.y, this.tile, this.tile, color)
+            this.small.pixels = 9
+            if at.y > this.boardY + this.tile * 6.5 {
+                this.small.draw(substring("abcdefgh", square % 8, 1), at.x + this.tile - 8, at.y + this.tile - 12, ink)
+            }
+            if at.x < this.boardX + 1 { this.small.draw("${8 - square / 8}", at.x + 3, at.y + 2, ink) }
+        }
+    }
+
+    fn drawHints() {
+        let half = this.tile / 2
+        if this.board.inCheck() {
+            var king = this.board.whiteKing
+            if this.board.side < 0 { king = this.board.blackKing }
+            let at = this.corner(king)
+            gfx.disk(at.x + half, at.y + half, this.tile * 0.46, gfx.Color(0xd0392b, 0.75))
+        }
+        if this.held < 0 { return }
+        for move in this.legal {
+            if moveFrom(move) != this.held { continue }
+            let at = this.corner(moveTo(move))
+            if this.board.squares[moveTo(move)] == 0 { gfx.disk(at.x + half, at.y + half, this.tile * 0.13, gfx.Color(HINT, 0.6)) }
+            else { gfx.ring(at.x + half, at.y + half, this.tile * 0.43, this.tile * 0.07, gfx.Color(HINT, 0.6)) }
+        }
+    }
+
+    fn drawPieces(last: Int) {
+        let half = this.tile / 2
+        let size = this.tile * 0.86
+        for square in 0..64 {
+            let piece = this.board.squares[square]
+            if piece == 0 || (this.dragging && square == this.held) { continue }
+            if last >= 0 && this.slide < 1 && square == moveTo(last) { continue }
+            let at = this.corner(square)
+            this.glyph(piece, at.x + half, at.y + half, size)
+        }
+        if last >= 0 && this.slide < 1 {
+            let a = this.corner(moveFrom(last))
+            let b = this.corner(moveTo(last))
+            let t = this.slide * this.slide * (3 - 2 * this.slide)
+            this.glyph(this.board.squares[moveTo(last)], a.x + (b.x - a.x) * t + half, a.y + (b.y - a.y) * t + half, size)
+        }
+        if this.dragging { this.glyph(this.board.squares[this.held], mouseX(), mouseY() - this.tile * 0.2, this.tile * 1.1) }
+    }
+
+    fn drawPromotions() {
+        let size = this.tile * 8
+        gfx.rectangle(this.boardX, this.boardY, size, size, gfx.Color(0, 0.55))
+        for i in 0..this.promotions.length {
+            let box = Box(this.boardX + size / 2 + (i - 2) * this.tile * 1.3 + this.tile * 0.05, this.boardY + this.tile * 3.4, this.tile * 1.2, this.tile * 1.2)
+            gfx.roundedRect(box.x, box.y, box.w, box.h, 8, gfx.Color(LIGHT))
+            this.glyph(movePromotion(this.promotions[i]) * this.board.side, box.x + box.w / 2, box.y + box.h / 2, this.tile)
+            this.regions.push(Region(box, PROMOTE, this.promotions[i]))
+        }
+    }
+
+    fn drawBoard() {
+        let size = this.tile * 8
+        gfx.roundedRect(this.boardX - 5, this.boardY - 5, size + 10, size + 10, 6, gfx.Color(0x3b2c23))
+        var last = -1
+        if this.record.length > 0 { last = this.record[this.record.length - 1] }
+        this.drawSquares(last)
+        this.drawHints()
+        this.drawPieces(last)
+        if this.promotions.length > 0 { this.drawPromotions() }
+        if this.result != ONGOING && this.slide == 1 {
+            let y = this.boardY + size / 2 - 30
+            gfx.rectangle(this.boardX, y, size, 60, gfx.Color(GROUND, 0.92))
+            this.title.pixels = 19
+            this.title.drawBox(this.status(), this.boardX, y + 18, size, type.CENTER, gfx.Color(ACCENT))
+        }
+    }
+
+    fn status() -> String {
+        if this.result == 1 { return "Checkmate, White wins" }
+        if this.result == -1 { return "Checkmate, Black wins" }
+        if this.result == 0 {
+            if this.legal.length == 0 { return "Draw by stalemate" }
+            if this.board.insufficient() { return "Draw, too few pieces" }
+            if this.board.halfmove >= 100 { return "Draw by the fifty-move rule" }
+            return "Draw by repetition"
+        }
+        var text = "White to move"
+        if this.board.side < 0 { text = "Black to move" }
+        if this.board.inCheck() { text += ", check" }
+        return text
+    }
+
+    fn button(x: Float, y: Float, w: Float, label: String, on: Bool, action: Int) {
+        var fill = gfx.Color(0x3a302a)
+        var ink = gfx.Color(INK)
+        if on {
+            fill = gfx.Color(ACCENT)
+            ink = gfx.Color(0x2a1c08)
+        }
+        gfx.roundedRect(x, y, w, 32, 6, fill)
+        this.body.pixels = 12
+        this.body.drawBox(label, x, y + 8, w, type.CENTER, ink)
+        this.regions.push(Region(Box(x, y, w, 32), action, 0))
+    }
+
+    // what one side has taken, and its lead in the usual piece values
+    fn drawTaken(side: Int, x: Float, y: Float) {
+        let worth = [0, 1, 3, 3, 5, 9, 0]
+        let full = [0, 8, 2, 2, 2, 1, 1]
+        var left = [0, 0, 0, 0, 0, 0, 0]
+        var lead = 0
+        for piece in this.board.squares {
+            let kind = int(abs(piece))
+            if piece * side < 0 { left[kind] += 1 }
+            if piece * side > 0 { lead += worth[kind] } else { lead -= worth[kind] }
+        }
+        var at = x + 9
+        for kind in [QUEEN, ROOK, BISHOP, KNIGHT, PAWN] {
+            for i in 0..int(max(0, full[kind] - left[kind])) {
+                this.glyph(-kind * side, at, y + 9, 18)
+                at += 11
+            }
+        }
+        if lead > 0 {
+            this.small.pixels = 11
+            this.small.draw("+${lead}", at + 2, y + 3, gfx.Color(DIM))
+        }
+    }
+
+    fn drawPanel(x: Float, top: Float, w: Float, bottom: Float) {
+        var y = top
+        gfx.disk(x + 9, y + 12, 8, gfx.Color(0xd9c4a6))
+        if this.board.side > 0 { gfx.disk(x + 9, y + 12, 6.5, gfx.Color(0xfff8ea)) } else { gfx.disk(x + 9, y + 12, 6.5, gfx.Color(0x2c211c)) }
+        this.title.pixels = 16
+        this.title.draw(this.status(), x + 26, y + 2, gfx.Color(INK))
+        y += 34
+        this.drawTaken(1, x, y)
+        this.drawTaken(-1, x, y + 24)
+        y += 56
+        let third = (w - 12) / 3
+        this.button(x, y, third, "New game", false, NEW_GAME)
+        this.button(x + third + 6, y, third, "Undo", false, UNDO)
+        this.button(x + third * 2 + 12, y, third, "Turn board", this.turning, TURN)
+        y += 46
+        let rows = int((bottom - y) / 17)
+        let moves = (this.names.length + 1) / 2
+        let first = int(max(0, moves - rows))
+        this.small.pixels = 12
+        for at in first..moves {
+            let line = y + (at - first) * 17
+            this.small.draw("${at + 1}.", x, line, gfx.Color(DIM))
+            this.small.draw(this.names[at * 2], x + 36, line, gfx.Color(INK))
+            if at * 2 + 1 < this.names.length { this.small.draw(this.names[at * 2 + 1], x + 110, line, gfx.Color(INK)) }
+        }
+    }
+
+    override fn draw() {
+        clear(GROUND)
+        this.regions.clear()
+        let w = float(canvasWidth())
+        let h = float(canvasHeight())
+        if w > h * 1.15 {
+            this.tile = floor(min((h - 30) / 8, (w - 290) / 8))
+            let size = this.tile * 8
+            let panel = min(320, w - size - 60)
+            this.boardX = floor((w - size - panel - 36) / 2)
+            this.boardY = floor((h - size) / 2)
+            let x = this.boardX + size + 29
+            gfx.roundedRect(x - 12, this.boardY - 5, panel + 24, size + 10, 6, gfx.Color(CARD))
+            this.drawPanel(x, this.boardY + 8, panel, this.boardY + size - 6)
+        } else {
+            this.tile = floor(min((w - 20) / 8, (h - 190) / 8))
+            let size = this.tile * 8
+            this.boardX = floor((w - size) / 2)
+            this.boardY = 14
+            this.drawPanel(this.boardX, this.boardY + size + 16, size, h - 8)
+        }
+        this.drawBoard()
+    }
+}
+
+fn main() {
+    let config = GameConfig(480, 480, "Chess", 2)
+    config.resizable = true
+    config.sharpness = 4
+    config.antialias = 4
+    runWithConfig(Chess(), config)
+}

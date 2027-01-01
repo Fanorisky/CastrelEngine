@@ -28,6 +28,14 @@ export const games = {
     keys: [],
     run: 'rook run examples/mercusuar', source: tree + 'mercusuar'
   },
+  chess: {
+    title: 'Chess', kind: 'Two players', ratio: '16 / 9',
+    text: 'A full game of chess for two people on one screen, with every rule from castling to draws by repetition.',
+    alt: 'A wooden chess board in the middle of a game, with the list of moves beside it',
+    help: 'Tap or drag a piece, U to undo, T to turn the board after each move, N for a new game',
+    keys: [],
+    run: 'rook run examples/chess', source: tree + 'chess'
+  },
   swarm: {
     title: 'Swarm', kind: '100,000 sparks on the GPU', ratio: '16 / 9',
     text: 'A hundred thousand sparks chase the pointer. The graphics card moves and draws them all.',

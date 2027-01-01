@@ -36,6 +36,22 @@ rook run examples/lentera
 
 Press **Esc** to switch the effects off one by one and see what each one costs. Press **F1** or tap with three fingers to [change the jump, the gravity and the reach of the lamp](/guide/debugging#tune-values-while-you-play). [Light and shadow in 2D](/guide/lighting-2d) explains the technique. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/lentera).
 
+## Chess
+
+A full game of chess for two people on one screen. Tap or drag a piece and its legal moves light up.
+
+```sh
+rook run examples/chess
+```
+
+| File | Look here for |
+| --- | --- |
+| `board.rk` | The rules, move names and undo, without any drawing |
+| `main.rk` | Input by tap and by drag, and a layout for wide and tall screens |
+| `tests/chess.rk` | Move generation checked against published counts |
+
+Press **T** to turn the board toward the player whose move it is, **U** to take a move back and **N** for a new game. [Read the source](https://github.com/Fanorisky/CastrelEngine/tree/main/examples/chess).
+
 ## Bestiary
 
 A picture book of creatures. Everything about them, even how they look, comes from one file of the CastleDB editor.

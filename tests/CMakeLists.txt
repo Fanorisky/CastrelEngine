@@ -68,6 +68,9 @@ add_test(NAME plugin_physics COMMAND ${Python3_EXECUTABLE}
 set_tests_properties(plugin_physics PROPERTIES TIMEOUT 1200
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 
+add_test(NAME chess COMMAND $<TARGET_FILE:rook> test
+    ${PROJECT_SOURCE_DIR}/examples/chess/tests/chess.rk --limit 2000000000)
+set_tests_properties(chess PROPERTIES TIMEOUT 120)
 
 add_executable(geometry_tests geometry.cpp)
 target_include_directories(geometry_tests PRIVATE ../src/graphics)
@@ -132,7 +135,7 @@ if(UNIX)
     set_tests_properties(platforms PROPERTIES TIMEOUT 120
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
 endif()
-foreach(suite template game graphics display input_api audio asset_watch page_package page_watch page_inspect page_errors page_data ui_parts tables generated packs convert panel)
+foreach(suite template game bundles graphics display input_api audio asset_watch page_package page_watch page_inspect page_errors page_data ui_parts tables generated packs convert panel)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
     set_tests_properties(${suite} PROPERTIES TIMEOUT 300

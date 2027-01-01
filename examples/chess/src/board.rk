@@ -1,0 +1,561 @@
+// Squares run from a8 = 0 to h1 = 63. White pieces are positive.
+const PAWN = 1
+const KNIGHT = 2
+const BISHOP = 3
+const ROOK = 4
+const QUEEN = 5
+const KING = 6
+
+const EN_PASSANT = 1
+const CASTLE = 2
+
+const ONGOING = 2
+const MAX_MOVES = 256
+
+fn moveFrom(move: Int) -> Int { return move & 63 }
+fn moveTo(move: Int) -> Int { return (move >> 6) & 63 }
+fn movePromotion(move: Int) -> Int { return (move >> 12) & 7 }
+fn moveSpecial(move: Int) -> Int { return move >> 15 }
+
+fn squareName(at: Int) -> String { return substring("abcdefgh", at % 8, 1) + "${8 - at / 8}" }
+
+class Board {
+    var squares: [Int] = []
+    var side: Int = 1
+    var castling: Int = 15
+    var enPassant: Int = -1
+    var halfmove: Int = 0
+    var key: Int = 0
+    var whiteKing: Int = 60
+    var blackKing: Int = 4
+    // moves made since the start position, used as an index into the undo arrays
+    var ply: Int = 0
+
+    var moves: [Int] = []
+    var undoMove: [Int] = []
+    var undoCaptured: [Int] = []
+    var undoCastling: [Int] = []
+    var undoEnPassant: [Int] = []
+    var undoHalfmove: [Int] = []
+    var undoKey: [Int] = []
+
+    private var knightHops: [Int] = []
+    private var kingSteps: [Int] = []
+    private var rays: [Int] = []
+    private var castleMask: [Int] = []
+    private var keys: [Int] = []
+    private var noise: Int = 88172645463325252
+
+    constructor() {
+        for i in 0..64 {
+            this.squares.push(0)
+            this.castleMask.push(15)
+        }
+        this.castleMask[63] = 14
+        this.castleMask[56] = 13
+        this.castleMask[60] = 12
+        this.castleMask[7] = 11
+        this.castleMask[0] = 7
+        this.castleMask[4] = 3
+        for i in 0..64 * 13 + 16 + 65 + 1 { this.keys.push(this.nextKey()) }
+        for from in 0..64 { this.addTargets(from) }
+        for i in 0..MAX_MOVES * 80 { this.moves.push(0) }
+        this.reset()
+    }
+
+    private fn nextKey() -> Int {
+        var x = this.noise
+        x = x ^ (x << 13)
+        x = x ^ ((x >> 7) & 0x1ffffffffffffff)
+        x = x ^ (x << 17)
+        this.noise = x
+        return x
+    }
+
+    private fn addTargets(from: Int) {
+        let row = from / 8
+        let col = from % 8
+        var hops: [Int] = []
+        for dr in -2..3 {
+            for dc in -2..3 {
+                let r = row + dr
+                let c = col + dc
+                if dr * dr + dc * dc == 5 && r >= 0 && r < 8 && c >= 0 && c < 8 { hops.push(r * 8 + c) }
+            }
+        }
+        while hops.length < 9 { hops.push(-1) }
+        for hop in hops { this.knightHops.push(hop) }
+        var steps: [Int] = []
+        // four straight directions first, then four diagonals
+        let rows = [-1, 1, 0, 0, -1, -1, 1, 1]
+        let cols = [0, 0, -1, 1, -1, 1, -1, 1]
+        for d in 0..8 {
+            for distance in 1..9 {
+                let r = row + rows[d] * distance
+                let c = col + cols[d] * distance
+                var target = -1
+                if r >= 0 && r < 8 && c >= 0 && c < 8 { target = r * 8 + c }
+                this.rays.push(target)
+                if distance == 1 && target >= 0 { steps.push(target) }
+            }
+        }
+        while steps.length < 9 { steps.push(-1) }
+        for step in steps { this.kingSteps.push(step) }
+    }
+
+    fn reset() {
+        let start = [-4, -2, -3, -5, -6, -3, -2, -4, -1, -1, -1, -1, -1, -1, -1, -1]
+        for i in 0..64 { this.squares[i] = 0 }
+        for i in 0..16 {
+            this.squares[i] = start[i]
+            this.squares[(7 - i / 8) * 8 + i % 8] = -start[i]
+        }
+        this.side = 1
+        this.castling = 15
+        this.enPassant = -1
+        this.halfmove = 0
+        this.settle()
+    }
+
+    // call after editing squares by hand
+    fn settle() {
+        this.ply = 0
+        for i in 0..64 {
+            if this.squares[i] == KING { this.whiteKing = i }
+            if this.squares[i] == -KING { this.blackKing = i }
+        }
+        this.key = this.fullKey()
+    }
+
+    fn fullKey() -> Int {
+        var key = this.keys[64 * 13 + this.castling]
+        for i in 0..64 {
+            if this.squares[i] != 0 { key = key ^ this.keys[(this.squares[i] + 6) * 64 + i] }
+        }
+        if this.enPassant >= 0 { key = key ^ this.keys[64 * 13 + 16 + this.enPassant] }
+        if this.side < 0 { key = key ^ this.keys[64 * 13 + 16 + 64] }
+        return key
+    }
+
+    fn load(fen: String) {
+        for i in 0..64 { this.squares[i] = 0 }
+        let letters = "pnbrqkPNBRQK"
+        var square = 0
+        var field = 0
+        this.castling = 0
+        this.enPassant = -1
+        this.halfmove = 0
+        this.side = 1
+        var number = 0
+        var file = -1
+        for i in 0..fen.length {
+            let c = substring(fen, i, 1)
+            if c == " " { field += 1 }
+            else if field == 0 {
+                var found = false
+                for k in 0..12 {
+                    if substring(letters, k, 1) == c {
+                        if k < 6 { this.squares[square] = -(k + 1) } else { this.squares[square] = k - 5 }
+                        square += 1
+                        found = true
+                    }
+                }
+                if !found { for n in 1..9 { if "${n}" == c { square += n } } }
+            } else if field == 1 {
+                if c == "b" { this.side = -1 }
+            } else if field == 2 {
+                if c == "K" { this.castling += 1 }
+                if c == "Q" { this.castling += 2 }
+                if c == "k" { this.castling += 4 }
+                if c == "q" { this.castling += 8 }
+            } else if field == 3 {
+                for k in 0..8 {
+                    if substring("abcdefgh", k, 1) == c { file = k }
+                    if "${k + 1}" == c && file >= 0 { this.enPassant = (7 - k) * 8 + file }
+                }
+            } else if field == 4 {
+                for k in 0..10 { if "${k}" == c { number = number * 10 + k } }
+                this.halfmove = number
+            }
+        }
+        this.settle()
+    }
+
+    fn attacked(target: Int, by: Int) -> Bool {
+        let squares = this.squares
+        let col = target % 8
+        let pawnRow = target / 8 + by
+        if pawnRow >= 0 && pawnRow < 8 {
+            if col > 0 && squares[pawnRow * 8 + col - 1] == by { return true }
+            if col < 7 && squares[pawnRow * 8 + col + 1] == by { return true }
+        }
+        let hops = this.knightHops
+        var i = target * 9
+        while hops[i] >= 0 {
+            if squares[hops[i]] == by * KNIGHT { return true }
+            i += 1
+        }
+        let rays = this.rays
+        for d in 0..8 {
+            var at = target * 64 + d * 8
+            var next = rays[at]
+            while next >= 0 {
+                let piece = squares[next] * by
+                if piece != 0 {
+                    if piece > 0 {
+                        if piece == QUEEN { return true }
+                        if d < 4 && piece == ROOK { return true }
+                        if d >= 4 && piece == BISHOP { return true }
+                        if piece == KING && at == target * 64 + d * 8 { return true }
+                    }
+                    next = -1
+                } else {
+                    at += 1
+                    next = rays[at]
+                }
+            }
+        }
+        return false
+    }
+
+    fn inCheck() -> Bool {
+        if this.side > 0 { return this.attacked(this.whiteKing, -1) }
+        return this.attacked(this.blackKing, 1)
+    }
+
+    fn make(move: Int) {
+        let squares = this.squares
+        let keys = this.keys
+        let from = move & 63
+        let to = (move >> 6) & 63
+        let promotion = (move >> 12) & 7
+        let special = move >> 15
+        let side = this.side
+        let moving = squares[from]
+        let captured = squares[to]
+        let ply = this.ply
+        if ply == this.undoMove.length {
+            this.undoMove.push(0)
+            this.undoCaptured.push(0)
+            this.undoCastling.push(0)
+            this.undoEnPassant.push(0)
+            this.undoHalfmove.push(0)
+            this.undoKey.push(0)
+        }
+        this.undoMove[ply] = move
+        this.undoCaptured[ply] = captured
+        this.undoCastling[ply] = this.castling
+        this.undoEnPassant[ply] = this.enPassant
+        this.undoHalfmove[ply] = this.halfmove
+        this.undoKey[ply] = this.key
+        this.ply = ply + 1
+
+        var key = this.key ^ keys[(moving + 6) * 64 + from] ^ keys[64 * 13 + 16 + 64]
+        if captured != 0 { key = key ^ keys[(captured + 6) * 64 + to] }
+        if this.enPassant >= 0 { key = key ^ keys[64 * 13 + 16 + this.enPassant] }
+        this.enPassant = -1
+        this.halfmove += 1
+        if captured != 0 { this.halfmove = 0 }
+
+        var placed = moving
+        if promotion != 0 { placed = promotion * side }
+        squares[from] = 0
+        squares[to] = placed
+        key = key ^ keys[(placed + 6) * 64 + to]
+
+        if moving * side == PAWN {
+            this.halfmove = 0
+            if special == EN_PASSANT {
+                squares[to + 8 * side] = 0
+                key = key ^ keys[(6 - side) * 64 + to + 8 * side]
+            }
+            if (to - from) * side == -16 {
+                let col = to % 8
+                // only kept when a pawn stands ready to take, so repetitions compare equal
+                if (col > 0 && squares[to - 1] == -side) || (col < 7 && squares[to + 1] == -side) {
+                    this.enPassant = (from + to) / 2
+                    key = key ^ keys[64 * 13 + 16 + this.enPassant]
+                }
+            }
+        } else if moving * side == KING {
+            if side > 0 { this.whiteKing = to } else { this.blackKing = to }
+            if special == CASTLE {
+                var rookFrom = from + 3
+                var rookTo = from + 1
+                if to < from {
+                    rookFrom = from - 4
+                    rookTo = from - 1
+                }
+                squares[rookFrom] = 0
+                squares[rookTo] = ROOK * side
+                key = key ^ keys[(ROOK * side + 6) * 64 + rookFrom] ^ keys[(ROOK * side + 6) * 64 + rookTo]
+            }
+        }
+        let rights = this.castling & this.castleMask[from] & this.castleMask[to]
+        if rights != this.castling {
+            key = key ^ keys[64 * 13 + this.castling] ^ keys[64 * 13 + rights]
+            this.castling = rights
+        }
+        this.side = -side
+        this.key = key
+    }
+
+    fn unmake() {
+        let squares = this.squares
+        let ply = this.ply - 1
+        this.ply = ply
+        let move = this.undoMove[ply]
+        let from = move & 63
+        let to = (move >> 6) & 63
+        let special = move >> 15
+        let side = -this.side
+        var moving = squares[to]
+        if (move >> 12) & 7 != 0 { moving = side }
+        squares[from] = moving
+        squares[to] = this.undoCaptured[ply]
+        if special == EN_PASSANT { squares[to + 8 * side] = -side }
+        if moving * side == KING {
+            if side > 0 { this.whiteKing = from } else { this.blackKing = from }
+            if special == CASTLE {
+                if to > from {
+                    squares[from + 1] = 0
+                    squares[from + 3] = ROOK * side
+                } else {
+                    squares[from - 1] = 0
+                    squares[from - 4] = ROOK * side
+                }
+            }
+        }
+        this.castling = this.undoCastling[ply]
+        this.enPassant = this.undoEnPassant[ply]
+        this.halfmove = this.undoHalfmove[ply]
+        this.key = this.undoKey[ply]
+        this.side = side
+    }
+
+    // after make: did the side that just moved leave its king in check?
+    fn illegal() -> Bool {
+        if this.side > 0 { return this.attacked(this.blackKing, 1) }
+        return this.attacked(this.whiteKing, -1)
+    }
+
+    private fn addPawn(at: Int, from: Int, to: Int) -> Int {
+        let move = from | (to << 6)
+        if to < 8 || to >= 56 {
+            this.moves[at] = move | (QUEEN << 12)
+            this.moves[at + 1] = move | (KNIGHT << 12)
+            this.moves[at + 2] = move | (ROOK << 12)
+            this.moves[at + 3] = move | (BISHOP << 12)
+            return at + 4
+        }
+        this.moves[at] = move
+        return at + 1
+    }
+
+    // Writes moves from index `start` and returns the end. They may still leave the king in check.
+    fn generate(start: Int, capturesOnly: Bool) -> Int {
+        let squares = this.squares
+        let moves = this.moves
+        let hops = this.knightHops
+        let steps = this.kingSteps
+        let rays = this.rays
+        let side = this.side
+        var at = start
+        for from in 0..64 {
+            let piece = squares[from] * side
+            if piece > 0 {
+                if piece == PAWN {
+                    let col = from % 8
+                    let front = from - 8 * side
+                    if squares[front] == 0 {
+                        if !capturesOnly || front < 8 || front >= 56 { at = this.addPawn(at, from, front) }
+                        if !capturesOnly && ((side > 0 && from >= 48) || (side < 0 && from < 16)) && squares[front - 8 * side] == 0 {
+                            moves[at] = from | ((front - 8 * side) << 6)
+                            at += 1
+                        }
+                    }
+                    if col > 0 {
+                        if squares[front - 1] * side < 0 { at = this.addPawn(at, from, front - 1) }
+                        else if front - 1 == this.enPassant {
+                            moves[at] = from | ((front - 1) << 6) | (EN_PASSANT << 15)
+                            at += 1
+                        }
+                    }
+                    if col < 7 {
+                        if squares[front + 1] * side < 0 { at = this.addPawn(at, from, front + 1) }
+                        else if front + 1 == this.enPassant {
+                            moves[at] = from | ((front + 1) << 6) | (EN_PASSANT << 15)
+                            at += 1
+                        }
+                    }
+                } else if piece == KNIGHT {
+                    var i = from * 9
+                    while hops[i] >= 0 {
+                        let other = squares[hops[i]] * side
+                        if other < 0 || (other == 0 && !capturesOnly) {
+                            moves[at] = from | (hops[i] << 6)
+                            at += 1
+                        }
+                        i += 1
+                    }
+                } else if piece == KING {
+                    var i = from * 9
+                    while steps[i] >= 0 {
+                        let other = squares[steps[i]] * side
+                        if other < 0 || (other == 0 && !capturesOnly) {
+                            moves[at] = from | (steps[i] << 6)
+                            at += 1
+                        }
+                        i += 1
+                    }
+                    if !capturesOnly { at = this.castles(at, from) }
+                } else {
+                    var first = 0
+                    var last = 8
+                    if piece == ROOK { last = 4 }
+                    if piece == BISHOP { first = 4 }
+                    for d in first..last {
+                        var i = from * 64 + d * 8
+                        var to = rays[i]
+                        while to >= 0 {
+                            let other = squares[to] * side
+                            if other < 0 || (other == 0 && !capturesOnly) {
+                                moves[at] = from | (to << 6)
+                                at += 1
+                            }
+                            if other != 0 { to = -1 }
+                            else {
+                                i += 1
+                                to = rays[i]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return at
+    }
+
+    private fn castles(start: Int, from: Int) -> Int {
+        var at = start
+        var home = 60
+        var rights = this.castling & 3
+        if this.side < 0 {
+            home = 4
+            rights = this.castling >> 2
+        }
+        if rights == 0 || from != home { return at }
+        let squares = this.squares
+        let enemy = -this.side
+        if this.attacked(home, enemy) { return at }
+        if rights & 1 != 0 && squares[home + 1] == 0 && squares[home + 2] == 0 && !this.attacked(home + 1, enemy) {
+            this.moves[at] = home | ((home + 2) << 6) | (CASTLE << 15)
+            at += 1
+        }
+        if rights & 2 != 0 && squares[home - 1] == 0 && squares[home - 2] == 0 && squares[home - 3] == 0 && !this.attacked(home - 1, enemy) {
+            this.moves[at] = home | ((home - 2) << 6) | (CASTLE << 15)
+            at += 1
+        }
+        return at
+    }
+
+    fn legalMoves() -> [Int] {
+        let end = this.generate(MAX_MOVES * 79, false)
+        var out: [Int] = []
+        for i in MAX_MOVES * 79..end {
+            let move = this.moves[i]
+            this.make(move)
+            if !this.illegal() { out.push(move) }
+            this.unmake()
+        }
+        return out
+    }
+
+    // standard short notation, asked before the move is made
+    fn name(move: Int) -> String {
+        let from = moveFrom(move)
+        let to = moveTo(move)
+        let kind = int(abs(this.squares[from]))
+        var text = ""
+        if moveSpecial(move) == CASTLE {
+            text = "O-O"
+            if to < from { text = "O-O-O" }
+        } else {
+            let takes = this.squares[to] != 0 || moveSpecial(move) == EN_PASSANT
+            if kind == PAWN {
+                if takes { text = substring("abcdefgh", from % 8, 1) }
+            } else {
+                text = substring(" NBRQK", kind - 1, 1)
+                var rival = false
+                var sameFile = false
+                var sameRank = false
+                for other in this.legalMoves() {
+                    let start = moveFrom(other)
+                    if moveTo(other) == to && start != from && this.squares[start] == this.squares[from] {
+                        rival = true
+                        if start % 8 == from % 8 { sameFile = true }
+                        if start / 8 == from / 8 { sameRank = true }
+                    }
+                }
+                if rival && (!sameFile || sameRank) { text += substring("abcdefgh", from % 8, 1) }
+                if sameFile { text += "${8 - from / 8}" }
+            }
+            if takes { text += "x" }
+            text += squareName(to)
+            if movePromotion(move) != 0 { text += "=" + substring(" NBRQ", movePromotion(move) - 1, 1) }
+        }
+        this.make(move)
+        if this.inCheck() {
+            if this.legalMoves().length == 0 { text += "#" } else { text += "+" }
+        }
+        this.unmake()
+        return text
+    }
+
+    // earlier positions equal to this one, looking back to the last capture or pawn move
+    fn repetitions() -> Int {
+        let keys = this.undoKey
+        let first = this.ply - this.halfmove
+        var count = 0
+        var i = this.ply - 2
+        while i >= first && i >= 0 {
+            if keys[i] == this.key { count += 1 }
+            i -= 2
+        }
+        return count
+    }
+
+    fn insufficient() -> Bool {
+        var minors = 0
+        for i in 0..64 {
+            let kind = int(abs(this.squares[i]))
+            if kind == PAWN || kind == ROOK || kind == QUEEN { return false }
+            if kind == KNIGHT || kind == BISHOP { minors += 1 }
+        }
+        return minors < 2
+    }
+
+    // 1 white won, -1 black won, 0 draw, ONGOING otherwise
+    fn result() -> Int {
+        if this.legalMoves().length == 0 {
+            if this.inCheck() { return -this.side }
+            return 0
+        }
+        if this.halfmove >= 100 || this.repetitions() >= 2 || this.insufficient() { return 0 }
+        return ONGOING
+    }
+}
+
+fn perft(board: Board, depth: Int, level: Int = 0) -> Int {
+    let start = level * MAX_MOVES
+    let end = board.generate(start, false)
+    var total = 0
+    for i in start..end {
+        board.make(board.moves[i])
+        if !board.illegal() {
+            if depth == 1 { total += 1 } else { total += perft(board, depth - 1, level + 1) }
+        }
+        board.unmake()
+    }
+    return total
+}

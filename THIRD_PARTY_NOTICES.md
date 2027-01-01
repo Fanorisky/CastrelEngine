@@ -14,6 +14,7 @@ Castrel Engine, RookLang, and CastleVM are each licensed under the MIT License (
 | llhttp | 9.5.0, included by CastleVM | MIT. See `share/licenses/CastleVM/llhttp.txt`. |
 | cgltf | Vendored `1.15` (`deps/cgltf/cgltf.h`, Git blob `78ea905f0230a36fae4b7ac69cd70a61296689f0`) | MIT License in [deps/cgltf/LICENSE](deps/cgltf/LICENSE) and at the end of [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h). |
 | jsmn | Embedded inside vendored `deps/cgltf/cgltf.h` | MIT License (notice embedded in [deps/cgltf/cgltf.h](deps/cgltf/cgltf.h)). |
+| DejaVu Sans | Bundled `DejaVuSans.ttf` in `examples/shared/` and `examples/chess/assets/` | Bitstream Vera Font License (DejaVu changes in public domain) in [examples/shared/DejaVu-LICENSE.txt](examples/shared/DejaVu-LICENSE.txt) and [examples/chess/assets/DejaVu-LICENSE.txt](examples/chess/assets/DejaVu-LICENSE.txt). |
 
 ## Header-only build dependency compiled into binary SDK artifacts
 

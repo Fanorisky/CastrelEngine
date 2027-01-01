@@ -1,0 +1,8 @@
+{
+  "name": "chess",
+  "entry": "src/main.rk",
+  "platforms": {
+    "web": { "title": "Chess" },
+    "android": { "label": "Chess" }
+  }
+}
