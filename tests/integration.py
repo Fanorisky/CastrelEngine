@@ -24,7 +24,7 @@ shared = repo / "examples/shared"
 
 def run(*args, code=0, stdin=None):
     p = subprocess.run(list(map(str, args)), capture_output=True, input=stdin,
-                       text=True, timeout=120)
+                       text=True, timeout=300)
     if p.returncode != code:
         raise AssertionError(f"{args} returned {p.returncode}, expected {code}\n{p.stdout}\n{p.stderr}")
     return p

@@ -149,8 +149,21 @@ async function run() {
     }
 
     if (mode === 'chess') {
-      // Turn the board, so that every piece and label changes its place.
-      await page.keyboard.press('KeyT');
+      // Move a pawn from e2 to e4, then turn the board to Black. The sizes are those of the wide layout.
+      const scale = Math.min(...Object.values(page.viewportSize())) / 480;
+      const width = page.viewportSize().width / scale;
+      const tile = Math.floor(Math.min(450, width - 290) / 8);
+      const size = tile * 8;
+      const left = Math.floor((width - size - Math.min(320, width - size - 60) - 36) / 2);
+      const top = Math.floor((480 - size) / 2);
+      for (const row of [6, 4]) {
+        await page.mouse.move((left + 4.5 * tile) * scale, (top + (row + 0.5) * tile) * scale);
+        await page.mouse.down();
+        await page.waitForTimeout(100);
+        await page.mouse.up();
+        await page.waitForTimeout(100);
+      }
+      await page.keyboard.press('KeyT', { delay: 100 });
       await page.waitForFunction((startFrame) => globalThis.__castrel.frame >= startFrame + 40, before.frame, {
         timeout: 15000,
       });

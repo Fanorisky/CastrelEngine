@@ -22,8 +22,9 @@ export SDL_AUDIO_DRIVER=dummy
   --assets examples/chess/assets --screenshot build/chess-vm.png
 ./build/rook.exe bundle examples/chess -o build/chess-native
 ./build/chess-native/chess --headless --frames 60 --screenshot build/chess-native.png
-cmp build/chess.png build/chess-vm.png
-cmp build/chess.png build/chess-native.png
+for picture in chess-vm chess-native; do
+  test "$(sha256sum < build/chess.png)" = "$(sha256sum < build/$picture.png)"
+done
 
 # Save files under a user folder whose name has letters outside ASCII. SDL asks
 # Windows for the folder, so change the registry value and not just APPDATA.

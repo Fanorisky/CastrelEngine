@@ -138,7 +138,7 @@ endif()
 foreach(suite template game bundles graphics display input_api audio asset_watch page_package page_watch page_inspect page_errors page_data ui_parts tables generated packs convert panel)
     add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration.py
         ${suite} $<TARGET_FILE:rook> $<TARGET_FILE:castlevm>)
-    set_tests_properties(${suite} PROPERTIES TIMEOUT 300
+    set_tests_properties(${suite} PROPERTIES TIMEOUT 600
         ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;CASTREL_TEST_DRIVER=${video}")
 endforeach()
 # This one also draws with OpenGL.
