@@ -792,7 +792,7 @@ class CodeArea extends ui.Control {
         return ceil(this.raw("0") * max(3, str(this.document.lineCount()).length)) + 16
     }
     // The part that the keyboard of a phone leaves free.
-    private fn room() -> Float {
+    protected fn room() -> Float {
         let keys = display.keyboardArea()
         if keys.h <= 0 { return this.height }
         return max(this.row, min(keys.y - this.y, this.height) - this.keyRows() * KEY_HEIGHT)
