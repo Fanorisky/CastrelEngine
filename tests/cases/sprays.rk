@@ -1,4 +1,5 @@
 import game
+import game.assets as assets
 import game.graphics as gfx
 import game.particles as particles
 import three
@@ -120,8 +121,20 @@ fn main() {
         ribbon.position = Vec3(3 + i, -2, 0)
         ribbon.update(0.01)
     }
+    // The first frame fills the effect buffers. Edit those same stops before the screenshot.
+    e.recipe.colors[1].color = "#ff00ff"
+    e.recipe.colors[1].at = 0.8
+    e.recipe.sizes[1].size = 0.1
+    strip.watch(assets.textFile("plain.json"))
+    assert(strip.recipe.image == "" && strip.recipe.size == 2, "watch a different file at the same revision")
     // The graphics card keeps the particles, or gets them again.
     while running() {
+        if frame() == 1 {
+            e.recipe.colors[1].color = "#00ff00"
+            e.recipe.sizes[1].size = 1
+            strip.watch(assets.textFile("strip.json"))
+        }
+        if frame() == 2 { e.recipe.colors[1].at = 0.5 }
         clear(0)
         e.draw()
         strip.draw()

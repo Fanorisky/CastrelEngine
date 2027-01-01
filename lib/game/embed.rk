@@ -48,6 +48,16 @@ class Timings {
     var stages: [Measure] = []
     var own: [Measure] = []
     var frames: [Frame] = []
+    // Totals over these frames. Older games send no summary and leave p95 below zero.
+    var p95: Float = -1
+    var p99: Float = -1
+    var overBudget: Int = 0
+    var collections: Int = 0
+    var gcMillis: Float = 0
+    var allocations: Int = 0
+    var previewReadbacks: Int = 0
+    // Average time spent presenting a frame.
+    var swapMillis: Float = 0
 }
 
 // A game in its own process, so that this program goes on if it crashes. Create the host in `init`, set its
@@ -131,6 +141,16 @@ class Host {
         while at + 9 <= v.length {
             result.frames.push(Frame(v[at], v[at + 1], v[at + 2], v[at + 3], v[at + 4], int(v[at + 5]), int(v[at + 6]), int(v[at + 7]), int(v[at + 8])))
             at += 9
+        }
+        if at + 8 == v.length {
+            result.p95 = v[at]
+            result.p99 = v[at + 1]
+            result.overBudget = int(v[at + 2])
+            result.collections = int(v[at + 3])
+            result.gcMillis = v[at + 4]
+            result.allocations = int(v[at + 5])
+            result.swapMillis = v[at + 6]
+            result.previewReadbacks = int(v[at + 7])
         }
         return core.Option<Timings>.Some(result)
     }

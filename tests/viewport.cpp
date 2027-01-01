@@ -1,5 +1,6 @@
 #include "gl.hpp"
 #include "input.hpp"
+#include "pacing.hpp"
 #include "presenter.hpp"
 #include <cmath>
 #include <memory>
@@ -10,6 +11,33 @@ constexpr ScaleMode modes[]{ScaleMode::Fit, ScaleMode::Integer, ScaleMode::Stret
 
 void check(bool result, const std::string& message) {
     if (!result) throw std::runtime_error(message + ": " + SDL_GetError());
+}
+
+void testPacing() {
+    using namespace std::chrono_literals;
+    using rook::followsHost, rook::frameDeadline, rook::refreshesPerFrame;
+    check(refreshesPerFrame(0, 60) == 0 && refreshesPerFrame(120, 0) == 0, "no display or limit");
+    check(refreshesPerFrame(59.94, 60) == 1 && refreshesPerFrame(144, 240) == 1, "every refresh");
+    check(refreshesPerFrame(119.88, 60) == 2 && refreshesPerFrame(120, 30) == 4, "whole refreshes");
+    check(refreshesPerFrame(90, 60) == 0 && refreshesPerFrame(144, 60) == 0, "fractional rates");
+    const std::chrono::steady_clock::time_point start{};
+    check(frameDeadline(start, start + 3ms, 16ms) == start + 16ms, "keep the next deadline");
+    constexpr auto period = 16666666ns;
+    check(frameDeadline(start, start + 13ms, period, 50us) == start + period,
+          "a busy game and an immediate swap still need the frame cap");
+    check(frameDeadline(start, start + 16ms, period, 8ms) == start + 16ms,
+          "a blocking swap already waited for the display");
+    check(frameDeadline(start, start + 11ms, period, 9ms) == start + period,
+          "an early refresh still needs the timer");
+    check(followsHost(240, 4, 16ms, period - 16ms, period), "four editor ticks per game frame");
+    check(followsHost(60, 2, 33ms, period - 33ms, period), "a missed frame needs both ticks");
+    check(!followsHost(60, 1, 4ms, period - 4ms, period), "an early tick must not overdrive the game");
+    check(!followsHost(60, 4, 16ms, period - 16ms, period), "ignore excess ticks during a busy frame");
+    check(!followsHost(0, 1, 16ms, period - 16ms, period), "uncapped editor with no display clock");
+    check(!followsHost(60, 0, 33ms, period - 33ms, period), "use elapsed time on a timeout");
+    const auto late = frameDeadline(start, start + 47ms, 16ms);
+    check(late == start + 47ms && frameDeadline(late, start + 49ms, 16ms) == start + 63ms,
+          "a stall must not send the next few pictures in a burst");
 }
 
 void place(SDL_Point canvas, SDL_Point output, rook::Scaling mode, SDL_Rect expected) {
@@ -151,8 +179,25 @@ void testPresenter(bool accelerated, bool available) {
     Surface wide(SDL_CreateSurface(canvasSize.x * 2, canvasSize.y, SDL_PIXELFORMAT_RGBA32),
                  SDL_DestroySurface);
     rook::Presenter resized(accelerated);
+    const auto checkVsync = [&] {
+        int interval = 0;
+        auto* renderer = SDL_GetRenderer(window.get());
+        auto surface = SDL_WindowHasSurface(window.get());
+        check((renderer && !surface) == available && (renderer || surface), "selected a presenter");
+        const bool known = surface ? SDL_GetWindowSurfaceVSync(window.get(), &interval)
+                                   : SDL_GetRenderVSync(renderer, &interval);
+        if (known) check(resized.vsync() == (interval > 0), "reported vsync agrees with SDL");
+    };
+    resized.setVsync(window.get(), wide.get(), true);
+    checkVsync();
     check(resized.present(window.get(), wide.get(), ScaleMode::Fit), "first size");
     check(resized.present(window.get(), canvas.get(), ScaleMode::Fit), "second size");
+    checkVsync();
+    check(resized.reset(window.get()), "reset the renderer");
+    check(resized.present(window.get(), canvas.get(), ScaleMode::Fit), "restore vsync after reset");
+    checkVsync();
+    resized.setVsync(window.get(), canvas.get(), false);
+    checkVsync();
     check(resized.reset(window.get()), "release the resized presenter");
     // Switching from stretch must erase what is now under the bars.
     rook::Presenter presenter(accelerated);
@@ -226,6 +271,7 @@ void testMouse() {
 }
 
 int main() {
+    testPacing();
     testMath();
     testPointer();
     check(SDL_Init(SDL_INIT_VIDEO), "SDL init");

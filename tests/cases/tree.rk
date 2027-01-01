@@ -29,8 +29,60 @@ class Runner extends scene.Node3D {
     }
 }
 
+class Layer extends Node2D {
+    var height = 0.0
+    var visits = 0
+    override fn sortHeight() -> Float { this.visits += 1; return this.height }
+}
+
+class Cleanup extends Node2D {
+    var root: Node2D
+    constructor(root: Node2D) { this.root = root }
+    override fn dispose() {
+        assert(this.root.treeOrder().length == this.root.childCount(), "remaining siblings during disposal")
+        super.dispose()
+    }
+}
+
+fn checkOrder() {
+    let root = Node2D()
+    let a = Layer()
+    let b = Layer()
+    let c = Layer()
+    root.addChild(a)
+    root.addChild(b)
+    root.addChild(c)
+    root.sortByY = true
+    a.height = 3
+    assert(root.treeOrder()[0] == b, "equal heights keep insertion order")
+    root.treeOrder().clear()
+    let first = root.treeOrder()
+    assert(first.length == 3 && first[2] == a && a.visits == 3, "recheck custom heights on a stable tree")
+    c.height = -1
+    assert(root.treeOrder()[0] == c && first[0] == b, "old order stays intact")
+    b.drawLayer = -1
+    assert(root.treeOrder()[0] == b, "layer comes first")
+    root.sortByY = false
+    assert(root.treeOrder()[1] == a, "turn height sorting off")
+    c.detach()
+    let other = root.addChild(Layer())
+    assert(root.treeOrder()[2] == other, "different siblings with identical keys")
+    a.detach()
+    root.addChild(a)
+    assert(root.treeOrder()[1] == other, "rejoining goes to the end")
+    b.drawLayer = 0
+    assert(root.treeOrder()[0] == b, "back to insertion order")
+    root.dispose()
+    root.sortByY = true
+    for i in 0..3 { root.addChild(Cleanup(root)) }
+    root.dispose()
+    root.addChild(a)
+    assert(root.treeOrder().length == 1 && root.treeOrder()[0] == a, "reuse a disposed root")
+}
+
 fn main() {
     window(32, 32, "tree", 1)
+    checkOrder()
     for first in [true, false] {
         let root = Node2D()
         let spawn = Spawn()

@@ -36,3 +36,16 @@ python3 benchmarks/ui.py build/rook --scale 3 6 --cases empty scene --modes full
 The scene draws twelve overlapping translucent disks behind a changing HUD. The curves case draws 100 rounded rectangles and 100 disks. It always redraws them, including in cached mode. The HUD and scene always measure and paint their changing content. All modes except canvas reuse layout on static roots. Software always renders at canvas resolution.
 
 A headless canvas run has fewer output pixels than a split run. Use full and split at the same scale to compare frame times at matching output sizes. Check uploads and readbacks as well as elapsed time. Adaptive needs several 40-frame windows to change resolution. Run it long enough to observe the changes.
+
+## Collection pauses
+
+```sh
+python3 benchmarks/gc.py build/rook --out gc.json
+python3 benchmarks/gc.py build/rook --live 1000000 --renderer gl --paced --vsync --frames 390 --out paced.json
+```
+
+The test keeps an array of four-field objects alive. It writes 20,000 objects per tick into 1,024 slots, either replacing or reusing them. With replacement it compares a disabled heap slice and the default 250 microseconds. At zero, allocation and full collections still reclaim objects.
+
+Each trial uses the normal JIT and skips 30 startup frames. The headless run checks that all variants produce the same result. In paced mode the number of simulation steps can vary with the display. Check the tick counts before comparing the checksums.
+
+The JSON includes P99 frame time and total heap sweep time. Each GC frame time sums the full collection pauses during that frame. The software canvas helps isolate CPU work. These dense scalar records are a favorable case for whole-block marking. An object graph with outgoing references still needs individual tracing.

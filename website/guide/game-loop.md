@@ -83,11 +83,17 @@ fn main() {
 | `scale` | 1 | First window size as a multiple of the canvas, 1 to 16 |
 | `fullscreen` | `false` | Start in fullscreen |
 | `resizable` | `false` | Let the player resize the window |
-| `vsync` | `false` | Wait for the display's refresh |
+| `vsync` | `true` | Request presentation on the display’s refresh. Check `display.vsync()` after opening the window |
 | `targetFPS` | 60 | Upper limit for drawn frames. 0 removes the limit |
 | `fixedHz` | 60 | Simulation steps per second, 1 to 1000 |
 | `pauseOnBlur` | `true` | Pause the game and all sound while another window has the focus. An editor that debugs the game turns this off |
 | `quitOnEscape` | `true` | Close the game with Esc |
+| `gcBudgetMicros` | 250 | Microseconds for incremental heap sweeping per frame, checked between blocks. Set to 0 to disable slices. Full collection can still pause the game |
+| `skipHiddenDraws` | `false` | Skip both drawing callbacks while an editor has stopped requesting pictures. Updates continue |
+
+The frame cap still applies if the driver refuses VSync. Setting `vsync` to `false` allows unsynchronized swaps, which can cause tearing. A custom loop using `window()` can call `display.setVsync(false)` from `game.display` to opt out.
+
+Only turn on `skipHiddenDraws` if the simulation can run without calling `draw` or `drawUI`.
 
 An open [dialog or dropdown](/guide/ui-controls#dialogs) uses Esc first, and the game stays open. Set `quitOnEscape` to `false` when Esc opens a menu, and call `quit()` yourself. To use a single press for something else, call `input.claim("escape")` in `update`.
 

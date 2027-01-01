@@ -1594,6 +1594,9 @@ void Device::stage(int w, int h, SDL_Rect view, uint64_t tag) {
         copy.room = bytes;
     }
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    ++stats.readbacks;
+    ++stats.previewReadbacks;
+    stats.previewBytes += bytes;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     if (copy.done) glDeleteSync(copy.done);
     copy.done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);

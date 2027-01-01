@@ -246,7 +246,17 @@ SDL_Point reduced(SDL_Point size, uint32_t policy) {
 
 SDL_Point Guest::pictureSize() const { return reduced(size(), memory->preview); }
 
+bool Guest::skipHiddenDraw() {
+    skipped = (memory->preview.load() >> 16) == 1;
+    return skipped;
+}
+
 bool Guest::wantsPicture(Clock::time_point now, bool paused) {
+    // The tab may have come back between draw and present. Wait for a fresh canvas.
+    if (!paused && std::exchange(skipped, false)) {
+        policy = 1u << 16;
+        return false;
+    }
     const auto setting = memory->preview.load();
     const auto screen = size();
     const bool changed = policy != setting || lastSize.x != screen.x || lastSize.y != screen.y;

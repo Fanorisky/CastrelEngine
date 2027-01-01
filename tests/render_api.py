@@ -372,6 +372,8 @@ def sprays():
         strip.paste(color, (i * 8, 0, i * 8 + 8, 8))
         strip.paste((255, 255, 255), (i * 8, 0, i * 8 + 8, 2))
     strip.save(folder / "strip.png")
+    (folder / "plain.json").write_text(
+        '{"size": 2, "colors": [{"at": 0, "color": "#ff0000"}, {"at": 0.5, "color": "#00ff00"}]}')
     (folder / "strip.json").write_text(
         '{"image": "strip.png", "columns": 4, "lifetime": 4, "speed": 0, "size": 16, '
         '"colors": [{"at": 0, "color": "#ffffff"}]}')

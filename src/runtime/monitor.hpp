@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+struct CvContext;
+
 namespace rook {
 // Learns where the time of each frame goes, shows it over the game, and writes a report that
 // someone without the device can read.
@@ -18,18 +20,26 @@ class Monitor {
     using Gauge = castrel::Gauge;
     struct Work {
         uint64_t draws = 0, triangles = 0, uploads = 0, uploadBytes = 0, readbacks = 0;
+        uint64_t previewReadbacks = 0, previewBytes = 0;
+    };
+    struct GC {
+        uint64_t allocations = 0, collections = 0, reclaimed = 0;
+        double millis = 0, mark = 0, cleanup = 0;
     };
     struct Frame {
         uint64_t number = 0;
         // Milliseconds. The game counts what it draws itself, and the engine what it adds.
         double millis = 0, game = 0, engine = 0, wait = 0, card = -1;
+        double swap = 0, wanted = 0, sweep = 0;
         // How long the processor worked, and how long the graphics driver let it stand still.
         double busy = 0, stalled = 0;
         std::array<double, Gauge::Count> parts{};
         Work work;
         uint64_t compiles = 0;
         double compiling = 0;
-        bool cleaned = false;
+        GC gc;
+        uint64_t heapObjects = 0;
+        bool overBudget() const { return wanted > 0 && millis > wanted; }
         // The own measures and counts of the game, in the order of `names`.
         std::vector<double> own;
     };
@@ -38,6 +48,10 @@ class Monitor {
         size_t frames = 0;
         double millis = 0, slow = 0, game = 0, engine = 0, wait = 0, card = -1, busy = 0,
                stalled = 0, wanted = 0;
+        double p50 = 0, p95 = 0, p99 = 0, swap = 0, maxSwap = 0, maxFrameGC = 0, sweep = 0;
+        size_t overBudget = 0, gcFrames = 0, gcOverBudget = 0;
+        uint64_t previewReadbacks = 0, previewBytes = 0;
+        GC gc;
         Limit limit = Limit::Unknown;
         // Without times from the graphics card its share is only a conclusion.
         bool likely = false;
@@ -78,9 +92,12 @@ class Monitor {
     void leave();
     void idle(Clock::duration time) { waited += time; }
     void swapped(Clock::duration time) { waited += time, swapping += time; }
-    void arrive(const Work& total, uint64_t heap);
+    void arrive(const Work& total, const CvContext* program, double sweep);
     // Starts again after a pause.
-    void skip() { ready = false; }
+    void skip(Clock::duration paused = {}) {
+        if (recording) until += paused;
+        ready = false;
+    }
 
     void begin(const std::string& name);
     void end();
@@ -125,7 +142,8 @@ class Monitor {
     Clock::duration waited{}, swapping{};
     double worked = -1;
     double inside = 0;
-    uint64_t number = 0, lastHeap = 0;
+    uint64_t number = 0;
+    GC previousGC;
     Work before;
     castrel::Compiles compiled;
     std::deque<Frame> recent;

@@ -6,8 +6,56 @@ class Probe extends ui.Control {
     override fn measure() { this.passes += 1 }
 }
 
+fn checkGrid() {
+    let root = ui.Root()
+    let grid = ui.Grid(0, 0, 2, 0)
+    grid.autoSize = false
+    grid.place(0, 0, 100, 60)
+    root.add(grid)
+    for i in 0..5 {
+        let cell = grid.add(ui.Control())
+        cell.place(0, 0, 10, 10)
+        cell.sizing.grow = 1
+    }
+    grid.childAt(2).sizing.grow = 3
+    root.update()
+    assert(grid.childAt(1).x == 70 && grid.childAt(3).width == 30, "all rows share the largest weight")
+    assert(grid.childAt(4).width == 70, "short last row")
+    grid.childAt(2).visible = false
+    root.draw()
+    assert(grid.childAt(1).x == 50 && grid.childAt(4).width == 50, "visibility changed after update")
+    grid.stackBelow = 120
+    root.draw()
+    assert(grid.childAt(1).x == 0 && grid.childAt(1).y == 15, "stack a narrow grid")
+    grid.stackBelow = 0
+    root.draw()
+    assert(grid.childAt(1).x == 50 && grid.childAt(1).y == 0, "turn stacking off without resizing")
+    grid.columns = 1
+    grid.itemsX = ui.STRETCH
+    root.draw()
+    assert(grid.childAt(4).width == 100 && grid.childAt(4).y == 45, "switch to a column")
+    grid.wraps = true
+    grid.width = 25
+    root.draw()
+    assert(grid.childAt(1).x == 12.5 && grid.childAt(3).y == 10, "wrapping uses the original sizes")
+
+    let late = ui.Grid(0, 0, 2, 3)
+    late.add(ui.Control()).place(0, 0, 10, 10)
+    let second = late.add(ui.Control())
+    second.place(0, 0, 7, 7)
+    second.visible = false
+    late.measure()
+    second.visible = true
+    late.arrange()
+    assert(second.x == 13 && late.contentWidth == 20, "a cell appeared after measurement")
+    late.columns = 1
+    late.arrange()
+    assert(second.x == 0 && second.y == 13, "columns changed before arrangement")
+}
+
 fn main() {
     window(120, 80, "layout", 1)
+    checkGrid()
     let root = ui.Root()
     root.place(0, 0, 120, 80)
     let parent = root.add(ui.Control())

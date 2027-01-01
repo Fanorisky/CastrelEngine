@@ -21,6 +21,7 @@ import game.input as input
 import strings
 class Demo extends App {
     var changed: Bool = false
+    var lastDraw: Int = -1
     override fn init() {
         gfx.scaleMode(env.args()[0])
         if env.args()[0] == "window" { gfx.sharp(); if env.args().length > 1 { gfx.windowZoom(strings.parseFloat(env.args()[2]) ?? 1) } }
@@ -40,6 +41,8 @@ class Demo extends App {
         if pressed("q") { assert(false, "broken game") }
     }
     override fn draw() {
+        if frame() > this.lastDraw + 1 { this.note("draw resumed") }
+        this.lastDraw = frame()
         clear(match this.changed { true => 0x409020, false => 0x203040 })
         for i in 0..20 {
             gfx.disk(30 + i * 13, 20 + i * 37 % 140, 7.5, gfx.Color(0xff8800 + i * 5))
@@ -48,9 +51,11 @@ class Demo extends App {
         text("sharp", 10, 10, 0xffffff, 1)
         if env.args().length > 1 && frame() == 3 { _ = display.screenshot(env.args()[1]); quit() }
     }
+    override fn drawUI() { assert(this.lastDraw == frame(), "drawUI and draw stay together") }
 }
 fn main() {
     let config = GameConfig(320, 180, "Demo é", 1)
+    config.skipHiddenDraws = env.args()[0] == "window"
     config.resizable = true
     config.quitOnEscape = false
     if env.args().length > 1 && env.args()[0] == "window" { config.width = 480; config.height = 270 }
@@ -124,6 +129,11 @@ class Tool extends App {
                 match host.timings() {
                     Some(seen) => { if seen.frames.length >= 10 {
                         assert(seen.times.fps > 0 && seen.stages.length == 6 && seen.frames[0].millis > 0, "times of the game")
+                        assert(seen.p95 > 0 && seen.p99 >= seen.p95 && seen.allocations > 0, "frame summary")
+                        let old = embed.Timings(seen.times, seen.likely, seen.wanted, seen.recording,
+                                                seen.memory, seen.stages, seen.own, seen.frames)
+                        assert(old.p95 < 0 && old.frames.length == seen.frames.length, "original Timings arguments")
+                        print("readbacks ${seen.previewReadbacks}")
                         host.watch(false)
                         this.next(true)
                     } }
@@ -244,6 +254,7 @@ def show(renderer, mode, end, scale, game):
         assert wanted in lines, (wanted, text)
     assert "text hé" in lines[lines.index("kept"):lines.index("free")], "kept keys leave the letters to the game"
     assert "pause" not in lines, text
+    assert ("draw resumed" in lines) == (mode == "window"), text
     assert not any("errors:" in line for line in lines), text
     if mode == "window" and renderer == game == "gl":
         same("alone.png", "tab.png")
@@ -255,6 +266,8 @@ def show(renderer, mode, end, scale, game):
         want = "0"
     if want is not None:
         assert transfers == ["shared " + ("true" if want == "1" else "false")] * 3, text
+        reads = next(int(line.split()[1]) for line in lines if line.startswith("readbacks "))
+        assert (reads > 0) == (want == "0" and game == "gl"), text
     assert len(transfers) == 3, text
     print(renderer, game, mode, end, scale, ", ".join(transfers), "ok")
 

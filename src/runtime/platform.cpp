@@ -16,6 +16,7 @@
 #include "input.hpp"
 #include "keyboard.hpp"
 #include "monitor.hpp"
+#include "pacing.hpp"
 #include "panel.hpp"
 #include "presenter.hpp"
 #include "raster.hpp"
@@ -991,6 +992,7 @@ struct Game final : Platform {
                 }(),
                 [this](const char* text) { return device.copy(text); }};
     CvContext* program = nullptr;
+    void attach(CvContext* context) override { program = context; }
     Monitor monitor{
         panel.enabled,
         SDL_getenv("CASTREL_DEBUG_REPORT") ? SDL_getenv("CASTREL_DEBUG_REPORT") : "",
@@ -1012,7 +1014,8 @@ struct Game final : Platform {
     }
     double wantedMillis() const {
         double wanted = targetFPS > 0 && !opts.headless ? 1000. / targetFPS : 0;
-        if ((synced || guest) && refreshRate() > 0) wanted = std::max(wanted, 1000 / refreshRate());
+        const double rate = synced || guest ? refreshRate() : 0;
+        if (rate > 0) wanted = std::max(wanted, 1000 / rate);
         return wanted;
     }
     std::vector<std::pair<std::string, std::string>> describeDevice() const {
@@ -1072,7 +1075,7 @@ struct Game final : Platform {
         return &currentFrame;
     }
     Clock::time_point deadline, previous;
-    int targetFPS = 60, fixedHz = 60;
+    int targetFPS = 60, fixedHz = 60, gcBudgetMicros = 250;
     double accumulator = 0;
     // Steps that the clock is ahead of a game that counts the pictures of the display.
     double strayed = 0;
@@ -1117,17 +1120,39 @@ struct Game final : Platform {
 #else
     bool synced = false;
 #endif
-    bool pacedByDisplay() const {
-        if (!synced) return false;
-        const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()));
-        return mode && mode->refresh_rate > 0 && mode->refresh_rate <= targetFPS * 1.05f;
+    int swapInterval = 0, requestedInterval = 0;
+    bool pacedByDisplay(double rate) const {
+        return synced && swapInterval == refreshesPerFrame(rate, targetFPS);
     }
-    bool setVsync(bool on) {
-        if (offstage()) return false;
 #ifndef __EMSCRIPTEN__
-        if (gpu) gpu->activate();
-        if (gpu ? SDL_GL_SetSwapInterval(on ? 1 : 0) : presenter.setVsync(win.get(), on))
-            synced = on;
+    void swapEvery(int interval) {
+        gpu->activate();
+        requestedInterval = interval;
+        auto apply = [this](int frames) {
+            const bool set = SDL_GL_SetSwapInterval(frames);
+            int actual = 0;
+            const bool known = SDL_GL_GetSwapInterval(&actual);
+            if (known) swapInterval = actual;
+            else if (set) swapInterval = frames;
+            return set && known && swapInterval == frames;
+        };
+        // Some drivers only accept zero and one. Keep vsync and cap with the timer.
+        if (!apply(interval) && interval > 1) apply(1);
+        synced = swapInterval > 0;
+    }
+#endif
+    bool setVsync(bool on) {
+        if (offstage() || !win) return false;
+#ifndef __EMSCRIPTEN__
+        if (gpu) {
+            swapEvery(on ? std::max(1, refreshesPerFrame(refreshRate(), targetFPS)) : 0);
+        } else {
+            presenter.setVsync(win.get(), canvas.get(), on);
+            synced = presenter.vsync();
+            swapInterval = synced ? 1 : 0;
+        }
+        deadline = Clock::now();
+        strayed = 0;
 #endif
         return synced == on;
     }
@@ -1360,11 +1385,11 @@ struct Game final : Platform {
         // let the clock only correct the difference that adds up.
         double rate = 0, pictures = 0;
         if (guest && guestTicks) {
-            rate = guest->refresh();
+            rate = guestRate;
             pictures = guestTicks;
-        } else if (!guest && pacedByDisplay()) {
-            rate = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()))->refresh_rate;
-            pictures = std::max(1., std::round(due / fixedHz * rate));
+        } else if (!guest && synced) {
+            rate = refreshRate();
+            if (pacedByDisplay(rate)) pictures = std::max(1., std::round(due / fixedHz * rate));
         }
         if (pictures > 0) {
             double counted = pictures * fixedHz / rate;
@@ -1556,7 +1581,10 @@ struct Game final : Platform {
         shading.restore();
         if (scene3d) scene3d->restore();
         if (effects) effects->restore();
-        SDL_GL_SetSwapInterval(synced ? 1 : 0);
+#ifndef __EMSCRIPTEN__
+        swapInterval = 0;
+        setVsync(requestedInterval > 0);
+#endif
         restored = true;
         ++generation;
     }
@@ -1891,7 +1919,11 @@ struct Game final : Platform {
             });
         if (gpu) gpu->shading = &shading;
         drawing.open(gpu.get(), render.get(), width, height);
-        if (!offstage()) input.attach(win.get());
+        if (!offstage()) {
+            input.attach(win.get());
+            // A custom loop may never call configure().
+            setVsync(true);
+        }
         if (guest) {
             guest->describe(cv_chars(a[2]), width, height);
 #ifdef CASTREL_DMA_BUF
@@ -1960,29 +1992,35 @@ struct Game final : Platform {
     }
     bool guestMuted = false;
     uint32_t stepped = 0, guestTicks = 0;
+    double guestRate = 0;
     void showGuest() {
         using namespace std::chrono;
         if (guest->muted() != guestMuted) audio.mute(guestMuted = !guestMuted);
         guest->describe("", width, height);
         const nanoseconds period(targetFPS > 0 ? 1000000000 / targetFPS : 0);
         // Whole pictures of the host for each frame, such as two on a display with 120 Hz.
-        const double pictures = targetFPS > 0 ? std::max(1., std::round(guest->refresh() / targetFPS)) : 0;
-        const bool together = pictures > 0 && guest->refresh() > 0 && guest->refresh() / pictures <= targetFPS * 1.05 &&
-                              (pictures == 1 || guest->refresh() / pictures >= targetFPS * 0.95);
-        guest->pace(together ? uint32_t(pictures) : 0);
+        guestRate = guest->refresh();
+        const int pictures = refreshesPerFrame(guestRate, targetFPS);
+        guest->pace(uint32_t(pictures));
         guestTicks = 0;
-        deadline = targetFPS > 0 ? deadline + period : Clock::now();
-        if (Clock::now() - deadline > milliseconds(100)) deadline = Clock::now();
+        deadline = frameDeadline(deadline, Clock::now(), period);
         // Drawing the next frame can start before the GPU has finished this one.
         publish(targetFPS > 0 ? duration_cast<nanoseconds>(deadline - Clock::now()) : nanoseconds(0));
-        if (together)
-            guestTicks = guest->follow(lastPresent + period * 2, uint32_t(pictures));
-        else {
+        if (pictures > 0) {
+            const auto ticks = guest->follow(lastPresent + period * 2, uint32_t(pictures));
+            const auto now = Clock::now();
+            if (followsHost(guestRate, ticks, now - lastPresent, deadline - now, period))
+                guestTicks = ticks;
+            // Keep the timer running even when the editor wakes us slightly early.
+            deadline = std::max(deadline, now);
+        }
+        if (!guestTicks) {
             if (targetFPS > 0) std::this_thread::sleep_until(deadline);
+            // Discard ticks that came in during the sleep.
             guest->follow(Clock::now(), 0);
         }
-        if (together) deadline = Clock::now();
         if (!guest->held()) return;
+        const auto heldAt = Clock::now();
         audio.hold(true);
         while (live && guest->held()) {
             if (gpu) publish(nanoseconds(0));
@@ -2000,6 +2038,7 @@ struct Game final : Platform {
             std::this_thread::sleep_for(milliseconds(4));
         }
         audio.hold(false);
+        monitor.skip(Clock::now() - heldAt);
         // One step after another takes as long as usual for the game.
         deadline = lastPresent = Clock::now() - period;
         previous = Clock::now() - nanoseconds(1000000000 / fixedHz);
@@ -2133,11 +2172,11 @@ struct Game final : Platform {
     }
     void followEmbeddings() {
         if (embeddings.empty()) return;
-        double rate = targetFPS > 0 ? targetFPS : 60;
-        if (synced)
+        double rate = targetFPS;
+        if (synced && win)
             if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win.get()));
                 mode && mode->refresh_rate > 0)
-                rate = std::min(rate, double(mode->refresh_rate));
+                rate = targetFPS > 0 ? std::min(rate, double(mode->refresh_rate)) : mode->refresh_rate;
         for (auto& [id, it] : embeddings) {
             it->host.refresh(rate);
             it->host.next();
@@ -2160,6 +2199,7 @@ struct Game final : Platform {
         }
         if (panel.visible()) drawing.overlay([this] { panel.draw(drawing); });
         if (monitor.visible() || monitor.busy()) drawing.overlay([this] { monitor.draw(drawing); });
+        Clock::duration swapped{};
         if (gpu) {
 #ifdef __ANDROID__
             // Swapping blocks in the background, before the game could save its progress.
@@ -2169,8 +2209,15 @@ struct Game final : Platform {
             }
 #endif
             if (guest && guest->wantsPicture(Clock::now())) stageGuest();
+#ifndef __EMSCRIPTEN__
+            // A window can move to a display with a different refresh rate.
+            if (requestedInterval && !gpu->detached()) {
+                const int interval = std::max(1, refreshesPerFrame(refreshRate(), targetFPS));
+                if (requestedInterval != interval) swapEvery(interval);
+            }
+#endif
             gpu->present(!offstage() && !gpu->detached(), input.scaling);
-            monitor.swapped(gpu->swapping);
+            swapped = gpu->swapping;
             gpu->look = look;
         } else {
             sdlCheck(SDL_RenderPresent(render.get()));
@@ -2195,7 +2242,17 @@ struct Game final : Platform {
 #else
             if (win) sdlCheck(presenter.present(win.get(), canvas.get(), input.scaling));
 #endif
+#ifndef __EMSCRIPTEN__
+            if (win && !input.paused) {
+                synced = presenter.vsync();
+                swapInterval = synced ? 1 : 0;
+                swapped = presenter.swapping;
+            }
+#endif
         }
+        monitor.swapped(swapped);
+        // Sweep dead storage after submission, while the GPU can work on this frame.
+        const double slice = program ? program->heap.step(std::chrono::microseconds(gcBudgetMicros)) : 0;
         const auto waiting = Clock::now();
 #ifdef __EMSCRIPTEN__
         const auto s = stats();
@@ -2212,11 +2269,10 @@ struct Game final : Platform {
             showGuest();
         } else if (!opts.headless && targetFPS > 0) {
             const std::chrono::nanoseconds period(1000000000 / targetFPS);
-            // A second clock next to the display's would make frames miss their refresh.
-            // Keep only a limit for drivers that do not wait.
-            deadline = pacedByDisplay() ? lastPresent + period * 3 / 4 : deadline + period;
+            const bool paced = synced && pacedByDisplay(refreshRate());
+            deadline = frameDeadline(deadline, waiting, period, paced ? swapped : Clock::duration{});
             std::this_thread::sleep_until(deadline);
-            if (Clock::now() - deadline > std::chrono::milliseconds(100)) deadline = Clock::now();
+            if (Clock::now() - deadline >= period) deadline = Clock::now();
         }
 #endif
         monitor.idle(Clock::now() - waiting);
@@ -2224,7 +2280,7 @@ struct Game final : Platform {
         elapsedMillis = std::chrono::duration<double, std::milli>(now - lastPresent).count();
         lastPresent = now;
         const double step = opts.headless || !opts.input.empty() ? 1.0 / fixedHz
-                            : guest && guestTicks                ? guestTicks / guest->refresh()
+                            : guest && guestTicks                ? guestTicks / guestRate
                                                                  : elapsedMillis / 1000;
         shading.clock(shaderTime += step, step);
         shading.width = baseWidth;
@@ -2235,8 +2291,9 @@ struct Game final : Platform {
         poll();
         if (monitor.active()) {
             const auto s = stats();
-            monitor.arrive({s.draws, s.triangles, s.uploads, s.uploadBytes, s.readbacks},
-                           program ? program->heap.size() : 0);
+            monitor.arrive({s.draws, s.triangles, s.uploads, s.uploadBytes, s.readbacks,
+                            s.previewReadbacks, s.previewBytes},
+                           program, slice);
             if (monitor.watched) guest->tell({monitor.numbers(), monitor.labels()});
         }
     }

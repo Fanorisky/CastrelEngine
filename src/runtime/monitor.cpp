@@ -1,5 +1,6 @@
 #include "monitor.hpp"
 #include "font.hpp"
+#include "rook/runtime.hpp"
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -100,12 +101,17 @@ std::vector<std::string> reasons(const Monitor::Frame& f, double game, double en
                          millis(f.compiling) + " ms");
     if (f.work.uploadBytes > 1'000'000)
         result.push_back("sent " + bytes(double(f.work.uploadBytes)) + " to the GPU");
-    if (f.work.readbacks) result.push_back("read pixels back from the GPU");
-    if (f.cleaned) result.push_back("the memory was cleaned");
+    if (f.work.previewReadbacks)
+        result.push_back("read " + bytes(double(f.work.previewBytes)) + " back for the preview");
+    if (f.work.readbacks > f.work.previewReadbacks) result.push_back("read pixels back from the GPU");
+    if (f.gc.collections)
+        result.push_back("GC paused for " + format("%.3f", f.gc.millis) + " ms");
     if (f.game > game * 2 + 2) result.push_back("the game code took " + millis(f.game) + " ms");
     if (f.engine > engine * 2 + 2) result.push_back("the engine took " + millis(f.engine) + " ms");
     if (f.card > card * 2 + 2) result.push_back("the GPU took " + millis(f.card) + " ms");
-    if (result.empty() && f.wait > wait + 2)
+    if (f.swap > wait + 2)
+        result.push_back("present took " + millis(f.swap) + " ms");
+    else if (result.empty() && f.wait > wait + 2)
         result.push_back("waited " + millis(f.wait) + " ms for the display or the system");
     return result;
 }
@@ -157,20 +163,28 @@ void Monitor::leave() {
     for (size_t i = Gauge::Other + 1; i < Gauge::Count; ++i)
         inside += parts[i];
 }
-void Monitor::arrive(const Work& total, uint64_t heap) {
+void Monitor::arrive(const Work& total, const CvContext* program, double sweep) {
     if (!measuring) return;
     auto* gauge = host.gauge();
     const auto now = Clock::now();
     const auto last = std::exchange(arrived, now);
     const auto old = std::exchange(before, total);
     const auto built = std::exchange(compiled, castrel::compiles);
-    const auto heapBefore = std::exchange(lastHeap, heap);
+    GC gc;
+    if (program) {
+        const auto& m = program->metrics;
+        gc = {program->heap.allocations(), m.collections, m.reclaimed, m.gcMs, m.gcMarkMs,
+              m.gcCleanupMs};
+    }
+    const auto prior = std::exchange(previousGC, gc);
     const double workedNow = working(), workedBefore = std::exchange(worked, workedNow);
     if (gauge) gauge->spent();
     if (std::exchange(ready, true)) {
         Frame f;
         f.number = number;
         f.millis = since(last, now);
+        f.wanted = host.wanted();
+        f.sweep = sweep;
         f.wait =
             std::min(std::chrono::duration<double, std::milli>(waited).count(), since(left, now));
         const double before = since(last, left);
@@ -178,14 +192,21 @@ void Monitor::arrive(const Work& total, uint64_t heap) {
         f.game = before - own;
         f.engine = own + since(left, now) - f.wait;
         f.busy = workedNow < 0 || workedBefore < 0 ? f.game + f.engine : workedNow - workedBefore;
-        f.stalled = std::clamp(f.game + f.engine - f.busy, 0., f.engine) +
-                    std::chrono::duration<double, std::milli>(swapping).count();
-        f.work = {total.draws - old.draws, total.triangles - old.triangles,
-                  total.uploads - old.uploads, total.uploadBytes - old.uploadBytes,
-                  total.readbacks - old.readbacks};
+        f.swap = std::chrono::duration<double, std::milli>(swapping).count();
+        f.stalled = std::clamp(f.game + f.engine - f.busy, 0., f.engine) + f.swap;
+        // The graphics counters start over if we lose the context.
+        const auto added = [](uint64_t now, uint64_t then) { return now < then ? now : now - then; };
+        f.work = {added(total.draws, old.draws), added(total.triangles, old.triangles),
+                  added(total.uploads, old.uploads), added(total.uploadBytes, old.uploadBytes),
+                  added(total.readbacks, old.readbacks),
+                  added(total.previewReadbacks, old.previewReadbacks),
+                  added(total.previewBytes, old.previewBytes)};
         f.compiles = castrel::compiles.count - built.count;
         f.compiling = castrel::compiles.millis - built.millis;
-        f.cleaned = heap < heapBefore;
+        f.gc = {gc.allocations - prior.allocations, gc.collections - prior.collections,
+                gc.reclaimed - prior.reclaimed, gc.millis - prior.millis, gc.mark - prior.mark,
+                gc.cleanup - prior.cleanup};
+        f.heapObjects = program ? program->heap.size() : 0;
         f.own = this->own;
         recent.push_back(f);
         if (recent.size() > shown) recent.pop_front();
@@ -253,6 +274,7 @@ Monitor::Summary Monitor::summarize(const std::deque<Frame>* some, const std::ve
     Summary s;
     s.wanted = host.wanted();
     std::vector<double> times;
+    times.reserve(some ? some->size() : all->size());
     double card = 0;
     size_t cards = 0;
     const auto add = [&](const Frame& f) {
@@ -261,6 +283,21 @@ Monitor::Summary Monitor::summarize(const std::deque<Frame>* some, const std::ve
         s.game += f.game;
         s.engine += f.engine;
         s.wait += f.wait;
+        s.swap += f.swap;
+        s.sweep += f.sweep;
+        s.maxSwap = std::max(s.maxSwap, f.swap);
+        s.overBudget += f.overBudget();
+        s.gcFrames += f.gc.collections > 0;
+        s.gcOverBudget += f.gc.collections && f.overBudget();
+        s.maxFrameGC = std::max(s.maxFrameGC, f.gc.millis);
+        s.gc.allocations += f.gc.allocations;
+        s.gc.collections += f.gc.collections;
+        s.gc.reclaimed += f.gc.reclaimed;
+        s.gc.millis += f.gc.millis;
+        s.gc.mark += f.gc.mark;
+        s.gc.cleanup += f.gc.cleanup;
+        s.previewReadbacks += f.work.previewReadbacks;
+        s.previewBytes += f.work.previewBytes;
         s.busy += f.busy;
         s.stalled += f.stalled;
         if (f.card >= 0) card += f.card, ++cards;
@@ -275,11 +312,16 @@ Monitor::Summary Monitor::summarize(const std::deque<Frame>* some, const std::ve
     s.game /= n;
     s.engine /= n;
     s.wait /= n;
+    s.swap /= n;
     s.busy /= n;
     s.stalled /= n;
     if (cards) s.card = card / double(cards);
     // The average of the slowest hundredth.
     std::ranges::sort(times, std::greater());
+    // Nearest ranks, counted from the slow end.
+    s.p50 = times[times.size() / 2];
+    s.p95 = times[times.size() / 20];
+    s.p99 = times[times.size() / 100];
     const auto few = std::max<size_t>(1, times.size() / 100);
     for (size_t i = 0; i < few; ++i)
         s.slow += times[i] / double(few);
@@ -308,6 +350,7 @@ std::vector<float> Monitor::numbers() const {
     const auto s = summarize(&recent, nullptr, 0);
     const size_t measured = std::min<size_t>(names.size(), 8);
     std::vector<float> all;
+    all.reserve(19 + measured * 2 + recent.size() * 9 + 8);
     const auto put = [&](auto... values) { (all.push_back(float(values)), ...); };
     put(s.fps(), s.millis, s.slow, s.game, s.engine, s.card, s.wait, s.limit, s.likely, s.wanted,
         recording, memory(), measured);
@@ -330,6 +373,9 @@ std::vector<float> Monitor::numbers() const {
     for (const auto& f : recent)
         put(f.millis, f.game, f.engine, f.wait, f.card, f.work.draws, f.work.triangles,
             f.work.uploadBytes, f.compiles);
+    // Older hosts stop before a partial row of nine values.
+    put(s.p95, s.p99, s.overBudget, s.gc.collections, s.gc.millis, s.gc.allocations, s.swap,
+        s.previewReadbacks);
     return all;
 }
 std::string Monitor::labels() const {
@@ -362,9 +408,24 @@ std::string Monitor::text() const {
     out += "frames: " + std::to_string(s.frames) + ", " + format("%.1f", s.fps()) +
            " fps, average " + millis(s.millis) + " ms, slowest 1% " + millis(s.slow) + " ms";
     if (s.wanted > 0) out += ", wanted " + millis(s.wanted) + " ms";
+    out += "\nframe times in ms, p50 " + millis(s.p50) + ", p95 " + millis(s.p95) + ", p99 " +
+           millis(s.p99);
+    if (s.wanted > 0)
+        out += ", " + std::to_string(s.overBudget) + " over budget, " +
+               std::to_string(s.gcOverBudget) + " of them with GC";
     out += "\ngame " + millis(s.game) + " ms, engine " + millis(s.engine) + " ms, waiting " +
            millis(s.wait) + " ms, GPU " +
            (s.card < 0 ? std::string("not available") : millis(s.card) + " ms") + "\n";
+    out += "present averaged " + millis(s.swap) + " ms, longest " + millis(s.maxSwap) + " ms\n";
+    out += std::to_string(s.gc.allocations) + " allocations, " + std::to_string(s.gc.collections) +
+           " collections, " + std::to_string(s.gc.reclaimed) + " objects reclaimed\n";
+    out += "GC paused for " + format("%.3f", s.gc.millis) + " ms across " +
+           std::to_string(s.gcFrames) + " frames, most in one frame " +
+           format("%.3f", s.maxFrameGC) + " ms\n";
+    if (s.sweep > 0) out += "incremental sweeping took " + format("%.3f", s.sweep) + " ms\n";
+    if (s.previewReadbacks)
+        out += std::to_string(s.previewReadbacks) + " preview readbacks, " +
+               bytes(double(s.previewBytes)) + "\n";
     out += "processor worked " + millis(s.busy) + " ms, the graphics driver held it for " +
            millis(s.stalled) + " ms\n";
     std::array<double, Gauge::Count> parts{};
@@ -381,7 +442,7 @@ std::string Monitor::text() const {
         work.draws += f.work.draws;
         work.triangles += f.work.triangles;
         work.uploadBytes += f.work.uploadBytes;
-        late += s.wanted > 0 && f.millis > s.wanted * 1.5;
+        late += f.wanted > 0 && f.millis > f.wanted * 1.5;
         for (size_t i = 0; i < f.own.size(); ++i)
             sums[i] += f.own[i];
         times.push_back(f.millis);
@@ -422,7 +483,7 @@ std::string Monitor::text() const {
         std::ranges::sort(worst, std::greater(), &Frame::millis);
         if (worst.size() > 10) worst.resize(10);
         for (const auto* f : worst) {
-            out += "slow frame " + std::to_string(f->number - tape.front().number) + ": " +
+            out += "slow frame " + std::to_string(f - tape.data()) + ": " +
                    millis(f->millis) + " ms";
             for (const auto& reason : reasons(*f, game, engine, card, wait))
                 out += ", " + reason;
@@ -450,10 +511,28 @@ std::string Monitor::json() const {
                        {"fps", rounded(s.fps())},
                        {"millis", rounded(s.millis)},
                        {"slowest1Percent", rounded(s.slow)},
+                       {"p50", rounded(s.p50)},
+                       {"p95", rounded(s.p95)},
+                       {"p99", rounded(s.p99)},
                        {"wanted", rounded(s.wanted)},
+                       {"overBudget", s.overBudget},
+                       {"gcOverBudget", s.gcOverBudget},
                        {"game", rounded(s.game)},
                        {"engine", rounded(s.engine)},
                        {"wait", rounded(s.wait)},
+                       {"swapMillis", rounded(s.swap)},
+                       {"maxSwapMillis", rounded(s.maxSwap)},
+                       {"allocations", s.gc.allocations},
+                       {"collections", s.gc.collections},
+                       {"reclaimed", s.gc.reclaimed},
+                       {"gcFrames", s.gcFrames},
+                       {"gcMillis", s.gc.millis},
+                       {"gcMarkMillis", s.gc.mark},
+                       {"gcCleanupMillis", s.gc.cleanup},
+                       {"gcSweepMillis", s.sweep},
+                       {"maxFrameGcMillis", s.maxFrameGC},
+                       {"previewReadbacks", s.previewReadbacks},
+                       {"previewBytes", s.previewBytes},
                        {"gpu", known(s.card)},
                        {"working", rounded(s.busy)},
                        {"stalled", rounded(s.stalled)},
@@ -465,7 +544,10 @@ std::string Monitor::json() const {
     for (const char* part : Gauge::names)
         columns.push_back(std::string("gpu.") + part);
     for (const char* name : {"draws", "triangles", "uploads", "uploadBytes", "readbacks",
-                             "shadersCompiled", "compileMillis", "memoryCleaned"})
+                             "shadersCompiled", "compileMillis", "memoryCleaned", "wanted",
+                             "overBudget", "swapMillis", "allocations", "heapObjects", "collections",
+                             "reclaimed", "gcMillis", "gcMarkMillis", "gcCleanupMillis",
+                             "previewReadbacks", "previewBytes", "gcSweepMillis"})
         columns.push_back(name);
     root["columns"] = columns;
     root["frames"] = Json::array();
@@ -480,9 +562,19 @@ std::string Monitor::json() const {
                                      f.work.uploadBytes, f.work.readbacks, f.compiles})
             line.push_back(value);
         line.push_back(rounded(f.compiling));
-        line.push_back(f.cleaned);
-        for (const double value : f.own)
-            line.push_back(rounded(value));
+        line.push_back(f.gc.collections > 0);
+        line.push_back(rounded(f.wanted));
+        line.push_back(f.overBudget());
+        line.push_back(rounded(f.swap));
+        for (const uint64_t value : {f.gc.allocations, f.heapObjects, f.gc.collections, f.gc.reclaimed})
+            line.push_back(value);
+        for (const double value : {f.gc.millis, f.gc.mark, f.gc.cleanup})
+            line.push_back(value);
+        line.push_back(f.work.previewReadbacks);
+        line.push_back(f.work.previewBytes);
+        line.push_back(f.sweep);
+        for (size_t i = 0; i < names.size(); ++i)
+            line.push_back(i < f.own.size() ? rounded(f.own[i]) : 0);
         root["frames"].push_back(std::move(line));
         times.push_back(f.millis);
         games.push_back(f.game);
@@ -490,10 +582,13 @@ std::string Monitor::json() const {
         waits.push_back(f.wait);
         if (f.card >= 0) cards.push_back(f.card);
     }
-    const uint64_t first = tape.empty() ? 0 : tape.front().number;
     root["marks"] = Json::array();
-    for (const auto& m : marks)
-        root["marks"].push_back({{"frame", m.frame - std::min(m.frame, first)}, {"text", m.text}});
+    // A pause leaves gaps in the numbers used by the GPU. Reports index the rows we kept.
+    for (const auto& m : marks) {
+        const auto at = std::ranges::lower_bound(tape, m.frame, {}, &Frame::number);
+        if (at != tape.end())
+            root["marks"].push_back({{"frame", at - tape.begin()}, {"text", m.text}});
+    }
     root["slowFrames"] = Json::array();
     const double usual = middle(times), game = middle(games), engine = middle(engines),
                  wait = middle(waits), card = middle(cards);
@@ -503,7 +598,7 @@ std::string Monitor::json() const {
     std::ranges::sort(worst, std::greater(), &Frame::millis);
     if (worst.size() > 10) worst.resize(10);
     for (const auto* f : worst)
-        root["slowFrames"].push_back({{"frame", f->number - first},
+        root["slowFrames"].push_back({{"frame", f - tape.data()},
                                       {"millis", rounded(f->millis)},
                                       {"causes", reasons(*f, game, engine, card, wait)}});
     return root.dump(-1, ' ', false, Json::error_handler_t::replace) + "\n";
@@ -634,6 +729,9 @@ void Monitor::draw(castrel::Canvas& canvas) {
                      amount(double(last.work.triangles)),
                  "SENT " + bytes(double(last.work.uploadBytes)) + "  MEM " +
                      bytes(double(memory())),
+                 "P95 " + millis(s.p95) + "  P99 " + millis(s.p99),
+                 "GC " + amount(double(s.gc.collections)) + "  MAX " + format("%.2f", s.maxFrameGC) +
+                     " MS",
                  std::string("LIMIT: ") + (s.frames < 30 ? "MEASURING" : verdict(s))};
         for (size_t i = 0; i < names.size() && i < 6; ++i) {
             const double value = i < last.own.size() ? last.own[i] : 0;
@@ -643,15 +741,15 @@ void Monitor::draw(castrel::Canvas& canvas) {
     }
     double y = a.y + 4 * u;
     for (size_t i = 0; i < lines.size(); ++i, y += row * u)
-        write(lines[i], a.x + 4 * u, y, i == 5 ? accent : i > 5 ? dim : ink);
+        write(lines[i], a.x + 4 * u, y, i == 7 ? accent : i > 7 ? dim : ink);
     // One bar for each frame. The line is the time that a frame may take.
     const double tall = 28 * u, floor = y + 2 * u + tall, wide = (width0 - 8.) / double(shown) * u;
     const double top = std::max(s.wanted * 2, 33.4);
     fill({a.x + 4 * u, y + 2 * u, (width0 - 8.) * u, tall}, edge, 0.4);
     for (size_t i = 0; i < recent.size(); ++i) {
         const double h = std::min(1., recent[i].millis / top) * tall;
-        const bool late =
-            s.wanted > 0 ? recent[i].millis > s.wanted * 1.5 : recent[i].millis > s.millis * 1.5;
+        const double budget = recent[i].wanted > 0 ? recent[i].wanted : s.millis;
+        const bool late = recent[i].millis > budget * 1.5;
         fill({a.x + 4 * u + double(i + shown - recent.size()) * wide, floor - h,
               std::max(wide * 0.8, 0.5), h},
              late ? bad : good);

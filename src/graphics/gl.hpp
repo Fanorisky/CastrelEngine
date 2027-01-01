@@ -144,6 +144,8 @@ struct RenderStats {
     uint64_t uploadBytes = 0;
     uint64_t shadowDraws = 0;
     uint64_t readbacks = 0;
+    uint64_t previewReadbacks = 0;
+    uint64_t previewBytes = 0;
 };
 
 // A window of tile numbers from a map, where zero is an empty cell.

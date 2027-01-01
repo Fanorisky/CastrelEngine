@@ -1,0 +1,71 @@
+import game
+import env
+import strings
+
+class Dot {
+    var x: Int
+    var y: Int
+    var step: Int
+    var tag: Int
+}
+
+class Pressure extends App {
+    var world: [Dot] = []
+    var scratch: [Dot] = []
+    var count: Int = 0
+    var reuse: Bool = false
+    var turns: Int = 0
+
+    override fn init() {
+        let args = env.args()
+        let live = strings.parseInt(args[0]) ?? 0
+        this.count = strings.parseInt(args[1]) ?? 0
+        this.reuse = args[2] == "reuse"
+        for i in 0..live { this.world.push(Dot(i % 160, i % 90, 1, i)) }
+        for i in 0..1024 { this.scratch.push(Dot(0, 0, 0, i)) }
+    }
+
+    override fn update(dt: Float) {
+        this.turns += 1
+        for i in 0..this.count {
+            let slot = i % 1024
+            let x = (this.turns + i) % 160
+            let y = (this.turns + i * 3) % 90
+            if this.reuse {
+                let point = this.scratch[slot]
+                point.x = x
+                point.y = y
+                point.step = this.turns
+                point.tag = i
+            } else {
+                this.scratch[slot] = Dot(x, y, this.turns, i)
+            }
+        }
+    }
+
+    override fn draw() {
+        clear(0x162030)
+        for i in 0..32 {
+            let p = this.scratch[i]
+            rect(p.x, p.y, 2, 2, 0x80dafe)
+        }
+        if this.world.length > 0 {
+            let p = this.world[this.turns % this.world.length]
+            rect(p.x, p.y, 2, 2, 0xffffff)
+        }
+    }
+
+    override fn shutdown() {
+        var sum = 0
+        for p in this.scratch { sum += p.x + p.y + p.step + p.tag }
+        print("ticks=${this.turns} checksum=${sum} world=${this.world.length}")
+    }
+}
+
+fn main() {
+    let config = GameConfig(160, 90, "GC load", 1)
+    config.pauseOnBlur = false
+    config.vsync = env.args()[3] == "on"
+    config.gcBudgetMicros = strings.parseInt(env.args()[4]) ?? 250
+    runWithConfig(Pressure(), config)
+}

@@ -1,6 +1,6 @@
 # Performance
 
-A game has 16 milliseconds per frame at 60 frames per second. Measure first, then change one thing at a time.
+A game has 16.67 milliseconds per frame at 60 frames per second. Measure first, then change one thing at a time.
 
 ## Measure
 
@@ -10,6 +10,10 @@ rook run demo --headless --frames 600 --input play.input --profile
 ```
 
 The first command prints the renderer and draw counts when the game closes. The second finds [slow functions](/guide/debugging#find-slow-code). Use the same [replay](/guide/testing#replays) before and after a change, otherwise you compare two different games.
+
+Use F3 or set `CASTREL_DEBUG_REPORT=report.json` for normal JIT frame timing. The `--profile` flag counts instructions in the interpreter. Compare the P99 interval with the frame budget. For a slow frame check how many milliseconds went into collection, heap sweeping and the buffer swap. These times are already included in that frame.
+
+Reusing objects in a busy loop can reduce the number of collections. For a large world, use compact arrays for numeric data where practical. The engine can mark dense blocks of scalar records together. Objects that refer to other objects still require individual tracing.
 
 Test on the slowest device you want to support. A phone or browser can be many times slower than your computer.
 

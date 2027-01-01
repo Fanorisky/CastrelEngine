@@ -1,5 +1,7 @@
 # Engine guide
 
+[Overview](../README.md) · [Rook language guide](https://github.com/Fanorisky/RookLang/blob/main/docs/language.md)
+
 Use the `rook` executable that ships with Castrel Engine. The SDK includes the [game modules](../lib), the [`three` module](../lib/three.rk), and a CastleVM build with Castrel's shared platform runtime.
 
 ## Rook API modules
@@ -52,6 +54,12 @@ Import a module through an alias, for example `import game.input as input`. Exis
 
 `GameConfig` controls logical resolution, window title, fullscreen, vsync, resizability, presentation rate, and fixed simulation rate. `runWithConfig` calls `init`, `resize`, `pause`, `resume`, `shutdown`, and `dispose` at their corresponding lifecycle points. Its simulation defaults to 60 updates per second. With `pauseOnBlur`, all sound waits while the window has no focus. An open `ui.Dialog` or `ui.Dropdown` uses Esc before `quitOnEscape` does, and a game can do the same with `input.claim("escape")`. Replays and headless runs advance exactly one simulation tick per presented frame.
 
+`run()` and `GameConfig` request VSync by default and limit presentation to 60 FPS. On a 120 Hz display, Castrel asks OpenGL to show each frame for two refreshes. If the driver refuses, Castrel tries one refresh and uses the timer to limit the frame rate. Check `display.vsync()` after the window opens. Set `config.vsync = false` to allow unsynchronized swaps, which can cause tearing. Set `config.targetFPS = 0` to remove the timer limit.
+
+`config.gcBudgetMicros` gives the heap 250 microseconds per frame by default to sweep unused text and byte storage and identify dense blocks of scalar objects. Zero disables the slices. The clock is checked between blocks, so a slice can run slightly over. Root tracing and finalization still run synchronously. In a recorded report, `gcSweepMillis` measures slices separately from `gcMillis` for full collections.
+
+For a game embedded in an editor, `host.preview(1, 0)` stops picture transfers. If the game only changes state in `update()`, set `config.skipHiddenDraws = true` to skip `draw()` and `drawUI()` while the preview is hidden. The game keeps updating. Leave this off for games that change state while drawing or rely on the previous frame's pixels.
+
 `Node2D` stores local position, rotation, and scale and resolves its global transform through its parent chain. Add and remove nodes during update safely. `Node3D` provides the same parent transform model for 3D. Scene stacks handle push, pop, replace, and cross fades. The task scheduler, signal connections, pools, and animation timelines let gameplay own and cancel work explicitly.
 
 ### Input and rendering
@@ -99,7 +107,7 @@ fn main() {
 }
 ```
 
-A replay records held inputs by tick. Optional tokens describe pointer, touches, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
+A replay records held inputs by tick. Optional tokens describe pointer, touches, mouse wheel, Unicode text, resizing, controller axes and buttons, and focus. The [form replay](../tests/cases/forms.input) exercises keyboard, mouse, and text entry. Replay format and headless CLI options are described in [Replays and screenshots](#replays-and-screenshots).
 
 Held arrow keys, Backspace, Delete, Tab and directions of a gamepad repeat. Every connected gamepad moves the focus with its direction pad or left stick, unless `root.focus.navigation` is `false`. `Button.held` is sent after half a second instead of `clicked`, `Label.wrap` breaks lines at a width, and `ScrollView.scrollbar` can hide the bar.
 
@@ -178,11 +186,6 @@ fn main() {
 ## Render a 3D world
 
 `three.scene.World` owns a camera, environment, local lights, and a node tree. A loaded static glTF scene keeps its imported node hierarchy and can share GPU geometry across instances. `three.environment.Environment` accepts an equirectangular panorama. Software rendering previews scene geometry, textures, lighting, and fog. `three.effects` render targets and post-processing currently require OpenGL.
-
-<p align="center">
-</p>
-
-Use the keyboard, gamepad, pointer, and replay in that project to inspect the scene.
 
 ## Your first scene
 
@@ -390,7 +393,12 @@ Use `--input FILE` to supply a recorded set of pressed keys. Each line starts wi
 70
 ```
 
-This replay holds Right for 70 frames and presses Space for one frame.
+This replay holds Right for 70 frames and presses Space for one frame. The [Lentera replay](../examples/lentera/clear.input) plays through a cave.
+
+```sh
+rook run examples/lentera --headless --renderer gl --frames 300 \
+  --input examples/lentera/clear.input --screenshot lentera.png
+```
 
 The screenshot captures the logical canvas at exit. Headless execution disables display, audio output, and frame pacing. The CLI defaults to one headless frame. `--frames N` ends a loop that checks `running()` after N presentations. Use `--limit N` for an independent instruction budget.
 
@@ -423,8 +431,7 @@ The origin is the top-left corner. X increases to the right and Y increases down
 
 ## Sprites and collisions
 
-<p align="center">
-</p>
+Save this example as `sprite.rk` and run `rook run sprite.rk --assets examples/shared` from the repository root.
 
 ```rook
 import game
@@ -456,7 +463,7 @@ Asset paths resolve relative to the project's `assets/` directory. For a standal
 - `sound("chime.wav")` loads a WAV clip. Pass the handle to `play(handle, volume)` with a volume from 0 to 1.
 - The mixer supports 32 simultaneous voices. When all are busy, a new sound replaces the oldest one-shot effect before loops or streams, and the music bus last. A missing audio device leaves the game playable in silence.
 
-The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-example-assets) to reproduce them from C++.
+The example assets are included. See [asset generation](../CONTRIBUTING.md#regenerate-shared-assets).
 
 ## Renderer selection
 
@@ -472,6 +479,11 @@ Pass the same options to `rook run`, `castlevm`, or a bundled game.
 The OpenGL backend draws into an RGBA8 framebuffer at the logical resolution with a 24-bit depth buffer. It batches consecutive solid primitives, sprites sharing a texture, and camera-space triangles. A change of texture or projection flushes the current batch. Presentation scales the framebuffer with nearest-neighbor filtering and the selected [scale mode](#window-scaling). Only a requested screenshot reads the pixels back to the CPU.
 
 To exercise the shaders without a window, run the following command on Linux with an EGL driver.
+
+```sh
+rook run tests/cases/particles3d.rk --renderer gl --headless --frames 8 \
+  --render-stats --screenshot build/shapes-gl.png
+```
 
 Use `xvfb-run -a` with `SDL_VIDEODRIVER=x11` if the SDL installation lacks an offscreen driver. Mesa llvmpipe runs OpenGL shaders on the CPU and is useful for automated tests. Check the renderer string before collecting GPU measurements. Compare screenshots on the same backend and driver. Edge coverage, floating-point precision, and alpha rounding can vary across renderers.
 
@@ -593,6 +605,8 @@ Press F3 under `rook run`, or tap with four fingers on a phone. The monitor need
 | `FPS`, `AVG`, `1%` | Frames per second, the average time of a frame and the time of the slowest hundredth, in milliseconds |
 | `GAME`, `ENGINE` | Processor time of your code and of the engine |
 | `GPU`, `WAIT` | Time of the graphics card, and time until the display takes the next picture |
+| `P95`, `P99` | The frame times that cover at least 95% and 99% of the last 120 frames |
+| `GC`, `MAX` | Collections in the same window and the most time spent collecting in a single frame |
 | `LIMIT` | What keeps the frame rate down: `GPU`, `CPU, GAME CODE`, `CPU, ENGINE`, or nothing when frames are on time |
 
 Some drivers do not measure the graphics card. The monitor then says `NOT AVAILABLE`, and `PROBABLY GPU` when the processor mostly stood still inside the driver.
@@ -602,6 +616,19 @@ Some drivers do not measure the graphics card. The monitor then says `NOT AVAILA
 ```sh
 CASTREL_DEBUG_REPORT=report.json rook run .
 ```
+
+The report works with the normal JIT. In Rook, `--profile` switches to the interpreter and changes the timings.
+
+In `summary`, `overBudget` counts frames longer than their target, including small timing fluctuations.
+`gcOverBudget` counts how many of those frames included a collection. The graph marks frames in red
+when they run over 1.5 times the target. Without a target the graph compares each frame with the average.
+
+Use `columns` to read each row of `frames`. The GC columns include allocations, heap objects at the
+end of the frame, objects reclaimed and time spent marking and cleaning up. `gcMillis` includes
+all collections on the game thread during that frame. This time already counts towards the frame.
+`swapMillis` is the part of `wait` spent presenting the picture. An editor preview that copies
+pixels from the GPU adds to `readbacks`, `previewReadbacks` and `previewBytes`. Sharing a texture
+directly avoids that copy.
 
 A game can add its own parts to the monitor and to reports:
 

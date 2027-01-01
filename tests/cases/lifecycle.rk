@@ -73,6 +73,10 @@ fn main() {
            "shortest rotation")
     assert(math.RandomStream(-2147483646).nextFloat() > 0, "nonzero random state")
     let config = GameConfig(32, 16, "lifecycle")
+    assert(config.vsync && !config.skipHiddenDraws, "ask for vsync and keep draw callbacks by default")
+    assert(config.gcBudgetMicros == 250, "sweep budget")
+    config.gcBudgetMicros = 0
+    config.skipHiddenDraws = true
     config.fixedHz = 120
     config.targetFPS = 30
     let app = TestGame()

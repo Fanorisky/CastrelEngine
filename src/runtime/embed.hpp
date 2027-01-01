@@ -68,6 +68,7 @@ class Guest {
     uint32_t stepped = 0, tick = 0, recorded = 0, policy = 0;
     std::chrono::steady_clock::time_point nextPicture{};
     SDL_Point lastSize{};
+    bool skipped = false;
     std::chrono::steady_clock::time_point checked;
     explicit Guest(std::string name);
 
@@ -79,6 +80,7 @@ class Guest {
     double scale() const;
     // Only the picture travels at a reduced rate or size. The game keeps its own clock and window.
     SDL_Point pictureSize() const;
+    bool skipHiddenDraw();
     bool wantsPicture(std::chrono::steady_clock::time_point now, bool paused = false);
     // A stalled transfer may have been the last picture before a pause.
     void retryPicture() { lastSize = {}; }

@@ -1,5 +1,6 @@
 import getpass
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -75,7 +76,11 @@ with tempfile.TemporaryDirectory() as folder:
         path.unlink(missing_ok=True)
         result = run(own=[kind], CASTREL_DEBUG_REPORT="report.json", **env)
         text = path.read_text(encoding="utf-8")
-        return json.loads(text), text + result.stderr
+        data = json.loads(text)
+        millis = data["columns"].index("millis")
+        for slow in data["slowFrames"]:
+            check(data["frames"][slow["frame"]][millis] == slow["millis"], slow)
+        return data, text + result.stderr
 
     data, text = report()
     check(data["summary"]["limitedBy"] == "NONE, ON TIME" or data["summary"]["millis"] > 17.8, data["summary"])
@@ -86,6 +91,15 @@ with tempfile.TemporaryDirectory() as folder:
     check(data["frames"][20][-1] == 12, "the count is missing")
     check([m["text"] for m in data["marks"]] == ["boss"], data["marks"])
     check(data["device"]["renderer"] == "OpenGL", data["device"])
+    summary = data["summary"]
+    frames = [dict(zip(data["columns"], line)) for line in data["frames"]]
+    times = sorted(f["millis"] for f in frames)
+    for rank in (50, 95, 99):
+        check(summary[f"p{rank}"] == times[math.ceil(len(times) * rank / 100) - 1], summary)
+    check(sum(f["overBudget"] for f in frames) == summary["overBudget"], summary)
+    check(all(0 <= f["swapMillis"] <= f["wait"] for f in frames), frames[0])
+    check(summary["maxSwapMillis"] == max(f["swapMillis"] for f in frames), summary)
+    check(summary["previewReadbacks"] == summary["previewBytes"] == 0, summary)
     gpu = data["columns"].index("gpu")
     if "timing none" not in data["device"]["GPU limits"]:
         check(any(line[gpu] is not None for line in data["frames"]), "no times of the graphics card")
@@ -136,9 +150,37 @@ with tempfile.TemporaryDirectory() as folder:
     check((base / "moved.png").read_bytes() == pictures["plain"], "moving fingers open the monitor")
 
     # A recording that starts at the panel.
-    keys.write_text("5 f3\n7\n40 mouse=30,137 mouse1\n42\n")
+    keys.write_text("5 f3\n7\n40 mouse=30,157 mouse1\n42\n")
     run("--input", "keys.input", frames=720, CASTREL_PANEL="1")
     files = list(base.glob("castrel-report-*.json"))
     check(len(files) == 1, "the button wrote no report")
     check(json.loads(files[0].read_text(encoding="utf-8"))["summary"]["frames"] > 100, "the recording is short")
+
+    # A direct present loop with two collections and a growing heap in each frame.
+    (base / "main.rk").write_text("""
+fn main() {
+    window(64, 48, "GC", 1)
+    let kept: [String] = []
+    while running() {
+        collect()
+        collect()
+        for i in 0..20 { kept.push("frame ${frame()} item ${i}") }
+        clear(0)
+        present()
+    }
+    print(kept.length)
+}
+""")
+    data, _ = report()
+    summary = data["summary"]
+    frames = [dict(zip(data["columns"], line)) for line in data["frames"]]
+    check(len(frames) >= 55 and summary["gcFrames"] == len(frames), summary)
+    check(all(f["collections"] == 2 and f["memoryCleaned"] and f["allocations"] >= 20 for f in frames),
+          "collections or allocations missed")
+    check(frames[-1]["heapObjects"] > frames[0]["heapObjects"], "the test should grow the heap")
+    for key in ["allocations", "collections", "reclaimed", "gcMillis", "gcMarkMillis", "gcCleanupMillis", "gcSweepMillis"]:
+        check(math.isclose(summary[key], sum(f[key] for f in frames)), (key, summary))
+    check(summary["gcSweepMillis"] > 0, "no heap slices")
+    check(summary["gcMillis"] > 0 and summary["gcOverBudget"] == summary["overBudget"], summary)
+    check(summary["maxFrameGcMillis"] == max(f["gcMillis"] for f in frames), summary)
 print("ok")

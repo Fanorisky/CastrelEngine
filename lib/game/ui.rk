@@ -328,19 +328,21 @@ class Control {
         for skin in this.skin { this.theme = skin.themed(theme) }
         this.ownSize()
         this.limitSize()
-        let room = this.innerRoom()
-        var window = this.clipView
-        if this.clipChildren { window = [this] }
-        for child in this.children {
-            if !child.visible { continue }
-            child.clipView = window
-            child.roomWidth = room.x
-            child.roomHeight = room.y
-            if child.sizing.margin.length > 0 {
-                child.roomWidth = max(0, room.x - child.sizing.marginX())
-                child.roomHeight = max(0, room.y - child.sizing.marginY())
+        if this.children.length > 0 {
+            let room = this.innerRoom()
+            var window = this.clipView
+            if this.clipChildren { window = [this] }
+            for child in this.children {
+                if !child.visible { continue }
+                child.clipView = window
+                child.roomWidth = room.x
+                child.roomHeight = room.y
+                if child.sizing.margin.length > 0 {
+                    child.roomWidth = max(0, room.x - child.sizing.marginX())
+                    child.roomHeight = max(0, room.y - child.sizing.marginY())
+                }
+                child.layout(this.theme)
             }
-            child.layout(this.theme)
         }
         this.measure()
         this.limitSize()
@@ -355,7 +357,8 @@ class Control {
     }
     // Lies in a cell for this frame, with its own size or a stretched one.
     protected fn fit(x: Float, y: Float, width: Float, height: Float, alignX: Int, alignY: Int) {
-        let old = Vec2(this.width, this.height)
+        let oldWidth = this.width
+        let oldHeight = this.height
         var ax = this.sizing.alignX
         var ay = this.sizing.alignY
         if ax == INHERIT { ax = alignX }
@@ -368,7 +371,13 @@ class Control {
         else if ax == END { this.x += width - this.width }
         if ay == CENTER { this.y += (height - this.height) / 2 }
         else if ay == END { this.y += height - this.height }
-        if this.width != old.x || this.height != old.y { this.given = [old.x, old.y, this.width, this.height] }
+        if this.width != oldWidth || this.height != oldHeight {
+            this.given.clear()
+            this.given.push(oldWidth)
+            this.given.push(oldHeight)
+            this.given.push(this.width)
+            this.given.push(this.height)
+        }
     }
     fn positionChildren() {
         this.arrange()
@@ -1322,6 +1331,11 @@ class Container extends Control {
     private var stacked: Bool = false
     private var widths: [Float] = []
     private var heights: [Float] = []
+    private var rowSizes: [Float] = []
+    private var columnSizes: [Float] = []
+    private var growth: [Float] = []
+    private var measuredCount: Int = 0
+    private var measuredColumns: Int = 0
     // The number of children in each line.
     private var counts: [Int] = []
 
@@ -1344,19 +1358,26 @@ class Container extends Control {
         for child in this.children { if child.visible { result.push(child) } }
         return result
     }
-    override fn measure() {
+    private fn lineColumns() -> Int {
+        if this.wraps && !this.stacked { return 0 }
+        return this.lanes()
+    }
+    override fn measure() { this.measureCells(this.shown()) }
+    private fn measureCells(items: [Control]) {
         let p = this.style.padding
-        let items = this.shown()
+        this.stacked = false
         if this.stackBelow > 0 {
             let room = this.innerRoom().x
             this.stacked = room > 0 && room < this.stackBelow
         }
+        this.measuredCount = items.length
+        this.measuredColumns = this.lineColumns()
         this.widths.clear()
         this.heights.clear()
         this.counts.clear()
         this.contentWidth = 0
         this.contentHeight = p.top + p.bottom
-        if this.wraps && !this.stacked {
+        if this.measuredColumns == 0 {
             let room = this.innerRoom().x
             var line = 0.0
             for child in items {
@@ -1376,7 +1397,7 @@ class Container extends Control {
             }
             this.contentWidth += p.left + p.right
         } else {
-            let cols = this.lanes()
+            let cols = this.measuredColumns
             for index in 0..items.length {
                 let child = items[index]
                 let row = index / cols
@@ -1436,39 +1457,57 @@ class Container extends Control {
         return Vec2()
     }
     override fn arrange() {
+        let items = this.shown()
+        // A parent can reveal another cell after this grid was measured.
+        if items.length != this.measuredCount || this.lineColumns() != this.measuredColumns {
+            this.measureCells(items)
+        }
+        if this.heights.length == 0 { return }
         let p = this.style.padding
         let room = Vec2(this.width - p.left - p.right, this.height - p.top - p.bottom)
-        let items = this.shown()
-        let wraps = this.wraps && !this.stacked
-        let single = !wraps && this.lanes() <= 1
-        let heights: [Float] = []
+        let columns = this.measuredColumns
+        let wraps = columns == 0
+        let single = !wraps && columns <= 1
+        let heights = this.rowSizes
+        let widths = this.columnSizes
+        let shares = this.growth
+        heights.clear()
+        widths.clear()
+        shares.clear()
         for h in this.heights { heights.push(h) }
         var down = Vec2()
+        var across = Vec2()
         if single {
-            let shares: [Float] = []
             for child in items { shares.push(max(0, child.sizing.grow)) }
             if shares.length == heights.length { down = this.share(heights, shares, room.y) }
         } else if heights.length == 1 { heights[0] = max(heights[0], room.y) }
+        // All rows of a grid share the same columns.
+        if !wraps {
+            for w in this.widths { widths.push(w) }
+            if !single {
+                for w in widths { shares.push(0) }
+                for i in 0..items.length {
+                    let col = i % columns
+                    shares[col] = max(shares[col], items[i].sizing.grow)
+                }
+                across = this.share(widths, shares, room.x)
+            }
+        }
         var y = this.y + p.top - this.scrollY - this.pulled.y + down.x
         var index = 0
         for line in 0..heights.length {
             let count = int(min(this.counts[line], items.length - index))
-            let widths: [Float] = []
-            var across = Vec2()
-            if wraps { for i in 0..count { widths.push(items[index + i].width + items[index + i].sizing.marginX()) } }
-            else { for w in this.widths { widths.push(w) } }
-            if single { if widths.length > 0 { widths[0] = max(widths[0], room.x) } }
-            else {
-                let shares: [Float] = []
-                for w in widths { shares.push(0) }
-                if wraps { for i in 0..count { shares[i] = max(0, items[index + i].sizing.grow) } }
-                else {
-                    for i in 0..items.length {
-                        let col = i % this.lanes()
-                        shares[col] = max(shares[col], items[i].sizing.grow)
-                    }
+            if wraps {
+                widths.clear()
+                shares.clear()
+                for i in 0..count {
+                    let child = items[index + i]
+                    widths.push(child.width + child.sizing.marginX())
+                    shares.push(max(0, child.sizing.grow))
                 }
                 across = this.share(widths, shares, room.x)
+            } else if single && widths.length > 0 {
+                widths[0] = max(this.widths[0], room.x)
             }
             var x = this.x + p.left - this.scrollX - this.pulled.x + across.x
             for i in 0..count {

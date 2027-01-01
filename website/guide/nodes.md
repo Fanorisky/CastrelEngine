@@ -74,6 +74,8 @@ Nodes may add or remove children during `updateTree`. A child that a node adds t
 
 For a view from above, set `sortByY` on the node that holds the characters. Those further down then stand in front. Override `sortHeight()` when the feet are not at `position.y`.
 
+Castrel checks the layers and heights on each draw and reuses the order while they stay the same. Keep `sortHeight()` cheap. If you need to inspect the order, `treeOrder()` returns a separate copy each time.
+
 ```rook
 import game
 

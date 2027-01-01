@@ -130,7 +130,9 @@ extern fn castrelTiles(cells: [Int], cols: Int, rows: Int, image: Int, tileWidth
 extern fn castrelConfigure(fps: Int, hz: Int, fullscreen: Bool, vsync: Bool, resizable: Bool)
 extern fn castrelBeginUI(limit: Float, budget: Int)
 extern fn castrelSharpen(limit: Float, samples: Int)
+extern fn castrelGCBudget(microseconds: Int)
 extern fn castrelSteps(paused: Bool) -> Int
+extern fn castrelSkipHiddenDraw() -> Bool
 extern fn castrelConsume()
 extern fn castrelUnfocused() -> Bool
 extern fn castrelHoldAudio(on: Bool)
@@ -151,7 +153,7 @@ class GameConfig {
     var title: String = "Castrel"
     var scale: Int = 1
     var fullscreen: Bool = false
-    var vsync: Bool = false
+    var vsync: Bool = true
     var targetFPS: Int = 60
     var fixedHz: Int = 60
     var resizable: Bool = false
@@ -164,6 +166,10 @@ class GameConfig {
     // ui.INHERIT, ui.AUTO, ui.NATIVE or a maximum pixel density for drawUI().
     var uiSharpness: Float = -1
     var uiPixelBudget: Int = 3686400
+    // Only for games that keep their state changes out of draw() and drawUI().
+    var skipHiddenDraws: Bool = false
+    // Time for incremental sweeping after rendering. Zero leaves cleanup to allocation.
+    var gcBudgetMicros: Int = 250
 }
 
 extern fn castrelPush(a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float)
@@ -207,6 +213,38 @@ private class TreeStep {
     var running: Bool = false
 }
 
+private class ChildOrder {
+    var layers: [Int] = []
+    var heights: [Float] = []
+    var sorted: [Node2D] = []
+
+    fn arrange(children: [Node2D], byY: Bool) -> [Node2D] {
+        var changed = false
+        if !byY && this.heights.length > 0 {
+            this.heights.clear()
+            changed = true
+        }
+        for i in 0..children.length {
+            let child = children[i]
+            let layer = child.drawLayer
+            if i == this.layers.length { this.layers.push(layer); changed = true }
+            else if this.layers[i] != layer { this.layers[i] = layer; changed = true }
+            if byY {
+                let height = child.sortHeight()
+                if i == this.heights.length { this.heights.push(height); changed = true }
+                else if this.heights[i] != height { this.heights[i] = height; changed = true }
+            }
+        }
+        if changed {
+            // A child can ask for the new order while drawTree still walks the old one.
+            let next: [Node2D] = []
+            for index in castrelOrder(this.layers, this.heights) { next.push(children[index]) }
+            this.sorted = next
+        }
+        return this.sorted
+    }
+}
+
 class Node2D {
     var position: Vec2 = Vec2()
     var rotation: Float = 0
@@ -225,6 +263,7 @@ class Node2D {
     var sortByY: Bool = false
     private var parent: [Node2D] = []
     private var children: [Node2D] = []
+    private var order: [ChildOrder] = []
     private var step: TreeStep = TreeStep()
 
     fn localTransform() -> Transform2D {
@@ -270,6 +309,7 @@ class Node2D {
         let keep: [Node2D] = []
         for item in this.children { if item != child { keep.push(item) } }
         this.children = keep
+        this.order.clear()
         child.parent.clear()
         return true
     }
@@ -278,25 +318,18 @@ class Node2D {
     // The height that sortByY of the parent compares.
     fn sortHeight() -> Float { return this.position.y }
     // A copy of the children in the order in which they draw.
-    fn treeOrder() -> [Node2D] { return this.childrenToDraw(true) }
-    private fn childrenToDraw(copy: Bool = false) -> [Node2D] {
+    fn treeOrder() -> [Node2D] {
+        let result: [Node2D] = []
+        for child in this.childrenToDraw() { result.push(child) }
+        return result
+    }
+    private fn childrenToDraw() -> [Node2D] {
+        if this.children.length == 0 { return this.children }
         var sorted = this.sortByY
         if !sorted { for item in this.children { if item.drawLayer != 0 { sorted = true; break } } }
-        if !sorted {
-            if !copy { return this.children }
-            let order: [Node2D] = []
-            for child in this.children { order.push(child) }
-            return order
-        }
-        let layers: [Int] = []
-        let heights: [Float] = []
-        for item in this.children {
-            layers.push(item.drawLayer)
-            if this.sortByY { heights.push(item.sortHeight()) }
-        }
-        let result: [Node2D] = []
-        for index in castrelOrder(layers, heights) { result.push(this.children[index]) }
-        return result
+        if !sorted { return this.children }
+        if this.order.length == 0 { this.order.push(ChildOrder()) }
+        return this.order[0].arrange(this.children, this.sortByY)
     }
     fn updateTree(dt: Float) {
         if !this.active { return }
@@ -327,6 +360,8 @@ class Node2D {
         this.detach()
         while this.children.length > 0 {
             let child = this.children.pop()
+            // A child's cleanup can ask for the order of its remaining siblings.
+            this.order.clear()
             child.parent.clear()
             child.dispose()
         }
@@ -372,6 +407,7 @@ fn runWithConfig(app: App, config: GameConfig) {
     window(config.width, config.height, config.title, config.scale)
     castrelConfigure(config.targetFPS, config.fixedHz, config.fullscreen,
                      config.vsync, config.resizable)
+    castrelGCBudget(config.gcBudgetMicros)
     if config.sharpness != 1 || config.antialias != 1 { castrelSharpen(config.sharpness, config.antialias) }
     app.init()
     var paused = false
@@ -405,11 +441,13 @@ fn runWithConfig(app: App, config: GameConfig) {
             if app.paused || !running() { break }
         }
         if leaving { quit(); break }
-        camera(0, 0)
-        app.draw()
-        if config.uiSharpness != -1 { castrelBeginUI(config.uiSharpness, config.uiPixelBudget) }
-        camera(0, 0)
-        app.drawUI()
+        if !config.skipHiddenDraws || !castrelSkipHiddenDraw() {
+            camera(0, 0)
+            app.draw()
+            if config.uiSharpness != -1 { castrelBeginUI(config.uiSharpness, config.uiPixelBudget) }
+            camera(0, 0)
+            app.drawUI()
+        }
         present()
     }
     app.shutdown()

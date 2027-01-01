@@ -162,6 +162,8 @@ fn main() { run(Bonfire(), 320, 180, "Bonfire", 3) }
 
 `lifetimeVariation`, `speedVariation`, `sizeVariation` and `spinVariation` make particles differ. 0.2 means up to 20 percent more or less.
 
+You can edit a stop directly, even while particles are in flight. For example, `fire.recipe.colors[0].color = "#ffeebb"` changes the start of the gradient on the next draw. The effect keeps the parsed colors for unchanged stops.
+
 `warm(seconds)` runs ahead, so that smoke is already there in the first frame. `turn` rotates the whole effect. `finished()` tells when a burst is over.
 
 ## Keep effects in files

@@ -53,6 +53,7 @@ int main() try {
         const auto start = std::chrono::steady_clock::time_point{};
         check(guest.wantsPicture(start), "default preview");
         pair.host.preview(0.5, 30);
+        check(!guest.skipHiddenDraw(), "a slow preview still draws");
         check(guest.wantsPicture(start), "a new limit shows a picture right away");
         check(!guest.wantsPicture(start + 16ms) && guest.wantsPicture(start + 34ms), "limit transfers");
         check(guest.size().x == 8 && guest.pictureSize().x == 4, "leave the window alone");
@@ -64,7 +65,10 @@ int main() try {
         pair.host.preview(1, 0);
         check(!guest.wantsPicture(start + 5s) && !guest.wantsPicture(start + 10s), "no hidden copies");
         check(!guest.draw(8, 8), "skip queued copies when switching tabs");
+        check(guest.skipHiddenDraw(), "an opted-in game can skip a hidden frame");
         pair.host.preview(1, -1);
+        check(!guest.wantsPicture(start + 10s), "never send a skipped frame after switching back");
+        check(!guest.skipHiddenDraw(), "resume drawing as soon as the tab opens");
         check(guest.wantsPicture(start + 11s, true) && !guest.wantsPicture(start + 12s, true),
               "refresh a paused preview only on change");
         pair.host.resize(16, 16, 2);
