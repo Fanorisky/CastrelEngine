@@ -27,7 +27,7 @@ const status = document.getElementById('status')
 const label = document.getElementById('label')
 const bar = document.getElementById('bar')
 const query = new URLSearchParams(location.search)
-const id = query.get('game') || 'platformer'
+const id = query.get('game') || 'chess'
 // The playground sends the game, and shows what it prints.
 const live = query.has('live') && parent !== window
 const tell = (type, more) => parent.postMessage({ castrel: type, ...more }, location.origin)
@@ -55,7 +55,7 @@ globalThis.castrelKey = (code, down) => {
 
 const jspi = 'Suspending' in WebAssembly && 'promising' in WebAssembly && !query.has('compat')
 // pack-play.mjs writes the sizes of runtime.wasm and runtime.compat.wasm.
-const sizes = [5029926, 6846050]
+const sizes = [5057118, 6884641]
 let title = 'the game'
 let next
 let taken
