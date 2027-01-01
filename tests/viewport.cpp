@@ -36,6 +36,35 @@ void testPacing() {
     check(!followsHost(60, 4, 16ms, period - 16ms, period), "ignore excess ticks during a busy frame");
     check(!followsHost(0, 1, 16ms, period - 16ms, period), "uncapped editor with no display clock");
     check(!followsHost(60, 0, 33ms, period - 33ms, period), "use elapsed time on a timeout");
+    // A display with 60.3 Hz that says 60, where three pictures can wait for it.
+    rook::SwapTrust trust;
+    std::chrono::nanoseconds now{}, deadline{}, shown{};
+    constexpr std::chrono::nanoseconds refresh{16583748};
+    int missed = 0;
+    for (int frame = 0; frame < 3000; ++frame) {
+        now += 1ms;
+        auto next = (now / refresh + 1) * refresh;
+        if (shown.count() && next > shown + refresh) ++missed;
+        shown = std::max(next, shown + refresh);
+        const auto swapped = std::max(0ns, shown - 2 * refresh - now);
+        now += swapped;
+        deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            frameDeadline(start + deadline, start + now, trust.wait(period), swapped) - start);
+        trust.saw(deadline - now, swapped);
+        now = std::max(now, deadline);
+    }
+    check(!missed, "a display that is slightly faster than it says misses no picture");
+    check(trust.wait(period) < period, "blocking swaps keep the trust");
+    for (int i = 0; i < 300; ++i)
+        trust.saw(15ms, 50us);
+    check(trust.wait(period) == period, "immediate swaps need the exact timer");
+    double strayed = 0;
+    for (int i = 0; i < 10000; ++i)
+        strayed = rook::settle(strayed) + 0.01;
+    check(strayed < 1.5, "one percent off is no reason to skip a step");
+    for (int i = 0; i < 100; ++i)
+        strayed = rook::settle(strayed) + 0.2;
+    check(strayed > 1.5, "a wrong rate still is");
     const auto late = frameDeadline(start, start + 47ms, 16ms);
     check(late == start + 47ms && frameDeadline(late, start + 49ms, 16ms) == start + 63ms,
           "a stall must not send the next few pictures in a burst");

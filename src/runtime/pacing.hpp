@@ -27,6 +27,27 @@ inline auto frameDeadline(std::chrono::steady_clock::time_point previous,
     return left <= period / 4 && left <= displayWait ? now : deadline;
 }
 
+// Displays are often a little faster than they say, such as 60.3 Hz. A timer with the promised rate would
+// then miss a refresh every few seconds, so let the display wait for us instead.
+constexpr std::chrono::nanoseconds ahead(std::chrono::nanoseconds period) { return period * 97 / 100; }
+
+// Whether swaps really wait for the display. Some drivers only claim it.
+class SwapTrust {
+    int immediate = 0;
+
+  public:
+    void saw(std::chrono::steady_clock::duration left, std::chrono::steady_clock::duration swapped) {
+        if (swapped >= std::chrono::milliseconds(2) || left <= std::chrono::milliseconds(0)) immediate = 0;
+        else if (immediate < 240) ++immediate;
+    }
+    std::chrono::nanoseconds wait(std::chrono::nanoseconds period) const {
+        return immediate < 240 ? ahead(period) : period;
+    }
+};
+
+// Keeps one step for each picture when the display is slightly off, and still notices a wrong rate.
+inline double settle(double strayed) { return strayed * 0.98; }
+
 // Host ticks are useful only while the editor actually presents at its advertised rate.
 inline bool followsHost(double rate, uint32_t ticks, std::chrono::steady_clock::duration elapsed,
                         std::chrono::steady_clock::duration early, std::chrono::nanoseconds period) {

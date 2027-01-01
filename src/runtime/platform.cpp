@@ -1075,6 +1075,7 @@ struct Game final : Platform {
         return &currentFrame;
     }
     Clock::time_point deadline, previous;
+    rook::SwapTrust trust;
     int targetFPS = 60, fixedHz = 60, gcBudgetMicros = 250;
     double accumulator = 0;
     // Steps that the clock is ahead of a game that counts the pictures of the display.
@@ -1393,7 +1394,7 @@ struct Game final : Platform {
         }
         if (pictures > 0) {
             double counted = pictures * fixedHz / rate;
-            strayed += due - counted;
+            strayed = rook::settle(strayed) + due - counted;
             if (std::abs(strayed) > 4) strayed = std::copysign(1.5, strayed);
             if (std::abs(strayed) >= 1.5 && counted + std::copysign(1., strayed) >= 0) {
                 counted += std::copysign(1., strayed);
@@ -2013,16 +2014,20 @@ struct Game final : Platform {
         const int pictures = refreshesPerFrame(guestRate, targetFPS);
         guest->pace(uint32_t(pictures));
         guestTicks = 0;
+        const auto early = frameDeadline(deadline, Clock::now(), rook::ahead(period));
         deadline = frameDeadline(deadline, Clock::now(), period);
         // Drawing the next frame can start before the GPU has finished this one.
         publish(targetFPS > 0 ? duration_cast<nanoseconds>(deadline - Clock::now()) : nanoseconds(0));
         if (pictures > 0) {
             const auto ticks = guest->follow(lastPresent + period * 2, uint32_t(pictures));
             const auto now = Clock::now();
-            if (followsHost(guestRate, ticks, now - lastPresent, deadline - now, period))
+            if (followsHost(guestRate, ticks, now - lastPresent, early - now, period)) {
                 guestTicks = ticks;
-            // Keep the timer running even when the editor wakes us slightly early.
-            deadline = std::max(deadline, now);
+                // Keep the timer running even when the editor wakes us slightly early.
+                deadline = std::max(early, now);
+            } else {
+                deadline = std::max(deadline, now);
+            }
         }
         if (!guestTicks) {
             if (targetFPS > 0) std::this_thread::sleep_until(deadline);
@@ -2288,7 +2293,9 @@ struct Game final : Platform {
         } else if (!opts.headless && targetFPS > 0) {
             const std::chrono::nanoseconds period(1000000000 / targetFPS);
             const bool paced = synced && pacedByDisplay(refreshRate());
-            deadline = frameDeadline(deadline, waiting, period, paced ? swapped : Clock::duration{});
+            deadline = frameDeadline(deadline, waiting, paced ? trust.wait(period) : period,
+                                     paced ? swapped : Clock::duration{});
+            if (paced) trust.saw(deadline - waiting, swapped);
             std::this_thread::sleep_until(deadline);
             if (Clock::now() - deadline >= period) deadline = Clock::now();
         }
