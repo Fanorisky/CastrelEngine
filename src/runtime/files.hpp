@@ -12,6 +12,8 @@ namespace castrel::files {
 void mount(const std::filesystem::path& pack, const std::filesystem::path& directory);
 // Mounts game.pak, game1.pak and so on, which sit beside the directory.
 void mountBeside(const std::filesystem::path& directory);
+// Writes the files of a pack into a directory of their own, unless they are there already.
+void unpack(const std::filesystem::path& pack, const std::filesystem::path& directory);
 bool exists(const std::filesystem::path&);
 uint64_t size(const std::filesystem::path&);
 // Throws for a file that is missing, larger than the limit or damaged.

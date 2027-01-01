@@ -2,6 +2,8 @@
 #include "pack.hpp"
 #include <SDL3/SDL_iostream.h>
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -38,7 +40,8 @@ bool onDisk(const fs::path& path) {
 }
 } // namespace
 
-void mount(const fs::path& pack, const fs::path& directory) {
+namespace {
+std::map<fs::path, Entry> index(const fs::path& pack, const fs::path& directory, std::string& text) {
     const auto fail = [&](const std::string& why) {
         throw std::runtime_error(utf8(pack) + " is damaged: " + why);
     };
@@ -53,7 +56,7 @@ void mount(const fs::path& pack, const fs::path& directory) {
         int64_t(head[4]) | int64_t(head[5]) << 8 | int64_t(head[6]) << 16 | int64_t(head[7]) << 24;
     const int64_t begin = 8 + length;
     if (begin > total) fail("the index is cut off");
-    std::string text(size_t(length), '\0');
+    text.assign(size_t(length), '\0');
     if (SDL_ReadIO(file.get(), text.data(), text.size()) != text.size())
         fail("the index is cut off");
     const auto index = nlohmann::json::parse(text, nullptr, false);
@@ -83,9 +86,44 @@ void mount(const fs::path& pack, const fs::path& directory) {
             fail("unsafe name " + name);
         found.insert_or_assign((directory / inside).lexically_normal(), entry);
     }
+    return found;
+}
+} // namespace
+
+void mount(const fs::path& pack, const fs::path& directory) {
+    std::string text;
+    const auto found = index(pack, directory, text);
     const std::scoped_lock lock(mutex);
     for (auto& [path, entry] : found)
         entries.insert_or_assign(path, entry);
+}
+void unpack(const fs::path& pack, const fs::path& directory) {
+    std::string wanted;
+    const auto found = index(pack, directory, wanted);
+    // The index holds checksums, and this copy of it comes last.
+    const auto done = directory / "pack.json";
+    if (std::ifstream file(done, std::ios::binary);
+        file && std::string(std::istreambuf_iterator<char>(file), {}) == wanted) return;
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    mount(pack, directory);
+    const auto write = [](const fs::path& path, const std::string& data) {
+        std::ofstream file(path, std::ios::binary);
+        file << data;
+        if (!file.flush()) throw std::runtime_error("cannot write " + utf8(path));
+    };
+    for (auto& [path, entry] : found) {
+        if (entry.size < 0) continue;
+        const auto data = read(path);
+        fs::create_directories(path.parent_path());
+        write(path, data);
+    }
+    {
+        const std::scoped_lock lock(mutex);
+        for (auto& item : found)
+            entries.erase(item.first);
+    }
+    write(done, wanted);
 }
 
 void mountBeside(const fs::path& directory) {

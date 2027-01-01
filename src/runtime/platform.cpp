@@ -1576,6 +1576,16 @@ struct Game final : Platform {
             gpu->loseContext();
         if (!gpu->lost()) return;
         SDL_Log("Castrel: restoring graphics after losing the OpenGL context");
+#ifdef CASTREL_DMA_BUF
+        for (auto& [id, entry] : embeddings) {
+            if (!entry->textures) continue;
+            entry->host.offerTextures(false);
+            entry->host.release();
+            if (entry->image) drawing.release(std::exchange(entry->image, 0));
+            castrel::LostNames names;
+            entry->textures.reset();
+        }
+#endif
         gpu->recover();
         drawing.restore();
         shading.restore();
@@ -1901,7 +1911,7 @@ struct Game final : Platform {
         }
 #ifdef __ANDROID__
         // Keep the system bars off the game canvas in landscape.
-        if (win) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
+        if (win && !offstage()) sdlCheck(SDL_SetWindowFullscreen(win.get(), true));
 #endif
         shading.open(
             gpu.get(),
@@ -2127,9 +2137,17 @@ struct Game final : Platform {
             kept.insert(names.substr(from, to - from));
             from = to + 1;
         }
-        embedding(a[0].i).host.send({input.keys, input.hit, input.up, input.edits, input.composing, input.composingAt,
-                                     input.dx, input.dy, input.wheelX, input.wheelY, cursorHeld},
-                                    a[1].i, a[2].i, float(a[3].f), float(a[4].f), kept);
+        embed::Host::Input sent{input.keys, input.hit, input.up, input.edits, input.composing, input.composingAt,
+                                input.dx, input.dy, input.wheelX, input.wheelY, cursorHeld};
+        // The pointer tells where the game lies on this canvas.
+        const double dense = drawing.density();
+        for (size_t i = 0; i < input.touches.size(); ++i) {
+            const auto& t = input.touches[i];
+            if (t.active())
+                sent.touches.push_back({int(i), float(a[3].f + (t.position.x - input.x) * dense),
+                                        float(a[4].f + (t.position.y - input.y) * dense), t.held, t.pressed});
+        }
+        embedding(a[0].i).host.send(sent, a[1].i, a[2].i, float(a[3].f), float(a[4].f), kept);
     }
     void setEmbedding(int64_t id, int64_t what, bool on) {
         auto& host = embedding(id).host;

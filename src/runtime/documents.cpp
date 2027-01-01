@@ -82,6 +82,14 @@ Documents::Data Documents::decode(const fs::path& file) {
 
 std::string Documents::directory(const std::string& game) {
     validateName(game);
+#ifdef __ANDROID__
+    // A game inside another one, such as an editor, has no Java side that knows the folder.
+    if (const char* saves = SDL_GetAndroidActivity() ? nullptr : std::getenv("CASTREL_SAVES"); saves && *saves) {
+        const auto own = fs::path(saves) / game;
+        fs::create_directories(own);
+        return own.string() + "/";
+    }
+#endif
     std::unique_ptr<char, decltype(&SDL_free)> dir(SDL_GetPrefPath("Castrel", game.c_str()),
                                                    SDL_free);
     if (!dir) throw std::runtime_error("user data directory unavailable");

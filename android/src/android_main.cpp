@@ -97,6 +97,12 @@ std::string loadAssetText(const std::string& relativePath) {
     return content;
 }
 
+bool packaged(const char* name) {
+    SDL_IOStream* file = SDL_IOFromFile(name, "rb");
+    if (file) SDL_CloseIO(file);
+    return file;
+}
+
 // Games read their assets inside the package. A folder on top of it takes changed files while
 // `rook run --watch` runs, and earlier versions left copies of every asset there.
 void prepareAssets(const std::filesystem::path& assetRoot) {
@@ -104,6 +110,30 @@ void prepareAssets(const std::filesystem::path& assetRoot) {
     std::filesystem::remove_all(assetRoot, error);
     std::filesystem::create_directories(assetRoot);
     castrel::files::mount("castrel/game.pak", assetRoot);
+}
+
+// A package with the compiler lets the game start `rook` like on a computer. Android only runs
+// programs from the folder of the libraries, so a link gives this one its name.
+void prepareCompiler(const std::filesystem::path& root) {
+    if (!packaged("castrel/rook.pak")) return;
+    const auto home = root / "rook", tool = home / "bin/rook";
+    castrel::files::unpack("castrel/rook.pak", home);
+    Dl_info here{};
+    if (!dladdr(reinterpret_cast<void*>(prepareAssets), &here)) return;
+    std::error_code error;
+    std::filesystem::create_directories(tool.parent_path());
+    std::filesystem::remove(tool, error);
+    const auto libraries = std::filesystem::path(here.dli_fname).parent_path();
+    std::filesystem::create_symlink(libraries / "librook.so", tool);
+    setenv("LD_LIBRARY_PATH", libraries.c_str(), 1);
+    for (const char* folder : {"home", "temporary", "saves"})
+        std::filesystem::create_directories(root / folder);
+    const char* paths = std::getenv("PATH");
+    setenv("PATH", (tool.parent_path().string() + ":" + (paths ? paths : "/system/bin")).c_str(), 1);
+    setenv("ROOK_HOME", home.c_str(), 1);
+    setenv("HOME", (root / "home").c_str(), 1);
+    setenv("TMPDIR", (root / "temporary").c_str(), 1);
+    setenv("CASTREL_SAVES", (root / "saves").c_str(), 1);
 }
 
 #ifndef ROOK_EMBEDDED
@@ -307,6 +337,7 @@ int main(int, char**) {
         }
         const auto assetRoot = std::filesystem::path(storage) / "castrel-app" / "assets";
         prepareAssets(assetRoot);
+        prepareCompiler(assetRoot.parent_path());
         if (marked("castrel/debug.txt")) announce("ROOK_RUN");
         const std::string renderer = selectRenderer();
 

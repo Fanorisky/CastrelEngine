@@ -415,13 +415,14 @@ void Input::readHost() {
         const auto& text = message.text;
         switch (message.kind) {
         case embed::Message::Down:
+            if (text.starts_with("mouse")) touchMouse = touchCount() > 0;
             key(text, true);
             break;
         case embed::Message::Up:
             key(text, false);
             break;
         case embed::Message::Pointer:
-            if (std::abs(message.x - hostPointer.x) + std::abs(message.y - hostPointer.y) > 3) used = "mouse";
+            if (!touchMouse && std::abs(message.x - hostPointer.x) + std::abs(message.y - hostPointer.y) > 3) used = "mouse";
             hostPointer = {message.x, message.y};
             break;
         case embed::Message::Motion:
@@ -446,6 +447,21 @@ void Input::readHost() {
             composing = text;
             composingAt = int(message.x);
             break;
+        case embed::Message::Touch: {
+            const auto finger = SDL_FingerID(std::atoi(text.c_str() + text.find(' ') + 1)) + 1;
+            auto it = std::ranges::find_if(touches, [&](const Touch& t) { return t.held && t.finger == finger; });
+            if (text.starts_with("down") && it == touches.end()) {
+                it = std::ranges::find_if(touches, [](const Touch& t) { return !t.active(); });
+                if (it == touches.end()) break;
+                press(size_t(it - touches.begin()), 0, finger);
+                it->normalStart = {message.x, message.y};
+                touchMouse = true;
+            }
+            if (it == touches.end()) break;
+            it->normal = {message.x, message.y};
+            if (text.starts_with("up")) release(size_t(it - touches.begin()));
+            break;
+        }
         case embed::Message::Focus:
             hostFocus = message.x != 0;
             if (!hostFocus) releaseAll();

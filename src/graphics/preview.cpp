@@ -2,6 +2,9 @@
 #include "canvas.hpp"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#endif
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -29,7 +32,7 @@ struct Fence {
     GLsync id = nullptr;
     ~Fence() { reset(); }
     void reset(GLsync next = nullptr) {
-        if (id) glDeleteSync(id);
+        if (id && !LostNames::dropping()) glDeleteSync(id);
         id = next;
     }
 };
@@ -40,6 +43,24 @@ struct Description {
     uint32_t slot, serial;
     uint64_t modifier;
 };
+#ifdef __ANDROID__
+struct Memory {
+    AHardwareBuffer* buffer = nullptr;
+    void reset(AHardwareBuffer* next = nullptr) {
+        if (buffer) AHardwareBuffer_release(buffer);
+        buffer = next;
+    }
+    bool valid() const { return buffer; }
+    Memory() = default;
+    Memory(const Memory&) = delete;
+    Memory& operator=(const Memory&) = delete;
+    ~Memory() { reset(); }
+};
+#else
+struct Memory : File {
+    bool valid() const { return fd >= 0; }
+};
+#endif
 bool address(const std::string& name, sockaddr_un& addr, socklen_t& size) {
     if (name.empty() || name.size() >= sizeof(addr.sun_path)) return false;
     addr.sun_family = AF_UNIX;
@@ -54,7 +75,20 @@ bool peer(int fd, uint32_t process) {
            who.uid == geteuid() && uint32_t(who.pid) == process;
 }
 
-bool transfer(int socket, Description& desc, File& file, bool sending) {
+#ifdef __ANDROID__
+bool transfer(int socket, Description& desc, Memory& memory, bool sending) {
+    if (sending)
+        return send(socket, &desc, sizeof(desc), MSG_NOSIGNAL) == sizeof(desc) &&
+               AHardwareBuffer_sendHandleToUnixSocket(memory.buffer, socket) == 0;
+    AHardwareBuffer* buffer = nullptr;
+    if (recv(socket, &desc, sizeof(desc), 0) != sizeof(desc) ||
+        AHardwareBuffer_recvHandleFromUnixSocket(socket, &buffer) != 0)
+        return false;
+    memory.reset(buffer);
+    return true;
+}
+#else
+bool transfer(int socket, Description& desc, Memory& file, bool sending) {
     alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
     iovec data{&desc, sizeof(desc)};
     msghdr msg{};
@@ -83,6 +117,7 @@ bool transfer(int socket, Description& desc, File& file, bool sending) {
     }
     return bytes == sizeof(int) && count == sizeof(desc) && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC));
 }
+#endif
 
 template <typename F> F egl(const char* name) { return reinterpret_cast<F>(SDL_EGL_GetProcAddress(name)); }
 
@@ -90,7 +125,7 @@ struct Image {
     Texture texture;
     Framebuffer frame;
     Description desc{};
-    File file;
+    Memory memory;
     Fence done;
     uint64_t tag = 0;
     bool attach() {
@@ -101,6 +136,58 @@ struct Image {
     }
 };
 
+#ifdef __ANDROID__
+struct EGL {
+    EGLDisplay display = SDL_EGL_GetCurrentDisplay();
+    PFNEGLCREATEIMAGEKHRPROC create = egl<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
+    PFNEGLDESTROYIMAGEKHRPROC destroy = egl<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
+    PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client =
+        egl<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>("eglGetNativeClientBufferANDROID");
+    using Import = void (*)(GLenum, EGLImageKHR);
+    Import bind = egl<Import>("glEGLImageTargetTexture2DOES");
+
+    bool supported() {
+        const char* list = display ? eglQueryString(display, EGL_EXTENSIONS) : nullptr;
+        return list && create && destroy && client && bind && SDL_GL_ExtensionSupported("GL_OES_EGL_image") &&
+               std::strstr(list, "EGL_ANDROID_get_native_client_buffer") &&
+               std::strstr(list, "EGL_ANDROID_image_native_buffer");
+    }
+    bool show(Image& to, AHardwareBuffer* buffer) const {
+        const EGLint attrs[]{EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+        const auto image = create(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client(buffer), attrs);
+        if (!image) return false;
+        glBindTexture(GL_TEXTURE_2D, to.texture);
+        bind(GL_TEXTURE_2D, image);
+        sampling(GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+        destroy(display, image);
+        return to.attach();
+    }
+    bool make(Image& out, int w, int h) const {
+        AHardwareBuffer_Desc desc{};
+        desc.width = uint32_t(w);
+        desc.height = uint32_t(h);
+        desc.layers = 1;
+        desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+        desc.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER;
+        AHardwareBuffer* buffer = nullptr;
+        if (AHardwareBuffer_allocate(&desc, &buffer) != 0) return false;
+        out.memory.reset(buffer);
+        out.desc.width = w;
+        out.desc.height = h;
+        return show(out, buffer);
+    }
+    bool load(Image& in, const Description& d, const Memory& memory) const {
+        AHardwareBuffer_Desc desc{};
+        AHardwareBuffer_describe(memory.buffer, &desc);
+        if (d.width < 1 || d.height < 1 || d.width > 8192 || d.height > 8192 || desc.width != uint32_t(d.width) ||
+            desc.height != uint32_t(d.height) || desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
+            return false;
+        in.desc = d;
+        return show(in, memory.buffer);
+    }
+};
+#else
 struct EGL {
     EGLDisplay display = SDL_EGL_GetCurrentDisplay();
     PFNEGLGETCURRENTCONTEXTPROC context = egl<PFNEGLGETCURRENTCONTEXTPROC>("eglGetCurrentContext");
@@ -140,13 +227,14 @@ struct EGL {
         int planes = 0;
         EGLuint64KHR layout[4]{};
         const bool ok = query(display, image, &d.format, &planes, layout) && planes == 1 &&
-                        exportFd(display, image, &out.file.fd, &d.stride, &d.offset);
+                        exportFd(display, image, &out.memory.fd, &d.stride, &d.offset);
         d.modifier = layout[0];
         destroy(display, image);
-        return ok && out.file.fd >= 0;
+        return ok && out.memory.valid();
     }
 
-    bool load(Image& in, const Description& d, int fd) const {
+    bool load(Image& in, const Description& d, const Memory& memory) const {
+        const int fd = memory.fd;
         // Only single-plane RGBA8/BGRA8 textures are exported by the game.
         if (d.width < 1 || d.height < 1 || d.width > 8192 || d.height > 8192 ||
             d.offset < 0 || d.stride < d.width * 4 ||
@@ -171,6 +259,13 @@ struct EGL {
         return in.attach();
     }
 };
+#endif
+bool unsupported([[maybe_unused]] const Device& device) {
+#ifndef __ANDROID__
+    if (device.recoverable) return true;
+#endif
+    return !SDL_GetHintBoolean("CASTREL_SHARED_TEXTURES", true) || !SDL_EGL_GetCurrentDisplay();
+}
 } // namespace
 
 struct TextureLink::Link {
@@ -190,7 +285,7 @@ struct TextureLink::Link {
         if (!api.supported()) return false;
         // A driver may advertise DMA-BUF support on a device that cannot import its own images.
         Image out, in;
-        const bool ok = api.make(out, 16, 16) && api.load(in, out.desc, out.file.fd);
+        const bool ok = api.make(out, 16, 16) && api.load(in, out.desc, out.memory);
         restore();
         return ok;
     }
@@ -209,11 +304,11 @@ struct TextureLink::Link {
         // Earlier pictures may have been skipped by the editor.
         while (!selected || selected->desc.serial != frame.texture) {
             Description desc{};
-            File file;
-            if (!transfer(socket.fd, desc, file, false) || desc.slot >= slots || !desc.serial)
+            Memory memory;
+            if (!transfer(socket.fd, desc, memory, false) || desc.slot >= slots || !desc.serial)
                 return false;
             auto next = std::make_unique<Image>();
-            const bool ok = api.load(*next, desc, file.fd);
+            const bool ok = api.load(*next, desc, memory);
             restore();
             if (!ok) return false;
             images[desc.slot] = std::move(next);
@@ -226,8 +321,7 @@ TextureLink::~TextureLink() = default;
 
 std::unique_ptr<TextureLink> TextureLink::listen(Device& device, Host& host) {
     device.activate();
-    if (device.recoverable || !SDL_GetHintBoolean("CASTREL_SHARED_TEXTURES", true) ||
-        !SDL_EGL_GetCurrentDisplay()) return {};
+    if (unsupported(device)) return {};
     sockaddr_un addr{};
     socklen_t size = 0;
     if (!address(host.name(), addr, size)) return {};
@@ -242,8 +336,7 @@ std::unique_ptr<TextureLink> TextureLink::listen(Device& device, Host& host) {
 }
 
 std::unique_ptr<TextureLink> TextureLink::connect(Device& device, Guest& guest) {
-    if (!guest.textures() || device.recoverable || !SDL_GetHintBoolean("CASTREL_SHARED_TEXTURES", true) ||
-        !SDL_EGL_GetCurrentDisplay()) return {};
+    if (!guest.textures() || unsupported(device)) return {};
     sockaddr_un addr{};
     socklen_t size = 0;
     if (!address(guest.name(), addr, size)) return {};
@@ -305,9 +398,9 @@ bool TextureLink::publish(Guest& guest, nanoseconds patience) {
         if (status == GL_TIMEOUT_EXPIRED) break;
         if (status == GL_WAIT_FAILED) return false;
         item.done.reset();
-        if (item.file.fd >= 0) {
-            if (!transfer(l.socket.fd, d, item.file, true)) return false;
-            item.file.reset();
+        if (item.memory.valid()) {
+            if (!transfer(l.socket.fd, d, item.memory, true)) return false;
+            item.memory.reset();
         }
         guest.publish(d.width, d.height, uint32_t(item.tag >> 32), uint32_t(item.tag), d.serial);
         --l.pending;

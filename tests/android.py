@@ -243,6 +243,20 @@ def main(root):
         assert b"--debug-mode" in apk.read("link.txt")
     assert (home / ".android/debug.keystore").exists()
 
+    # The compiler for an editor.
+    assert "this SDK has no compiler" in run("build", {"compiler": True}, code=1)
+    script(runtime / "rook/share/rook/game.rk", "fn main() {}")
+    for abi in ("arm64-v8a", "x86_64"):
+        script(runtime / "tools" / abi / "librook.so", "")
+    run("build", {"compiler": True})
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert {"lib/arm64-v8a/librook.so", "lib/x86_64/librook.so"} <= set(apk.namelist())
+        assert unpack(apk.read("assets/castrel/rook.pak"))["assets/share/rook/game.rk"].endswith(b"fn main() {}")
+        assert b'extractNativeLibs="true"' in apk.read("AndroidManifest.xml")
+    run("build")
+    with zipfile.ZipFile(game / "out/demo.apk") as apk:
+        assert not [name for name in apk.namelist() if "rook" in name]
+
     # Every setting.
     config = {"id": "com.example.demo", "label": "Tom & Jerry's", "versionName": "2.0",
               "versionCode": 7, "orientation": "portrait", "icon": "icon.png",
@@ -387,7 +401,7 @@ def main(root):
             ({"icon": "icon.png", "iconBackground": "red"}, "a color such as"),
             ({"meta": {"a b": "1"}}, "invalid 'meta' name"), ({"meta": {"a": 1.5}}, "'meta.a'"),
             ({"id": "demo"}, "com.example.game"), ({"name": "x"}, "unknown field"),
-            ({"versionCode": 0}, "versionCode"), ({"versionCode": "1"}, "integer"),
+            ({"compiler": 1}, "true or false"), ({"versionCode": 0}, "versionCode"), ({"versionCode": "1"}, "integer"),
             ({"orientation": "up"}, "orientation"), ({"icon": "../log"}, "PNG file inside"),
             ({"icon": "assets/art/hero.png"}, "PNG file inside"),
             ({"permissions": ['X"/>']}, "invalid permission"), ({"abis": ["mips"]}, "not in this SDK")):

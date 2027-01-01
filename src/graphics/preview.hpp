@@ -5,7 +5,7 @@
 namespace castrel {
 class Canvas;
 // The two processes keep using the frame queue in embed. A slot can carry an
-// exported texture in place of its RGBA bytes on Linux with EGL.
+// exported texture in place of its RGBA bytes on Linux and Android with EGL.
 class TextureLink {
     struct Link;
     std::unique_ptr<Link> link;

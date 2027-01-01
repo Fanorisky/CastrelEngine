@@ -218,6 +218,7 @@ struct Config {
     std::vector<std::string> abis;
     std::vector<std::pair<std::string, std::string>> bridges;
     std::vector<std::string> dependencies;
+    bool compiler = false;
     std::string activity() const {
         return bridges.empty() ? "org.libsdl.app.SDLActivity" : "org.castrel.CastrelActivity";
     }
@@ -236,7 +237,8 @@ Config configure(const Json& project, const fs::path& runtime) {
     static const std::set<std::string> known{"id",          "label",       "versionName",
                                              "versionCode", "orientation", "icon",
                                              "permissions", "abis",        "iconBackground",
-                                             "meta",        "bridges",     "dependencies"};
+                                             "meta",        "bridges",     "dependencies",
+                                             "compiler"};
     for (auto& [key, value] : raw.items())
         if (!known.contains(key)) fail("unknown field '" + key + "'");
     auto string = [&](const char* key, std::string fallback) {
@@ -336,6 +338,11 @@ Config configure(const Json& project, const fs::path& runtime) {
                 names += " " + item;
             fail("ABI '" + abi + "' is not in this SDK, available:" + names);
         }
+    if (raw.contains("compiler")) {
+        if (!raw.at("compiler").is_boolean()) fail("'compiler' must be true or false");
+        config.compiler = raw.at("compiler");
+    }
+    if (config.compiler && !fs::is_directory(runtime / "rook")) fail("this SDK has no compiler for Android");
     return config;
 }
 
@@ -785,6 +792,10 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     }
     auto manifest = read(tools.runtime / "AndroidManifest.xml");
     const bool gradle = sources.gradle || !exported.empty();
+    if (config.compiler && (gradle || store))
+        throw std::runtime_error("a package with the compiler is an .apk without Gradle");
+    // Android starts programs only from files on the disk.
+    if (config.compiler) replace(manifest, "<application", "<application android:extractNativeLibs=\"true\"");
     // Gradle takes the name from its own settings.
     if (!gradle) replace(manifest, "<manifest ", "<manifest package=\"" + config.id + "\" ");
     replace(manifest, "org.libsdl.app.SDLActivity", config.activity());
@@ -824,11 +835,18 @@ fs::path package(const Toolchain& tools, const Json& project, const Config& conf
     fs::create_directories(packed);
     pack.save(packed / "game.pak");
     if (release) pack.report();
+    if (config.compiler) {
+        Pack compiler;
+        compiler.addAssets(tools.runtime / "rook");
+        compiler.save(packed / "rook.pak");
+    }
     if (fs::is_directory(tools.runtime / "licenses"))
         fs::copy(tools.runtime / "licenses", work / "assets/licenses");
     for (auto& abi : config.abis) {
         fs::create_directories(work / "native/lib");
         fs::copy(tools.runtime / "lib" / abi, work / "native/lib" / abi);
+        if (config.compiler)
+            fs::copy(tools.runtime / "tools" / abi, work / "native/lib" / abi, fs::copy_options::recursive);
     }
     compileNative(tools, project, config, stage, work / "native/lib");
     for (auto& item : fs::directory_iterator(tools.runtime))

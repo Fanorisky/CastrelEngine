@@ -20,6 +20,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <android/sharedmem.h>
+#endif
 #endif
 
 namespace rook::embed {
@@ -42,7 +45,19 @@ void environment(const char* value) {
 #endif
 }
 #ifndef _WIN32
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__)
+// Shared memory has no name there. A game inherits the open file and finds its number in the id.
+int offered = -1;
+void offer(int file) {
+    if (offered >= 0) ::fcntl(offered, F_SETFD, FD_CLOEXEC);
+    offered = file;
+    if (file >= 0) ::fcntl(file, F_SETFD, 0);
+}
+int openShared(const char* path, int, mode_t) {
+    return std::atoi(std::string_view(path).substr(std::string_view(path).rfind('-') + 1).data());
+}
+void forgetShared(const char*) {}
+#elif defined(__EMSCRIPTEN__)
 // Programs cannot start others there.
 int openShared(const char*, int, mode_t) {
     errno = ENOSYS;
@@ -138,15 +153,24 @@ Memory::Memory() : bytes(totalBytes), owner(true) {
         throw std::runtime_error("cannot share memory with a game");
     }
 #else
+#ifdef __ANDROID__
+    file = ASharedMemory_create(name.c_str(), bytes);
+    if (file >= 0) offer(file);
+    name += "-" + std::to_string(file);
+    const auto path = "/" + name;
+#else
     const auto path = "/" + name;
     file = openShared(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+#endif
     if (file < 0) throw std::runtime_error(std::string("cannot share memory with a game: ") + std::strerror(errno));
     void* at = MAP_FAILED;
+#ifndef __ANDROID__
     if (::ftruncate(file, off_t(bytes)) == 0
 #ifndef __APPLE__
         && ::posix_fallocate(file, 0, off_t(headBytes)) == 0
 #endif
     )
+#endif
         at = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
     if (at == MAP_FAILED) {
         ::close(file);
@@ -170,9 +194,13 @@ Memory::Memory(std::string id) : bytes(totalBytes), name(std::move(id)) {
 #else
     const int opened = openShared(("/" + name).c_str(), O_RDWR, 0);
     if (opened < 0) throw std::runtime_error("the program around this game has closed");
-    struct stat info {};
     void* at = MAP_FAILED;
+#ifdef __ANDROID__
+    if (ASharedMemory_getSize(opened) == bytes)
+#else
+    struct stat info {};
     if (::fstat(opened, &info) == 0 && size_t(info.st_size) == bytes)
+#endif
         at = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, opened, 0);
     ::close(opened);
     if (at != MAP_FAILED) data = static_cast<Shared*>(at);
@@ -213,7 +241,7 @@ bool Memory::reserve(size_t size) {
 #ifdef _WIN32
     for (uint32_t i = 0; i < slots; ++i)
         if (!VirtualAlloc(pixels(i), size, MEM_COMMIT, PAGE_READWRITE)) return false;
-#elif !defined(__APPLE__)
+#elif !defined(__APPLE__) && !defined(__ANDROID__)
     // Without the room, a write would end the program.
     for (size_t i = 0; i < slots; ++i)
         if (::posix_fallocate(file, off_t(headBytes + frameBytes * i), off_t(size))) return false;
@@ -277,6 +305,15 @@ double Guest::scale() const { return std::bit_cast<float>(memory->scale.load());
 double Guest::refresh() const { return std::bit_cast<float>(memory->refresh.load()); }
 bool Guest::muted() const { return memory->muted; }
 bool Guest::held() {
+#ifdef __ANDROID__
+    // The program around the game stops in the background.
+    const auto now = Clock::now();
+    if (const uint32_t at = memory->tick; at != heard || heardAt == Clock::time_point{}) {
+        heard = at;
+        heardAt = now;
+    }
+    if (now - heardAt > std::chrono::seconds(1)) return true;
+#endif
     if (!memory->held) {
         stepped = memory->steps;
         return false;
@@ -400,7 +437,12 @@ Host::~Host() {
     launched();
     memory->left = 1;
 }
-void Host::launched() { environment(nullptr); }
+void Host::launched() {
+    environment(nullptr);
+#ifdef __ANDROID__
+    offer(-1);
+#endif
+}
 bool Host::resize(int width, int height, double scale) {
     const auto density = float(scale);
     if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
@@ -503,13 +545,30 @@ void Host::send(const Input& input, bool focus, bool over, float px, float py, c
     if (waiting && memory->head - memory->tail < queueBytes / 2) {
         waiting = false;
         sent.clear();
+        touching.clear();
         active = false;
         put({Message::Focus, "", 0, 0});
     }
     if (focus != active) {
         active = focus;
-        if (!focus) sent.clear();
+        if (!focus) {
+            sent.clear();
+            touching.clear();
+        }
         put({Message::Focus, "", focus ? 1.f : 0.f, 0});
+    }
+    const auto area = memory->size.load();
+    const float width = float(area >> 32), height = float(area & 0xffffffff);
+    for (const auto& touch : input.touches) {
+        const bool known = touching.contains(touch.finger);
+        const bool inside = touch.x >= 0 && touch.y >= 0 && touch.x < width && touch.y < height;
+        if (!known && !(focus && over && touch.pressed && inside)) continue;
+        const char* state = !known ? "down" : touch.held ? "move" : "up";
+        put({Message::Touch, std::string(state) + " " + std::to_string(touch.finger), touch.x / width, touch.y / height});
+        if (touch.held)
+            touching.insert(touch.finger);
+        else
+            touching.erase(touch.finger);
     }
     if (input.relative && focus) {
         if (input.dx || input.dy) put({Message::Motion, "", float(input.dx), float(input.dy)});

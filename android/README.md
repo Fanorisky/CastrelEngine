@@ -50,6 +50,7 @@ Describe the app in `rook.json`. Every field is optional.
 | `permissions` | None. Short names stand for `android.permission.NAME`. `system.vibrate` needs `"VIBRATE"`, which Android grants without asking the player |
 | `iconBackground`, `meta`, `bridges`, `dependencies` | None. See the [guide](../website/guide/android.md#settings) |
 | `abis` | Every ABI in the runtime |
+| `compiler` | `false`. With `true` the APK holds the `rook` command for programs like an editor: `process.start("rook", ["run"])`. Adds about 7 MB for each ABI and works only for an `.apk` without Gradle. Phones have no Git or C compiler, so `rook add` and native plugins do not work there |
 
 Debug builds use the shared key in `~/.android/debug.keystore`. Sign a release with your own
 key. Passwords are read from the environment and never appear on a command line.

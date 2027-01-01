@@ -24,6 +24,13 @@ for abi in "$@"; do
     mkdir "$work/$abi"
     (cd "$work/$abi" && jar xf "$work/build-$abi/castrel-chess-$abi.apk")
     cp -R "$work/$abi/lib/$abi" "$stage/lib/"
+    native=$(dirname "$(find "$work/build-$abi" -name CMakeCache.txt -path "*/$abi/*" | head -1)")
+    cmake --build "$native" --target rook castrel_egl
+    mkdir -p "$stage/tools/$abi"
+    strip=$(sed -n 's/^CMAKE_STRIP:FILEPATH=//p' "$native/CMakeCache.txt")
+    for file in librook.so libcastrel_egl.so; do
+        "$strip" -o "$stage/tools/$abi/$file" "$(find "$native" "$work/build-$abi/android-project/app/build" -name "$file" -type f | head -1)"
+    done
     project="$work/build-$abi/android-project/app/src/main"
 done
 cp "$work/$1"/*.dex "$stage/"
@@ -32,6 +39,11 @@ cp -R "$project/res" "$stage/"
 castle="${CASTLEVM_SOURCE_ROOT:-$root/deps/RookLang/deps/CastleVM}"
 mkdir -p "$stage/include/rook"
 cp "$castle"/include/rook/{castle.h,compiled.h,plugin.h,builtins.inc} "$stage/include/rook/"
+# The compiler for phones reads its library from the same folders as on a computer.
+rook="${CASTREL_ROOK_SOURCE:-$root/deps/RookLang}"
+mkdir -p "$stage/rook/share/rook" "$stage/rook/share/rook-templates"
+cp -R "$rook/lib/." "$root/lib/." "$stage/rook/share/rook/"
+cp "$root/templates/game.rk" "$stage/rook/share/rook-templates/"
 # Games compile their Android code against the same classes.
 sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 mkdir "$work/classes"

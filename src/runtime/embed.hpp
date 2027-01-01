@@ -57,7 +57,7 @@ struct Picture {
 };
 
 struct Message {
-    enum Kind : uint8_t { Down, Up, Pointer, Motion, Wheel, Edits, Composing, Focus } kind;
+    enum Kind : uint8_t { Down, Up, Pointer, Motion, Wheel, Edits, Composing, Focus, Touch } kind;
     std::string text;
     float x = 0, y = 0;
 };
@@ -70,6 +70,10 @@ class Guest {
     SDL_Point lastSize{};
     bool skipped = false;
     std::chrono::steady_clock::time_point checked;
+#ifdef __ANDROID__
+    uint32_t heard = 0;
+    std::chrono::steady_clock::time_point heardAt{};
+#endif
     explicit Guest(std::string name);
 
   public:
@@ -121,6 +125,7 @@ class Host {
     // How often frames came one or two pictures late, where older ones count less.
     std::array<float, 3> lagged{};
     std::set<std::string> sent;
+    std::set<int> touching;
     bool active = false, waiting = false;
     float x = -1e9f, y = -1e9f;
     std::string composing;
@@ -160,11 +165,18 @@ class Host {
     // Frames that came to the screen, and pictures for which the next one was not ready.
     uint32_t seen() const { return displayed; }
     uint32_t repeated() const { return missed; }
+    // In pixels of the game.
+    struct Touch {
+        int finger;
+        float x, y;
+        bool held, pressed;
+    };
     struct Input {
         const std::set<std::string>&keys, &hit, &up;
         const std::string &edits, &composing;
         int composingAt, dx, dy, wheelX, wheelY;
         bool relative;
+        std::vector<Touch> touches = {};
     };
     // `focus` gives the keyboard to the game and `over` the mouse. Keys in `kept` stay here.
     void send(const Input& input, bool focus, bool over, float x, float y, const std::set<std::string>& kept);

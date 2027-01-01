@@ -68,6 +68,7 @@ add_library(castrel_platform STATIC
     "${CASTREL_SOURCE_ROOT}/src/graphics/pipeline.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/compute.cpp"
     "${CASTREL_SOURCE_ROOT}/src/graphics/shading.cpp"
+    "${CASTREL_SOURCE_ROOT}/src/graphics/preview.cpp"
     "${CASTREL_SOURCE_ROOT}/src/rksl/parse.cpp"
     "${CASTREL_SOURCE_ROOT}/src/rksl/check.cpp"
     "${CASTREL_SOURCE_ROOT}/src/rksl/evaluate.cpp"
@@ -81,7 +82,7 @@ set_source_files_properties("${CASTREL_SOURCE_ROOT}/src/runtime/monitor.cpp" PRO
     COMPILE_DEFINITIONS CASTREL_VERSION="${castrel_version}")
 target_include_directories(castrel_platform PRIVATE "${castle_source}/include"
     "${CASTREL_SOURCE_ROOT}/extensions/frame/native")
-target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE)
+target_compile_definitions(castrel_platform PRIVATE CASTREL_AUDIO_VORBISFILE CASTREL_DMA_BUF)
 target_compile_options(castrel_platform PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:SDL3::SDL3>
@@ -90,11 +91,14 @@ target_link_libraries(castrel_platform PRIVATE
     $<BUILD_INTERFACE:Freetype::Freetype>
     $<BUILD_INTERFACE:Vorbis::vorbisfile>
     $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
-    GLESv3 EGL log)
+    GLESv3 EGL android log)
 install(TARGETS castrel_platform EXPORT CastrelEngineTargets)
 install(EXPORT CastrelEngineTargets NAMESPACE CastrelEngine:: DESTINATION "lib/cmake/CastrelEngine")
 
-add_subdirectory("${castle_source}" "${CMAKE_CURRENT_BINARY_DIR}/castlevm" EXCLUDE_FROM_ALL)
+# The compiler brings its own copy of CastleVM into the build.
+castrel_dependency(RookLang CASTREL_ROOK_SOURCE rook_source)
+set(ROOK_CASTLEVM_SOURCE "${castle_source}" CACHE PATH "" FORCE)
+add_subdirectory("${rook_source}" "${CMAKE_CURRENT_BINARY_DIR}/rook" EXCLUDE_FROM_ALL)
 if(TARGET castlevm)
     set_target_properties(castlevm PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()
@@ -126,3 +130,13 @@ elseif(CASTREL_ANDROID_MODE STREQUAL "bytecode")
 else()
     message(FATAL_ERROR "Expected bytecode or native for CASTREL_ANDROID_MODE")
 endif()
+
+# Packages with "compiler": true in rook.json carry these beside the libraries. Android only unpacks
+# and starts programs with such a name.
+add_library(castrel_egl SHARED EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/src/egl.cpp")
+target_link_libraries(castrel_egl PRIVATE EGL)
+target_sources(rook PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/rook.cpp")
+set_target_properties(rook PROPERTIES OUTPUT_NAME librook.so)
+target_link_options(rook PRIVATE "LINKER:-rpath,$ORIGIN")
+target_link_libraries(rook PRIVATE SDL3::SDL3)
+add_dependencies(rook castrel_egl)

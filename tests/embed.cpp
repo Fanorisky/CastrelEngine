@@ -160,6 +160,33 @@ int main() try {
         pair.host.release();
         check(pair.guest->draw(8, 8), "and goes on");
     }
+    {
+        Pair pair;
+        pair.host.resize(100, 50, 1);
+        const std::set<std::string> none;
+        const std::string text;
+        const auto send = [&](std::vector<Host::Touch> touches, bool focus = true, bool over = true) {
+            pair.host.send({none, none, none, text, text, 0, 0, 0, 0, 0, false, std::move(touches)}, focus, over, 0, 0, none);
+        };
+        const auto read = [&] {
+            std::vector<std::string> result;
+            for (Message message; pair.guest->read(message);)
+                if (message.kind == Message::Touch) {
+                    result.push_back(message.text);
+                    check(message.x == 0.5f && message.y == 0.5f, "touches are parts of the window");
+                }
+            return result;
+        };
+        using List = std::vector<std::string>;
+        send({{7, 50, 25, true, true}});
+        check(read() == List{"down 7"}, "a finger comes down in the game");
+        send({{7, 50, 25, true, false}, {8, 150, 25, true, true}, {9, 50, 25, true, false}});
+        check(read() == List{"move 7"}, "fingers beside the game or from before stay in the editor");
+        send({{7, 50, 25, false, false}}, true, false);
+        check(read() == List{"up 7"}, "a finger that left the picture still lifts");
+        send({{7, 50, 25, true, true}}, false);
+        check(read().empty(), "a game without the focus gets nothing");
+    }
     std::cout << "ok\n";
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
