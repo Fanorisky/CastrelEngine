@@ -7,6 +7,7 @@
 - Added a guide and a live sample that compare `gfx.sharp`, `gfx.antialias` and `uiSharpness`.
 - An APK can carry the Rook compiler with `"compiler": true` under `platforms.android`. An editor in it can check, run and debug projects on the phone.
 - The Android permission `WRITE_EXTERNAL_STORAGE` also reaches the shared files of Android 10.
+- Things that follow the mouse or a finger no longer stop for a frame and jump in the next one when the device reports about as often as the screen refreshes. Clicks still count at their exact position.
 - Buttons and other controls of `game.ui` react to a finger when it goes up, so sliding away cancels the press. The mouse still clicks at once.
 - `game.embed` works on Android, including shared textures. The fingers on the picture arrive in the game.
 

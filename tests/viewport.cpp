@@ -2,6 +2,7 @@
 #include "input.hpp"
 #include "pacing.hpp"
 #include "presenter.hpp"
+#include "trail.hpp"
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -38,6 +39,46 @@ void testPacing() {
     const auto late = frameDeadline(start, start + 47ms, 16ms);
     check(late == start + 47ms && frameDeadline(late, start + 49ms, 16ms) == start + 63ms,
           "a stall must not send the next few pictures in a burst");
+}
+
+// A pointer moves 10 units in 16 ms, and reports arrive up to 1 ms around the moment a frame reads them.
+void testTrail() {
+    constexpr uint64_t ms = 1'000'000;
+    for (const uint64_t every : {16, 8, 11}) {
+        rook::Trail trail;
+        SDL_FPoint raw{};
+        uint64_t next = 1;
+        float before = 0, rawBefore = 0, worst = 0, rawWorst = 0;
+        for (uint64_t frame = 1; frame < 200; ++frame) {
+            const uint64_t now = frame * 16 * ms;
+            for (;; ++next) {
+                const uint64_t ideal = next * every * ms, arrived = next % 3 == 0 ? ideal + ms : ideal - ms;
+                if (arrived > now) break;
+                raw = {float(double(ideal) / (16. * ms) * 10), 0};
+                trail.add(arrived, raw);
+            }
+            const float x = trail.at(now, raw).x;
+            if (frame > 10) {
+                worst = std::max(worst, std::abs(x - before - 10));
+                rawWorst = std::max(rawWorst, std::abs(raw.x - rawBefore - 10));
+            }
+            before = x, rawBefore = raw.x;
+        }
+        check(rawWorst >= 3, "the raw reports are uneven");
+        check(worst < 2.5f, "even steps, off by " + std::to_string(worst));
+    }
+    rook::Trail trail;
+    for (uint64_t i = 1; i <= 4; ++i)
+        trail.add(i * 16 * ms, {float(i), 0});
+    check(trail.at(64 * ms, {4, 0}).x == 3.5f && trail.at(80 * ms, {4, 0}).x == 4.5f, "half a report ago");
+    check(trail.at(100 * ms, {4, 0}).x == 4, "a pointer without news stands still");
+    check(trail.at(64 * ms, {90, 0}).x == 90, "a moved pointer wins");
+    trail.add(200 * ms, {50, 0});
+    check(trail.at(201 * ms, {50, 0}).x == 50, "a new movement starts over");
+    trail.clear();
+    for (uint64_t i = 1; i <= 4; ++i)
+        trail.add(i * ms, {float(i), 0});
+    check(trail.at(4 * ms, {4, 0}).x == 4, "fast mice stay raw");
 }
 
 void place(SDL_Point canvas, SDL_Point output, rook::Scaling mode, SDL_Rect expected) {
@@ -272,6 +313,7 @@ void testMouse() {
 
 int main() {
     testPacing();
+    testTrail();
     testMath();
     testPointer();
     check(SDL_Init(SDL_INIT_VIDEO), "SDL init");

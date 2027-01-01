@@ -1,5 +1,6 @@
 #pragma once
 #include "embed.hpp"
+#include "trail.hpp"
 #include "viewport.hpp"
 #include <SDL3/SDL.h>
 #include <array>
@@ -59,12 +60,17 @@ class Input {
     // from a platform thread. Apply transitions to game state in poll().
     enum Lifecycle : unsigned { Background = 1, Foreground = 2, SurfaceReset = 4 };
     std::atomic<unsigned> lifecycle{0};
+    // X11 knows when a pointer moved, but SDL stamps the event when the game reads it.
+    uint64_t movedAt = 0, serverStart = 0;
+    static bool SDLCALL watchServer(void* user, XEvent* event);
     static bool SDLCALL watch(void* user, SDL_Event* event);
     void applyLifecycle();
     void pauseInput();
     void releaseAll();
     void readHost();
     SDL_FPoint hostPointer{};
+    Trail mouseTrail;
+    SDL_FPoint mouseRaw{}, mouseShown{};
     double hostX = 0, hostY = 0;
     bool hostFocus = false;
     void clearPresses();
@@ -117,7 +123,8 @@ class Input {
     struct Touch {
         SDL_TouchID device = 0;
         SDL_FingerID finger = 0;
-        SDL_FPoint normal{}, normalStart{}, position{}, start{};
+        SDL_FPoint normal{}, normalStart{}, shown{}, position{}, start{};
+        Trail trail;
         bool held = false, pressed = false, released = false, fresh = false;
         bool active() const { return held || released; }
     };

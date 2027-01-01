@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -183,7 +184,50 @@ Input::Input(const std::filesystem::path& path) : replaying(!path.empty()) {
     }
 }
 
+bool SDLCALL Input::watchServer(void* user, XEvent* event) {
+    // The start of XMotionEvent, XGenericEventCookie and XIEvent, without a need for the headers of X11.
+    struct Any {
+        int type;
+        unsigned long serial;
+        int sent;
+        void* display;
+    };
+    struct Motion : Any {
+        unsigned long window, root, child, time;
+    };
+    struct Cookie : Any {
+        int extension, kind;
+        unsigned number;
+        void* data;
+    };
+    struct Device : Any {
+        int extension, kind;
+        unsigned long time;
+    };
+    constexpr int motionNotify = 6, genericEvent = 35, motion = 6, touchUpdate = 19;
+    auto& self = *static_cast<Input*>(user);
+    self.movedAt = 0;
+    unsigned long time = 0;
+    const int type = reinterpret_cast<const Any*>(event)->type;
+    if (type == motionNotify) time = reinterpret_cast<const Motion*>(event)->time;
+    if (type == genericEvent) {
+        const auto* cookie = reinterpret_cast<const Cookie*>(event);
+        if (cookie->data && (cookie->kind == motion || cookie->kind == touchUpdate))
+            time = static_cast<const Device*>(cookie->data)->time;
+    }
+    if (!time) return true;
+    const uint64_t now = SDL_GetTicksNS(), server = uint64_t(time) * 1'000'000;
+    // Both clocks run alike. The event that came through fastest tells how far apart they are.
+    if (const uint64_t start = now - server; !self.serverStart || int64_t(start - self.serverStart) < 0 ||
+                                             start - self.serverStart > 1'000'000'000)
+        self.serverStart = start;
+    self.movedAt = server + self.serverStart;
+    return true;
+}
+
 bool SDLCALL Input::watch(void* user, SDL_Event* e) {
+    if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_FINGER_MOTION)
+        if (const auto at = std::exchange(static_cast<Input*>(user)->movedAt, 0)) e->common.timestamp = at;
     auto& flags = static_cast<Input*>(user)->lifecycle;
     switch (e->type) {
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
@@ -228,6 +272,10 @@ void Input::start() {
     if (replaying || watching) return;
     if (!SDL_AddEventWatch(watch, this)) throw std::runtime_error(SDL_GetError());
     watching = true;
+#ifdef SDL_PLATFORM_LINUX
+    if (const char* driver = SDL_GetCurrentVideoDriver(); driver && !std::strcmp(driver, "x11"))
+        SDL_SetX11EventHook(watchServer, this);
+#endif
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return;
     initialized = true;
     int count = 0;
@@ -238,6 +286,9 @@ void Input::start() {
 }
 Input::~Input() {
     if (watching) SDL_RemoveEventWatch(watch, this);
+#ifdef SDL_PLATFORM_LINUX
+    if (watching) SDL_SetX11EventHook(nullptr, nullptr);
+#endif
     for (auto d : devices)
         if (d.controller) SDL_CloseGamepad(d.controller);
     if (initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
@@ -494,6 +545,8 @@ void Input::event(const SDL_Event& e) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
+        // A click counts where it happened.
+        mouseTrail.clear();
         if (!paused) {
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT)
                 touchMouse = e.button.which == SDL_TOUCH_MOUSEID;
@@ -508,6 +561,7 @@ void Input::event(const SDL_Event& e) {
         touch(e.tfinger, e.type);
         break;
     case SDL_EVENT_MOUSE_MOTION:
+        mouseTrail.add(e.motion.timestamp, {e.motion.x, e.motion.y});
         // A desk that shakes is not a player.
         if (!paused && e.motion.which != SDL_TOUCH_MOUSEID &&
             std::abs(e.motion.xrel) + std::abs(e.motion.yrel) > 3)
@@ -699,7 +753,10 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
                 mx = hostPointer.x, my = hostPointer.y;
             else
                 SDL_GetMouseState(&mx, &my);
-            const auto logical = toCanvas(mx, my, width, height);
+            const auto now = SDL_GetTicksNS();
+            mouseRaw = {mx, my};
+            mouseShown = guest ? mouseRaw : mouseTrail.at(now, mouseRaw);
+            const auto logical = toCanvas(mouseShown.x, mouseShown.y, width, height);
             bool relative = guest ? hostRelative : SDL_GetWindowRelativeMouseMode(window);
             float rmx = float(std::exchange(hostX, 0)), rmy = float(std::exchange(hostY, 0));
             if (relative && !guest) SDL_GetRelativeMouseState(&rmx, &rmy);
@@ -709,7 +766,8 @@ void Input::poll(SDL_Window* window, int baseW, int baseH, uint64_t tick, bool& 
                 auto canvas = [&](SDL_FPoint p) {
                     return toCanvas(p.x * windowWidth, p.y * windowHeight, width, height);
                 };
-                t.position = canvas(t.normal);
+                t.shown = t.held && !guest ? t.trail.at(now, t.normal) : t.normal;
+                t.position = canvas(t.shown);
                 if (t.fresh) t.start = canvas(t.normalStart);
                 t.fresh = false;
             }
@@ -798,12 +856,13 @@ void Input::remap(SDL_Window* window, int width, int height) {
     if ((!window && !guest) || replaying) return;
     float mx = hostPointer.x, my = hostPointer.y;
     if (!guest) SDL_GetMouseState(&mx, &my);
+    if (mx == mouseRaw.x && my == mouseRaw.y) mx = mouseShown.x, my = mouseShown.y;
     const auto logical = toCanvas(mx, my, width, height);
     x = int(std::floor(logical.x));
     y = int(std::floor(logical.y));
     for (auto& t : touches) {
         if (!t.active()) continue;
-        t.position = toCanvas(t.normal.x * windowWidth, t.normal.y * windowHeight, width, height);
+        t.position = toCanvas(t.shown.x * windowWidth, t.shown.y * windowHeight, width, height);
         t.start = toCanvas(t.normalStart.x * windowWidth, t.normalStart.y * windowHeight, width,
                            height);
     }
@@ -860,6 +919,7 @@ void Input::touch(const SDL_TouchFingerEvent& e, Uint32 type) {
     }
     if (it == touches.end()) return;
     it->normal = {e.x, e.y};
+    it->trail.add(e.timestamp, it->normal);
     if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
         release(size_t(it - touches.begin()));
 }
