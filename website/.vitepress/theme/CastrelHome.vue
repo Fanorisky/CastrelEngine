@@ -27,11 +27,11 @@ const cards = [
   { title: 'Thousands at once', text: 'Castrel draws 20,000 sprites that share an image in one call. Moving them takes 2.9 ms per frame on a 2.1 GHz Xeon.',
     image: 'sample-instances', alt: 'A field of many cubes', link: '/guide/performance.html', action: 'See how it works' },
   { title: '3D in the same window', text: 'Load glTF models, light them and add fog, shadows and bloom. 2D menus go on top.',
-    image: 'island', alt: '', link: '/guide/3d-start.html', action: 'Make a 3D scene' },
+    image: 'mercusuar', alt: 'A lighthouse sweeps its beam over a moonlit bay', link: '/guide/3d-start.html', action: 'Make a 3D scene' },
   { title: 'Every kind of input', text: 'Name an action once and bind keys, gamepads and touch to it. Record it all to test whole levels.',
-    image: 'platformer', alt: '', link: '/guide/actions.html', action: 'Bind an action' },
-  { title: 'Play together', text: 'Write the server in Rook too. Four players share this market, and only what changed is sent.',
-    image: 'village', alt: '', link: '/guide/multiplayer.html', action: 'Go online' }
+    image: 'lentera', alt: 'A small figure with a glowing lantern in a dark cave', link: '/guide/actions.html', action: 'Bind an action' },
+  { title: 'Menus that stay sharp', text: 'Buttons, sliders, tabs and text fields work with the mouse, touch and gamepads, at the full resolution of the screen.',
+    image: 'sample-interface', alt: 'A settings panel with buttons and sliders', link: '/guide/ui.html', action: 'Build an interface' }
 ]
 let observer
 
@@ -66,9 +66,9 @@ onBeforeUnmount(() => observer?.disconnect())
         <p class="hero-text">Castrel is a free game engine for people who like to write code. Edit a running game in the <a :href="withBase('/playground.html')">browser playground</a> or build it for desktop, Android and the web.</p>
         <div class="actions">
           <button type="button" class="button" data-game="mercusuar" @click="grid.show('mercusuar')"><Icon name="play" />Play a game</button>
-          <a class="button quiet" :href="withBase('/guide/installation.html')"><Icon name="code" />Build from source</a>
+          <a class="button quiet" :href="withBase('/guide/installation.html')"><Icon name="download" />Install Castrel</a>
         </div>
-        <p class="hero-version"><a :href="repo + '/blob/main/CHANGELOG.md'">Draft {{ release }}</a> · Open source under the MIT License</p>
+        <p class="hero-version"><a :href="repo + '/releases/tag/v' + release">Version {{ release }}</a> · Open source under the MIT License</p>
         </div>
         <GameGrid ref="grid" :ids="['mercusuar']" />
       </div>
@@ -92,7 +92,7 @@ onBeforeUnmount(() => observer?.disconnect())
         </div>
         <div>
           <h2>One game, every screen</h2>
-          <p>Gust uses the same Rook source on every platform. Run it from the Castrel checkout, then add the Android or web runtime for your target.</p>
+          <p>Gust uses the same Rook source on every platform. Run these commands from the SDK folder. The web and Android runtimes are included. For a phone, set up the Android SDK and Java first.</p>
           <pre tabindex="0"><code>rook run examples/gust
 rook run examples/gust --target android
 rook build examples/gust --target web</code></pre>
@@ -125,7 +125,7 @@ rook build examples/gust --target web</code></pre>
       <div class="wrap start-row">
         <div>
           <h2>Start your own game</h2>
-          <p>Once you’ve <a :href="withBase('/guide/installation.html')">built Castrel</a>, start with a square you can move and a test. Edit the game while it runs.</p>
+          <p>After you <a :href="withBase('/guide/installation.html')">install Castrel</a>, start with a square you can move and a test. Edit the game while it runs.</p>
           <div class="actions">
             <a class="button" :href="withBase('/guide/quick-start.html')">Quick start<Icon name="arrow-right" /></a>
             <a class="button quiet" :href="repo"><i class="brand" aria-hidden="true" v-html="github"></i>View on GitHub</a>

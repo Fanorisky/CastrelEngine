@@ -26,7 +26,28 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 [Edit a game in your browser](https://fanorisky.github.io/CastrelEngine/playground.html) or [play the examples](https://fanorisky.github.io/CastrelEngine/showcase.html).
 
-Castrel 0.6.0 is in development. For local development, build from source on [Linux](#build-on-linux) or [Windows](#windows), then [create a game](#create-a-game). The build includes Rook and CastleVM.
+[Castrel 0.6.0](https://github.com/Fanorisky/CastrelEngine/releases/tag/v0.6.0) includes Rook, CastleVM, game examples and the web and Android runtimes. Use one of the installers below, or build from source on [Linux](#build-on-linux) or [Windows](#windows).
+
+On **Linux x86_64**, install the libraries and run the installer. The SDK runs on Ubuntu 24.04, Debian 13 or newer.
+
+```sh
+sudo apt install curl libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
+curl -fsSL https://fanorisky.github.io/CastrelEngine/install.sh | sh
+```
+
+On **64-bit Windows 10 or newer**, run this in PowerShell.
+
+```powershell
+irm https://fanorisky.github.io/CastrelEngine/install.ps1 | iex
+```
+
+Both installers check the download and install it in your home directory under `.castrel`. Open a new terminal, run `rook --version` and [create a game](#create-a-game). Web builds work immediately. For Android, [install a JDK and the Android SDK](https://fanorisky.github.io/CastrelEngine/guide/android.html#set-up-once).
+
+| 0.6.0 download | SHA-256 |
+| --- | --- |
+| [Linux x86_64 SDK](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-linux-x86_64.tar.gz) | [Linux checksums](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-SHA256SUMS.txt) |
+| [Windows x86_64 SDK](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-windows-x86_64.zip) | [Windows checksum](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-windows-SHA256SUMS.txt) |
+| [Source with Rook and CastleVM](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-source.tar.gz) | [Source checksum](https://github.com/Fanorisky/CastrelEngine/releases/download/v0.6.0/castrel-0.6.0-SHA256SUMS.txt) |
 
 ## Build on Linux
 
@@ -62,7 +83,7 @@ web runtime builds browser games with `rook build --target web`. See
 
 ## Windows
 
-Use the UCRT64 terminal in MSYS2. Follow the [Windows setup instructions](https://fanorisky.github.io/CastrelEngine/guide/installation.html#windows) to install the compiler, libraries and nlohmann/json headers.
+Use the UCRT64 terminal in MSYS2. Follow the [Windows setup instructions](https://fanorisky.github.io/CastrelEngine/guide/installation.html#windows-source-build) to install the compiler, libraries and nlohmann/json headers.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git

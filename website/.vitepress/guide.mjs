@@ -1,4 +1,4 @@
-// Version in the source tree. The SDK release is still a draft.
+// The newest published SDK.
 export const release = '0.6.0'
 
 export const guide = [
