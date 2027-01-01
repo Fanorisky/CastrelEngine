@@ -26,7 +26,7 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 [Edit a game in your browser](https://fanorisky.github.io/CastrelEngine/playground.html) or [play the examples](https://fanorisky.github.io/CastrelEngine/showcase.html).
 
-Castrel 0.5.0 is still a draft. For local development, build from source on [Linux](#build-on-linux) or [Windows](#windows), then [create a game](#create-a-game). The build includes Rook and CastleVM.
+Castrel 0.6.0 is in development. For local development, build from source on [Linux](#build-on-linux) or [Windows](#windows), then [create a game](#create-a-game). The build includes Rook and CastleVM.
 
 ## Build on Linux
 

@@ -1,6 +1,6 @@
 # Castrel Engine SDK
 
-The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and demos with their source and assets. The Linux archive also has five of them as native games. Keep the extracted directory intact.
+The SDK includes the Rook compiler, CastleVM, Castrel's game modules, C and C++ development files, and demos with their source and assets. The Linux archive also has four of them as native games. Keep the extracted directory intact.
 
 ## Requirements
 
@@ -10,19 +10,23 @@ The Windows SDK runs on 64-bit Windows 10 or newer and contains its libraries. T
 sudo apt install libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
 ```
 
-<p align="center">
-</p>
-
 ## Play a demo
 
 Run commands from the extracted SDK directory.
 
 | Command | Controls |
 | --- | --- |
-
-**Esc** exits the demos.
+| `games/lentera/lentera` | Arrow keys to move, Space to jump, X to throw the lantern |
+| `games/gust/gust` | Draw strokes behind the seed, or use the arrow keys |
+| `games/mercusuar/mercusuar` | Drag to aim the light, or use the arrow keys |
+| `games/chess/chess` | Click or drag a piece, U to undo, T to turn the board, N for a new game |
 
 For a machine without a display, render a recorded run to PNG.
+
+```sh
+games/lentera/lentera --headless --renderer gl --frames 300 \
+  --input examples/lentera/clear.input --screenshot lentera.png
+```
 
 ## Create a game
 
@@ -53,11 +57,11 @@ rook run demo --target web
 rook build demo --target web
 ```
 
-For a different CPU architecture or incompatible system libraries, rebuild from the [source archive](README.md).
+Read the [engine guide](docs/game.md) and [release notes](CHANGELOG.md). Chess and `examples/shared` include the DejaVu Sans font and its license. For a different CPU architecture or incompatible system libraries, rebuild from the [source archive](README.md).
 
 ## Install packages offline
 
-This SDK includes Rook 0.5, CastleVM with RBC 9 support, the registry in
+This SDK includes Rook 0.6, CastleVM with RBC 9 support, the registry in
 `share/rook/registry`, and a Git bundle for `scoreboard@1.0.0`. With Git
 installed, run these commands from a game project.
 

@@ -1,5 +1,5 @@
 // Version in the source tree. The SDK release is still a draft.
-export const release = '0.5.0'
+export const release = '0.6.0'
 
 export const guide = [
   { text: 'Start', collapsed: true, items: [

@@ -2,7 +2,7 @@
 
 [Open the playground](/playground) to edit and run a game in your browser. You can also [play the examples](/showcase) without installing anything.
 
-Castrel 0.5.0 is still a draft. To work on a local project, build Castrel from source on [Linux](#linux) or [Windows](#windows). The build includes the Rook compiler, the game libraries and CastleVM.
+Castrel 0.6.0 is in development. To work on a local project, build Castrel from source on [Linux](#linux) or [Windows](#windows). The build includes the Rook compiler, the game libraries and CastleVM.
 
 ## Build from source
 

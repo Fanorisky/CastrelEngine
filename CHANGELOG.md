@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - Both game loops request VSync by default. Castrel checks the swap interval, uses a timer when needed and resets missed deadlines after a stall.
 - F3 and recorded reports show frame percentiles, allocations, GC pauses, heap sweeping, buffer swaps and editor readbacks with the JIT running.
 - `GameConfig.gcBudgetMicros` gives the heap 250 µs per frame for sweeping. Set it to zero to skip this work. Tracing live objects can still pause a frame.
