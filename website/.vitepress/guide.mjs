@@ -6,7 +6,6 @@ export const guide = [
     { text: 'Overview', link: '/guide/' },
     { text: 'Installation', link: '/guide/installation' },
     { text: 'Quick start', link: '/guide/quick-start' },
-    { text: 'Your first game', link: '/guide/quick-start' },
     { text: 'Your first phone game', link: '/guide/phone-game' },
     { text: 'Projects and commands', link: '/guide/project' },
     { text: 'Rook for game code', link: '/guide/language' }
@@ -16,6 +15,7 @@ export const guide = [
     { text: 'Scenes', link: '/guide/scenes' },
     { text: 'Scene graph', link: '/guide/nodes' },
     { text: 'Window and display', link: '/guide/window' },
+    { text: 'Sharp or pixelated', link: '/guide/sharpness' },
     { text: 'Assets', link: '/guide/assets' },
     { text: 'Compressed textures', link: '/guide/textures' },
     { text: 'Data tables', link: '/guide/tables' },
@@ -114,7 +114,6 @@ export const guide = [
   { text: 'More', collapsed: true, items: [
     { text: 'How Castrel works', link: '/guide/how-it-works' },
     { text: 'Example games', link: '/guide/example-games' },
-    { text: 'Runner walkthrough', link: '/reference/runner' },
     { text: 'Engine guide', link: '/reference/engine-guide' },
     { text: 'SDK contents', link: '/reference/sdk' },
     { text: 'Performance reports', link: '/reference/performance' }

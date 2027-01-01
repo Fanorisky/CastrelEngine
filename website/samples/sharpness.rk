@@ -1,0 +1,65 @@
+import game
+import game.graphics as gfx
+import game.text as fonts
+import game.ui as ui
+import three
+import three.material as material
+import three.mesh as mesh
+import three.scene as scene
+
+class Compare extends App {
+    var config: GameConfig = GameConfig(320, 180, "Sharpness", 3)
+    var world: scene.World = scene.World()
+    var cube: scene.Node3D = scene.Node3D()
+    var root: ui.Root = ui.Root()
+    var code: ui.Label = ui.Label("", 12, 30)
+    var choice: ui.Tabs = ui.Tabs(["Pixels", "Sharp UI", "Sharp all"], 12, 144, 296, 24)
+
+    override fn init() {
+        this.cube = this.world.addChild(mesh.cube())
+        this.cube.scale = Vec3(1.3, 1.3, 1.3)
+        this.cube.setMaterial(material.pbr(0xff8a5c, 0.45, 0.1))
+        this.world.camera.eye = Vec3(0, 1.4, -5)
+        this.world.camera.fov = 45
+        this.world.sky.zenith = 0x1f2350
+        this.world.sky.horizon = 0x7a5a9c
+
+        this.root.fill()
+        this.root.theme.useFont(fonts.load("DejaVuSans.ttf", 12))
+        this.root.add(ui.Label("What is sharp?", 12, 10))
+        this.root.add(this.code)
+        this.root.add(this.choice)
+        this.choice.changed.connect(fn(index: Int) { this.show(index) })
+        this.show(0)
+    }
+
+    fn show(index: Int) {
+        gfx.sharp(1)
+        gfx.antialias(1)
+        this.config.uiSharpness = ui.INHERIT
+        if index == 1 { this.config.uiSharpness = ui.NATIVE }
+        if index == 2 {
+            gfx.sharp()
+            gfx.antialias()
+        }
+        this.code.value = ["Nothing set", "config.uiSharpness = ui.NATIVE", "gfx.sharp() and gfx.antialias()"][index]
+    }
+
+    override fn update(dt: Float) {
+        this.cube.rotation = this.cube.rotation + Vec3(0.2, 0.4, 0) * dt
+        this.world.update(dt)
+        this.root.update()
+    }
+
+    override fn draw() {
+        clear(0)
+        this.world.draw()
+    }
+
+    override fn drawUI() { this.root.draw() }
+}
+
+fn main() {
+    let app = Compare()
+    runWithConfig(app, app.config)
+}

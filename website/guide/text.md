@@ -31,7 +31,7 @@ class Letter extends App {
 fn main() { run(Letter(), 400, 225, "Letter", 2) }
 ```
 
-The position is the top-left corner of the text. Letters are drawn at canvas resolution, so small canvases give rough letters. Use a larger canvas for text-heavy games, or [sharp drawing](/guide/window#sharp-or-pixelated).
+The position is the top-left corner of the text. Letters are drawn at canvas resolution, so small canvases give rough letters. Use a larger canvas for text-heavy games, or [sharp drawing](/guide/sharpness).
 
 ## Align and measure
 

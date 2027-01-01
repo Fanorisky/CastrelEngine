@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added Chess, a game for two players on one screen with complete rules. It also runs on the website.
+- Added a guide and a live sample that compare `gfx.sharp`, `gfx.antialias` and `uiSharpness`.
 
 ## 0.6.0
 

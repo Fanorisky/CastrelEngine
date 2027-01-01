@@ -136,7 +136,7 @@ fn main() { run(Dusk(), 320, 180, "Dusk", 3) }
 
 ## Sharp shapes on a small canvas
 
-A canvas of 320 by 180 is enlarged to the window, so round shapes get steps. That is right for pixel art. For other games, `gfx.sharp()` draws with the pixels of the screen while your coordinates stay the same, and `gfx.antialias()` smooths the edges. The samples on this page use both. [Window and display](/guide/window#sharp-or-pixelated) explains them.
+A canvas of 320 by 180 is enlarged to the window, so round shapes get steps. That is right for pixel art. For other games, `gfx.sharp()` draws with the pixels of the screen while your coordinates stay the same, and `gfx.antialias()` smooths the edges. The samples on this page use both. [Sharp or pixelated](/guide/sharpness) explains them.
 
 ## Pixels and fractions
 

@@ -39,37 +39,7 @@ fn main() {
 
 ## Sharp or pixelated
 
-By default the game draws on the small canvas, which is then enlarged. Every pixel stays visible, which suits pixel art. Two settings change that. Both need a graphics card and do nothing with the software renderer.
-
-```rook
-import game
-import game.graphics as gfx
-
-class Round extends App {
-    override fn init() {
-        gfx.sharp()
-        gfx.antialias()
-    }
-
-    override fn draw() {
-        clear(0x171633)
-        circle(160, 90, 60, 0xffc766)
-        text("${gfx.sharpness()} PIXELS PER UNIT", 8, 8, 0xffffff, 1)
-    }
-}
-
-fn main() { run(Round(), 320, 180, "Round", 3) }
-```
-
-| Function | Effect |
-| --- | --- |
-| `gfx.sharp(limit)` | Draws shapes, fonts and 3D with the pixels of the screen. The game keeps its canvas size and coordinates |
-| `gfx.antialias(samples)` | Smooth edges from 2, 4 or 8 samples per pixel. 4 is the default and 1 turns them off |
-| `gfx.sharpness()` | How many pixels of the screen one unit takes now |
-
-`GameConfig` has the same settings as `sharpness` and `antialias`. Use [`uiSharpness`](/guide/ui#sharp-text-over-a-low-resolution-world) for text and controls that need more pixels than the world.
-
-More pixels cost more time, above all with 3D or full-screen shaders on a phone. `gfx.sharp(2)` stops at two pixels per unit, and `gfx.sharp(1)` returns to the canvas. Images keep their own pixels, and [render targets](/guide/effects) keep the size you gave them. Screenshots have the size of the sharp picture.
+By default the small canvas is enlarged, so every pixel stays visible. Call `gfx.sharp()` and `gfx.antialias()` in `init` for a smooth picture. [Sharp or pixelated](/guide/sharpness) helps you choose, and shows how to keep a pixelated world with a sharp interface.
 
 ## Fullscreen and size
 

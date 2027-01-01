@@ -20,7 +20,7 @@ Test on the slowest device you want to support. A phone or browser can be many t
 On the web, `gfx.sharp()` can make a small game draw at the full resolution of a dense screen.
 Doubling both dimensions quadruples the number of pixels. Try `gfx.sharp(2)` to limit the
 resolution while keeping smooth edges, as in [Collisions](/samples/collisions).
-For menus and text, [draw the UI at screen resolution](/guide/ui#sharp-text-over-a-low-resolution-world) and reduce just the world resolution with `quality.Adaptive.updateWorld()`.
+For menus and text, [draw the UI at screen resolution](/guide/sharpness#only-the-interface) and reduce just the world resolution with `quality.Adaptive.updateWorld()`.
 To display a render target, use `target.image()` with `blit()`. Reading `target.pixels()`
 each frame makes the game wait for the GPU. [Render Passes](/samples/passes) shows how to
 recolor the picture in a shader.
@@ -91,7 +91,7 @@ class Heavy extends App {
 fn main() { run(Heavy(), 640, 360, "Sharpness", 2) }
 ```
 
-For the whole world, call `sharp.updateWorld()` once per `draw()` in place of `sharp.update()`. Use a range from 0.125 to 1. The next frame uses that fraction of the usual world resolution in each dimension. To choose a fixed fraction yourself, use `quality.worldScale(0.75)`. A [separate UI](/guide/ui#sharp-text-over-a-low-resolution-world) keeps its own resolution. With the default `ui.INHERIT`, the UI follows the world.
+For the whole world, call `sharp.updateWorld()` once per `draw()` in place of `sharp.update()`. Use a range from 0.125 to 1. The next frame uses that fraction of the usual world resolution in each dimension. To choose a fixed fraction yourself, use `quality.worldScale(0.75)`. A [separate UI](/guide/sharpness#only-the-interface) keeps its own resolution. With the default `ui.INHERIT`, the UI follows the world.
 
 The two numbers are the lowest and highest sharpness. Set `sharp.fps` when your game does not aim for 60 frames each second. `rate()` and `lateness()` return what it measured.
 

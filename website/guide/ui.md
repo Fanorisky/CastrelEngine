@@ -74,17 +74,12 @@ class Score extends App {
 
 fn main() {
     let config = GameConfig(320, 180, "Score", 3)
-    config.uiSharpness = ui.NATIVE
+    config.uiSharpness = ui.AUTO
     runWithConfig(Score(), config)
 }
 ```
 
-| `config.uiSharpness` | Drawing resolution on OpenGL |
-| --- | --- |
-| `ui.INHERIT` (default) | Use the world canvas, including pixel art |
-| `ui.NATIVE` | Use the pixels of the displayed viewport, up to 16× and the engine's 8192-pixel side limit |
-| `ui.AUTO` | Aim for at most `config.uiPixelBudget` pixels, by default 3,686,400 |
-| A number from 1 to 16 | Limit the number of screen pixels per canvas unit, for example 1.5 |
+Both parts are needed: `uiSharpness` gives `drawUI()` its own resolution, and has no effect on controls drawn in `draw()`. [Sharp or pixelated](/guide/sharpness) compares the settings and lists what to check when it stays blocky.
 
 A separate UI is at least as large as the logical canvas and the rendered world. Software uses the canvas for both. For small letters, load a font file. Enlarging the built-in pixel font preserves its blocks.
 

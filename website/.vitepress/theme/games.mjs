@@ -70,6 +70,11 @@ export const sampleGroups = [
         help: 'Runs by itself', keys: [],
         modules: ['game.graphics']
       },
+      sharpness: {
+        title: 'Sharpness', text: 'Compare the default picture with a sharp interface and with everything sharp.',
+        help: 'Click a tab, or Left and Right', keys: [],
+        modules: ['game', 'game.graphics', 'game.ui']
+      },
       clipping: {
         title: 'Clipping', text: 'Limit drawing to a rectangle to build a magnifier.',
         help: 'Hold the mouse button or a finger to move the lens', keys: [],
@@ -356,7 +361,7 @@ export const sampleGroups = [
         modules: ['three.effects']
       }
     }
-  },
+  }
 ]
 
 export const samples = Object.assign({}, ...sampleGroups.map(group => group.samples))
