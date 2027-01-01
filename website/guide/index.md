@@ -71,6 +71,7 @@ These pages explain every part of Castrel, from the first window to a finished g
 <li><a href="./multiplayer.html">Play together</a></li>
 <li><a href="./testing.html">Test without playing by hand</a></li>
 <li><a href="./performance.html">Find out why a game is slow</a></li>
+<li><a href="./frame-times.html">Read a frame report</a></li>
 </ul>
 </section>
 <section>
@@ -111,7 +112,7 @@ Knowing the limits early can save you a rewrite.
 - 3D models cannot use Draco compression.
 - [Shaders](/guide/shaders) are written in RKSL. GLSL and HLSL files are not supported.
 - There is no built-in physics engine. [Collisions](/guide/collisions) covers boxes and tiles, and the [Box2D plugin](/guide/plugins) adds rigid bodies.
-- There is no visual editor. Scenes and levels are made in code or loaded from your own files.
+- Build scenes and levels in code or load them from your own files. [CASIDE](/guide/frame-times#run-a-game-in-caside) lets you edit code and inspect a running game side by side.
 - iOS is not supported.
 
 The [roadmap](https://github.com/Fanorisky/CastrelEngine/blob/main/ROADMAP.md) shows what is planned.

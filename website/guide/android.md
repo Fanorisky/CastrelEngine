@@ -17,7 +17,7 @@ rook doctor android
 `doctor` lists what it found and prints one command that installs what is missing. Set `ANDROID_HOME` if your Android SDK is in an unusual folder.
 
 ::: tip
-The downloads from the website include the Android runtime. A Castrel built from source does not, so [build it once](https://github.com/Fanorisky/CastrelEngine/tree/main/android#build-the-runtime) and set `CASTREL_ANDROID_RUNTIME` to its folder.
+For a source build of Castrel, [build the Android runtime once](https://github.com/Fanorisky/CastrelEngine/tree/main/android#build-the-runtime) and set `CASTREL_ANDROID_RUNTIME` to its folder.
 :::
 
 ## Play on a phone

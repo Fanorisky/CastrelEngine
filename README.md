@@ -24,52 +24,34 @@ Castrel combines a fixed-step Rook game loop with 2D scenes, a 3D renderer, inpu
 
 ## Install
 
-On Linux x86_64, run this in a terminal. It installs into `~/.castrel` without root, and includes Rook.
+[Edit a game in your browser](https://fanorisky.github.io/CastrelEngine/playground.html) or [play the examples](https://fanorisky.github.io/CastrelEngine/showcase.html).
 
-```sh
-sudo apt install curl libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
-curl -fsSL https://fanorisky.github.io/CastrelEngine/install.sh | sh
-```
-
-On Windows, use PowerShell. The download contains every library that games need.
-
-```powershell
-irm https://fanorisky.github.io/CastrelEngine/install.ps1 | iex
-```
-
-Then [create a game](#create-a-game). `rook upgrade` installs the newest release later, `rook upgrade --check` only looks for one, and `rook upgrade --version X.Y.Z` selects one. The Linux archive needs Ubuntu 24.04, Debian 13 or a newer system.
+Castrel 0.5.0 is still a draft. For local development, build from source on [Linux](#build-on-linux) or [Windows](#windows), then [create a game](#create-a-game). The build includes Rook and CastleVM.
 
 ## Build on Linux
-
-Clone Castrel with its Rook and CastleVM submodules.
-
-```sh
-git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
-cd CastrelEngine
-```
-
-After pulling updates, run `git submodule update --init --recursive`.
-The source tarball created by `tools/package.sh` includes both dependencies
-and the offline package registry. GitHub's automatic source ZIP omits submodules.
 
 Use a C11 and C++20 toolchain, CMake 3.20 or newer, SDL3, libpng, libjpeg, FreeType, libsndfile, OpenGL, EGL headers, and nlohmann/json 3.9 or newer. The tests use Python 3.9 or newer and Pillow. On Debian 13 or Ubuntu 26.04, install the dependencies with this command.
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 \
+sudo apt install build-essential cmake ninja-build git pkg-config python3 \
   libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev \
   libgl-dev libegl-dev nlohmann-json3-dev python3-pil \
   libgl1-mesa-dri xvfb xauth
 ```
 
-Build the SDK and run a game.
+Clone Castrel with its Rook and CastleVM submodules, build the SDK and run a game. GitHub's automatic source ZIP omits submodules.
 
 ```sh
+git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
+cd CastrelEngine
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 2
 export PATH="$PWD/build:$PATH"
 ```
 
 Press **Enter** to start. Use **Left** and **Right** to move, then press **Space** to jump. On a machine without a display, use the [headless replay](#run-a-headless-replay).
+
+After pulling updates, run `git submodule update --init --recursive` and rebuild with `cmake --build build -j 2`.
 
 The SDK uses a common CastleVM runtime for the desktop CLI, WebGL2 and
 Android. Rook writes RBC 9 and reads earlier bytecode. Rebuild old games
@@ -78,18 +60,17 @@ web runtime builds browser games with `rook build --target web`. See
 [Web builds](https://github.com/Fanorisky/CastrelEngine/tree/main/web) and
 [Android builds](https://github.com/Fanorisky/CastrelEngine/tree/main/android).
 
-### Windows
+## Windows
 
-Build from source in the UCRT64 shell of MSYS2. Install GCC, CMake, Ninja,
-SDL3, libpng, libjpeg-turbo, FreeType, libsndfile, pkgconf, nlohmann-json,
-and Python. The Windows CI job uses that toolchain. The resulting `rook.exe`
-and `castlevm.exe` use the C runtime that comes with
-Windows 10 and later.
+Use the UCRT64 terminal in MSYS2. Follow the [Windows setup instructions](https://fanorisky.github.io/CastrelEngine/guide/installation.html#windows) to install the compiler, libraries and nlohmann/json headers.
 
 ```sh
+git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
+cd CastrelEngine
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
 cmake --build build -j 2
+export PATH="$PWD/build:$PATH"
 ```
 
 ## Create a game

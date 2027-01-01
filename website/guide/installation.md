@@ -1,69 +1,8 @@
 # Installation
 
-One command installs Castrel with `rook`, which creates, checks, runs and packages games, and `castlevm`, which runs compiled bytecode. It includes everything for browser games.
+[Open the playground](/playground) to edit and run a game in your browser. You can also [play the examples](/showcase) without installing anything.
 
-## Linux
-
-Castrel runs on x86_64 with Ubuntu 24.04, Debian 13 or a newer system. Install the libraries that games need, then Castrel itself. It goes into `~/.castrel` without root.
-
-```sh
-sudo apt install curl libgl1 libegl1 libpng16-16t64 libfreetype6 libsndfile1
-curl -fsSL https://fanorisky.github.io/CastrelEngine/install.sh | sh
-```
-
-Open a new terminal when it is done.
-
-## Windows
-
-Run this in PowerShell on 64-bit Windows 10 or newer. It needs no administrator rights and contains every library.
-
-```powershell
-irm https://fanorisky.github.io/CastrelEngine/install.ps1 | iex
-```
-
-## Check the installation
-
-```sh
-rook --version
-rook new demo --game
-rook run demo
-```
-
-A window opens with a square that you can move with **Left** and **Right**. Press **Esc** to leave. On a machine without a display, run a [recorded game](/guide/testing#replays) instead.
-
-## Update
-
-```sh
-rook upgrade
-rook upgrade --check
-rook upgrade --version 0.5.0
-```
-
-The first command installs the newest release, the second one only looks for it, and the third one selects a version. The version before stays on disk. Once a day, `rook` looks for a new version and mentions it, but never installs it. `rook upgrade --notify off` stops that.
-
-Castrel contains [Rook](https://fanorisky.github.io/RookLang/), so you do not need both. If you have both, the first one in your path is used.
-
-## Tools for other platforms
-
-`rook doctor` lists what each platform needs and what is missing.
-
-```sh
-rook doctor
-rook doctor android
-rook doctor web
-```
-
-[Web](/guide/web) builds work at once. [Android](/guide/android) builds also need Google's Android tools. A Castrel built from source needs a runtime for each of them too. Those pages explain how.
-
-## Native games
-
-`rook bundle` turns a game into an executable, which needs a C and C++ compiler. On Debian or Ubuntu, install it with the development libraries.
-
-```sh
-sudo apt install build-essential libgl-dev libpng-dev libfreetype-dev libsndfile1-dev
-```
-
-On Windows, install the packages from the next section and run `rook bundle` in the MSYS2 UCRT64 terminal.
+Castrel 0.5.0 is still a draft. To work on a local project, build Castrel from source on [Linux](#linux) or [Windows](#windows). The build includes the Rook compiler, the game libraries and CastleVM.
 
 ## Build from source
 
@@ -72,53 +11,85 @@ On Windows, install the packages from the next section and run `rook bundle` in 
 On Debian 13 or Ubuntu 26.04, install the compiler and libraries.
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 \
+sudo apt install build-essential cmake ninja-build git pkg-config python3 \
   libsdl3-dev libpng-dev libjpeg-dev libfreetype-dev libsndfile1-dev \
-  libgl-dev libegl-dev nlohmann-json3-dev git
+  libgl-dev libegl-dev nlohmann-json3-dev
 ```
 
-Older releases do not package SDL3. Build [SDL3](https://github.com/libsdl-org/SDL) yourself there and pass its install directory to CMake with `-DCMAKE_PREFIX_PATH`.
+If your distribution lacks SDL3, [build SDL3](https://github.com/libsdl-org/SDL) and pass its install directory to CMake with `-DCMAKE_PREFIX_PATH`. Continue with [Clone and build](#clone-and-build).
 
-Clone the repository with its submodules and build it.
+### Windows
+
+Use the **UCRT64** terminal in [MSYS2](https://www.msys2.org/) for these commands and the rest of the guide.
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,libpng,libjpeg-turbo,freetype,libsndfile,pkgconf,python}
+```
+
+Castrel also needs nlohmann/json 3.9 or newer. If you don't have the headers and CMake package, install them in a local directory.
+
+```sh
+git clone --depth 1 --branch v3.12.0 https://github.com/nlohmann/json.git
+cmake -S json -B json-build -G Ninja -DJSON_BuildTests=OFF
+cmake --install json-build --prefix "$PWD/json-sdk"
+export CMAKE_PREFIX_PATH="$PWD/json-sdk"
+```
+
+### Clone and build
+
+Use the same terminal on either platform. The recursive clone includes the versions of Rook and CastleVM that Castrel uses.
 
 ```sh
 git clone --recurse-submodules https://github.com/Fanorisky/CastrelEngine.git
 cd CastrelEngine
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j 2
-export PATH="$PWD/build:$PATH"
-```
-
-The last line lasts until you close the terminal. Add it to your shell profile with the full path to keep it.
-
-### Windows
-
-Use [MSYS2](https://www.msys2.org/) and its UCRT64 terminal. Install the packages listed under [Windows](https://github.com/Fanorisky/CastrelEngine/blob/main/README.md#windows) in the README, clone the repository as above, and select GCC when configuring.
-
-```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
 cmake --build build -j 2
 export PATH="$PWD/build:$PATH"
 ```
 
-### Update the sources
+The last line puts Castrel's `rook` first in this terminal, even if you have standalone Rook installed. To keep it there in new terminals, add the full path to the build directory to your shell profile.
+
+## Check the installation
+
+This works without a display.
 
 ```sh
-git pull
+rook --version
+```
+
+## Update
+
+Use Git to update a source build. The `rook upgrade` command is for published SDK releases.
+
+```sh
+git pull --ff-only
 git submodule update --init --recursive
 cmake --build build -j 2
 ```
 
-Rebuild your games after an update. Bytecode from an older version still runs, but only new builds get compiler changes.
+Rebuild your games from source to pick up compiler changes.
 
-### Install to a fixed directory
+## Install to a fixed directory
 
-To keep the SDK apart from the source tree, install it with a prefix and use its `bin` directory.
+To keep the SDK apart from the source tree, install it with a prefix and use its `bin` directory. Repeat the install after rebuilding.
 
 ```sh
 cmake --install build --prefix "$HOME/castrel"
 export PATH="$HOME/castrel/bin:$PATH"
 ```
 
-The directory can be moved as a whole. See the [SDK guide](/reference/sdk) for its contents.
+See the [SDK guide](/reference/sdk) for the directory layout.
+
+## Native games
+
+`rook bundle demo -o dist/demo` builds an executable with the game's assets. Keep the compiler and development libraries from the source build installed. On Windows, run it in the UCRT64 terminal.
+
+## Tools for other platforms
+
+The desktop build needs a separate runtime for [web builds](/guide/web) and [Android builds](/guide/android). Follow the instructions for your target, then check what Castrel can find.
+
+```sh
+rook doctor web
+rook doctor android
+```

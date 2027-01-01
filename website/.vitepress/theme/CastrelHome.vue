@@ -63,12 +63,12 @@ onBeforeUnmount(() => observer?.disconnect())
         <div>
         <h1 class="lockup"><img :src="withBase('/generated/castrel.svg')" alt="" width="96" height="96">Castrel</h1>
         <p class="hero-line">Make 2D and 3D games in Rook</p>
-        <p class="hero-text">Castrel is a free game engine for people who like to write code. Change your game while it runs, then build it for desktop, Android and the web.</p>
+        <p class="hero-text">Castrel is a free game engine for people who like to write code. Edit a running game in the <a :href="withBase('/playground.html')">browser playground</a> or build it for desktop, Android and the web.</p>
         <div class="actions">
           <button type="button" class="button" data-game="mercusuar" @click="grid.show('mercusuar')"><Icon name="play" />Play a game</button>
-          <a class="button quiet" :href="withBase('/guide/installation.html')"><Icon name="download" />Install</a>
+          <a class="button quiet" :href="withBase('/guide/installation.html')"><Icon name="code" />Build from source</a>
         </div>
-        <p class="hero-version"><a :href="repo + '/blob/main/CHANGELOG.md'">Version {{ release }}</a>, open source under the MIT License</p>
+        <p class="hero-version"><a :href="repo + '/blob/main/CHANGELOG.md'">Draft {{ release }}</a> · Open source under the MIT License</p>
         </div>
         <GameGrid ref="grid" :ids="['mercusuar']" />
       </div>
@@ -92,10 +92,10 @@ onBeforeUnmount(() => observer?.disconnect())
         </div>
         <div>
           <h2>One game, every screen</h2>
-          <p>Gust is the same Rook source in a window and on a phone. No Android Studio, no Gradle and no C compiler are needed.</p>
-          <pre tabindex="0"><code>rook run gust
-rook run gust --target android
-rook build gust --target web</code></pre>
+          <p>Gust uses the same Rook source on every platform. Run it from the Castrel checkout, then add the Android or web runtime for your target.</p>
+          <pre tabindex="0"><code>rook run examples/gust
+rook run examples/gust --target android
+rook build examples/gust --target web</code></pre>
           <ul>
             <li v-for="t in targets" :key="t.name"><a :href="withBase(t.href)"><i aria-hidden="true" v-html="t.icon"></i>{{ t.name }}</a></li>
           </ul>
@@ -125,15 +125,14 @@ rook build gust --target web</code></pre>
       <div class="wrap start-row">
         <div>
           <h2>Start your own game</h2>
-          <p>The template gives you a window, a square you can move, and a test. Edit it while it runs.</p>
+          <p>Once you’ve <a :href="withBase('/guide/installation.html')">built Castrel</a>, start with a square you can move and a test. Edit the game while it runs.</p>
           <div class="actions">
             <a class="button" :href="withBase('/guide/quick-start.html')">Quick start<Icon name="arrow-right" /></a>
             <a class="button quiet" :href="repo"><i class="brand" aria-hidden="true" v-html="github"></i>View on GitHub</a>
           </div>
         </div>
-        <pre tabindex="0"><code>curl -fsSL \
-  https://fanorisky.github.io/CastrelEngine/install.sh | sh
-rook new demo --game
+        <pre tabindex="0"><code>rook new demo --game
+rook test demo
 rook run demo --watch</code></pre>
       </div>
     </section>

@@ -15,7 +15,7 @@ Every command takes a project folder or a file, and uses the current folder when
 | `rook doc` | Write HTML pages from `///` comments to `out/doc` |
 | `rook lsp` | [Language server](/guide/debugging#errors-while-you-type) for editors |
 | `rook doctor` | List the tools that each platform needs and what is missing. Add `android` or `web` for one platform |
-| `rook upgrade` | [Update Castrel](/guide/installation#update) |
+| `rook upgrade` | Update an installed SDK. For a [source build](/guide/installation#update), pull and rebuild |
 
 ## Run
 
@@ -34,7 +34,7 @@ rook run demo --headless --frames 600 --input play.input --screenshot end.png
 | `--frames N` | Stop after N frames |
 | `--input FILE` | Play a [replay](/guide/testing#replays) |
 | `--screenshot FILE.png` | Save the last frame |
-| `--profile` | Print time and instruction counts for each function |
+| `--profile` | Use the interpreter to count instructions and time each function. For JIT runs, [record frame times](/guide/frame-times) |
 | `--interpret` | Do not make machine code |
 | `--limit N` | Stop after N instructions, to catch endless loops |
 | `--trust-plugins` | Allow [native plugins](/guide/plugins) |

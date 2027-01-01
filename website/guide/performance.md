@@ -11,7 +11,7 @@ rook run demo --headless --frames 600 --input play.input --profile
 
 The first command prints the renderer and draw counts when the game closes. The second finds [slow functions](/guide/debugging#find-slow-code). Use the same [replay](/guide/testing#replays) before and after a change, otherwise you compare two different games.
 
-Use F3 or set `CASTREL_DEBUG_REPORT=report.json` for normal JIT frame timing. The `--profile` flag counts instructions in the interpreter. Compare the P99 interval with the frame budget. For a slow frame check how many milliseconds went into collection, heap sweeping and the buffer swap. These times are already included in that frame.
+Press **F3** to see frame times with the JIT running. If the average looks good but the game stutters, [open a frame report](/guide/frame-times) and compare the slowest frame with the one that spent the most time collecting garbage.
 
 Reusing objects in a busy loop can reduce the number of collections. For a large world, use compact arrays for numeric data where practical. The engine can mark dense blocks of scalar records together. Objects that refer to other objects still require individual tracing.
 
@@ -20,6 +20,7 @@ Test on the slowest device you want to support. A phone or browser can be many t
 On the web, `gfx.sharp()` can make a small game draw at the full resolution of a dense screen.
 Doubling both dimensions quadruples the number of pixels. Try `gfx.sharp(2)` to limit the
 resolution while keeping smooth edges, as in [Collisions](/samples/collisions).
+For menus and text, [draw the UI at screen resolution](/guide/ui#sharp-text-over-a-low-resolution-world) and reduce just the world resolution with `quality.Adaptive.updateWorld()`.
 To display a render target, use `target.image()` with `blit()`. Reading `target.pixels()`
 each frame makes the game wait for the GPU. [Render Passes](/samples/passes) shows how to
 recolor the picture in a shader.

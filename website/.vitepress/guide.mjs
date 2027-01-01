@@ -1,4 +1,4 @@
-// The newest published release.
+// Version in the source tree. The SDK release is still a draft.
 export const release = '0.5.0'
 
 export const guide = [
@@ -91,6 +91,7 @@ export const guide = [
     { text: 'Tests and replays', link: '/guide/testing' },
     { text: 'Debugging and hot reload', link: '/guide/debugging' },
     { text: 'Performance', link: '/guide/performance' },
+    { text: 'Reading frame times', link: '/guide/frame-times' },
     { text: 'Troubleshooting', link: '/guide/troubleshooting' }
   ] },
   { text: 'Publish', collapsed: true, items: [

@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+- Both game loops request VSync by default. Castrel checks the swap interval, uses a timer when needed and resets missed deadlines after a stall.
+- F3 and recorded reports show frame percentiles, allocations, GC pauses, heap sweeping, buffer swaps and editor readbacks with the JIT running.
+- `GameConfig.gcBudgetMicros` gives the heap 250 µs per frame for sweeping. Set it to zero to skip this work. Tracing live objects can still pause a frame.
+- Games can opt into `skipHiddenDraws` to keep updating without drawing when an editor stops requesting pictures.
+- Reuse particle settings, gradients and scene ordering, and allocate fewer temporary objects in grid layouts.
 - Apps and scenes can draw controls in `drawUI()` at a separate resolution. Set `GameConfig.uiSharpness` to `ui.NATIVE`, `ui.AUTO` or a density limit. Existing games keep their canvas resolution.
 - Added pixel alignment, optional smooth UI curves, `quality.Adaptive.updateWorld()` and an opaque panel cache.
 - Fonts reuse recent text layouts. Static control trees can opt into `Root.cacheLayout` and invalidate layout after edits.
 - Editors can limit the size and rate of game pictures with `game.embed.Host.preview()`. On compatible Linux EGL drivers the two processes share textures. Set `CASTREL_SHARED_TEXTURES=0` to use pixel copies.
-
 - New projects and examples use `.rk`. Existing `.rook` files still work. When both names exist in one folder, imports prefer `.rk`.
 - A node that changes parents during an update no longer runs twice in the same step. This applies to both 2D and 3D.
 - Changing the array from `Node2D.treeOrder()` leaves the children attached.

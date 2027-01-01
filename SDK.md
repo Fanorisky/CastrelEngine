@@ -44,7 +44,7 @@ rook bundle demo -o dist/demo
 dist/demo/demo
 ```
 
-On Windows, build native games in the [MSYS2](https://www.msys2.org/) MINGW64 shell with the packages of the [source build](https://github.com/Fanorisky/CastrelEngine#windows). Running, testing and web builds need nothing else.
+On Windows, build native games in the [MSYS2](https://www.msys2.org/) UCRT64 shell with the packages of the [source build](https://github.com/Fanorisky/CastrelEngine#windows). Running, testing and web builds need nothing else.
 
 Play the same game in a browser, or build a directory to upload to a web host. This needs no extra tools.
 

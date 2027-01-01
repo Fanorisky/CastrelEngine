@@ -93,6 +93,45 @@ async function desktop() {
   await done(page)
 }
 
+async function frameReport() {
+  const page = await open('guide/frame-times.html')
+  const report = page.locator('.frame-report')
+  const openFile = content => report.locator('input[type=file]').setInputFiles({
+    name: 'report.json', mimeType: 'application/json', buffer: Buffer.from(content)
+  })
+  const find = text => report.getByText(text, { exact: true }).waitFor()
+  await find('Frame 144')
+  await report.getByText('Most GC time').click()
+  await find('Frame 11')
+  await find('7.89 ms')
+  await shoot(page, 'frame')
+  await openFile('{"columns":["millis"],"frames":[[24]]}')
+  await report.getByRole('alert').getByText(/lacks/).waitFor()
+  await openFile('incomplete')
+  await report.getByRole('alert').getByText(/complete frame/).waitFor()
+  await find('Frame 11')
+
+  // Recordings can have additional columns and their order can change.
+  const columns = ['wait', 'millis', 'gcMillis', 'wanted', 'gcSweepMillis', 'swapMillis', 'allocations', 'previewReadbacks', 'extra']
+  const frames = [[10, 23, 0, 16.67, 0, 2, 356, 1, false], [2, 15, 4.1, 16.67, 0.25, 1, 520, 0, true]]
+  await openFile(JSON.stringify({ columns, frames }))
+  await find('Frame 1')
+  await find('23.00 ms')
+  await report.getByRole('slider').press('ArrowRight')
+  await find('Frame 2')
+  await find('4.10 ms')
+  await report.getByText('Slowest frame').click()
+  await find('Frame 1')
+  await report.getByText('Most GC time').click()
+  await find('Frame 2')
+  await page.setViewportSize({ width: 360, height: 780 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await report.getByText('Use example').click()
+  await find('Frame 144')
+  assert.equal(await report.getByRole('alert').count(), 0)
+  await done(page)
+}
+
 async function phone() {
   const page = await open('guide/drawing.html', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No sideways scrolling')
@@ -209,7 +248,7 @@ async function programs() {
   await done(page)
 }
 
-const results = await Promise.allSettled([desktop(), phone(), home(), menu(), programs()])
+const results = await Promise.allSettled([desktop(), phone(), home(), menu(), programs(), frameReport()])
 await browser.close()
 server.close()
 const failures = results.filter(result => result.status === 'rejected')

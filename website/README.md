@@ -16,11 +16,14 @@ Run `npm run build` to validate the production site. The default deployment base
 
 ## Guides
 
-`guide/*.md` has one page per feature, listed in the sidebar in `.vitepress/config.mjs`. Every `rook` block is a complete program or a file of tests. Mark fragments as `text`. Images and sounds can be any file in `examples/*/assets`. `<LiveSample id="camera" />` embeds a sample.
+`guide/*.md` has one page per feature, listed in the sidebar in `.vitepress/guide.mjs`. Every `rook` block is a complete program or a file of tests. Mark fragments as `text`. Images and sounds can be any file in `examples/*/assets`. `<LiveSample id="camera" />` embeds a sample.
 
-Run all blocks, or only the pages you name, with the engine's `rook`.
+After a build, run `node scripts/check-docs.mjs` from `website` with Playwright installed. This checks navigation, guide programs and the local frame report viewer in Chromium.
+
+From the repository root, run all blocks or name the pages to check with the engine's `rook`.
 
 ```sh
+python3 tests/site_guides.py build/rook
 python3 tests/site_guides.py build/rook sprites tiles
 ```
 

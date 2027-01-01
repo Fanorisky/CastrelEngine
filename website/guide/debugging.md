@@ -157,7 +157,7 @@ rook run demo --headless --frames 600 --input play.input --profile
 
 `--profile` prints how often each function ran, its number of instructions and its time including the functions it called. Sort by instructions to see where the work is. With bytecode, this flag selects the interpreter so it can count instructions.
 
-For frame timing under the normal JIT, open the performance monitor with F3 or set `CASTREL_DEBUG_REPORT` to a JSON file when launching the game. Compare P99 with your frame budget (16.67 ms at 60 FPS). Look at `collections`, `gcMillis` and `swapMillis` on each slow frame. A collection that took 0.02 ms explains very little of a 30 ms interval. In the editor, `previewReadbacks` counts transfers through the pixel fallback.
+For [frame timing under the JIT](/guide/frame-times), start the game without `--profile`. Press **F3** and choose **Record 10 s** just before the slowdown. You can also [record in CASIDE](/guide/frame-times#run-a-game-in-caside).
 
 In your game, `debug.stats()` returns counters for draws, triangles and uploads. Subtract an older result to get the numbers of one section.
 

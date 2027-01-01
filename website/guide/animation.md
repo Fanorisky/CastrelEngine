@@ -85,7 +85,7 @@ let image = texture(hero.image)
 animator.add(clip("walk", hero.animations().walk, image))
 ```
 
-`durations` holds the seconds of each frame. Without it, a clip shows all frames equally long at its `fps`. `sheets.json("hero.json")` reads the files that Aseprite, TexturePacker and [spritebake](/guide/passes#sprites-from-a-3d-model) export. The [Rook guide](https://fanorisky.github.io/RookLang/docs/generators.html#sprite-sheets) lists everything in the package.
+`durations` holds the seconds of each frame. Without it, a clip shows all frames equally long at its `fps`. `sheets.json("hero.json")` reads the files that Aseprite, TexturePacker and [spritebake](/guide/passes#sprites-from-a-3d-model) export. The [Rook guide](https://fanorisky.github.io/RookLang/documentation/generators.html#sprite-sheets) lists everything in the package.
 
 ## Play once
 
