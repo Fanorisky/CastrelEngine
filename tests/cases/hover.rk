@@ -9,6 +9,8 @@ fn main() {
     let other = ui.Button("other", 0, 40, 100, 20)
     root.add(volume)
     root.add(other)
+    var clicks = 0
+    other.clicked.connect(fn(unused: Int) { clicks += 1 })
     for tick in 0..30 {
         root.update()
         if tick == 1 { assert(volume.hovered, "a finger hovers what it touches") }
@@ -17,6 +19,8 @@ fn main() {
         if tick == 8 { assert(other.hovered && other.pushed, "a press") }
         if tick == 9 { assert(!other.hovered && !other.pushed && !volume.hovered, "slides off") }
         if tick == 10 { assert(other.hovered && other.pushed, "and comes back") }
+        if tick == 10 { assert(clicks == 0, "a finger does not click yet") }
+        if tick == 11 { assert(clicks == 1, "it clicks when it goes up") }
         if tick == 13 { assert(other.hovered, "a mouse hovers") }
         if tick == 15 { assert(volume.hovered && !other.hovered, "a held mouse") }
         if tick == 16 { assert(!other.hovered, "stays with the slider") }

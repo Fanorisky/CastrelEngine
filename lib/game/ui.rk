@@ -2212,6 +2212,8 @@ class FocusManager {
     private var changes: Int = 0
     // A control in a list reacts to the release, because the press may start a drag.
     private var waiting: [Control] = []
+    // A finger clicks this when it goes up there.
+    private var lifting: [Control] = []
     private var pressX: Float = 0
     private var pressY: Float = 0
     // Where the control takes the press, which is inside of it even if the finger missed a little.
@@ -2553,6 +2555,7 @@ class FocusManager {
             this.drop(false)
             this.clear()
             this.waiting.clear()
+            this.lifting.clear()
             this.pressX = mouseX()
             this.pressY = mouseY()
             this.grip = root.findUnder(false)
@@ -2562,7 +2565,8 @@ class FocusManager {
                 this.push(target, false)
                 if target.holds() || this.grip.length > 0 || this.asking.length > 0 || target.insideScroll() && !target.holdsPointer() {
                     this.waiting.push(target)
-                } else { this.click(target) }
+                } else if touch.count() > 0 && !target.holdsPointer() { this.lifting = [target] }
+                else { this.click(target) }
             }
             return
         }
@@ -2570,6 +2574,14 @@ class FocusManager {
         if this.updateMenu(root) { return }
         if this.cargo.length > 0 && !this.byKey { return }
         if this.waiting.length > 0 { this.finishTap(); return }
+        if this.lifting.length > 0 {
+            if down("mouse1") { return }
+            let target = this.lifting[0]
+            this.lifting.clear()
+            let inside = target.showsPoint(mouseX(), mouseY()) && target.hit(mouseX(), mouseY())
+            if (inside || !this.slipped()) && this.inOrder(target) { this.click(target) }
+            return
+        }
         if !this.navigation && !this.acceptsText() { return }
         if this.focused() && this.current[0].keepsFocus() { return }
         // The input method uses the keys.
