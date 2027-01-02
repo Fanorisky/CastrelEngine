@@ -33,7 +33,7 @@
 EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval, int* ticks), {
     let pace = Module.castrelPace;
     if (!pace) {
-        pace = Module.castrelPace = {next : null, interval : 0, resolve : null};
+        pace = Module.castrelPace = {next : null, interval : 0, resolve : null, near : false};
         let last = performance.now();
         const finish = (time, count) => {
             const resolve = pace.resolve;
@@ -63,8 +63,11 @@ EM_ASYNC_JS(double, castrelWebWaitFrame, (double interval, int* ticks), {
             pace.next += count * period;
             // A 59.94 Hz clock drifts past a 60 Hz deadline by a whole frame
             // every 17 seconds. Follow small offsets gradually so timestamp
-            // rounding does not shift the schedule by a full refresh.
-            if (Math.abs(offset) <= tolerance) pace.next += offset / 32;
+            // rounding does not shift the schedule by a full refresh. A display that
+            // is near every deadline sets the pace, even at 60.6 Hz.
+            const near = Math.abs(offset) <= tolerance;
+            if (near) pace.next += offset / (pace.near ? 5 : 32);
+            pace.near = near;
             finish(time, count);
         };
         pace.wait = () => {

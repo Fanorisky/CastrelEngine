@@ -63,14 +63,18 @@ try {
       const begin = resume + 160 * 1000 / 30;
       for (let i = 1; i <= 1200; ++i) await refresh(begin + i * 1001 / 60);
       const near = __castrel.frame;
+      // Displays that are a little faster than they say.
+      const then = begin + 1200 * 1001 / 60;
+      for (let i = 1; i <= 1200; ++i) await refresh(then + i * 1000 / 60.6);
+      const fast = __castrel.frame;
       const visibility = [true, false].map(hidden => {
         Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
         document.dispatchEvent(new Event('visibilitychange'));
         return waiting();
       });
-      return { start, first, second, stalled, slow, near, visibility };
+      return { start, first, second, stalled, slow, near, fast, visibility };
     });
-    assert.equal(frames.length, counts.near);
+    assert.equal(frames.length, counts.fast);
     const steady = frames.slice(counts.start + 1, counts.second);
     assert.ok(steady.every(([steps]) => steps === 1), 'one update per scheduled frame');
     assert.equal(counts.start, 1, 'ignore old display callbacks at startup');
@@ -85,6 +89,7 @@ try {
     assert.equal(frames[counts.slow - 1][2], 0.5, 'sustained 30 FPS lowers quality');
     assert.equal(counts.near - counts.slow, 1200);
     assert.ok(frames.slice(counts.slow).every(([steps]) => steps === 1), 'no drift at 59.94 Hz');
+    assert.equal(counts.fast - counts.near, 1200, 'no lost frame at 60.6 Hz');
     assert.deepEqual(counts.visibility, [0, 1], 'a single callback after resuming');
     await page.close();
     console.log(`Frame pacing (${variant || 'default'}) passed`);
