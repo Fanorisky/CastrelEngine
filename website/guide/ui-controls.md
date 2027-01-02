@@ -348,3 +348,58 @@ class Rating extends App {
 
 fn main() { run(Rating(), 320, 180, "Rating", 3) }
 ```
+
+These are the functions that a control can override:
+
+| Function | When it runs |
+| --- | --- |
+| `draw()` | Once per frame. Draw at `this.x` and `this.y` on the canvas |
+| `update()` | In every step while the control is visible and enabled |
+| `measure()` | Before the layout. Set `width` and `height` if the content decides them |
+| `activate()` | A click, **Enter**, **Space** or the A button |
+| `pointerClick(x, y)` | A click, with its place. It calls `activate()` unless you override it |
+| `adjust(step)` | Left sends -1, right sends 1 |
+| `navigate(step)` | Up sends -1, down sends 1. Return `true` to use it, or the focus moves on |
+| `focusEntered()` | The focus arrived with a key or a gamepad |
+| `holdsPointer()` | Return `true` if a drag belongs to the control and not to the list around it |
+| `holds()`, `hold()` | Return `true` from `holds()`, and a long press runs `hold()` instead of `activate()` |
+
+Only a control with `focusable = true` gets clicks and keys. For text, use the theme, so that it follows the font of the player: `this.theme.write(text, x, y, color)`, with `measure(text)` for the width and `lineHeight()` for the height. `writeWrapped` and `wrappedHeight` do the same for several lines.
+
+## Popups and menus of your own
+
+`control.popUp(panel)` shows any control below another one, or beside it with `popUp(panel, true)`. It closes with a click elsewhere, **Esc** or Back, and the focus returns. `onMenu` runs for a right click, a long press, **Shift+F10** and the Y button.
+
+```rook
+import game
+import game.ui as ui
+
+class Chest extends App {
+    var root: ui.Root = ui.Root()
+    var chest: ui.Button = ui.Button("Chest", 110, 70, 100, 24)
+
+    override fn init() {
+        this.root.place(0, 0, 320, 180)
+        this.root.add(this.chest)
+        let chest = this.chest
+        chest.clicked.connect(fn(click: Int) {
+            let options = ui.Options(["Open", "Lock"], 20)
+            let popup = ui.Popup(options, chest.width)
+            options.chosen.connect(fn(index: Int) {
+                chest.lowerPopup(popup)
+                chest.label = options.items[index]
+            })
+            chest.popUp(popup)
+        })
+        chest.onMenu(fn(control: ui.Control, x: Float, y: Float) { chest.label = "Menu" })
+        chest.takeFocus()
+    }
+
+    override fn update(dt: Float) { this.root.update() }
+    override fn draw() { clear(0x171b2b); this.root.draw() }
+}
+
+fn main() { run(Chest(), 320, 180, "Chest", 3) }
+```
+
+Add a control to the root before you call `popUp` or `takeFocus` on it. They do nothing outside of a root.

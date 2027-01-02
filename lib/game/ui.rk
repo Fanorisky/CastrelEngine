@@ -30,6 +30,7 @@ fn again(held: Float) -> Bool {
 }
 // Whether a key went down, or acts again because it is held.
 fn typed(key: String) -> Bool { return pressed(key) || again(input.heldFor(key)) }
+// Whether a button went down on any gamepad.
 fn padPressed(button: String) -> Bool {
     for i in 0..gamepadCount() { if gamepadPressed(i, button) { return true } }
     return false
@@ -41,25 +42,36 @@ private fn padTyped(button: String) -> Bool {
     return false
 }
 
+// Free space inside a control, or around it as a margin.
 class Padding {
     var left: Float = 0
     var top: Float = 0
     var right: Float = 0
     var bottom: Float = 0
 }
+// A place inside the parent. 0 is left or top, 0.5 the middle and 1 right or bottom.
 class Anchor {
     var x: Float
     var y: Float
+    // Added in pixels, such as -8 to stay away from the right edge.
     var offsetX: Float = 0
     var offsetY: Float = 0
 }
+// The colors and the font of all controls. Set it on the root.
 class Theme {
+    // Buttons and panels.
     var surface: Int = 0x243047
+    // What lies deeper, such as text inputs and the track of a slider.
     var field: Int = 0x182236
+    // Text.
     var foreground: Int = 0xeaf0ff
+    // Text that matters less, such as a placeholder.
     var muted: Int = 0x8797ad
+    // What is filled, checked or selected.
     var accent: Int = 0x60e2bb
+    // A control under the pointer.
     var hover: Int = 0x354662
+    // The edge of the control in focus.
     var focus: Int = 0xefbd74
     var radius: Float = 4
     // -1 darkens the color of the control.
@@ -74,13 +86,17 @@ class Theme {
     var touchSize: Float = 0
     // How long dialogs and popups take to appear, in seconds.
     var motion: Float = 0
+    // Set it with useFont(). Without one, the built-in font draws capitals only.
     var typeface: [fonts.Font] = []
 
+    // Uses a font for all controls.
     fn useFont(font: fonts.Font) { this.typeface = [font] }
+    // The width of a line of text.
     fn measure(value: String) -> Float {
         if this.typeface.length > 0 { return this.typeface[0].width(value) }
         return value.length * 6
     }
+    // The height of one line of text.
     fn lineHeight() -> Float {
         if this.typeface.length > 0 { return this.typeface[0].height("M", 0) }
         return 7
@@ -115,10 +131,12 @@ class Theme {
         }
         return lines
     }
+    // The height of a text whose lines break at a width.
     fn wrappedHeight(value: String, width: Float) -> Float {
         if this.typeface.length > 0 { return this.typeface[0].height(value, width) }
         return this.fold(value, width).length * 10 - 3
     }
+    // Writes a text whose lines break at a width, aligned with START, CENTER or END.
     fn writeWrapped(value: String, x: Float, y: Float, width: Float, color: Int, align: Int = 0) {
         if this.typeface.length > 0 {
             if castrelUIPixels() { this.typeface[0].drawBox(value, x, y, width, align, gfx.Color(color)) }
@@ -131,6 +149,7 @@ class Theme {
         }
     }
 }
+// The look of a single control. -1 leaves a field to the theme.
 class Style {
     var fill: Int = -1
     var foreground: Int = -1
@@ -184,7 +203,9 @@ class Sizing {
     // Free space around the control inside a container.
     var margin: [Padding] = []
 
+    // The left and the right margin together.
     fn marginX() -> Float { if this.margin.length == 0 { return 0 } return this.margin[0].left + this.margin[0].right }
+    // The top and the bottom margin together.
     fn marginY() -> Float { if this.margin.length == 0 { return 0 } return this.margin[0].top + this.margin[0].bottom }
 }
 // Fades in and rises a little. Ends with gfx.pop().
@@ -206,15 +227,21 @@ class Drop {
     var to: Int
 }
 
+// The base of everything in a UI. Extend it and override draw() for a control of your own.
 class Control {
+    // Its place on the canvas, not inside the parent. Containers and anchors set it.
     var x: Float = 0
     var y: Float = 0
     var width: Float = 0
     var height: Float = 0
     var visible: Bool = true
+    // Whether it reacts. It looks faded otherwise.
     var enabled: Bool = true
+    // Whether it gets the keys. Read it only, and use takeFocus() to change it.
     var focused: Bool = false
+    // Whether the pointer is over it. Read it only.
     var hovered: Bool = false
+    // Whether a click, Tab and the arrows can give it the focus. Only then does it get clicks.
     var focusable: Bool = false
     // Whether the pointer or a key holds it down.
     var pushed: Bool = false
@@ -224,12 +251,17 @@ class Control {
     var rank: Int = 0
     // Whether the player can drag it onto controls that have onDrop().
     var draggable: Bool = false
+    // Whether nothing else in the same parent reacts while it is visible.
     var modal: Bool = false
+    // Cuts off what children draw outside of it.
     var clipChildren: Bool = false
     var style: Style = Style()
+    // Set it with setAnchor().
     var anchor: [Anchor] = []
+    // The theme of the root arrives here with the layout. Read it only.
     var theme: Theme = Theme()
     var sizing: Sizing = Sizing()
+    // Draws it in another way, such as with pictures.
     var skin: [Skin] = []
     // The largest size that fits around it, or 0 if that is open.
     protected var roomWidth: Float = 0
@@ -250,6 +282,7 @@ class Control {
     fn invalidateLayout() {
         if this.parent.length > 0 { this.parent[0].invalidateLayout() }
     }
+    // Sets its place on the canvas and its size.
     fn place(x: Float, y: Float, width: Float, height: Float) {
         if this.x != x || this.y != y || this.width != width || this.height != height {
             this.invalidateLayout()
@@ -260,10 +293,12 @@ class Control {
         this.height = height
     }
     fn bounds() -> Box { return Box(this.x, this.y, this.width, this.height) }
+    // Whether a point would hit it. Hidden and disabled ones are never hit.
     fn hit(px: Float, py: Float) -> Bool {
         return this.visible && this.enabled && px >= this.x && py >= this.y &&
                px < this.x + this.width && py < this.y + this.height
     }
+    // Adds a control on top of the others and returns it. One that has another parent moves over.
     fn add(child: Control) -> Control {
         var node = this
         while true {
@@ -277,6 +312,7 @@ class Control {
         this.invalidateLayout()
         return child
     }
+    // Returns false if it is not inside.
     fn remove(child: Control) -> Bool {
         for i in 0..this.children.length {
             if this.children[i] == child {
@@ -298,21 +334,27 @@ class Control {
     protected fn passFocus(control: Control) { if this.parent.length > 0 { this.parent[0].passFocus(control) } }
     // Takes it out of the control around it, if there is one.
     fn leave() { if this.parent.length > 0 { this.parent[0].remove(this) } }
+    // Takes focus and hover away, also inside.
     fn blur() {
         this.focused = false
         this.hovered = false
         this.pushed = false
         for child in this.children { child.blur() }
     }
+    // Removes everything inside.
     fn clear() {
         for child in this.children { child.parent.clear(); child.blur() }
         this.children.clear()
         this.invalidateLayout()
     }
+    // How many controls lie inside.
     fn length() -> Int { return this.children.length }
     fn childAt(index: Int) -> Control { return this.children[index] }
+    // Ties it to a place in the parent, such as Anchor(1, 1) for the bottom right corner.
     fn setAnchor(anchor: Anchor) { this.anchor = [anchor]; this.invalidateLayout() }
+    // Override it to set width and height from the content.
     fn measure() {}
+    // Override it to place the children. Their sizes are known by then.
     fn arrange() {}
     // Returns to its own size, unless the program changed it.
     protected fn ownSize() {
@@ -323,6 +365,7 @@ class Control {
         }
         this.given.clear()
     }
+    // Sets the sizes from the inside out. The root calls it.
     fn layout(theme: Theme) {
         this.theme = theme
         for skin in this.skin { this.theme = skin.themed(theme) }
@@ -379,6 +422,7 @@ class Control {
             this.given.push(this.height)
         }
     }
+    // Places what lies inside. The root calls it after layout().
     fn positionChildren() {
         this.arrange()
         for child in this.children {
@@ -393,6 +437,7 @@ class Control {
             child.positionChildren()
         }
     }
+    // Lists what can take the focus, in the order of Tab. The root calls it.
     fn focusOrder(items: [Control], pointer: Bool) {
         this.hovered = false
         if !this.enabled || !this.visible { this.blur(); return }
@@ -409,14 +454,17 @@ class Control {
             else { this.children[i].blur() }
         }
     }
+    // Lists what lies under the pointer. The root calls it.
     fn collectHovered(items: [Control]) {
         if !this.visible || !this.enabled { return }
         if this.hovered { items.push(this) }
         for child in this.children { child.collectHovered(items) }
     }
+    // Scrolls the lists around it until a control shows.
     fn reveal(child: Control) {
         if this.parent.length > 0 { this.parent[0].reveal(child) }
     }
+    // Whether typing goes here. A phone opens its keyboard for it.
     fn acceptsText() -> Bool { return false }
     // The keyboard of a phone that it wants, such as input.NUMBER.
     fn keyboardKind() -> Int { return input.TEXT }
@@ -424,6 +472,7 @@ class Control {
     fn leavesKeyboard() -> Bool { return false }
     // Whether a drag that starts here belongs to this control and not to a list around it.
     fn holdsPointer() -> Bool { return false }
+    // Whether it has more content than room.
     fn scrolls() -> Bool { return false }
     // Whether it reads all keys and buttons itself while it is in focus, so that none of them moves the focus.
     fn takesKeys() -> Bool { return false }
@@ -433,12 +482,14 @@ class Control {
     fn backdrop() -> Bool { return false }
     // Whether a long press does something else than a short one.
     fn holds() -> Bool { return false }
+    // Override it for what a long press does. Return true from holds() as well.
     fn hold() {}
     // Whether something inside uses Esc before a dialog around it.
     protected fn cancels() -> Bool {
         for child in this.children { if child.visible && child.cancels() { return true } }
         return false
     }
+    // Whether it scrolls or lies in something that does.
     fn insideScroll() -> Bool {
         return this.scrolls() || (this.parent.length > 0 && this.parent[0].insideScroll())
     }
@@ -455,15 +506,18 @@ class Control {
     protected fn detach(child: Control) { child.parent.clear(); child.blur() }
     // Runs when something is dropped here.
     fn onDrop(run: fn(Drop)) { this.drops.push(run) }
+    // Runs the functions of onDrop().
     fn receiveDrop(drop: Drop) { for run in this.drops { run(drop) } }
     // Runs after a right click or a long press here, with the control and the place for a menu.
     // Shift+F10 and the Y button of a gamepad do the same for the control in focus.
     fn onMenu(run: fn(Control, Float, Float)) { this.menus.push(run) }
+    // Runs the functions of onMenu().
     fn openMenu(x: Float, y: Float) { for run in this.menus { run(this, x, y) } }
+    // Whether onMenu() has a function.
     fn hasMenu() -> Bool { return this.menus.length > 0 }
-    // The control whose menu a key opens here, and the one under the pointer.
-    /// The controls inside, in their order.
+    // The controls inside, in their order.
     fn inner() -> [Control] { return this.children }
+    // The control whose menu a key opens here, and the one under the pointer.
     fn menuSource() -> [Control] {
         if this.hasMenu() { return [this] }
         return []
@@ -522,9 +576,11 @@ class Control {
     }
     // Shows a control above all others, beside this one or below it, until the player taps elsewhere.
     fn popUp(panel: Control, beside: Bool = false) { this.raisePopup(panel, this.bounds(), beside) }
+    // Shows a control above all others, next to a box on the canvas. popUp() is simpler.
     fn raisePopup(panel: Control, around: Box, beside: Bool) {
         if this.parent.length > 0 { this.parent[0].raisePopup(panel, around, beside) }
     }
+    // Closes a popup again.
     fn lowerPopup(panel: Control) { if this.parent.length > 0 { this.parent[0].lowerPopup(panel) } }
     // Whether it is drawn above dialogs.
     fn drawnLast() -> Bool { return false }
@@ -534,19 +590,27 @@ class Control {
     fn popupClosed() {}
     // The focus arrived with a key or gamepad.
     fn focusEntered() {}
+    // Override it for what a click, Enter, Space or the A button does.
     fn activate() {}
+    // Left sends -1 and right sends 1, such as to change a value.
     fn adjust(step: Int) {}
+    // Up sends -1 and down sends 1. Return true to use it, or the focus moves on.
     fn navigate(step: Int) -> Bool { return false }
+    // Override it to know where a click landed. It calls activate() otherwise.
     fn pointerClick(x: Float, y: Float) { this.activate() }
+    // Override it for what happens in every step while it is visible and enabled.
     fn update() {}
+    // Updates it and everything inside. The root calls it.
     fn updateTree() {
         if !this.visible || !this.enabled { return }
         this.update()
         for child in this.children { child.updateTree() }
     }
+    // Override it to draw at x and y on the canvas. Children draw on top.
     fn draw() {}
     // Runs every step on the controls of a root, even on hidden ones.
     fn fadeStep() {}
+    // Draws it with its skin and everything inside. The root calls it.
     fn drawTree() {
         if !this.visible { return }
         let faded = !this.enabled || this.carried
@@ -639,6 +703,7 @@ class Control {
     }
 }
 
+// A background for other controls. It does not move them.
 class Panel extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     constructor(x: Float, y: Float, width: Float, height: Float) { this.place(x, y, width, height) }
@@ -652,6 +717,7 @@ class Panel extends Control {
 // For Label.wrap.
 const FIT = -1
 
+// Text without a background.
 class Label extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: String
@@ -686,6 +752,7 @@ class Label extends Control {
     }
 }
 
+// A picture, stretched to the size of the control.
 class Image extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var region: sprites.Region
@@ -697,9 +764,11 @@ class Image extends Control {
     override fn draw() { this.region.stretch(this.x, this.y, this.width, this.height, this.tint) }
 }
 
+// Runs clicked when the player chooses it with a click, a tap, Enter or a gamepad.
 class Button extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var label: String
+    // The number has no meaning.
     var clicked: events.Signal<Int> = events.Signal<Int>()
     // Sent after half a second instead of clicked.
     var held: events.Signal<Int> = events.Signal<Int>()
@@ -718,8 +787,10 @@ class Button extends Control {
     }
 }
 
+// Shows how much of something there is.
 class ProgressBar extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
+    // From 0 to 1.
     var value: Float = 0
     // Fills from the bottom.
     var vertical: Bool = false
@@ -740,10 +811,12 @@ class ProgressBar extends Control {
     }
 }
 
+// A box to turn on and off, with its text beside it.
 class CheckBox extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var checked: Bool = false
     var label: String
+    // Sent when the player changes it, not when the program sets checked.
     var changed: events.Signal<Bool> = events.Signal<Bool>()
     constructor(label: String, x: Float, y: Float) {
         this.label = label
@@ -768,14 +841,17 @@ class CheckBox extends Control {
     }
 }
 
+// A value to drag between minimum and maximum.
 class Slider extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var minimum: Float = 0
     var maximum: Float = 1
     var value: Float = 0
+    // How much an arrow key changes. Dragging stops anywhere.
     var step: Float = 0.05
     // Rises from the bottom. Up and down move it then.
     var vertical: Bool = false
+    // Sent when the player changes it, not when the program sets value.
     var changed: events.Signal<Float> = events.Signal<Float>()
     private var dragging: Bool = false
     constructor(x: Float, y: Float, width: Float) {
@@ -835,16 +911,21 @@ private class Edit {
     var mark: Int
 }
 
+// One line of text to type, with selection, clipboard and undo.
 class TextInput extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var value: String = ""
+    // Shown while it is empty and not in focus.
     var placeholder: String = ""
+    // The most bytes in UTF-8. Plain English letters take one, others up to four.
     var maxBytes: Int = 256
     // The keyboard of a phone, such as input.NUMBER. It does not check what is typed.
     var keyboard: Int = input.TEXT
     // Shows dots, as for a password, and keeps the text out of the clipboard.
     var secret: Bool = false
+    // Sent after typing, not when the program sets value.
     var changed: events.Signal<String> = events.Signal<String>()
+    // Sent by Enter, with the text.
     var submitted: events.Signal<String> = events.Signal<String>()
     constructor(x: Float, y: Float, width: Float, height: Float) {
         this.place(x, y, width, height)
@@ -894,15 +975,18 @@ class TextInput extends Control {
             this.mark = this.caret
         }
     }
+    // Selects from one character to another.
     fn select(start: Int, finish: Int) {
         this.sync()
         this.mark = fonts.boundary(this.value, start, 0)
         this.caret = fonts.boundary(this.value, finish, 0)
     }
     fn selectAll() { this.select(0, this.value.length) }
+    // The place of the text cursor, counted in characters.
     fn cursor() -> Int { this.sync(); return this.caret }
     fn selectionStart() -> Int { this.sync(); return int(min(this.caret, this.mark)) }
     fn selectionEnd() -> Int { this.sync(); return int(max(this.caret, this.mark)) }
+    // The selected text.
     fn selection() -> String {
         let first = this.selectionStart()
         return substring(this.value, first, this.selectionEnd() - first)
@@ -1181,6 +1265,7 @@ class TextArea extends TextInput {
         let row = int(clamp(floor((y - this.y - 5 + this.top) / this.rowHeight()), 0, this.starts.length - 1))
         return this.offsetAt(row, x - this.x - 6)
     }
+    // How many lines there are after breaking.
     fn lineCount() -> Int { this.sync(); this.rows(); return this.starts.length }
     override fn pointerClick(x: Float, y: Float) {
         this.sync()
@@ -1287,9 +1372,11 @@ class TextArea extends TextInput {
     }
 }
 
+// A hint above another control while the pointer or the focus rests on it. Add it to the root.
 class Tooltip extends Control {
     var target: Control
     var value: String
+    // How many steps it waits.
     var delay: Int = 24
     private var ticks: Int = 0
     constructor(target: Control, value: String) { this.target = target; this.value = value }
@@ -1306,13 +1393,18 @@ class Tooltip extends Control {
     }
 }
 
+// Lays out its children in a grid with one column. Row, Column and Grid are shorter to write.
 class Container extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
+    // The space between the children.
     var spacing: Float = 0
     var columns: Int = 1
+    // The size of everything inside, known after the layout.
     var contentWidth: Float = 0
     var contentHeight: Float = 0
+    // How far it is scrolled.
     var scrollY: Float = 0
+    // Takes the size of its content. Turn it off to keep width and height.
     var autoSize: Bool = true
     // Paint the surface of the theme behind the children.
     var filled: Bool = false
@@ -1538,6 +1630,7 @@ class Container extends Control {
     }
 }
 
+// Children beside each other.
 class Row extends Container {
     constructor(x: Float, y: Float, spacing: Float) {
         this.x = x
@@ -1546,6 +1639,7 @@ class Row extends Container {
         this.columns = 2147483647
     }
 }
+// Children below each other.
 class Column extends Container {
     constructor(x: Float, y: Float, spacing: Float) {
         this.x = x
@@ -1553,6 +1647,7 @@ class Column extends Container {
         this.spacing = spacing
     }
 }
+// Children in cells, line after line.
 class Grid extends Container {
     constructor(x: Float, y: Float, columns: Int, spacing: Float) {
         assert(columns > 0, "expected positive grid column count")
@@ -1565,7 +1660,9 @@ class Grid extends Container {
 // How far a finger may slip during a tap, in canvas pixels.
 private const DRAG_SLACK = 6
 
+// Content that is larger than its frame. It scrolls with the wheel, a finger and its bar.
 class ScrollView extends Container {
+    // How far one step of the wheel goes, in pixels.
     var wheelStep: Float = 22
     var scrollbar: Bool = true
     // The children lie in a row and scroll sideways.
@@ -1768,9 +1865,11 @@ class List<T: Control> extends ScrollView {
     var count: Int = 0
     // As many columns as fit with this width. 0 uses columns.
     var columnWidth: Float = 0
+    // The item that looks chosen, or -1. Set it in the function for chosen.
     var selected: Int = -1
     // The item that keys and gamepads act on.
     var current: Int = 0
+    // Sent with the number of an item that was clicked.
     var chosen: events.Signal<Int> = events.Signal<Int>()
     // Sent after a long press instead of chosen.
     var held: events.Signal<Int> = events.Signal<Int>()
@@ -1948,24 +2047,30 @@ class List<T: Control> extends ScrollView {
     }
 }
 
+// One of several texts. Tabs and Dropdown build on it.
 class Choice extends Control {
     protected override fn staysInside() -> Bool { return this.childrenStay() }
     var items: [String]
+    // The number of the chosen text. Setting it sends nothing.
     var selected: Int = 0
+    // Sent with the new number, also by select().
     var changed: events.Signal<Int> = events.Signal<Int>()
     constructor(items: [String]) {
         this.items = items
         assert(items.length > 0, "empty choice")
         this.focusable = true
     }
+    // Chooses by number and sends changed. It goes around at both ends, so -1 is the last.
     fn select(index: Int) {
         let next = (index % this.items.length + this.items.length) % this.items.length
         if this.selected != next { this.selected = next; this.changed.emit(next) }
     }
     override fn adjust(step: Int) { this.select(this.selected + step) }
+    // The chosen text.
     fn value() -> String { return this.items[this.selected] }
 }
 
+// Texts beside each other. Show the content for the chosen one yourself.
 class Tabs extends Choice {
     constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
         super(items)
@@ -1995,8 +2100,10 @@ class Tabs extends Choice {
 // The choices push the controls below down, or lie above them if it is floating.
 class Dropdown extends Choice {
     var open: Bool = false
+    // Opens above the other controls instead of pushing them down.
     var floating: Bool = false
     private var popup: [Popup] = []
+    // The height of the closed control and of each choice.
     var rowHeight: Float
     constructor(items: [String], x: Float, y: Float, width: Float, height: Float) {
         super(items)
@@ -2059,9 +2166,11 @@ class Dropdown extends Choice {
 class Options extends Control {
     var items: [String]
     var rowHeight: Float
+    // The choice that Enter would take.
     var current: Int = 0
     // The choice that is in use, drawn with the accent. -1 for none.
     var marks: Int = -1
+    // Sent with the number of the choice.
     var chosen: events.Signal<Int> = events.Signal<Int>()
     private var pointerX: Int = -1
     private var pointerY: Int = -1
@@ -2136,6 +2245,7 @@ class Popup extends ScrollView {
         this.style.padding = Padding(3, 3, 3, 3)
         this.add(options)
     }
+    // Whether it is open.
     fn raised() -> Bool { return this.open }
     override fn focusEntered() { this.open = true }
     override fn popupClosed() { this.open = false }
@@ -2149,9 +2259,11 @@ class Popup extends ScrollView {
     override fn draw() { this.drawShadow(); super.draw() }
 }
 
+// A column of buttons that sends the text of the one that was clicked.
 class Menu extends Column {
     var chosen: events.Signal<String> = events.Signal<String>()
     constructor(x: Float, y: Float, spacing: Float) { super(x, y, spacing) }
+    // Adds a button and returns it.
     fn item(label: String, width: Float, height: Float) -> Button {
         let button = Button(label, 0, 0, width, height)
         let choices = this.chosen
@@ -2161,7 +2273,9 @@ class Menu extends Column {
     }
 }
 
+// A panel that blocks everything else. It starts hidden. Esc, Back and the B button close it with false.
 class Dialog extends Panel {
+    // Sent with what close() got, such as true for Yes.
     var closed: events.Signal<Bool> = events.Signal<Bool>()
     constructor(x: Float, y: Float, width: Float, height: Float) {
         super(x, y, width, height)
@@ -2189,6 +2303,7 @@ class Dialog extends Panel {
         this.visible = shown
     }
     fn show() { this.visible = true }
+    // Hides it and sends closed.
     fn close(accepted: Bool) {
         if !this.visible { return }
         this.visible = false
@@ -2204,6 +2319,7 @@ class Dialog extends Panel {
     }
 }
 
+// Knows which control gets the keys. Every root has one in its focus field.
 class FocusManager {
     // Whether keys and gamepads move the focus. Turn it off for buttons on top of a game.
     var navigation: Bool = true
@@ -2242,14 +2358,18 @@ class FocusManager {
     private var asking: [Control] = []
     private var stick: String = ""
     private var stickTime: Float = 0
+    // Whether any control has the focus.
     fn focused() -> Bool { return this.current.length > 0 }
+    // Whether the control in focus takes typed text.
     fn acceptsText() -> Bool { return this.focused() && this.current[0].acceptsText() }
     // Counts focus requests, including one for the control already in focus.
     fn revision() -> Int { return this.changes }
+    // Takes the focus away from all controls.
     fn clear() {
         if this.focused() { this.current[0].focused = false }
         this.current.clear()
     }
+    // Gives a control the focus and scrolls to it. A hidden, disabled or unfocusable one clears the focus.
     fn focus(control: Control) {
         this.clear()
         if !control.focusable || !control.enabled || !control.visible { return }
@@ -2429,6 +2549,7 @@ class FocusManager {
         control.stopScrolling()
         control.openMenu(x, y)
     }
+    // Draws what is dragged under the pointer. The root calls it.
     fn drawDragged() {
         if this.cargo.length == 0 { return }
         let source = this.cargo[0]
@@ -2483,6 +2604,7 @@ class FocusManager {
         }
         return -1
     }
+    // Goes on to the next control with 1, or back with -1.
     fn move(step: Int) {
         if this.order.length == 0 { this.clear(); return }
         var index = this.index()
@@ -2544,6 +2666,7 @@ class FocusManager {
         if fresh { this.under.clear(); root.collectHovered(this.under) }
         else if !held { this.under.clear() }
     }
+    // Reads the input for the controls of a root. The root calls it.
     fn update(root: Control) {
         this.order.clear()
         this.updateHover(root)
@@ -2619,6 +2742,7 @@ private class Layer {
 
 // Backgrounds that end at the safe area continue to the edge of the canvas, below notches and system bars.
 fn bleed(box: Box) -> Box { return bleedTo(box, display.safeArea(), Box(0, 0, canvasWidth(), canvasHeight())) }
+// The same with a safe area and a canvas of your own.
 fn bleedTo(box: Box, safe: Box, whole: Box) -> Box {
     var left = box.x
     var top = box.y
@@ -2631,6 +2755,7 @@ fn bleedTo(box: Box, safe: Box, whole: Box) -> Box {
     return Box(left, top, right - left, bottom - top)
 }
 
+// Holds all controls of a screen. Call its update() in update() and its draw() in draw().
 class Root extends Control {
     var focus: FocusManager = FocusManager()
     private var typing: Bool = false
@@ -2640,6 +2765,7 @@ class Root extends Control {
     private var used: Bool = false
     // 0 keeps its own place, 1 fills the canvas and 2 its safe part.
     private var filling: Int = 0
+    // Keeps the layout until something changes. After setting a field such as label.value, call invalidateLayout().
     var cacheLayout: Bool = false
     private var dirty: Bool = true
     private var measured: Box = Box(0, 0, 0, 0)
@@ -2654,6 +2780,7 @@ class Root extends Control {
         this.filling = 1
         if safe { this.filling = 2 }
     }
+    // Lays everything out now, such as to read a size before the next step.
     fn reflow() {
         this.invalidateLayout()
         this.ensureLayout()
@@ -2719,8 +2846,10 @@ class Root extends Control {
 
     // Shows a control above all others at a place, until the player taps elsewhere.
     fn open(panel: Control, x: Float, y: Float) { this.raisePopup(panel, Box(x, y, 0, 0), false) }
+    // Closes a popup and those that it opened.
     fn close(panel: Control) { this.lowerPopup(panel) }
     protected override fn passFocus(control: Control) { this.focus.focus(control) }
+    // How many popups are open.
     fn popups() -> Int { return this.layers.length }
     override fn raisePopup(panel: Control, around: Box, beside: Bool) {
         this.lowerPopup(panel)

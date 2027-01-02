@@ -9,6 +9,7 @@
 - The Android permission `WRITE_EXTERNAL_STORAGE` also reaches the shared files of Android 10.
 - Things that follow the mouse or a finger no longer stop for a frame and jump in the next one when the device reports about as often as the screen refreshes. Clicks still count at their exact position.
 - A display that is slightly faster or slower than it says no longer costs a frame every few seconds. The game then follows the display, up to three percent off its own rate.
+- The API reference explains the functions of `game`, `game.input` and `game.ui`. The guide shows custom pointers, popups and everything a control can override.
 - Reading assets from a pack checks them several times faster. The format stays the same.
 - Buttons and other controls of `game.ui` react to a finger when it goes up, so sliding away cancels the press. The mouse still clicks at once.
 - `game.embed` works on Android, including shared textures. The fingers on the picture arrive in the game.

@@ -38,18 +38,21 @@ fn lastDevice() -> String { return castrelLastDevice() }
 fn rumble(index: Int, low: Float, high: Float, seconds: Float) -> Bool {
     return castrelRumble(index, low, high, seconds)
 }
+// How far the mouse moved since the last step. It goes on at the edge of the screen in relative mode.
 fn mouseDeltaX() -> Int { return castrelMouseDX() }
 fn mouseDeltaY() -> Int { return castrelMouseDY() }
+// Shows or hides the mouse cursor. Relative mode locks it in the window, such as for a first-person camera.
 fn cursor(visible: Bool, relative: Bool) { castrelCursor(visible, relative) }
 // Uses a part of an image as the mouse cursor. The point is the pixel that clicks.
 fn cursorImage(region: sprites.Region, pointX: Int = 0, pointY: Int = 0, scale: Int = 1) {
     castrelCursorImage(region.image, region.x, region.y, region.width, region.height, pointX, pointY, scale)
 }
-// Returns to the cursor of the system.
 // Shows a cursor of the system: default, text, wait, cross, hand, move, forbidden, resize-x, resize-y,
 // resize-down for the corner at the bottom right, or resize-up for the one at the top right.
 fn cursorShape(name: String) { castrelCursorShape(name) }
+// Returns to the cursor of the system.
 fn cursorDefault() { castrelCursorImage(0, 0, 0, 0, 0, 0, 0, 1) }
+// The text typed since the last step, with the layout and the accents of the player.
 fn typedText() -> String { return castrelTextInput() }
 // The same text, cut where Backspace went down. Delete a character before every part but the first.
 // On-screen keyboards correct a word by deleting and typing in one step.
@@ -73,7 +76,9 @@ const EMAIL = 3
 const PASSWORD = 4
 // Text input starts with the window unless that would open an on-screen keyboard.
 fn startTextInput(kind: Int = TEXT) { castrelTextStart(kind) }
+// Closes the on-screen keyboard.
 fn stopTextInput() { castrelTextStop() }
+// Whether typed text arrives.
 fn textInputActive() -> Bool { return castrelTextActive() }
 // Logical area being edited, with the cursor offset from its left edge.
 fn textInputArea(x: Float, y: Float, width: Float, height: Float, cursor: Float) {
@@ -81,6 +86,7 @@ fn textInputArea(x: Float, y: Float, width: Float, height: Float, cursor: Float)
 }
 // Android reports Back as the "back" key while trapped instead of leaving the game.
 fn trapBack(enabled: Bool) { castrelTrapBack(enabled) }
+// Forgets what was pressed, released and typed in this step, so that nothing else reacts to it.
 fn consume() { castrelConsume() }
 // Keeps Android's Back in the game for a moment. Call it in every step.
 fn holdBack() { castrelHoldBack() }
@@ -88,13 +94,16 @@ fn holdBack() { castrelHoldBack() }
 fn claim(key: String) { castrelClaim(key) }
 // Seconds since a held key or mouse button went down, or 0.
 fn heldFor(key: String) -> Float { return castrelHeldFor(key) }
+// Seconds since a held gamepad button went down, or 0.
 fn gamepadHeldFor(index: Int, button: String) -> Float { return castrelGamepadHeldFor(index, button) }
 // A gamepad keeps its number while others come and go.
 fn gamepadConnected(index: Int) -> Bool { return castrelGamepadConnected(index) }
+// Whether a gamepad button went up in this step.
 fn gamepadReleased(index: Int, button: String) -> Bool {
     return castrelGamepadReleased(index, button)
 }
 
+// Turns the small values of a resting stick into 0. The rest still goes from 0 to 1.
 fn deadzone(value: Float, radius: Float) -> Float {
     assert(radius >= 0 && radius < 1, "deadzone must be in [0, 1)")
     if abs(value) <= radius { return 0 }
@@ -142,6 +151,7 @@ private class AxisSourceBinding {
 
 // Action mappings are polled once by gameplay code and can have several inputs.
 class InputMap {
+    // How far a stick moves until axis() sees it, from 0 to 1.
     var stickDeadzone: Float = 0.15
     private var bindings: [Binding] = []
     private var axes: [AxisBinding] = []
@@ -155,6 +165,7 @@ class InputMap {
         this.unchecked.clear()
     }
 
+    // Adds a key, a mouse button or a button of the first gamepad, such as "space" or "gamepad.a".
     fn bind(action: String, source: String) {
         assert(action.length > 0 && source.length > 0, "input binding cannot be empty")
         if padName(source) {
@@ -165,12 +176,14 @@ class InputMap {
         }
     }
 
+    // Adds a button of a certain gamepad, such as "a" of the second one with pad 1.
     fn bindGamepad(action: String, pad: Int, button: String) {
         assert(action.length > 0 && button.length > 0 && pad >= 0 && pad < 16,
                "invalid gamepad binding")
         this.bindings.push(Binding(action, button, pad))
     }
 
+    // Adds two keys that pull axis() to -1 and to 1.
     fn bindAxis(action: String, negative: String, positive: String) {
         assert(action.length > 0 && negative.length > 0 && positive.length > 0,
                "invalid keyboard axis binding")
@@ -179,22 +192,26 @@ class InputMap {
         this.axes.push(AxisBinding(action, negative, positive, -1, "", 1))
     }
 
+    // Adds a stick or a trigger, such as "leftx". A scale of -1 turns it around.
     fn bindGamepadAxis(action: String, pad: Int, axisName: String, scale: Float) {
         assert(action.length > 0 && pad >= 0 && pad < 16 && axisName.length > 0,
                "invalid gamepad axis binding")
         this.axes.push(AxisBinding(action, "", "", pad, axisName, scale))
     }
 
+    // Adds a button of your own, such as one from game.touchpad.
     fn bindSource(action: String, source: Source) {
         assert(action.length > 0, "input binding cannot be empty")
         this.sources.push(SourceBinding(action, source))
     }
 
+    // Adds a function that returns a value from -1 to 1, such as an on-screen stick.
     fn bindAxisSource(action: String, source: fn() -> Float) {
         assert(action.length > 0, "input binding cannot be empty")
         this.axisSources.push(AxisSourceBinding(action, source))
     }
 
+    // Takes one key or button away. Returns false if the action did not have it.
     fn unbind(action: String, source: String) -> Bool {
         for i in 0..this.bindings.length {
             let item = this.bindings[i]
@@ -207,6 +224,7 @@ class InputMap {
         return false
     }
 
+    // Takes everything away from an action.
     fn clearAction(action: String) {
         var i = 0
         while i < this.bindings.length {
@@ -247,13 +265,17 @@ class InputMap {
         }
         return found
     }
+    // Replaces everything that an action has with one key or button, such as in a settings screen.
     fn rebind(action: String, source: String) {
         this.clearAction(action)
         this.bind(action, source)
     }
 
+    // Whether the action is held.
     fn down(action: String) -> Bool { return this.isDown(action) }
+    // Whether it went down in this step.
     fn pressed(action: String) -> Bool { return this.wasPressed(action) }
+    // Whether it went up in this step.
     fn released(action: String) -> Bool {
         if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
@@ -267,6 +289,7 @@ class InputMap {
         return false
     }
 
+    // The same as down().
     fn isDown(action: String) -> Bool {
         if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
@@ -280,6 +303,7 @@ class InputMap {
         return false
     }
 
+    // The same as pressed().
     fn wasPressed(action: String) -> Bool {
         if this.unchecked.length > 0 { this.check() }
         for item in this.bindings {
@@ -307,6 +331,7 @@ class InputMap {
         return longest
     }
 
+    // From -1 to 1, added up from all keys and sticks of the action.
     fn axis(action: String) -> Float {
         if this.unchecked.length > 0 { this.check() }
         var value = 0.0
@@ -326,10 +351,12 @@ class InputMap {
         return clamp(value, -1, 1)
     }
 
+    // How many keys, buttons and axes all actions have together.
     fn bindingsCount() -> Int {
         return this.bindings.length + this.axes.length + this.sources.length + this.axisSources.length
     }
 
+    // Takes everything away from all actions.
     fn clear() {
         this.bindings.clear()
         this.axes.clear()

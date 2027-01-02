@@ -1,4 +1,4 @@
-// Castrel Engine implements its scene loop in Rook and calls the native platform for I/O.
+// A point or a direction on the canvas. Operators and methods return a new one and leave this one alone.
 class Vec2 {
     var x: Float = 0
     var y: Float = 0
@@ -10,9 +10,13 @@ class Vec2 {
     operator ==(v: Vec2) -> Bool { return this.x == v.x && this.y == v.y }
     operator -() -> Vec2 { return this * -1 }
 
+    // The same as a + b.
     fn add(v: Vec2) -> Vec2 { return Vec2(this.x + v.x, this.y + v.y) }
+    // The same as a * k.
     fn scale(k: Float) -> Vec2 { return Vec2(this.x * k, this.y * k) }
+    // The distance from the origin, such as the speed of a velocity.
     fn length() -> Float { return sqrt(this.x * this.x + this.y * this.y) }
+    // The same direction with a length of 1, or a zero vector if it has none.
     fn unit() -> Vec2 {
         let n = this.length()
         if n == 0 { return Vec2() }
@@ -20,31 +24,38 @@ class Vec2 {
     }
 }
 
+// A rectangle from its top left corner.
 class Box {
     var x: Float
     var y: Float
     var w: Float
     var h: Float
 
+    // Whether both share some area. Boxes that only touch at an edge do not overlap.
     fn overlaps(b: Box) -> Bool {
         if this.w <= 0 || this.h <= 0 || b.w <= 0 || b.h <= 0 { return false }
         return this.x < b.x + b.w && this.x + this.w > b.x &&
                this.y < b.y + b.h && this.y + this.h > b.y
     }
 
+    // Whether a point lies inside. The right and the bottom edge are already outside.
     fn contains(px: Float, py: Float) -> Bool {
         return px >= this.x && px < this.x + this.w &&
                py >= this.y && py < this.y + this.h
     }
 }
 
+// Moves the whole picture. game.camera has one with smooth movement, zoom and shake.
 class Camera {
     var x: Float = 0
     var y: Float = 0
 
+    // Shifts everything that is drawn from now on.
     fn apply() { camera(this.x, this.y) }
+    // Returns to the canvas, such as for a score on top of the level.
     fn reset() { camera(0, 0) }
 
+    // Centers the target and stops at the edges of the world. Both sizes are in pixels.
     fn follow(target: Vec2, view: Vec2, world: Vec2) {
         this.x = clamp(target.x - view.x * 0.5, 0, max(0, world.x - view.x))
         this.y = clamp(target.y - view.y * 0.5, 0, max(0, world.y - view.y))
@@ -54,17 +65,22 @@ class Camera {
 // Animation frames are horizontal strips within a PNG atlas.
 class Sprite {
     var image: Int
+    // The size of one frame in the atlas.
     var w: Int
     var h: Int
     var x: Float = 0
     var y: Float = 0
+    // How many canvas pixels one pixel of the picture covers.
     var scale: Int = 1
     var flipped: Bool = false
+    // The row of frames in the atlas, from 0.
     var row: Int = 0
     var frames: Int = 1
     var fps: Float = 0
+    // Seconds since the animation started.
     var time: Float = 0
 
+    // Starts a row of frames from its beginning. Calling it every step shows only the first frame.
     fn animate(row: Int, count: Int, fps: Float) {
         assert(count > 0 && fps >= 0, "invalid animation")
         this.row = row
@@ -73,6 +89,7 @@ class Sprite {
         this.time = 0
     }
 
+    // Moves the animation on. Call it in update().
     fn update(dt: Float) { this.time += dt }
 
     fn draw() {
@@ -81,6 +98,7 @@ class Sprite {
              this.x, this.y, this.scale, this.flipped)
     }
 
+    // Its place on the canvas, such as for collisions.
     fn bounds() -> Box {
         return Box(this.x, this.y, this.w * this.scale, this.h * this.scale)
     }
@@ -90,20 +108,26 @@ class Sprite {
 class TileMap {
     var cols: Int
     var rows: Int
+    // The side of a tile in pixels.
     var size: Int
+    // One tile ID for each cell, row after row.
     var cells: [Int]
     var image: Int
+    // How many tiles lie next to each other in the image.
     var atlasCols: Int
 
+    // The tile ID of a cell, or 0 outside of the map.
     fn at(col: Int, row: Int) -> Int {
         if col < 0 || row < 0 || col >= this.cols || row >= this.rows { return 0 }
         return this.cells[row * this.cols + col]
     }
 
+    // Whether there is a tile at a point in pixels. Every ID above 0 counts.
     fn solid(x: Float, y: Float) -> Bool {
         return this.at(int(floor(x / this.size)), int(floor(y / this.size))) > 0
     }
 
+    // Whether a box in pixels touches any tile.
     fn collides(b: Box) -> Bool {
         if b.w <= 0 || b.h <= 0 { return false }
         let left = int(floor(b.x / this.size))
@@ -118,6 +142,7 @@ class TileMap {
         return false
     }
 
+    // Draws the tiles inside the view, which is a box in pixels of the map.
     fn draw(view: Box) {
         castrelTiles(this.cells, this.cols, this.rows, this.image, this.size, this.size,
                      this.atlasCols, 0, 0, view.x, view.y, view.w, view.h)
@@ -143,21 +168,30 @@ extern fn castrelCanvasWidth() -> Int
 extern fn castrelCanvasHeight() -> Int
 extern fn castrelGPU() -> Bool
 
+// The size to draw in. It can change while the game runs if the canvas follows the window.
 fn canvasWidth() -> Int { return castrelCanvasWidth() }
 fn canvasHeight() -> Int { return castrelCanvasHeight() }
+// Whether a GPU draws the game. Shaders and render targets need one.
 fn hasGPU() -> Bool { return castrelGPU() }
 
+// How runWithConfig() opens the window and runs the loop.
 class GameConfig {
+    // The size of the canvas in game pixels.
     var width: Int = 640
     var height: Int = 360
     var title: String = "Castrel"
+    // The first window size as a multiple of the canvas.
     var scale: Int = 1
     var fullscreen: Bool = false
     var vsync: Bool = true
+    // The most frames to draw in a second. 0 sets no limit.
     var targetFPS: Int = 60
+    // How often update() runs in a second, whatever the display does.
     var fixedHz: Int = 60
     var resizable: Bool = false
+    // Stops the game and its sound while another window has the focus.
     var pauseOnBlur: Bool = true
+    // Esc closes the game unless a dialog or input.claim() uses it.
     var quitOnEscape: Bool = true
     // Pixels of the screen for each unit of the canvas, at most. 1 keeps the pixels of the canvas.
     var sharpness: Float = 1
@@ -165,6 +199,7 @@ class GameConfig {
     var antialias: Int = 1
     // ui.INHERIT, ui.AUTO, ui.NATIVE or a maximum pixel density for drawUI().
     var uiSharpness: Float = -1
+    // The most pixels that drawUI() may use, which lowers its sharpness on large screens.
     var uiPixelBudget: Int = 3686400
     // Only for games that keep their state changes out of draw() and drawUI().
     var skipHiddenDraws: Bool = false
@@ -178,6 +213,7 @@ extern fn castrelInherit(alpha: Float, rgb: Int, blend: Int)
 extern fn castrelGroup(filters: [Float])
 extern fn castrelOrder(layers: [Int], heights: [Float]) -> [Int]
 
+// Movement, rotation and scale in one. Node2D makes them for you.
 class Transform2D {
     var a: Float = 1
     var b: Float = 0
@@ -186,10 +222,12 @@ class Transform2D {
     var tx: Float = 0
     var ty: Float = 0
 
+    // Where a point lands.
     fn point(p: Vec2) -> Vec2 {
         return Vec2(this.a * p.x + this.c * p.y + this.tx,
                     this.b * p.x + this.d * p.y + this.ty)
     }
+    // First the other one, then this one.
     fn compose(local: Transform2D) -> Transform2D {
         return Transform2D(this.a * local.a + this.c * local.b,
                            this.b * local.a + this.d * local.b,
@@ -198,6 +236,7 @@ class Transform2D {
                            this.a * local.tx + this.c * local.ty + this.tx,
                            this.b * local.tx + this.d * local.ty + this.ty)
     }
+    // The way back. Fails if the scale is 0.
     fn inverse() -> Transform2D {
         let det = this.a * this.d - this.b * this.c
         assert(abs(det) > 1e-12, "singular transform")
@@ -205,6 +244,7 @@ class Transform2D {
                            (this.c * this.ty - this.d * this.tx) / det,
                            (this.b * this.tx - this.a * this.ty) / det)
     }
+    // Applies it to what is drawn next, until gfx.pop().
     fn push() { castrelPush(this.a, this.b, this.c, this.d, this.tx, this.ty) }
 }
 
@@ -245,11 +285,16 @@ private class ChildOrder {
     }
 }
 
+// Something with a place in a scene. Children move, turn and scale with it.
 class Node2D {
+    // Relative to the parent.
     var position: Vec2 = Vec2()
+    // In radians, clockwise.
     var rotation: Float = 0
     var scale: Vec2 = Vec2(1, 1)
+    // Whether it draws, with its children.
     var visible: Bool = true
+    // Whether it updates, with its children.
     var active: Bool = true
     // Children draw with these too. A blend of 0 keeps the one of the parent.
     var treeOpacity: Float = 1
@@ -266,6 +311,7 @@ class Node2D {
     private var order: [ChildOrder] = []
     private var step: TreeStep = TreeStep()
 
+    // Its place inside the parent.
     fn localTransform() -> Transform2D {
         let c = cos(this.rotation)
         let s = sin(this.rotation)
@@ -273,20 +319,26 @@ class Node2D {
                            c * this.scale.y, this.position.x, this.position.y)
     }
 
+    // Its place in the world, through all parents.
     fn globalTransform() -> Transform2D {
         let local = this.localTransform()
         if !this.attached() { return local }
         return this.parent[0].globalTransform().compose(local)
     }
+    // Turns a point of this node into one of the world.
     fn toWorld(point: Vec2) -> Vec2 { return this.globalTransform().point(point) }
+    // Turns a point of the world into one of this node, such as the mouse for a click test.
     fn toLocal(point: Vec2) -> Vec2 { return this.globalTransform().inverse().point(point) }
+    // Whether it has a parent.
     fn attached() -> Bool { return this.parent.length > 0 }
+    // The parent. Fails for a root, so ask attached() first.
     fn parentNode() -> Node2D {
         assert(this.attached(), "root has no parent")
         return this.parent[0]
     }
     fn childCount() -> Int { return this.children.length }
     fn childAt(index: Int) -> Node2D { return this.children[index] }
+    // Adds a node and returns it. One that has another parent moves over.
     fn addChild(child: Node2D) -> Node2D {
         var ancestor = this
         while true {
@@ -300,9 +352,11 @@ class Node2D {
         child.parent.push(this)
         return child
     }
+    // Leaves the parent and stays usable.
     fn detach() {
         if this.attached() { this.parent[0].removeChild(this) }
     }
+    // Returns false if it is not a child of this one.
     fn removeChild(child: Node2D) -> Bool {
         if !child.attached() || child.parent[0] != this { return false }
         // Keep the current traversal stable without allocating on each tick.
@@ -313,7 +367,9 @@ class Node2D {
         child.parent.clear()
         return true
     }
+    // Override it to move or to think. updateTree() calls it in every step.
     fn update(dt: Float) {}
+    // Override it to draw around 0, 0. The place of the node is already applied.
     fn draw() {}
     // The height that sortByY of the parent compares.
     fn sortHeight() -> Float { return this.position.y }
@@ -331,6 +387,7 @@ class Node2D {
         if this.order.length == 0 { this.order.push(ChildOrder()) }
         return this.order[0].arrange(this.children, this.sortByY)
     }
+    // Updates this node and then its children. Call it on the root only.
     fn updateTree(dt: Float) {
         if !this.active { return }
         let root = !this.step.running
@@ -343,6 +400,7 @@ class Node2D {
         }
         if root { this.step.running = false }
     }
+    // Draws this node and then its children on top. Call it on the root only.
     fn drawTree() {
         if !this.visible { return }
         this.localTransform().push()
@@ -356,6 +414,7 @@ class Node2D {
         }
         castrelPop()
     }
+    // Leaves the parent and disposes of all children. Override it to release what the node owns.
     fn dispose() {
         this.detach()
         while this.children.length > 0 {
@@ -368,22 +427,34 @@ class Node2D {
     }
 }
 
+// One screen of a game, such as a menu or a level. Override what it needs.
 class Scene {
+    // The scene was set. Load and start here.
     fn enter() {}
+    // Another scene takes over, or the game ends.
     fn leave() {}
+    // The game stops, such as when the window loses the focus.
     fn pause() {}
     fn resume() {}
+    // The size of the window, before the first update and after each change. Draw with canvasWidth().
     fn resize(width: Int, height: Int) {}
+    // Runs once in every step. dt is the length of a step in seconds.
     fn update(dt: Float) {}
+    // Runs once in every frame, after the updates. Only draw here.
     fn draw() {}
+    // Draws on top of draw(), with a sharpness of its own if GameConfig.uiSharpness is set.
     fn drawUI() {}
+    // Release what the scene owns. Runs after leave().
     fn dispose() {}
 }
 
+// The game itself. Override what it needs. Every function passes the call on to the scene unless you do.
 class App {
     var scene: Scene = Scene()
+    // Stops the updates while the game still draws. update() cannot turn it off again.
     var paused: Bool = false
 
+    // Leaves and disposes of the scene before, then enters the new one.
     fn setScene(next: Scene) {
         if this.scene == next { return }
         this.scene.leave()
@@ -392,17 +463,26 @@ class App {
         this.scene.enter()
     }
 
+    // Runs once after the window opens. Load images and sounds here, not in the fields.
     fn init() {}
+    // The game stops, such as when the window loses the focus.
     fn pause() { this.scene.pause() }
     fn resume() { this.scene.resume() }
+    // The size of the window, before the first update and after each change. Draw with canvasWidth().
     fn resize(width: Int, height: Int) { this.scene.resize(width, height) }
+    // Runs once in every step. dt is the length of a step in seconds.
     fn update(dt: Float) { this.scene.update(dt) }
+    // Runs once in every frame, after the updates. Only draw here.
     fn draw() { this.scene.draw() }
+    // Draws on top of draw(), with a sharpness of its own if GameConfig.uiSharpness is set.
     fn drawUI() { this.scene.drawUI() }
+    // The loop has ended. Save here.
     fn shutdown() { this.scene.leave() }
+    // Runs last. Release what the game owns.
     fn dispose() { this.scene.dispose() }
 }
 
+// Opens the window and runs the game until it quits.
 fn runWithConfig(app: App, config: GameConfig) {
     window(config.width, config.height, config.title, config.scale)
     castrelConfigure(config.targetFPS, config.fixedHz, config.fullscreen,
@@ -454,6 +534,7 @@ fn runWithConfig(app: App, config: GameConfig) {
     app.dispose()
 }
 
+// Opens a window and runs the game until it quits. The size is that of the canvas, and scale enlarges the window.
 fn run(app: App, width: Int, height: Int, title: String, scale: Int) {
     runWithConfig(app, GameConfig(width, height, title, scale))
 }

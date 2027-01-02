@@ -112,9 +112,39 @@ On a touch screen, the first finger moves the pointer and presses `"pointer"`. G
 
 <LiveSample id="drag" />
 
-## Hide or capture the pointer
+## Change the pointer
 
-`input.cursorImage(region, pointX, pointY, scale)` uses a [region](/guide/sprites) of an image as the pointer, up to 256 by 256 pixels. The point is the pixel that clicks. `input.cursorDefault()` returns to the normal one.
+`input.cursorImage(region, pointX, pointY, scale)` turns a [region](/guide/sprites) of an image into the pointer. The point is the pixel that clicks, such as the tip of an arrow or the middle of a crosshair.
+
+```rook
+import game
+import game.input as input
+import game.sprites as sprites
+
+class Aim extends App {
+    var image: Int = 0
+
+    override fn init() {
+        this.image = texture("sprites.png")
+        input.cursorImage(sprites.Region(this.image, 0, 0, 24, 24), 12, 12, 2)
+    }
+    override fn update(dt: Float) {
+        if pressed("h") { input.cursorShape("hand") }
+        if pressed("n") { input.cursorDefault() }
+    }
+    override fn draw() { clear(0x171633) }
+}
+
+fn main() { run(Aim(), 320, 180, "Aim", 3) }
+```
+
+- After scaling, the picture can have up to 256 by 256 pixels. `scale` is in pixels of the screen and does not follow the size of the window.
+- The system draws the pointer, so it stays smooth even when the game is slow.
+- Load the image in `init`, not in a field, because the window has to be open.
+- For an animated pointer, call `cursorImage` again when the picture changes, not in every step.
+- `cursorShape(name)` shows one of the system: `"default"`, `"text"`, `"wait"`, `"cross"`, `"hand"`, `"move"`, `"forbidden"`, `"resize-x"`, `"resize-y"`, `"resize-down"` or `"resize-up"`.
+
+## Hide or capture the pointer
 
 `input.cursor(visible, relative)` controls the pointer. Relative mode locks it in the window and is meant for first-person cameras. Read the movement with `mouseDeltaX()` and `mouseDeltaY()`.
 
