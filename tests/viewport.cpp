@@ -104,6 +104,8 @@ void testTrail() {
     check(trail.at(64 * ms, {90, 0}).x == 90, "a moved pointer wins");
     trail.add(200 * ms, {50, 0});
     check(trail.at(201 * ms, {50, 0}).x == 50, "a new movement starts over");
+    trail.add(212 * ms, {90, 0});
+    check(trail.at(213 * ms, {90, 0}).x == 90, "a jump is not a movement");
     trail.clear();
     for (uint64_t i = 1; i <= 4; ++i)
         trail.add(i * ms, {float(i), 0});

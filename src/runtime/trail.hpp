@@ -29,7 +29,8 @@ class Trail {
         reports[count++] = {time, place};
     }
     SDL_FPoint at(uint64_t now, SDL_FPoint raw) const {
-        if (count < 2) return raw;
+        // Two reports can also be a jump, such as a pointer that enters the window.
+        if (count < 3) return raw;
         const auto& last = reports[count - 1];
         if (last.place.x != raw.x || last.place.y != raw.y || now < last.time) return raw;
         const double every = double(last.time - reports[0].time) / double(count - 1);
@@ -42,7 +43,7 @@ class Trail {
         };
         const double ahead = std::min(age - every / 2, every / 2);
         if (ahead >= 0) {
-            const auto& from = reports[count > 2 ? count - 3 : 0];
+            const auto& from = reports[count - 3];
             return mix(from, last, 1 + ahead / double(last.time - from.time));
         }
         for (size_t i = count - 1; i > 0; --i) {

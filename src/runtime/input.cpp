@@ -560,6 +560,9 @@ void Input::event(const SDL_Event& e) {
     case SDL_EVENT_FINGER_CANCELED:
         touch(e.tfinger, e.type);
         break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+        mouseTrail.clear();
+        break;
     case SDL_EVENT_MOUSE_MOTION:
         mouseTrail.add(e.motion.timestamp, {e.motion.x, e.motion.y});
         // A desk that shakes is not a player.
